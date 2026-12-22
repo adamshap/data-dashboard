@@ -883,6 +883,740 @@ def check_tool_transitions(page, spec, initial):
     }""",[spec,initial])
 
 
+def check_chart_name(page, spec):
+    for years in ("5", "1"):
+        page.locator(f'[data-years="{years}"]').first.click()
+        label=page.locator("#chart").get_attribute("aria-label") or ""
+        required=page.evaluate("""()=>[chartTitle(),chartDateLabel(chart.data.labels[0]),
+            chartDateLabel(chart.data.labels.at(-1)),...chart.data.datasets.map(d=>d.label)]""")
+        if spec.lower() not in label.lower() or any(x not in label for x in required):
+            return f"Screen reader name out of date after {years}Y: {label}"
+        if ("CSV" in label)==page.locator("#csv").is_disabled():
+            return "The chart description contradicts CSV availability"
+
+
+def check_control_parity(page, spec):
+    before=page.evaluate("""()=>JSON.stringify((treasuryCurveChart||chart).data.datasets.map(d=>[d.label,d.data]))""")
+    for command in spec["commands"]:
+        reveal_command_box(page)
+        field=page.locator("#chart-command")
+        field.fill(command)
+        field.press("Enter")
+        page.wait_for_function("""() => !$('chart-command').readOnly && (!$('chart-command').value ||
+            document.querySelector('.chart-commands .command-result').textContent.includes("12-month inflation only"))""",timeout=12000)
+        if spec.get("refuse"):
+            if spec["refuse"] not in page.locator(".chart-commands .command-result").inner_text():
+                return "Did not explain why the rate is unavailable"
+        elif field.input_value():
+            return "Control edit failed "+command+" "+page.locator(".chart-commands .command-result").inner_text()
+    return page.evaluate("""async ([spec,before])=>{
+        const result=document.querySelector(".chart-commands .command-result").textContent;
+        const plots=(treasuryCurveChart||chart).data.datasets;
+        const values=()=>JSON.stringify(chart.data.datasets.map(d=>d.data));
+        if (spec.unchanged && before!==JSON.stringify(plots.map(d=>[d.label,d.data])))
+            return "Unexpected edit of the plot after "+spec.commands;
+        if (spec.expect && (!$(spec.expect).getBoundingClientRect().width || $(spec.expect).value!==spec.value))
+            return spec.expect+" expected "+spec.value+", got "+$(spec.expect).value+" "+result;
+        if (spec.series && plots.length!==spec.series || spec.units && plots.some(d=>d.unit!==spec.units))
+            return "Unexpected lines "+plots.map(d=>[d.label,d.unit]);
+        if (spec.reconcile) {
+            const i=plots[0].data.findLastIndex(Number.isFinite);
+            const total=plots.slice(1).reduce((sum,d)=>sum+d.data[i],0);
+            if (i<0 || Math.abs(total-plots[0].data[i])>1e-7) return "Stack does not reconcile";
+        }
+        if (spec.start && $("start").value!==spec.start) return "Rate edit changed the range";
+        if (spec.exclusions) {
+            const {family,sets}=$("inflation-builder").historyState();
+            if (sets[family].join()!==spec.exclusions.join()) return "Wrong exclusions "+sets[family];
+            const actual=values(), menu=$("basket-rate");
+            for (const value of ["year",spec.value]) {menu.value=value; await menu.onchange();}
+            if (values()!==actual) return "Typed rate differs from dropdown";
+        }
+        if (spec.addedMonth && !briefingView?.model.curves.some(c=>c.asOf.startsWith(spec.addedMonth)))
+            return "Comparison month missing";
+        if (spec.from && (briefingView?.model.from!==spec.from || briefingView?.model.to!==spec.to))
+            return "Comparison period differs from request";
+    }""",[spec,before])
+
+
+def add_basket_comparison(page):
+    page.locator("#basket-choices summary").click()
+    page.locator('#basket-tree input[value="375"]').first.click()
+    page.wait_for_function("!$('inflation-builder').busy && $('basket-chips').children.length")
+    page.locator("#basket-done").click()
+    page.locator("#basket-original").check()
+    page.wait_for_function("!$('inflation-builder').busy && chart.data.datasets.length===2")
+
+
+def check_presentation(page, spec):
+    if spec.startswith("png-"):
+        if spec=="png-count":
+            page.locator("#flow-measure").select_option("count")
+            page.wait_for_function("!$('flow-measure').disabled")
+        else:
+            page.locator("#labor-measure").select_option("unemployment")
+            page.wait_for_function("!$('labor-measure').disabled")
+        return page.evaluate(r"""async ()=>{
+            let result="No exported chart";
+            const check={id:"checkPng",afterDraw(c) {
+                if (c===chart) return;
+                const {legendHeight,datasets}=c.data;
+                result=(!legendHeight || legendHeight>c.chartArea.top)?"Legend overlaps data":
+                    datasets.some(d=>/% Percent|thousands Thousands/i.test(d.label))?"Repeated units":null;
+            }};
+            Chart.register(check);
+            try {await createChartPNG();return result;} finally {Chart.unregister(check);}
+        }""")
+    if spec=="tooltip-percent":
+        add_basket_comparison(page)
+        page.locator("#basket-rate").select_option("annualized")
+        page.wait_for_function("!$('inflation-builder').busy")
+        return page.evaluate("""()=>{for(const dataset of chart.data.datasets) {
+            const dataIndex=dataset.data.findLastIndex(Number.isFinite);
+            const {reading}=chartTooltipEntry({dataset,dataIndex,raw:dataset.data[dataIndex]},"series");
+            if (!reading.includes("%")) return dataset.label+" missing % on "+reading;
+        }}""")
+    if spec=="selected-contrast":
+        button=page.locator(".waterfall-recent [data-lag='1']")
+        button.click()
+        page.wait_for_selector(".waterfall-recent [data-lag='1'][aria-pressed=true]")
+        button.hover()
+        if not button.evaluate(r"""button=>{
+            const luminance=color=>color.match(/\d+/g).slice(0,3).reduce((sum,n,i)=>{
+                const x=Number(n)/255;
+                return sum+[.2126,.7152,.0722][i]*(x<=.04045?x/12.92:((x+.055)/1.055)**2.4);
+            },.05);
+            const style=getComputedStyle(button),a=luminance(style.color),b=luminance(style.backgroundColor);
+            return Math.max(a/b,b/a)>=4.5;
+        }"""):
+            return "Unreadable selected date shortcut"
+    if spec=="tooltip-layer":
+        if not page.evaluate("""()=>{const plugin=treasuryCurveChart.config.plugins.find(p=>p.id==="pathLabels");
+            return !!plugin?.afterDatasetsDraw && !plugin.afterDraw;}"""):
+            return "Path labels may paint over the tooltip"
+    if spec in ("age-labels","education-fit"):
+        page.locator("#labor-compare").select_option("age" if spec=="age-labels" else "education")
+        page.wait_for_function("!$('labor-compare').disabled")
+        if spec=="education-fit" and not page.locator("#labor-compare").evaluate("""el=>{
+            const ctx=document.createElement("canvas").getContext("2d");
+            ctx.font=getComputedStyle(el).font;
+            return el.clientWidth>=ctx.measureText(el.selectedOptions[0].text).width+20;
+        }"""):
+            return "Education age qualification clipped"
+    if spec.endswith("-labels") and page.viewport_size["width"]<=640:
+        if spec=="flow-labels":
+            page.locator('#flow-grid [data-flow="EU"]').click()
+            page.wait_for_function("!$('flow-grid').disabled && selected.length===2")
+        page.locator("#series-label-toggle").click()
+        page.wait_for_function("seriesLabelInteractions.get(chart)?.boxes.length===selected.length")
+        if not page.evaluate("""()=>seriesLabelInteractions.get(chart).boxes.every(b=>
+                b.x>chart.chartArea.right && b.right<=chart.width)"""):
+            return "Direct labels cover the mobile plot"
+
+
+def check_return_state(page, spec):
+    if spec in ("path-hide-legend","trend-clean-lines"):
+        add_basket_comparison(page)
+    if spec.endswith("previous-labels"):
+        page.locator("#series-label-toggle").click()
+    key=spec.split("-")[0]
+    page.evaluate("""key=>runChartCommand("",{action:"preset",key})""",key)
+    if spec=="path-hide-legend":
+        page.wait_for_selector("#treasury-curve-canvas")
+        if page.locator("#chart-analysis-legend .remove-series").first.is_visible():
+            return "Hidden chart still editable"
+    if spec=="trend-clean-lines":
+        page.locator("#briefing-exit").click()
+        if page.evaluate("!!briefingView || chartAnalysis.length>0 || !$('inflation-builder').hidden"):
+            return "Exclusions leaked into horizons"
+    if spec.endswith("previous-labels"):
+        page.locator("#briefing-exit").click()
+        if page.locator("#series-label-toggle").get_attribute("aria-pressed")!="true":
+            return "Previous chart lost direct labels"
+    if spec.endswith("-restore"):
+        page.evaluate("rememberViewPreferences()")
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector("#treasury-curve-canvas" if key=="path" else "#waterfall-measure",timeout=25000)
+        page.wait_for_selector("body:not([data-chart-loading])",timeout=25000)
+        message=page.locator(".chart-commands .command-result").inner_text()
+        if not any(s in message for s in (("Showing 20","Effective fed funds") if key=="path" else ("PCE","inflation"))):
+            return "Stale readout after reload "+message
+
+
+def check_edit_focus(page, fields):
+    for key in fields:
+        flow=len(key)==2
+        control=page.locator(f'[data-flow="{key}"]' if flow else "#"+key)
+        control.focus()
+        before=control.evaluate("el=>el.value")
+        control.press("Space" if flow else "ArrowUp" if key=="contribution-index" else "ArrowDown")
+        page.wait_for_function("s=>!document.querySelector(s).matches(':disabled')",arg="#flow-grid" if flow else "#"+key)
+        if not control.evaluate("el=>document.activeElement===el"):
+            return "Lost focus editing "+key
+        if not flow and before==control.input_value():
+            return "Keyboard could not change "+key
+
+
+def check_label_resize(page, spec):
+    size=page.viewport_size
+    try:
+        page.set_viewport_size({"width":844,"height":390})
+        if spec in ("pce-components","pce-landscape"):
+            page.select_option("#trend-category","pce-components")
+            page.wait_for_function("!$('trend-category').disabled")
+            page.set_viewport_size({"width":667 if spec=="pce-components" else 760,"height":375})
+            page.wait_for_selector(".briefing-panel")
+            if page.locator(".briefing-panel canvas").count()!=3:
+                return "Horizon categories not separated on narrow screens"
+            return
+        if spec=="race":
+            page.select_option("#labor-compare",spec)
+            page.wait_for_function("!$('labor-compare').disabled")
+        else:
+            page.locator('[data-flow="EU"]').click()
+            page.wait_for_function("!$('flow-grid').disabled")
+        page.locator("#series-label-toggle").click()
+        page.set_viewport_size({"width":390,"height":810})
+        page.wait_for_function("""chart.width<390 && seriesLabelInteractions.get(chart)?.boxes.length===selected.length
+            && seriesLabelInteractions.get(chart).boxes.every(b=>b.x>chart.chartArea.right && b.right<=chart.width)""")
+    finally:
+        page.set_viewport_size(size)
+
+
+def check_stack_download(page, spec):
+    page.locator('[data-years="1"]').first.click()
+    page.locator("#stack-show").check()
+    for side in ["to","from"]:
+        month=spec[side]
+        page.locator("#stack-"+side).click()
+        page.locator("#stack-picker select").select_option(month[:4])
+        page.locator(f'#stack-picker [data-month="{month}"]').click()
+    return page.evaluate("""async spec=>{
+        const model=chart.data.stackAverage;
+        const save=saveChartCSV;
+        let rows, problem="No PNG";
+        try {saveChartCSV=r=>{rows=r};$("csv").click();} finally {saveChartCSV=save;}
+        const last=rows?.at(-1);
+        if (!last || !last[0].includes(spec.from) || !last[0].includes(spec.to) ||
+            last.length!==rows[0].length || !model.rows.every(r=>last[chartSeries().findIndex(s=>s.id===r.id)+1]===r.average))
+            return "CSV missing displayed comparison or dates";
+        const check={id:"checkDates",afterDraw(c) {
+            if (c===chart) return;
+            const x=c.scales.x, ctx=c.ctx, font=x.options.ticks.font;
+            ctx.save();
+            ctx.font=font.size+"px "+font.family;
+            let right=-Infinity;
+            problem=null;
+            x.ticks.forEach((tick,i)=>{
+                const center=x.getPixelForTick(i), half=ctx.measureText(tick.label).width/2;
+                if (center-half<=right) problem="Overlapping PNG date "+tick.label;
+                right=center+half;
+            });
+            ctx.restore();
+        }};
+        Chart.register(check);
+        try {await createChartPNG();return problem;} finally {Chart.unregister(check);}
+    }""",spec)
+
+
+def check_chart_keys(page, spec):
+    if spec=="remove-legend":
+        edit=page.get_by_role("button",name="Edit series (",exact=False)
+        if edit.is_visible():
+            edit.click()
+        button=page.locator("#legend .remove-series:visible").last
+        button.press("Enter")
+        page.wait_for_function("""()=>document.activeElement.matches('#legend .remove-series,#chart-undo')""")
+    elif spec=="bar-width":
+        if not page.evaluate("desktopChartStyling()"):
+            return
+        page.locator("#chart").focus()
+        page.keyboard.press("Enter")
+        if not page.locator(".style-bar-width input:focus").is_visible():
+            return "Keyboard could not reach bar width"
+        page.keyboard.press("Escape")
+    else:
+        choice={"line-focus":"cpi-core","pce-component-lines":"pce-components","cpi-component-exit":"components"}[spec]
+        page.select_option("#trend-category",choice)
+        page.wait_for_function("!$('trend-category').disabled")
+        button=page.locator("#briefing-exit")
+        if spec=="cpi-component-exit":
+            if button.inner_text()=="Show as lines":
+                return "Unavailable CPI category lines offered"
+            return
+        button.press("Enter")
+        page.wait_for_function("!briefingView")
+        if spec=="pce-component-lines" and page.evaluate("selected.join()")!="pce_nonhousing_services,housing,core_goods":
+            return "PCE category lines lost on exit"
+        if page.evaluate("document.activeElement===document.body"):
+            return "No focus after switching to lines"
+
+
+def check_history_keys(page, selector):
+    menu=page.locator(selector).first
+    values=[menu.input_value()]
+    for _ in range(2):
+        menu.press("ArrowDown")
+        page.wait_for_function("([q,old])=>document.querySelector(q).value!==old && !pendingChartLoad() && !document.querySelector(q).disabled && !document.querySelector(q).closest('[inert]')",arg=[selector,values[-1]])
+        values.append(menu.input_value())
+    for action, targets in [("undo",values[1::-1]),("redo",values[1:])]:
+        button=page.locator("#chart-"+action)
+        button.focus()
+        for index, value in enumerate(targets):
+            page.keyboard.press("Enter")
+            page.wait_for_function("([q,v])=>!historyBusy && document.querySelector(q)?.value===v",arg=[selector,value])
+            if index==0 and not button.evaluate("el=>document.activeElement===el"):
+                return "Lost "+action+" focus after editing "+selector
+
+
+def check_labor_layout(page, spec):
+    size=page.viewport_size
+    if "compare" in spec:
+        page.select_option("#labor-compare",spec["compare"])
+        page.wait_for_function("!$('labor-compare').disabled")
+        page.locator("#labor-within").select_option(label=spec["within"])
+        page.wait_for_function("!$('labor-within').disabled")
+    else:
+        for code in spec["flows"]:
+            page.locator(f'[data-flow="{code}"]').click()
+            page.wait_for_function("!$('flow-grid').disabled")
+    page.locator('[data-years="2"]').first.click()
+    page.locator("#series-label-toggle").click()
+    try:
+        for width in spec["widths"]:
+            page.set_viewport_size({"width":width,"height":360 if width>600 else 680})
+            page.wait_for_function("chart.canvas.parentElement.clientWidth===chart.width")
+            problem=page.evaluate("""()=>{
+                const boxes=seriesLabelInteractions.get(chart)?.boxes;
+                if (boxes?.length!==selected.length || boxes.some(b=>b.x<chart.chartArea.right || b.right>chart.width))
+                    return "Labels outside the reserved space";
+                const ctx=document.createElement("canvas").getContext("2d"), x=chart.scales.x;
+                ctx.font='12px "Source Sans"';
+                let right=-Infinity;
+                for (const [i,tick] of x.ticks.entries()) {
+                    const mid=x.getPixelForTick(i),half=ctx.measureText(tick.label).width/2;
+                    if (mid-half<right+3) return "Crowded date ticks";
+                    right=mid+half;
+                }
+                for (const el of document.querySelectorAll('#labor-outcomes select')) {
+                    if (!el.clientWidth) continue;
+                    ctx.font=getComputedStyle(el).font;
+                    if (el.clientWidth<ctx.measureText(el.selectedOptions[0].text).width+18)
+                        return "Cropped "+el.id;
+                }
+            }""")
+            if problem:
+                return problem+" at "+str(width)
+    finally:
+        page.set_viewport_size(size)
+
+
+def check_rate_safety(page, spec):
+    key=spec["key"]
+    if key=="custom-inflation":
+        page.select_option("#basket-index","cpi")
+        page.wait_for_function("!$('inflation-builder').busy")
+        page.locator("#basket-choices summary").click()
+        for category in ("cpi_detail_saf1","cpi_detail_sa0e"):
+            page.locator(f'#basket-tree input[value="{category}"]').first.click()
+            page.wait_for_function("!$('inflation-builder').busy")
+        page.locator("#basket-done").click()
+        page.locator("#basket-original").check()
+        page.wait_for_function("!$('inflation-builder').busy && chart.data.datasets.length===2")
+    else:
+        reply=page.evaluate("()=>runChartCommand('switch to core CPI')")
+        if reply.get("error"):
+            return "Core CPI setup failed "+reply["error"]
+    snapshot="""()=>JSON.stringify([briefingView?.command,selected,chart.data.labels,
+        chart.data.datasets.map(d=>[d.label,d.data])])"""
+    before=page.evaluate(snapshot)
+    reveal_command_box(page)
+    field=page.locator("#chart-command")
+    field.fill(spec["edit"])
+    field.press("Enter")
+    page.wait_for_function("""()=>!$('chart-command').readOnly && (!$('chart-command').value ||
+        /12-month inflation|Breadth uses/.test(document.querySelector('.chart-commands .command-result').textContent))""",timeout=18000)
+    actual=page.evaluate(snapshot)
+    if spec["rate"]:
+        menu=page.locator("#basket-rate" if key=="custom-inflation" else "#contribution-rate")
+        if not menu.is_visible() or menu.input_value()!=spec["rate"]:
+            return "Rate edit left the open tool"
+        for value in ("year",spec["rate"]):
+            menu.select_option(value)
+            page.wait_for_function("!$('inflation-builder').busy && !$('contribution-rate').disabled")
+        if actual!=page.evaluate(snapshot):
+            return "Typed rate differs from corresponding rate menu"
+    elif actual!=before:
+        return "A different chart replaced Core CPI"
+    elif not any(text in page.locator(".chart-commands .command-result").inner_text() for text in
+                 ("12-month inflation","already shown","Breadth uses")):
+        return "Did not explain the available rate"
+
+
+def check_context_wording(page, spec):
+    for command in spec.get("setup",[]):
+        reply=page.evaluate("q=>runChartCommand(q)",command)
+        if reply.get("error"):
+            return "Setup failed "+command+" "+reply["error"]
+    if spec.get("category"):
+        page.select_option("#trend-category",spec["category"])
+        page.wait_for_function("!$('trend-category').disabled")
+    view="()=>JSON.stringify([selected,chart.data.labels,chart.data.datasets.map(d=>d.data)])"
+    initial=page.evaluate(view)
+    reveal_command_box(page)
+    field=page.locator("#chart-command")
+    field.fill(spec["edit"])
+    field.press("Enter")
+    page.wait_for_function("""text=>!$('chart-command').readOnly && (!$('chart-command').value ||
+        (text && document.querySelector('.chart-commands .command-result').textContent.includes(text)))""",
+        arg=spec.get("refuse"),timeout=14000)
+    if spec.get("refuse"):
+        if spec["refuse"] not in page.locator(".chart-commands .command-result").inner_text() or page.evaluate(view)!=initial:
+            return "Unsupported edit changed the chart or lacked a clear reply"
+    if spec.get("field"):
+        menu=page.locator("#"+spec["field"])
+        if not menu.is_visible() or menu.input_value()!=spec["value"]:
+            return "Typed edit did not update "+spec["field"]
+        if spec["field"]=="flow-measure" and not page.evaluate("""selected.length===2 &&
+                chart.data.datasets.every(d=>d.unit==="percent")"""):
+            return "Lost one of the selected transitions"
+        if spec["field"]=="band-cut" and not page.evaluate("""$("band-index").value==="core_pce" &&
+                $("band-weight").value==="equal" && $("band-view").value==="above" """):
+            return "Threshold edit lost the selected method"
+    if spec.get("end") and not page.evaluate("""s=>briefingView?.command.end===s.end &&
+            $("trend-category").value===s.category""",spec):
+        return "Historical month changed the selected category"
+
+
+def check_date_recovery(page, spec):
+    if spec["count"]==2:
+        page.evaluate("()=>runChartCommand('add June 14 2024')")
+    inputs=page.locator("#path-dates input")
+    if inputs.count()!=spec["count"]:
+        return "Wrong number of comparison inputs"
+    for field in inputs.all():
+        old=field.input_value()
+        before=page.evaluate("JSON.stringify(treasuryCurveChart.data.datasets.map(d=>d.data))")
+        field.click(position={"x":13,"y":15})
+        field.press("Delete")
+        page.locator("#treasury-curve-title").click()
+        if (field.input_value()!=old or "Kept "+old not in page.locator(".chart-commands .command-result").inner_text()
+                or before!=page.evaluate("JSON.stringify(treasuryCurveChart.data.datasets.map(d=>d.data))")):
+            return "Did not preserve and identify the prior comparison date"
+
+
+def check_overlay_return(page, spec):
+    if spec=="annotation":
+        page.evaluate("""async()=>{
+            await runChartCommand("compare with March 3 2025");
+            await runChartCommand("add June 14 2019");
+        }""")
+        return page.evaluate("""()=>{
+            const c=treasuryCurveChart, ctx=c.ctx, draw=ctx.fillText;
+            let y;
+            ctx.fillText=function(label,x,top,...args){
+                if (/Fed funds.*%/.test(label)) y=top;
+                return draw.call(this,label,x,top,...args);
+            };
+            try {c.draw();} finally {ctx.fillText=draw;}
+            if (!Number.isFinite(y) || y+8>=c.chartArea.top) return "Rate annotation overlaps data";
+        }""")
+    for key in spec:
+        page.evaluate("key=>runChartCommand('',{action:'preset',key})",key)
+        if key=="path":
+            page.evaluate("()=>runChartCommand('add June 14 2019')")
+        elif key=="oil":
+            page.evaluate("()=>runChartCommand('add June 2024')")
+        if key==spec[0]:
+            first=page.evaluate("""()=>JSON.stringify((treasuryCurveChart||chart).data.datasets.map(d=>d.data))""")
+    button=page.locator("#treasury-curve-close" if spec[1]=="path" else "#briefing-exit")
+    if button.inner_text()!="Previous chart":
+        return "Missing previous chart action"
+    button.click()
+    page.wait_for_function("""key=>key==="path"?!!treasuryCurveQuery:
+        !treasuryCurveQuery && briefingView?.command.kind===(key==="oil"?"oilCurve":key)""",arg=spec[0])
+    if page.evaluate("()=>JSON.stringify((treasuryCurveChart||chart).data.datasets.map(d=>d.data))")!=first:
+        return "Return lost a comparison or changed the earlier chart"
+
+
+def check_breadth_fit(page, spec):
+    size=page.viewport_size
+    page.set_viewport_size({"width":spec["width"],"height":680})
+    try:
+        for key in ["index","view"]:
+            page.select_option("#band-"+key,spec[key])
+            page.wait_for_function("!$('band-index').disabled")
+        return page.evaluate("""()=>{
+            const ctx=document.createElement("canvas").getContext("2d");
+            for (const el of document.querySelectorAll("#inflation-bands select")) {
+                if (!el.clientWidth) continue;
+                const style=getComputedStyle(el);
+                ctx.font=style.font;
+                const needed=ctx.measureText(el.selectedOptions[0].text).width+parseFloat(style.paddingLeft)+
+                    parseFloat(style.paddingRight)+20;
+                if (needed>el.clientWidth) return "Insufficient space for "+el.id+" "+needed+" vs "+el.clientWidth;
+            }
+        }""")
+    finally:
+        page.set_viewport_size(size)
+
+
+def check_path_tab(page, spec):
+    if spec.get("second"):
+        page.evaluate("q=>runChartCommand(q)","add "+spec["second"])
+    field=page.locator("#path-date")
+    field.click(position={"x":16,"y":16})
+    page.keyboard.type(spec["date"],delay=40)
+    if field.input_value()!=spec["expected"]:
+        return "Date entry failed"
+    # Leaving the native date subfields should continue to the next control
+    # even if the chart refresh replaces the entire row.
+    for _ in range(4):
+        page.keyboard.press("Tab")
+        if not field.evaluate("el=>document.activeElement===el"):
+            break
+    page.wait_for_function("date=>treasuryCurveChart.data.datasets.some(d=>d.label===date)",arg=spec["expected"])
+    expected='#path-dates span button' if spec.get("second") else '#path-add-date'
+    if not page.locator(expected).first.evaluate("el=>document.activeElement===el"):
+        return "Focus lost when leaving an edited path date"
+
+
+def check_keep_labels(page, spec):
+    if spec.get("add"):
+        page.locator("#path-add-date").press("Enter")
+        page.keyboard.press("Escape")
+        page.keyboard.type(spec["add"],delay=50)
+        for _ in range(4):
+            page.keyboard.press("Tab")
+            if not page.evaluate("document.activeElement.id==='path-date-1'"):
+                break
+        page.wait_for_function("d=>treasuryCurveChart.data.datasets.some(x=>x.label===d)",arg=spec["expected"])
+        if not page.evaluate("!!document.activeElement.closest('#treasury-curve-source')"):
+            return "Keyboard navigation restarted after adding a date"
+        return
+    if spec["field"]=="labor-within":
+        for field,option in (("labor-measure","Employment-to-population ratio"),("labor-compare","Education (ages 25+)"),("labor-within","Men")):
+            page.locator("#"+field).select_option(label=option)
+            page.wait_for_function("!$('labor-compare').disabled")
+    page.locator('[data-years="1"]').first.click()
+    page.locator("#series-label-toggle").click()
+    field=page.locator("#"+spec["field"])
+    field.select_option(label=spec["label"])
+    page.wait_for_function("id=>!$(id).disabled && !$('inflation-builder').busy",arg=spec["field"])
+    if page.locator("#series-label-toggle").get_attribute("aria-pressed")!="true" or not page.evaluate(
+            "seriesLabelInteractions.get(chart)?.boxes.length>0"):
+        return "Direct labels disappeared on changing "+spec["field"]
+
+
+def check_return_caption(page,spec):
+    if spec=="narrow":
+        page.select_option("#trend-category","pce-components")
+        page.wait_for_function("!$('trend-category').disabled")
+        return page.evaluate("""()=>{
+            chartText.presetBarWidth=.15;
+            draw();
+            const ctx=chart.ctx, drawText=ctx.fillText, widths=[];
+            ctx.fillText=function(text,x,y,maxWidth){
+                if (String(text).endsWith("%") && maxWidth)
+                    widths.push(maxWidth / this.measureText(text).width);
+                return drawText.apply(this,arguments);
+            };
+            try {chart.draw();} finally {ctx.fillText=drawText;}
+            if (!widths.length || Math.min(...widths)<.85)
+                return "Horizon label squeezed at minimum bar width: "+widths.join();
+        }""")
+    if page.is_visible("#inflation-builder"):
+        page.select_option("#basket-index","cpi")
+        page.wait_for_function("!$('inflation-builder').busy")
+        page.select_option("#basket-rate","six")
+        page.wait_for_function("!$('inflation-builder').busy")
+        page.locator("#basket-choices summary").click()
+        page.fill("#basket-search","shelter")
+        page.locator('#basket-tree label:visible:has-text("Shelter") input').first.click()
+        page.wait_for_function("!$('inflation-builder').busy && $('basket-chips').children.length")
+        page.locator("#basket-done").click()
+        expected=page.evaluate("chartAnalysis[0].label")
+    elif page.is_visible("#labor-outcomes"):
+        page.select_option("#labor-measure","employment")
+        page.wait_for_function("!$('labor-measure').disabled")
+        page.select_option("#labor-within","some_college")
+        page.wait_for_function("!$('labor-within').disabled")
+        expected=page.evaluate("$('labor-outcomes').caption")
+    else:
+        page.select_option("#flow-measure","count")
+        page.wait_for_function("!$('flow-measure').disabled")
+        page.locator('[data-flow="EU"]').click()
+        page.wait_for_function("!$('flow-grid').disabled")
+        expected=page.evaluate("jobFlowCaption($('job-flows').codes)")
+    page.evaluate("key=>runChartCommand('',{action:'preset',key})",spec)
+    page.locator("#treasury-curve-close" if spec=="path" else "#briefing-exit").click()
+    page.wait_for_function("!treasuryCurveQuery && !briefingView")
+    caption=page.locator(".chart-commands .command-result").text_content()
+    if not expected or expected not in caption:
+        return f"Previous chart lost {expected!r}: {caption}"
+
+
+def check_picker_and_styles(page,spec):
+    if spec=="picker":
+        size=page.viewport_size
+        try:
+            for width in [800,915]:
+                page.set_viewport_size({"width":width,"height":360})
+                page.locator("#basket-choices summary").click()
+                page.wait_for_function("$('basket-choices').style.getPropertyValue('--basket-height')")
+                visible=page.evaluate("""()=>['basket-search','basket-tree','basket-done'].every(id=>{
+                    const r=$(id).getBoundingClientRect();
+                    return r.top>=0 && r.bottom<=innerHeight && r.height>20 &&
+                        r.left>=0 && r.right<=innerWidth;
+                })""")
+                if not visible:
+                    return f"Custom inflation choices off screen at {width}px"
+                page.locator("#basket-done").click()
+        finally:
+            page.set_viewport_size(size)
+        return
+    if spec=="measure":
+        menu,measures="labor-measure",("employment","unemployment","lfp")
+    else:
+        page.locator('[data-flow="EU"]').click()
+        page.wait_for_function("!$('flow-grid').disabled")
+        menu,measures="flow-measure",("count","rate")
+    colors="chart.data.datasets.map(d=>d.borderColor)"
+    original=page.evaluate(colors)
+    page.evaluate("runChartCommand('make the first line green')")
+    edited=page.evaluate(colors)
+    if edited==original:
+        return "Custom color not applied"
+    for measure in measures:
+        page.select_option("#"+menu,measure)
+        page.wait_for_function("id=>!$(id).disabled",arg=menu)
+        if page.evaluate(colors)!=edited:
+            return "Custom color lost when switching to "+measure
+
+
+def check_interactive_detail(page,spec):
+    if spec in ("estimate","official"):
+        if spec=="official":
+            page.select_option("#basket-index","cpi")
+            page.wait_for_function("!$('inflation-builder').busy")
+        page.locator("#basket-choices summary").click()
+        if spec=="estimate":
+            page.locator('#basket-tree [aria-label="Core goods"]').first.click()
+        else:
+            page.fill("#basket-search","shelter")
+            page.locator('#basket-tree label:visible:has-text("Shelter") input').first.click()
+        page.wait_for_function("!$('inflation-builder').busy && $('basket-chips').children.length")
+        page.locator("#basket-done").click()
+        caption=page.locator(".chart-commands .command-result")
+        initial=caption.text_content()
+        page.evaluate("runChartCommand('',{action:'preset',key:'oil'})")
+        page.locator("#briefing-exit").click()
+        page.wait_for_function("!briefingView")
+        if initial!=caption.text_content() or not any(s in initial for s in ("Chart Genie estimate","published by BLS")):
+            return f"Lost estimate or publication status: {initial} -> {caption.text_content()}"
+    elif spec=="pce-csv":
+        page.select_option("#contribution-basket",label="Services")
+        page.wait_for_function("!$('contribution-basket').disabled")
+        return page.evaluate("""()=>{
+            let header;
+            const save=saveChartCSV;
+            try {saveChartCSV=rows=>{header=rows[0]}; $("csv").click();} finally {saveChartCSV=save;}
+            if (!header || header.slice(1,6).some(h=>!h.includes("PCE") || !h.includes("Services")))
+                return "Missing family in category export: "+header;
+        }""")
+    else:
+        if "2 years" in spec:
+            page.select_option("#contribution-index","CPI")
+            page.wait_for_function("!$('contribution-index').disabled")
+            page.select_option("#contribution-basket",label="Core services")
+            page.wait_for_function("!$('contribution-basket').disabled")
+        before=page.evaluate("selected.join()")
+        reveal_command_box(page)
+        field=page.locator("#chart-command")
+        field.fill(spec)
+        field.press("Enter")
+        page.wait_for_function("!$('chart-command').readOnly && !$('chart-command').value",timeout=12000)
+        years=spec.split()[-2]
+        if before!=page.evaluate("selected.join()") or not page.evaluate("""years=>{
+            const month=x=>+x.slice(0,4)*12+Number(x.slice(5));
+            return Math.abs(month($("end").value)-month($("start").value)-12*years)<=1;
+        }""",years):
+            return "Time-only request failed to keep chart and change range"
+
+
+def check_unavailable_comparison(page,spec):
+    page.select_option("#waterfall-measure",label="Core CPI")
+    page.wait_for_function("!$('waterfall-measure').disabled")
+    button=page.locator(".waterfall-recent [data-lag='1']")
+    # Use a missing comparison even after the current gap rolls out of the presets.
+    page.evaluate("""()=>{
+        const model=briefingView.model;
+        const dt=new Date(model.dates.at(-1)+"-01T00:00:00Z");
+        dt.setUTCMonth(dt.getUTCMonth()-1);
+        const dates=model.dates;
+        try {
+            model.dates=dates.filter(d=>d!==dt.toISOString().slice(0,7));
+            updateWaterfallControls();
+        } finally {model.dates=dates;}
+    }""")
+    reason=button.get_attribute("title")
+    if not reason or not button.is_disabled() or "unavailable" not in reason:
+        return "Unavailable month has no explanation"
+    before=page.evaluate("JSON.stringify(briefingView.command)")
+    button.press("Enter")
+    if (page.locator(".chart-commands .command-result").text_content()!=reason
+            or before!=page.evaluate("JSON.stringify(briefingView.command)")):
+        return "Disabled comparison should explain the gap and keep the chart"
+    page.select_option("#waterfall-measure",label="Headline PCE")
+    page.wait_for_function("!$('waterfall-measure').disabled")
+    if button.get_attribute("data-unavailable")=="false" and (button.is_disabled() or button.get_attribute("title")):
+        return "Unavailable explanation carried over to a valid comparison"
+
+
+def check_comparison_dates(page,spec):
+    page.select_option("#waterfall-measure",label=spec["measure"])
+    page.wait_for_function("!$('waterfall-measure').disabled")
+    lag=spec.get("lag")
+    if lag:
+        page.locator('.waterfall-recent button[data-lag="'+str(lag)+'"]').click()
+        page.wait_for_function("!$('waterfall-measure').disabled")
+        expected=page.evaluate("[briefingView.model.from,briefingView.model.to]")
+    else:
+        expected=[spec["from"],spec["to"]]
+    page.locator('.waterfall-recent button[data-lag="12"]' if lag==36 else '.waterfall-recent button[data-lag="36"]').click()
+    page.wait_for_function("!$('waterfall-measure').disabled")
+    reveal_command_box(page)
+    field=page.locator("#chart-command")
+    field.fill(spec["query"])
+    field.press("Enter")
+    page.wait_for_function("!$('chart-command').readOnly && !$('chart-command').value",timeout=12000)
+    if page.locator("#waterfall-measure option:checked").inner_text()!=spec["measure"] or page.evaluate("[briefingView.model.from,briefingView.model.to]")!=expected:
+        return "Comparison did not preserve measure and chronological dates"
+
+
+def check_readable_inflation(page,spec):
+    if spec=="above":
+        page.select_option("#band-view","above")
+        page.wait_for_function("!$('band-cut').disabled")
+        page.select_option("#band-cut","6")
+        page.wait_for_function("selected[0].endsWith('_6') && !$('band-cut').disabled")
+        page.locator('[data-years="5"]').first.click()
+        page.locator("#series-label-toggle").click()
+        page.wait_for_function("seriesLabelInteractions.get(chart)?.boxes.length===1")
+        if not page.evaluate("seriesLabelInteractions.get(chart).boxes[0].x>chart.chartArea.right"):
+            return "Threshold label can obscure recent observations"
+    else:
+        page.locator("#basket-choices summary").click()
+        page.locator('#basket-tree [aria-label="Core goods"]').first.click()
+        page.wait_for_function("!$('inflation-builder').busy && $('basket-chips').children.length")
+        page.locator("#basket-done").click()
+        page.select_option("#basket-rate","six")
+        page.wait_for_function("!$('inflation-builder').busy")
+        label=page.locator(".chart-commands .command-result").text_content().lower()
+        if "pce excluding core goods" not in label or "6m" not in label or "chart genie estimate" not in label:
+            return "Unclear exclusion summary: "+label
+
+
 def check_index_context(page, spec):
     state = """view=>{
         if (view==='bands' && !$('inflation-bands').hidden) return $('band-index').value;
@@ -4093,6 +4827,75 @@ def run_case(page, case, url, *, live=False):
             return "miss", problem, case["request"]
     if spec := case.get("checkOfficialTotals"):
         if problem := check_official_totals(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkChartName"):
+        if problem := check_chart_name(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkControlParity"):
+        if problem := check_control_parity(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkPresentation"):
+        if problem := check_presentation(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkReturnState"):
+        if problem := check_return_state(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkEditFocus"):
+        if problem := check_edit_focus(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkLabelResize"):
+        if problem := check_label_resize(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkStackDownload"):
+        if problem := check_stack_download(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkChartKeys"):
+        if problem := check_chart_keys(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkHistoryKeys"):
+        if problem := check_history_keys(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkLaborLayout"):
+        if problem := check_labor_layout(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkRateSafety"):
+        if problem := check_rate_safety(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkContextWording"):
+        if problem := check_context_wording(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkDateRecovery"):
+        if problem := check_date_recovery(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkOverlayReturn"):
+        if problem := check_overlay_return(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkBreadthFit"):
+        if problem := check_breadth_fit(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkPathTab"):
+        if problem := check_path_tab(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkKeepLabels"):
+        if problem := check_keep_labels(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkReturnCaption"):
+        if problem := check_return_caption(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkPickerAndStyles"):
+        if problem := check_picker_and_styles(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkInteractiveDetail"):
+        if problem := check_interactive_detail(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkUnavailableComparison"):
+        if problem := check_unavailable_comparison(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkComparisonDates"):
+        if problem := check_comparison_dates(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkReadableInflation"):
+        if problem := check_readable_inflation(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkIndexContext"):
         if problem := check_index_context(page, spec):

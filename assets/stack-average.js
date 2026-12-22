@@ -308,7 +308,7 @@ const StackAverage=(()=>{
       const {k,small,width}=dimensions(chart,model);
       const rows=small?rowHeight*model.rows.length:0;
       if (k===1) chart.canvas.parentElement.style.setProperty("--stack-rows",rows+"px");
-      chart.options.layout.padding={right:width,top:small?21:8*k,bottom:rows+(periodLabel(model,small).length===2?17:4)*k};
+      chart.options.layout.padding={right:width,top:(chart.data.legendHeight || 0)+(small?21:8*k),bottom:rows+(periodLabel(model,small).length===2?17:4)*k};
       const ticks=chart.options.scales.x.ticks;
       ticks.maxTicksLimit=Math.max(2,Math.min(8,Math.floor((chart.width-width-44*k)/(k*(small?61:83)))));
     },
@@ -317,7 +317,16 @@ const StackAverage=(()=>{
       if(!model || scale.id!=="x") return;
       // Keep the last complete month visible, even when auto-skip would omit it.
       const last=chart.data.labels.indexOf(model.date);
-      const count=Math.min(last+1,scale.options.ticks.maxTicksLimit);
+      // Rounded tick indices can leave a one-month gap in a yearly view.
+      // Require enough room for the widest label even in that shortest gap.
+      const font=scale.options.ticks.font;
+      const {ctx}=chart;
+      ctx.save();
+      ctx.font=font.size+"px "+font.family;
+      const spacing=ctx.measureText("Sep 2026").width+font.size*.65;
+      ctx.restore();
+      const step=Math.max(1,Math.ceil(spacing*(last+1)/Math.max(1,scale.width)));
+      const count=Math.min(last+1,scale.options.ticks.maxTicksLimit,Math.max(2,Math.floor(last/step)+1));
       scale.ticks=Array.from({length:count},(_,i)=>({value:Math.round(i*last/Math.max(1,count-1))}));
     },
     afterDataLimits(chart,{scale}) {

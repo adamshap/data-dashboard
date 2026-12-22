@@ -418,7 +418,7 @@ export function csvRows(model) {
     ...model.dates.map((date,i)=>[date,...model.lines.map(line=>line.values[i]??""),...(number(model.baseline)?[model.baseline]:[])])];
 }
 
-const groupedBarWidth=580;
+const groupedBarWidth=720;
 const briefingLabels={
   id:"briefingLabels",
   afterDatasetsDraw(chart,_,opts) {
@@ -434,12 +434,18 @@ const briefingLabels={
       if(!number(value))return;
       const sign=value<0?1:-1;
       const label=value.toFixed(opts.decimals??1)+(opts.unit??"%");
+      // Changing bar thickness leaves the distance between centers intact.
+      const neighbor=chart.data.datasets.length>1
+        ? chart.getDatasetMeta(i===0?1:i-1).data[j]
+        : chart.getDatasetMeta(i).data[j===0?1:j-1];
+      const slot=neighbor ? Math.abs(neighbor.x-bar.x) : chart.chartArea.width;
+      const width=Math.max(1,slot-size*.4);
       if (opts.panel) {
-        ctx.fillText(label,bar.x,bar.y+sign*10,bar.width+6);
+        ctx.fillText(label,bar.x,bar.y+sign*10,width);
         return;
       }
-      ctx.fillText(dataset.shortLabel,bar.x,bar.y+sign*(size+6),bar.width+8);
-      ctx.fillText(label,bar.x,bar.y+sign*5+(value<0?size*2:0));
+      ctx.fillText(dataset.shortLabel,bar.x,bar.y+sign*(size+6),width);
+      ctx.fillText(label,bar.x,bar.y+sign*5+(value<0?size*2:0),width);
     }));
     ctx.restore();
   }
@@ -464,7 +470,7 @@ const briefingRecessions={
 export function mount(canvas,model,redraw,plot) {
   if (model.kind!=="bars") return plot(canvas,configuration(model));
   const wrap=canvas.parentElement;
-  const narrow=()=>wrap.clientWidth<groupedBarWidth;
+  const narrow=()=>wrap.clientWidth<Math.max(groupedBarWidth,model.groups.length*model.labels.length*60);
   const split=narrow();
   const siblings=[];
   function panel(target,i) {

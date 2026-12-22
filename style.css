@@ -2296,7 +2296,7 @@ body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden
 .waterfall-control[hidden], #contribution-rate-control[hidden], #trend-control[hidden], #index-control[hidden], #basket-control[hidden], .range-options .presets[hidden] { display: none !important; }
 .canvas-wrap.briefing-panel { height: 214px; margin-top: 10px; }
 .chart-section:has(> .recession-comparison:not([hidden])) >
-  :is(.toolbar, .chart-legend-row, .scatter-heading, .canvas-wrap, .date-slider, .range-group, .sources, #chart-style-hint,
+  :is(.toolbar, .chart-legend-row, #chart-analysis-legend, #chart-event-legend, .scatter-heading, .canvas-wrap, .date-slider, .range-group, .sources, #chart-style-hint,
       #inflation-controls, #inflation-builder, #inflation-bands, #inflation-coverage, #job-flows, #labor-outcomes) {
   display: none !important;
 }
@@ -3061,7 +3061,11 @@ select.dashboard-select {
     gap:8px;
   }
   #labor-outcomes label:first-child,
-  #labor-outcomes.long-filter label { grid-column:1/-1; }
+  #labor-outcomes.long-filter label,
+  #labor-outcomes[data-compare="education"] label { grid-column:1/-1; }
+  @media (max-width:360px) {
+    #labor-outcomes[data-compare="race"] label { grid-column:1/-1; }
+  }
   #labor-outcomes select { padding:7px 4px; }
   #labor-outcomes:not([hidden]) ~ #chart-style-hint { display:none; }
 }
@@ -3250,9 +3254,14 @@ body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .remove-series 
   .basket-picker { grid-column:1/-1; }
   .basket-option { margin-left:calc(var(--depth)*10px); }
   .basket-option label { padding-block:10px; }
+}
+@media (min-width:850px) {
+  #basket-choices .basket-popover { left:clamp(0px,100% - 560px,300px); }
+}
+@media(max-width:640px), (max-height:600px), (pointer:coarse) {
   /* Keep search and Done in view while the category list scrolls, including above the keyboard. */
-  .basket-popover {
-    position:fixed; left:12px; right:12px; width:auto; margin:0;
+  #basket-choices .basket-popover {
+    position:fixed; left:12px; right:12px; width:auto; max-width:560px; margin:0 auto;
     top:calc(var(--basket-top,0px) + var(--basket-height,100dvh) / 2); transform:translateY(-50%);
     height:min(460px,calc(var(--basket-height,100dvh) - 24px));
     display:grid; grid-template-rows:auto minmax(0,1fr) auto auto;
@@ -3270,9 +3279,6 @@ body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .remove-series 
 
 .basket-option:has([aria-expanded=true]) { color:#0a5698; font-weight:600; background:#f2f7fc; }
 .basket-option:has([aria-expanded=true]) small { font-weight:400; }
-@media (min-width:850px) {
-  #basket-choices .basket-popover { left:clamp(0px,100% - 560px,300px); }
-}
 
 .basket-toolbar > .basket-original {
   display:flex; align-items:center; gap:8px; min-height:40px; cursor:pointer;
@@ -3314,8 +3320,9 @@ body[data-dashboard="genie"] :is(#path-dates,#oil-months) :is(select,input) {
 .waterfall-recent { display:flex; align-items:center; gap:6px; flex-wrap:wrap; flex-basis:100%; grid-column:1/-1; color:#506477; font-size:13px; }
 #inflation-controls .waterfall-recent button { padding:6px 10px; border-radius:16px; }
 #inflation-controls button:disabled { opacity:.4; cursor:default; }
+#inflation-controls .waterfall-recent button[aria-disabled="true"] { color:#526b79; border-style:dashed; cursor:help; }
 #inflation-controls button:enabled:hover, #inflation-controls button[aria-expanded="true"] { background:#e5f1fd; border-color:#3975a5; }
-#inflation-controls button[aria-pressed="true"] { background:#174f7c; color:white; }
+#inflation-controls button[aria-pressed="true"]:enabled { background:#174f7c; color:white; }
 @media(max-width:640px) {
   .waterfall-recent span { flex-basis:100%; }
   #inflation-controls .waterfall-recent button { flex:1; padding:8px 2px; font-size:12px; }
@@ -3483,6 +3490,10 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   #inflation-bands #stack-average { align-self:end; }
   #series-key:not([hidden]) { column-gap:9px; }
   #inflation-bands:not([hidden]) ~ .chart-legend-row #series-key:not([hidden]) { display:grid;grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media(max-width:359px) {
+  body[data-dashboard="genie"] #inflation-bands .flow-options { grid-template-columns:minmax(0,1fr) minmax(0,1.8fr); }
+  #inflation-bands .flow-options select { padding-inline:4px; font-size:14px; }
 }
 @media(min-width:350px) and (max-width:640px) {
   #flow-grid button { flex-direction:row; min-height:42px; font-size:13px; gap:5px; }
