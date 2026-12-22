@@ -4049,6 +4049,18 @@ function enableSeriesLabelDragging(instance) {
   },{signal:events.signal});
 }
 
+// The controls identify the comparison. Keep the full group in the hover
+// and accessible series name, and use only the distinction on each line.
+function compactGroupLabel(label) {
+  return ({
+    "Less than high school":"No HS diploma",
+    "High school only":"HS only",
+    "Some college or associate degree":"Some college/assoc.",
+    "Bachelor’s or higher":"Bachelor’s+",
+    "Hispanic or Latino":"Hispanic",
+    "District of Columbia":"D.C."
+  })[label] || label;
+}
 function directLabelSpace(ctx,datasets,size) {
   const basket=datasets.some(d=>d.basketLabel || d.laborLabel || d.seriesId?.startsWith("above_"));
   if (chartText.seriesLabels!=="direct" || datasets.some(d=>d.yAxisID==="right") ||
@@ -4653,10 +4665,16 @@ function draw() {
   for (const dataset of datasets) {
     const series=items.find(item=>item.id===dataset.seriesId);
     if (series) dataset.directLabel=stackScope ? contributionDirectLabel(series,stackScope) : legendSeriesName(series);
-    if (series && chartGenie && directLabels && !chartStyles[series.id]?.chartLabel) {
+    if (series && chartGenie && !chartStyles[series.id]?.chartLabel) {
       const panel=$("job-flows").hidden ? $("labor-outcomes") : $("job-flows");
       const short=!panel.hidden && panel.shortLabels?.get(series.id);
-      if (short) {dataset.laborLabel=dataset.directLabel;dataset.directLabel=short;}
+      if (short) {
+        dataset.laborLabel=true;
+        dataset.directLabel=compactGroupLabel(short);
+      }
+      const share=series.id.match(/^above_(core_)?(cpi|pce)_(weighted|equal)_([2346])$/);
+      if (share && !$("inflation-bands").hidden && selected.length===1)
+        dataset.shareLabel=dataset.directLabel=(share[1]?"Core ":"")+share[2].toUpperCase()+" >"+share[4]+"%";
     }
     if (series?.measure_type==="inflation_band" || series?.timing_scope) {
       dataset.labelInk=inflationHeatmap.find(shade=>shade.fill===dataset.borderColor)?.text;
@@ -4747,9 +4765,9 @@ function draw() {
       (s.seasonal_adjustment === "NSA" && !(s.timing_scope && s.contribution_scope) ? " (NSA)" : "");
     const laborPanel=chartGenie && ($("job-flows") && !$("job-flows").hidden ? $("job-flows") : $("labor-outcomes"));
     const brief=laborPanel && !laborPanel.hidden && laborPanel.shortLabels?.get(s.id);
-    if (brief && !chartStyles[s.id]?.chartLabel) {
+    if (d.laborLabel || d.shareLabel) {
       name.title=name.textContent;
-      name.textContent=brief;
+      name.textContent=d.directLabel;
     }
     if (brief) {
       // The comparison controls require a selection even when the legend is used.
@@ -6544,8 +6562,8 @@ function pngDataset(dataset) {
     compact={label:shortened+(dataset.yAxisID==="right" && !shortened.includes("(right axis)") ? " (right axis)" : ""),base};
   }
   if (!compact && suffix && !parts.includes(suffix)) parts.push(suffix);
-  return {...dataset,label:dataset.basketLabel || (compact ? compact.label+" · "+compact.base+" = 100" : parts.join(" · ")),
-    pngRebase:compact,pngUnit:unit,data:[...dataset.data],directLabel:dataset.laborLabel || dataset.directLabel,
+  return {...dataset,label:dataset.shareLabel || (dataset.laborLabel && dataset.directLabel) || dataset.basketLabel || (compact ? compact.label+" · "+compact.base+" = 100" : parts.join(" · ")),
+    pngRebase:compact,pngUnit:unit,data:[...dataset.data],
     pointRadius:Array.isArray(dataset.pointRadius) ? dataset.pointRadius.map(radius=>radius*2) : dataset.pointRadius,
     borderWidth:dataset.borderWidth*1.75,borderDash:dataset.borderDash?.map(value=>value*1.75) || []};
 }
@@ -6633,10 +6651,20 @@ function createPathPNG(instance,title,sourceText) {
   source.forEach((line,i)=>ctx.fillText(line,20,top+instance.height+20+i*16));
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("PNG export failed")),"image/png"));
 }
+function laborExportTitle() {
+  if (briefingView || displayedScatter || treasuryCurveQuery || recessionQuery) return "";
+  const panel=$("labor-outcomes"),flows=$("job-flows");
+  if (flows && !flows.hidden) return "Job market flows · "+$("flow-measure").selectedOptions[0].text;
+  if (!panel || panel.hidden) return "";
+  const {compare,within}=panel.dataset;
+  const group=compare!=="state" && within!=="all" ? $("labor-within").selectedOptions[0].text : "";
+  const measure=$("labor-measure").selectedOptions[0].text;
+  return measure+" by "+$("labor-compare").selectedOptions[0].text.toLowerCase()+(group?" · "+group:"");
+}
 function currentExportTitle() {
   if (typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery) return $("treasury-curve-title").textContent;
   if (typeof recessionChart!=="undefined" && recessionChart) return $("recession-comparison-title").textContent;
-  return chartTitle();
+  return chartText.title || laborExportTitle() || chartTitle();
 }
 async function createChartPNG(title = currentExportTitle()) {
   await document.fonts.ready;
@@ -6659,6 +6687,10 @@ async function createChartPNG(title = currentExportTitle()) {
   titleLines.forEach((line, i) => ctx.fillText(line, 90, 80 + i * 52, 2200));
   ctx.font = '22px "Source Sans"';
   const noteLines = canvasLines(ctx, $("chart-note").textContent.trim().replace("Choose growth rates beside each series; rates and job counts keep published units.","Rates and job counts keep published units; growth rates are labeled in the legend."), 2180);
+  const comparison=laborExportTitle();
+  if (comparison && comparison!==title) noteLines.unshift(comparison);
+  if (comparison && !$("job-flows").hidden)
+    noteLines.push("Previous month → current month. E = employed, U = unemployed, N = out of the labor force.");
   for (const d of chart.data.datasets) {
     if (d.basketNote) noteLines.push(...canvasLines(ctx,d.basketNote,2180));
   }
@@ -9168,14 +9200,18 @@ function compactBasketLabels(series,overlays) {
         return name.replace(/^Used cars and trucks$/i,"Used vehicles")
           .replace(/ and /g," & ").replace(/^[A-Z](?=[a-z])/,c=>c.toLowerCase());
       });
-      const list=parts.join(" & ");
+      // Keep the individual categories recognizable when several exclusions
+      // share a line. The full list stays in the legend title and export note.
+      const list=parts.map(part=>parts.length===1 ? part :
+        ({"health care":"health","used vehicles":"used autos","medical care":"medical"})[part] || part).join(" & ");
+      if (list!==parts.join(" & ")) d.basketNote=entry.label.split(" · ")[0];
       let summary=list;
-      if (!parts.every(Boolean) || parts.length>2 || list.length>29) {
+      if (!parts.every(Boolean) || parts.length>2 || list.length>20) {
         const full=entry.label.split(" · ")[0];
         if (parts.length===1) {
           const name=list || full.split(" excluding ").at(-1);
-          summary=name.length>29 ? name.slice(0,27).replace(/\s+\S*$/,"")+"…" : name;
-        } else summary=parts[0] && parts[0].length<=18
+          summary=name.length>20 ? name.slice(0,19).replace(/\s+\S*$/,"")+"…" : name;
+        } else summary=parts[0] && parts[0].length<=12
           ? parts[0]+" +"+(parts.length-1)+" more" : parts.length+" categories";
         d.basketNote=full;
       }

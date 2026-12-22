@@ -957,7 +957,7 @@ def add_basket_comparison(page):
     page.wait_for_function("!$('inflation-builder').busy && chart.data.datasets.length===2")
 
 
-def check_presentation(page, spec):
+def check_presentation(page, spec, groups=None):
     if spec.startswith("png-"):
         if spec=="png-count":
             page.locator("#flow-measure").select_option("count")
@@ -1006,6 +1006,17 @@ def check_presentation(page, spec):
     if spec in ("age-labels","education-fit"):
         page.locator("#labor-compare").select_option("age" if spec=="age-labels" else "education")
         page.wait_for_function("!$('labor-compare').disabled")
+        if groups:
+            page.select_option("#labor-measure","employment")
+            page.wait_for_function("!$('labor-measure').disabled")
+            if not page.evaluate("""async labels=>{
+                const ds=chart.data.datasets, legend=[...document.querySelectorAll("#legend .series-name")];
+                return currentExportTitle().startsWith("Employment-to-population ratio by ") &&
+                    labels.length===ds.length && ds.every((d,i)=>d.directLabel===labels[i] &&
+                      legend[i]?.textContent===labels[i] && pngDataset(d).directLabel===labels[i] &&
+                      pngDataset(d).label===labels[i]) && (await createChartPNG()).size>1000;
+            }""",groups):
+                return "Expected compact group labels and one shared employment measure in the export"
         if spec=="education-fit" and not page.locator("#labor-compare").evaluate("""el=>{
             const ctx=document.createElement("canvas").getContext("2d");
             ctx.font=getComputedStyle(el).font;
@@ -4844,7 +4855,7 @@ def run_case(page, case, url, *, live=False):
         if problem := check_control_parity(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkPresentation"):
-        if problem := check_presentation(page, spec):
+        if problem := check_presentation(page, spec, case.get("compactGroups")):
             return "miss", problem, case["request"]
     if spec := case.get("checkReturnState"):
         if problem := check_return_state(page, spec):
