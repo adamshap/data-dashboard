@@ -359,6 +359,23 @@ def check_view_resume(page, kind):
     return None
 
 
+def check_phone_tap(page, x, y, plot="chart"):
+    session = page.context.new_cdp_session(page)
+    try:
+        session.send("Input.dispatchTouchEvent", {"type":"touchStart", "touchPoints":[{"x":x,"y":y}]})
+        session.send("Input.dispatchTouchEvent", {"type":"touchEnd", "touchPoints":[]})
+    finally:
+        session.detach()
+    # Chart.js handles clicks on the next animation frame. Also cover browsers
+    # that follow the touch with a compatibility mouse click.
+    page.mouse.click(x,y)
+    page.evaluate("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())))")
+    if page.locator("dialog[open],#series-editor:visible").count():
+        return "Tapping a phone chart opened an editor"
+    if not page.evaluate("p=>!!(p==='path'?treasuryCurveChart:chart).tooltip?.opacity",plot):
+        return "Tapping a phone chart did not show the reading"
+
+
 def check_bar_width(page):
     bars = """() => chart.getSortedVisibleDatasetMetas().filter(m=>m.type==='bar').map(m=>{
         const b=m.data.filter((p,i)=>{
@@ -375,12 +392,11 @@ def check_bar_width(page):
     box = canvas.bounding_box()
     x, y = box["x"] + point["x"], box["y"] + point["y"]
     if page.viewport_size["width"] <= 640:
-        session = page.context.new_cdp_session(page)
-        try:
-            session.send("Input.dispatchTouchEvent", {"type":"touchStart", "touchPoints":[{"x":x,"y":y}]})
-            session.send("Input.dispatchTouchEvent", {"type":"touchEnd", "touchPoints":[]})
-        finally:
-            session.detach()
+        if problem:=check_phone_tap(page,x,y):
+            return problem
+        if page.evaluate(bars)!=original or page.locator("#chart-style-hint").is_visible():
+            return "Phone tap changed the bars or offered a plot editor"
+        return
     else:
         page.mouse.click(x, y)
     menu = page.locator(".chart-style-menu[open]")
@@ -3132,7 +3148,7 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Unrelated time-series controls on a briefing chart", controls
             if page.locator(".recession-option").is_visible() != (controls=="outlook"):
                 return "miss", "Recession option does not match the chart", controls
-            if page.locator("#chart-style-hint").is_visible() != (controls!="oil"):
+            if page.locator("#chart-style-hint").is_visible() != (controls!="oil" and page.viewport_size["width"]>640):
                 return "miss", "Bar width hint does not match the chart", controls
         if review := case.get("calculatorReview"):
             if issue := check_calculator_review(page, review):
@@ -3474,6 +3490,22 @@ def run_case(page, case, url, *, live=False):
     if case.get("checkBarWidth"):
         if problem := check_bar_width(page):
             return "miss", problem, case["request"]
+    if plot := case.get("checkPlotTap"):
+        canvas=page.locator("#treasury-curve-canvas" if plot=="path" else "#chart")
+        canvas.scroll_into_view_if_needed()
+        x,y=page.evaluate("""p=>{
+            const c=p==="path"?treasuryCurveChart:chart, a=c.chartArea;
+            const dot=c.getDatasetMeta(0).data.find(d=>!d.skip && d.x>a.left+a.width*.3 && d.y>a.top && d.y<a.bottom);
+            const box=c.canvas.getBoundingClientRect();
+            return [box.left+dot.x+(p==="path"?3:0),box.top+dot.y];
+        }""",plot)
+        if page.viewport_size["width"]<=640:
+            if issue:=check_phone_tap(page,x,y,plot):
+                return "miss",issue,plot
+        else:
+            page.mouse.click(x,y)
+            page.locator(".chart-style-menu[open]").wait_for(timeout=4000)
+            page.keyboard.press("Escape")
     if spec := case.get("checkCustomReview"):
         if problem := check_custom_review(page, spec):
             return "miss", problem, case["request"]
@@ -4146,10 +4178,16 @@ def run_case(page, case, url, *, live=False):
                     {x:hit.x,y:(chart.chartArea.top+chart.chartArea.bottom)/2};
             }""",label)
             page.locator("#chart").click(position=point,timeout=5000)
+            if page.viewport_size["width"]<=640:
+                page.evaluate("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())))")
+                if page.locator(".event-editor[open]").count():
+                    return "Phone tap on event opened an editor"
+                page.locator('#chart-event-legend [aria-label^="Edit event "]').first.click()
             page.locator(".event-editor[open]").wait_for(timeout=4000)
         if not page.evaluate("""chartEvents[0].style==='solid' && chartEvents[0].color===ChartCommands.commandColor('red')"""):
             return "miss","Event line command failed",None
-        click_event(False)
+        if issue:=click_event(False):
+            return "miss",issue,None
         editor=page.locator(".event-editor")
         editor.locator("input[name=label]").fill("Shutdown")
         editor.locator("input[name=date]").fill("2020-04")
@@ -4159,7 +4197,8 @@ def run_case(page, case, url, *, live=False):
         if not page.evaluate("""chartEvents[0].label==='Shutdown' && chartEvents[0].style==='dotted' &&
                 chartEvents[0].period[0]==='2020-04' && chartEvents[0].width===3"""):
             return "miss","Event editor did not apply changes",None
-        click_event(True)
+        if issue:=click_event(True):
+            return "miss",issue,None
         editor.locator("input[name=label]").fill("Discard me")
         page.keyboard.press("Escape")
         marker_command("Make the event label blue")
@@ -4225,6 +4264,11 @@ def run_case(page, case, url, *, live=False):
         if not point:
             return "miss", "Event is missing from plot", before
         page.locator("#chart").click(position=point,timeout=5000)
+        if page.viewport_size["width"]<=640:
+            page.evaluate("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())))")
+            if page.locator(".event-editor[open]").count():
+                return "miss","Phone tap opened an event editor",target
+            page.get_by_role("button",name="Edit event "+target,exact=True).click()
         page.get_by_role("button",name="Delete event",exact=True).click(timeout=4000)
         if page.evaluate("chartEvents.map(e=>e.label)") != [name for name in before if name!=target]:
             return "miss", "Deleted wrong event", before
@@ -5179,7 +5223,8 @@ def run_case(page, case, url, *, live=False):
         field = editor.get_by_role("textbox", name="Label this dot")
         page.get_by_role("button", name="Edit dots", exact=True).click()
         editor.wait_for()
-        if field.is_visible() or not editor.get_by_text("Click a dot on the chart to label it.").is_visible():
+        phone=page.viewport_size["width"]<=640
+        if field.is_visible() or editor.get_by_text("Click a dot on the chart to label it.").is_visible()==phone:
             return "miss", "scatter point editor", "The series editor did not distinguish a single point label."
         editor.get_by_role("button", name="Cancel").click()
         page.locator("#chart").scroll_into_view_if_needed()
@@ -5190,13 +5235,17 @@ def run_case(page, case, url, *, live=False):
                 point.x>left+20 && point.x<right-20 && point.y>top+20 && point.y<bottom-20);
             return [bounds.left+dot.x, bounds.top+dot.y];
         }""")
-        page.mouse.click(x, y)
-        field.wait_for(timeout=5000)
-        field.fill("Observed release")
-        editor.get_by_role("button", name="Apply").click()
-        if page.evaluate("""() => chart.data.datasets.flatMap(set=>set.data)
-            .filter(point=>point.label==="Observed release").length""") != 1:
-            return "miss", "scatter point editor", "Applying a label did not annotate the selected dot."
+        if phone:
+            if issue:=check_phone_tap(page,x,y):
+                return "miss",issue,"scatter"
+        else:
+            page.mouse.click(x, y)
+            field.wait_for(timeout=5000)
+            field.fill("Observed release")
+            editor.get_by_role("button", name="Apply").click()
+            if page.evaluate("""() => chart.data.datasets.flatMap(set=>set.data)
+                .filter(point=>point.label==="Observed release").length""") != 1:
+                return "miss", "scatter point editor", "Applying a label did not annotate the selected dot."
     if not problem and case.get("checkPolynomialControls"):
         order = page.get_by_role("combobox", name="Regression order")
         if order.input_value() != str(correct["regressionDegree"]):

@@ -619,6 +619,12 @@ function seriesColor(s, index, contribution=false) {
 const chartStylePointerQuery = "(any-pointer: fine) and (any-hover: hover)";
 let chartMouseSeen=false;
 function desktopChartStyling() {
+  // A phone tap can also fire a compatibility mouse click. Check the device
+  // before the pointer, including iPadOS Safari requesting a desktop site.
+  const nav=globalThis.navigator;
+  if (/\biPad\b/i.test(nav?.userAgent) || (nav?.platform==="MacIntel" && nav.maxTouchPoints>1)) return true;
+  if (nav?.userAgentData?.mobile || /iPhone|iPod|Android|Mobi/i.test(nav?.userAgent) ||
+      globalThis.innerWidth<=640) return false;
   return chartMouseSeen || typeof matchMedia === "function" && matchMedia(chartStylePointerQuery).matches;
 }
 function seriesChartType(id, defaultType = selectedChartType()) {
@@ -3306,7 +3312,8 @@ function drawScatter() {
   syncDateSlider(true);
   updateDateRangeLabel();
   updateChartDownloadControls(hasPoints,scatterInputIds(model));
-  canvas.setAttribute("aria-label",(chartText.title || model.title)+". "+model.summary+". Click a dot to label it or change its style.");
+  canvas.setAttribute("aria-label",(chartText.title || model.title)+". "+model.summary+
+    (desktopChartStyling()?". Click a dot to label it or change its style.":". Tap a dot to see its values."));
   const config=ScatterChart.configuration(model,{width:shell.clientWidth});
   tightenCanvasHover(config);
   labeledAxes(config.options.scales,12);
@@ -3580,7 +3587,7 @@ function exitScatter() {
 }
 function initScatterControls() {
   $("chart").addEventListener("click",event=>{
-    if (!displayedScatter || chart?.config.type!=="scatter") return;
+    if (!displayedScatter || chart?.config.type!=="scatter" || !desktopChartStyling()) return;
     const position=Chart.helpers.getRelativePosition(event,chart);
     let closest, distance=Infinity;
     chart.data.datasets.forEach((dataset,index)=>{
@@ -3646,7 +3653,7 @@ function openScatterStyle(index,date) {
   $("scatter-style-title").textContent=date ? plot.axis.name+" · "+chartDateLabel(date) : plot.axis.name;
   const label=$("scatter-dot-label");
   label.hidden=label.labels[0].hidden=!date;
-  $("scatter-dot-label-help").hidden=Boolean(date);
+  $("scatter-dot-label-help").hidden=Boolean(date) || !desktopChartStyling();
   label.value=scatterView.labels?.[index]?.[date] || "";
   const defaultColor=plot.dotColor || plot.color, defaultSize=plot.radius || 4;
   $("scatter-dot-color").value=defaultColor;
@@ -3729,7 +3736,7 @@ function configurePresetBars(config,interactive) {
   }
   if (!interactive) return;
   config.options.onClick=(event,_,instance)=>{
-    if (!barAtClick(instance,event)) return;
+    if (!desktopChartStyling() || !barAtClick(instance,event)) return;
     const rect=instance.canvas.getBoundingClientRect();
     openChartStyle({preset:true},{left:rect.left+event.x,bottom:rect.top+event.y},true);
   };
@@ -3788,7 +3795,7 @@ function drawBriefing() {
   $("scatter-heading").hidden=true;
   $("chart").parentElement.classList.remove("scatter-active");
   const hint=$("chart-style-hint");
-  hint.hidden=!(model.kind==="waterfall" || model.kind==="bars" || model.kind==="unemploymentHistogram" || (outlook && !difference));
+  hint.hidden=!desktopChartStyling() || !(model.kind==="waterfall" || model.kind==="bars" || model.kind==="unemploymentHistogram" || (outlook && !difference));
   if (!hint.hidden) hint.textContent="Select a bar to adjust its width.";
   $("legend").hidden=true;
   $("date-slider").hidden=true;
@@ -4789,9 +4796,10 @@ function draw() {
         );
       },
       onClick: (event, elements, instance) => {
+        if (!desktopChartStyling()) return;
         const marker=chartGenie ? eventAtPoint(instance,event) : undefined;
         if (marker!==undefined) return openEventEditor(chartEvents[marker]);
-        const compact=!desktopChartStyling() || event.native?.pointerType==="touch";
+        const compact=event.native?.pointerType==="touch";
         const bar=compact && barAtClick(instance,event);
         if (compact && !bar) return;
         const target=bar ? (bar.isAnalysis ? bar.analysisIndex : bar.seriesId) : seriesAtChartClick(instance,event);
@@ -12400,13 +12408,13 @@ async function showImpliedPath(query) {
       layout:{padding:{right:({chart})=>!direct?0:history?100:chart.width<560?84:166}},
       interaction:{intersect:false,mode:history?"nearest":"treasuryStep"},
       onClick:(event,items)=>{
-        if (!items.length) return;
+        if (!desktopChartStyling() || !items.length) return;
         const i=items[0].datasetIndex, rect=canvas.getBoundingClientRect();
         openChartStyle({pathIndex:i},{left:rect.left+event.x,bottom:rect.top+event.y});
       },
       plugins:{chartAxisEdit:{view:"path"},legend:{display:!direct,
         labels:{filter:(item,data)=>!data.datasets[item.datasetIndex].hidden},
-        onClick:(_,item)=>$("path-styles").querySelector('[data-path-index="'+item.datasetIndex+'"]')?.click()},tooltip:{callbacks:{
+        onClick:(_,item)=>{if (desktopChartStyling()) $("path-styles").querySelector('[data-path-index="'+item.datasetIndex+'"]')?.click();}},tooltip:{callbacks:{
         title:history ? ([p])=>p.label : pathTooltipTitle,
         label:p=>(p.dataset.pathKey===2 ? "Effective rate" : (history || p.dataset.pathMarker ? "" : "As of ")+p.dataset.label)+" · "+p.parsed.y.toFixed(1)+"%"}}},
       scales:applyAuxiliaryAxisStyles(applyGridlineMode({x:history?{ticks:{maxTicksLimit:9,autoSkipPadding:12,maxRotation:0,callback:i=>labels[i].slice(0,4)}}:

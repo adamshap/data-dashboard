@@ -18,6 +18,24 @@ for (const [fine, hover] of [[false,false],[true,false],[false,true],[true,true]
   };
   assert.equal(ctx.desktopChartStyling(),fine && hover,"Style editing requires a fine pointer with hover");
 }
+{
+  const screen=vm.createContext({matchMedia:()=>({matches:true})});
+  vm.runInContext(slice("const chartStylePointerQuery","function seriesChartType("),screen);
+  const device=(width,userAgent,platform="",maxTouchPoints=5)=>{
+    screen.innerWidth=width;
+    screen.navigator={userAgent,platform,maxTouchPoints};
+    return screen.desktopChartStyling();
+  };
+  assert.equal(device(390,"Desktop Chrome","Win32",0),false,"Phone-sized viewports are read-only on the canvas");
+  assert.equal(device(1280,"Desktop Chrome","Win32",0),true);
+  vm.runInContext("chartMouseSeen=true",screen);
+  assert.equal(device(932,"Mozilla/5.0 (iPhone) Mobile Safari"),false,"Landscape phones ignore compatibility mouse events");
+  assert.equal(device(912,"Mozilla/5.0 (Linux; Android 15)"),false);
+  screen.matchMedia=()=>({matches:false});
+  vm.runInContext("chartMouseSeen=false",screen);
+  assert.equal(device(768,"Mozilla/5.0 (iPad) Mobile Safari"),true);
+  assert.equal(device(512,"Mozilla/5.0 (Macintosh) Mobile Safari","MacIntel"),true,"iPadOS desktop mode in split view");
+}
 vm.runInContext(slice("function seriesAtChartClick(", "function draw("), ctx);
 const gridChart={
   chartArea:{left:10,right:180,top:10,bottom:180},
