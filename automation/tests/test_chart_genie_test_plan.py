@@ -1,4 +1,6 @@
 import unittest
+from unittest.mock import patch
+from subprocess import CompletedProcess
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -70,6 +72,19 @@ class PlanTests(unittest.TestCase):
 
     def test_full_never_samples(self):
         self.assertEqual(select_cases(self.cases), self.cases)
+
+    def test_interactive_navigation_checks_cover_all_menu_entries(self):
+        path = Path(__file__).with_name("chart_genie_requests.json")
+        raw = path.read_text(encoding="utf-8")
+        diff = "@@ -1 +1 @@\n-  syncCommandBox();\n+  syncCommandBox(true);"
+        with patch("chart_genie_test_plan.subprocess.run", side_effect=[
+            CompletedProcess([], 0, value) for value in (raw, "app.js", diff)
+        ]):
+            selected, _ = load_cases(path, quick=True)
+        routes = [c["checkToolTransitions"] for c in selected if "checkToolTransitions" in c]
+        entries = {r["first"] for r in routes}
+        self.assertEqual(len(entries), 10)
+        self.assertTrue(all(set(r["next"]) == entries for r in routes))
 
     def test_changed_source_area_adds_complete_group(self):
         selected = select_cases(self.cases, self.cases, quick=True, affected=["scatter"])

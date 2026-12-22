@@ -90,6 +90,9 @@ def load_cases(path, *, quick=False, base="HEAD^", groups=()):
             affected.update(("Series lookup", "Catalog comparison recovery", "Avoid unnecessary clarifications",
                              "plain-language comparisons", "Spelling and shorthand"))
         areas = {
+            r"interactiveChartOpen|standardSeriesView|seriesOrigin|syncCommandBox|runChartPreset|return-to-series|restoreChartEdit":
+                ("Interactive chart transitions", "Review navigation"),
+            r"switchInflationView|editInflationBreadth|switchBasket": ("Review context", "Iterate breadth"),
             r"scatter|regressionDegree|polynomial": ("scatter",),
             r"residuali|residualiz": ("Residualization", "Residualization shorthand"),
             r"normaliz|anchoredPath|cumulativeGrowth": ("chart transforms", "cumulative growth base"),

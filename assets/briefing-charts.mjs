@@ -155,6 +155,11 @@ export function edit(text,previous) {
   if (measure) return measure;
   if (previous.kind==="oilCurve") return null;
   if (previous.kind==="spfOutlook") return switchOutlook(q,previous);
+  if (previous.kind==="waterfall") {
+    const range=q.match(new RegExp("^(?:from|since) ("+dateText+")(?: (?:to|through) ("+dateText+"|latest))?$"));
+    if (range) return {...previous,from:dateKey(range[1]),
+      to:!range[2]?previous.to:range[2]==="latest"?null:dateKey(range[2],true)};
+  }
   const date=q.match(new RegExp("^(?:(?:use|same|set (?:the )?month to|switch to|as of|through) )?("+dateText+")$"));
   if (previous.kind!=="labor" && (date || /^(?:use )?(?:latest|last print|latest month)$/.test(q))) {
     const end=date?dateKey(date[1],true):null;
@@ -283,7 +288,7 @@ function inflationWaterfall(command,snapshot,cpiWeights) {
     " "+lead.label+" had the largest shift ("+signedPoints(lead.delta)+" pp).");
   return {kind:"waterfall",title:"Inflation change by category · "+index+" · "+short(from)+" to "+short(to),
     subtitle:"12-month inflation (%) · Contributions to the change in percentage points",
-    from,to,dates,dateLabels,bars,summary,change,
+    measure:index,from,to,dates,dateLabels,bars,summary,change,
     note:"Supercore covers core services excluding "+(cpi?"shelter":"housing")+
       ". We distribute any gap from published inflation using "+(cpi?"prior December CPI weights":"prior-month spending shares")+".",
     source:cpi?"Bureau of Labor Statistics":"Bureau of Economic Analysis"};

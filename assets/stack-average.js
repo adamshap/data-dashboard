@@ -78,7 +78,7 @@ const StackAverage=(()=>{
     toggle.onchange=()=>change({...state,enabled:toggle.checked});
     notice.hidden=true;
     if (!state.enabled) return;
-    const {dates:all,parts,labels,quarterly,bounds,coverageNotice}=input();
+    const {dates:all,parts,labels,quarterly,bounds,coverageNotice,subtotal}=input();
     const {first,last,count,expected,comparison}=compare(all,parts,state,labels,quarterly);
     controls(state,first,last,change,all);
     // A fixed chart scale is a deliberate zoom. Keep both sets of readings in range.
@@ -96,6 +96,10 @@ const StackAverage=(()=>{
       !count ? "No complete "+unit+" in this period. Choose different dates." :
       !comparison && !coverageNotice ? "No complete stack in the displayed range." :
       count<expected ? "Average uses "+count+" of "+expected+" "+unit+" with complete data." : "";
+    if (comparison && subtotal) {
+      comparison.subtotal=true;
+      notice.textContent=("Totals cover the selected categories only. "+notice.textContent).trim();
+    }
     notice.hidden=!notice.textContent;
     return comparison;
   }
@@ -224,7 +228,7 @@ const StackAverage=(()=>{
           if(!data[j].skip) high=Math.min(high,data[j].y);
         }
       }
-      const total=key=>number(model.rows.reduce((sum,r)=>sum+r[key],0))+"%";
+      const total=key=>number(model.rows.reduce((sum,r)=>sum+r[key],0))+(model.subtotal?" pp":"%");
       text(total("latest"),current+4,Math.max(9,high-12),13,color,"right",40);
       text(total("average"),avg,Math.max(9,pixel(positive)-12),13,color,"center",44);
       // Align the two readings with the last date and the average tick. The

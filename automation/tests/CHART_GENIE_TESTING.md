@@ -30,6 +30,20 @@
    useful heuristic, not a substitute for adding the exact failed regression.
    Existing renderer, interaction and direct-edit checks remain deployment gates.
 
+## Interactive chart reviews
+
+Run the **Interactive chart transitions** group on desktop and mobile to check
+every pair of menu entries. It starts with a styled unemployment chart so
+returning to the default PCE lines cannot pass by accident. The checks cover
+repeated choices, switching between tools, returning to a custom date range,
+and reopening selected views after reload.
+
+For a broader review, vary the starting series, edit controls before switching,
+and try keyboard and touch input. Include dates near the ends of the available
+history. After fixing an issue, repeat the affected checks and try a different
+sequence to look for the same failure in related tools. Report which sequences
+and screen sizes were tested and distinguish local results from live checks.
+
 ## Deployment and background checks
 
 An active publication finishes before the next one starts. Pending pushes
