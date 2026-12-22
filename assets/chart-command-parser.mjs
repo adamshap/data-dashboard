@@ -11016,7 +11016,7 @@ var periodStart = /^(?:\d{4}\b|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|n
 var indexTypos = relationMisspellings("index", ["idx"]);
 function priceIndexIntent(q) {
   if (!/\b(?:cpiu?|cip|cpii|pce|ppi|consumer|producer|personal consumption|gdp price|import price|c\.p\.i)\b/.test(q)) return;
-  let subject = q.replace(/^(?:pull up|give me|i want to see|(?:a )?(?:chart|graph|plot) of|show me|shwo) (?:the )?/, "").replace(/^(?:u\.?s\.? |us )/, "").replace(/\bc\.p\.i\.?/g, "cpi").replace(/\b(?:cip|cpii|cpi ?u)\b/g, "cpi").replace(/\b[a-z]{3,6}\b/g, (word) => indexTypos.has(word) && !knownWords.has(word) ? "index" : word).replace(/\b(?:prcie|pirce|pric|pice|priice)\b/g, "price").replace(/\b(?:coree|coer|ocre|cor)\b/g, "core");
+  let subject = q.replace(/^(?:now |please |pls |plz |(?:can|could|would) (?:you|u) )+/, "").replace(/ (?:please|pls|plz)$/, "").replace(/^(?:pull up|give me|gimme|let me see|i want to see|(?:a )?(?:chart|graph|plot) of|(?:show|plot|chart|graph|display)(?: me)?|shwo|plt) (?:the )?/, "").replace(/^(?:u\.?s\.? |us )/, "").replace(/\bc\.p\.i\.?/g, "cpi").replace(/\b(?:cip|cpii|cpi ?u)\b/g, "cpi").replace(/\b[a-z]{3,6}\b/g, (word) => indexTypos.has(word) && !knownWords.has(word) ? "index" : word).replace(/\b(?:prcie|pirce|pric|pice|priice)\b/g, "price").replace(/\b(?:coree|coer|ocre|cor)\b/g, "core");
   let period;
   const dates = subject.match(/ (?:since|from|between|starting in|going back to) (.+)$/);
   if (dates) {
@@ -11116,6 +11116,11 @@ function everydayPhrasing(text) {
   const body = text.trim().replace(tail2, "").replace(/\s+/g, " ").replace(/^(?:(?:now|then|ok|okay|and|but|please|pls|plz|(?:can|could|would) (?:you|u))[,]? )+/i, "");
   const dated = namedPeriods(body);
   if (dated !== body) return everydayPhrasing(dated);
+  const currentPeriod = body.match(/^(?:show(?: me)?|plot|display|graph|chart) (?:it|(?:this|that|the current)(?: chart| graph| plot)?) (since|from|for|over) (.+)$/i);
+  if (currentPeriod && periodStart.test(currentPeriod[2])) {
+    if (/^(?:since|from)$/i.test(currentPeriod[1])) return currentPeriod[1] + " " + currentPeriod[2];
+    if (/^(?:the )?(?:last|past) /i.test(currentPeriod[2])) return "show " + currentPeriod[2];
+  }
   if (/^(?:(?:show|plot|display|use|switch to|change to)(?: me)? )?(?:the )?(?:price levels?(?: instead)?|prices instead)$/i.test(body))
     return "change to levels";
   if (/^(?:(?:show|plot|give) (?:me )?)?(?:the )?changes?$/i.test(body)) return "change it";
@@ -11305,7 +11310,33 @@ function inflationShare(text) {
   const weight = !equal && (spending || /\bweighted\b/.test(subject)) ? "weighted" : "equal";
   return { action: "range", series: "[above_" + index2 + "_" + weight + "_" + cut + "]", rate: "reported" };
 }
+function laborStateComparison(input, names2) {
+  if (typeof input !== "string" || input.length > 300 || !names2) return;
+  let text = input.trim().toLowerCase().replace(/[.!?]+$/, "").replace(/\s+/g, " ").replace(/^(?:compare|show|plot|graph|chart)(?: me)? /, "").replace(/^the states of /, "").replace(/\bwashington,? d\.?c\.?\b/g, "district of columbia");
+  const suffix2 = text.match(/ (?:since|from|in (?=\d{4})|through|between)\b.*$/)?.[0];
+  if (suffix2) text = text.slice(0, -suffix2.length);
+  const places = text.split(/(?:\s*,\s*(?:and )?|\s+(?:and|vs\.?|versus|with|against|&|to)\s+)/);
+  if (places.length < 2) return;
+  const lookup = new Map(Object.entries(names2).flatMap(([id, name]) => [[id, id], [name.toLowerCase(), id]]));
+  const codes = places.map((place) => lookup.get(place));
+  if (!codes.some(Boolean)) return;
+  const issue = (message) => ({ action: "laborStates", error: message });
+  if (codes.some((c) => !c)) {
+    if (places.some((p) => /\b(?:oil|wti|gas|price|prices|index|unemployment|inflation|employment|rate|rates|gdp)\b/.test(p))) return;
+    return issue("Which U.S. states should I compare?");
+  }
+  if (codes.length > 5 || new Set(codes).size !== codes.length)
+    return issue("Choose two to five different states.");
+  const command = { action: "laborStates", codes };
+  if (suffix2) {
+    const range = import_chart_commands2.default.parse(suffix2.trim());
+    if (range?.action !== "range" || !range.period || range.series) return issue("Which dates should I use for these states?");
+    command.period = range.period;
+  }
+  return command;
+}
 var browser_parser_default = {
+  laborStateComparison,
   pathComparison,
   discover,
   axisRequest,

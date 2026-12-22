@@ -40,12 +40,14 @@ function check(row,state){
     (c.action==='range' && idOf(c.series)===e.id));
  if(e.kind==='plot'){
   if(e.ids.length===1){
-   if(c?.action==='guidedChart' && c.operation==='plot'){
-    // The catalog groups PCE price index under headline inflation. An explicit
-    // index request must use the published price level, not its growth rate.
-    const index=e.ids[0]==='headline' && /\bPCE price index\b/i.test(row.text);
-    const matched=index ? c.id==='pce_detail_price_1' && c.rate==='level' : c.id===e.ids[0];
-    return matched && (/since 2010/i.test(row.text) ? c.period?.[0]==='2010' && c.period[1]===null : !c.period);
+   // The generator groups explicit index names with their inflation aliases.
+   // Require the published level and preserve any requested start date.
+   const levelId=e.ids[0]==='headline' && /\bPCE price index\b/i.test(row.text) ? 'pce_detail_price_1' :
+    e.ids[0]==='core_cpi' && /\bcore consumer price index\b/i.test(row.text) ? 'cpi_detail_sa0l1e' : null;
+   if(levelId || (c?.action==='guidedChart' && c.operation==='plot')){
+    if(c?.action!=='guidedChart' || c.operation!=='plot' || c.id!==(levelId || e.ids[0]))return false;
+    if(levelId && c.rate!=='level')return false;
+    return /since 2010/i.test(row.text) ? c.period?.[0]==='2010' && c.period[1]===null : !c.period;
    }
    if(c?.action==='industry' && c.sector==='nonfarm' && c.measure==='employment')return e.ids[0]==='payems';
    if(['pceBasket','cpiBasket'].includes(c?.action)&&c.exclude==='food and energy')return e.ids[0]===(c.action==='pceBasket'?'core':'core_cpi');

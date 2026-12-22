@@ -1036,7 +1036,7 @@ def check_presentation(page, spec, groups=None):
         if spec=="png-count":
             page.locator("#flow-measure").select_option("count")
             page.wait_for_function("!$('flow-measure').disabled")
-        else:
+        elif spec=="png-rate":
             page.locator("#labor-measure").select_option("unemployment")
             page.wait_for_function("!$('labor-measure').disabled")
         return page.evaluate(r"""async ()=>{
@@ -1715,6 +1715,345 @@ def check_readable_inflation(page,spec):
             return "Unclear exclusion summary: "+label
 
 
+def check_edited_followup(page,spec):
+    if spec=="rotate":
+        size=page.viewport_size
+        try:
+            for field in ("from","to"):
+                page.set_viewport_size({"width":320,"height":568})
+                page.locator("#waterfall-"+field).click()
+                page.set_viewport_size({"width":568,"height":320})
+                page.wait_for_function("""()=>{
+                    const picker=$("waterfall-picker"),r=picker.getBoundingClientRect();
+                    return r.height>100 && r.top>=0 && r.bottom<=innerHeight &&
+                        picker.querySelector(".range-month-grid button:last-child").getBoundingClientRect().bottom<=innerHeight;
+                }""",timeout=4000)
+                page.keyboard.press("Escape")
+        finally:
+            page.set_viewport_size(size)
+        return
+    def choose(name,value):
+        page.select_option("#"+name,value)
+        page.wait_for_function("id=>!$(id).disabled",arg=name)
+    weighting=spec.startswith("weight")
+    if weighting:
+        choose("band-index","core_pce")
+        choose("band-view","above")
+        choose("band-cut","6")
+        choose("band-weight","equal")
+    elif page.is_visible("#labor-outcomes"):
+        choose("labor-measure","unemployment")
+        choose("labor-compare","age")
+        choose("labor-within","women")
+    else:
+        choose("contribution-index","CPI")
+        page.select_option("#contribution-basket",label="Core")
+        page.wait_for_function("!$('contribution-basket').disabled")
+        choose("contribution-rate","three")
+    before=page.evaluate("JSON.stringify([selected,chartRates,$('end').value])")
+    reveal_command_box(page)
+    field=page.locator("#chart-command")
+    field.fill(spec)
+    field.press("Enter")
+    page.wait_for_function("!$('chart-command').readOnly && !$('chart-command').value",timeout=10000)
+    if weighting:
+        if not page.evaluate("""$('band-weight').value==='weighted' && $('band-cut').value==='6' &&
+                selected.join()==='above_core_pce_weighted_6'"""):
+            return "Weighting request changed the threshold or failed to update the plotted series"
+    elif page.input_value("#start")!="2021-01" or page.evaluate("JSON.stringify([selected,chartRates,$('end').value])")!=before:
+        return "Date edit lost the plotted series, rate or end month"
+
+
+def check_path_toggle(page,spec):
+    page.locator("#path-add-date").click()
+    page.keyboard.press("Escape")
+    field=page.locator("#path-date-1")
+    page.keyboard.type("01022024",delay=40)
+    if field.input_value()!="2024-01-02":
+        return "Date entry failed"
+    page.keyboard.press("Tab")
+    toggle=page.locator("#path-labels")
+    before=toggle.is_checked()
+    if spec=="slow":
+        page.evaluate("""()=>{
+            const load=presetFile;
+            const gate=new Promise(resolve=>window.releasePath=resolve);
+            presetFile=async name=>{
+                if (name==="implied-path") {presetFile=load;await gate;}
+                return load(name);
+            };
+        }""")
+    # A date commits on blur, while a pointer click is still in progress.
+    # Click at the visible location once, without auto-retrying a moved target.
+    toggle.scroll_into_view_if_needed()
+    pos=toggle.bounding_box()
+    page.mouse.click(pos["x"]+pos["width"]/2,pos["y"]+pos["height"]/2,delay=95)
+    if spec=="slow":
+        page.evaluate("window.releasePath()")
+    page.wait_for_function("""before=>!$('path-dates').inert && !$('path-labels').disabled &&
+        $('path-labels').checked!==before && treasuryCurveChart.legend.options.display===before &&
+        treasuryCurveChart.data.datasets.some(d=>d.label==='2024-01-02')""",arg=before,timeout=5000)
+
+
+def check_average_tap(page,spec):
+    page.locator('[data-years="2"]').first.click()
+    page.locator("#stack-show").check()
+    page.wait_for_function("!!chart.data.stackAverage")
+    page.locator("#chart").scroll_into_view_if_needed()
+    points=page.evaluate("""()=>{
+        const r=$("chart").getBoundingClientRect(), a=chart.chartArea;
+        const month=chart.data.labels.indexOf(chart.data.stackAverage.date)-1;
+        const x=chart.scales.x.getPixelForValue(month), y=r.y+(a.top+a.bottom)/2;
+        return [[r.x+x,y],[r.x+(a.right+chart.width)/2,y]];
+    }""")
+    # Desktop clicks open the style editor. The tooltip uses hover on desktop.
+    point=page.mouse.move if page.evaluate("desktopChartStyling()") else page.mouse.click
+    for i in (0,1,0):
+        point(*points[i])
+        page.wait_for_function("hide=>$('chart-tooltip').hidden===hide",arg=bool(i),timeout=3500)
+
+
+def check_png_rate(page,spec):
+    if spec=="three":
+        page.select_option("#contribution-index","CPI")
+        page.wait_for_function("!$('contribution-index').disabled")
+        page.select_option("#contribution-basket",label="Core")
+        page.wait_for_function("!$('contribution-basket').disabled")
+        page.select_option("#contribution-rate",spec)
+        page.wait_for_function("!$('contribution-rate').disabled")
+    else:
+        page.locator("#basket-choices summary").click()
+        page.locator('#basket-tree [aria-label="Energy"]').first.click()
+        page.wait_for_function("!$('inflation-builder').busy && $('basket-chips').children.length")
+        page.locator("#basket-done").click()
+        page.locator("#basket-original").check()
+        page.wait_for_function("!$('inflation-builder').busy && chart.data.datasets.length===2")
+        page.select_option("#basket-rate",spec)
+        page.wait_for_function("!$('inflation-builder').busy")
+    page.locator("#series-label-toggle").click()
+    return page.evaluate(r"""async rate=>{
+        const proto=CanvasRenderingContext2D.prototype,draw=proto.fillText,labels=[];
+        proto.fillText=function(text,...args){labels.push(String(text));return draw.call(this,text,...args);};
+        try {await createChartPNG();} finally {proto.fillText=draw;}
+        const expected={three:/3(?:m|[- ]mo(?:nth)?\.?) ann/i,six:/6(?:m|[- ]mo(?:nth)?\.?) ann/i,monthly:/m\/m|month.over.month/i};
+        if (!labels.some(text=>expected[rate].test(text))) return "Missing "+rate+" horizon in the labeled PNG";
+    }""",spec)
+
+
+def check_available_history(page,spec):
+    if spec in ("gasoline","energy"):
+        if spec=="gasoline":
+            page.select_option("#basket-index","cpi")
+            page.wait_for_function("!$('inflation-builder').busy")
+        page.select_option("#basket-rate","year" if spec=="gasoline" else "six")
+        page.wait_for_function("!$('inflation-builder').busy")
+        page.locator("#basket-choices summary").click()
+        name="Gasoline (all types)" if spec=="gasoline" else "Energy"
+        page.locator("#basket-search").fill(spec)
+        page.locator(f'#basket-tree input[aria-label="{name}"]').first.click()
+        page.wait_for_function("!$('inflation-builder').busy && $('basket-chips').children.length")
+        page.locator("#basket-done").click()
+        if spec=="energy":
+            page.locator("#basket-original").check()
+            page.wait_for_function("!$('inflation-builder').busy && chart.data.datasets.length===2")
+        if spec=="gasoline":
+            reveal_command_box(page)
+            field=page.locator("#chart-command")
+            field.fill("from 2006 to 2009")
+            field.press("Enter")
+            page.wait_for_function("!$('chart-command').readOnly && !$('chart-command').value && $('start').value > '2009-12'")
+            first=page.input_value("#start")
+    elif spec=="breadth":
+        page.select_option("#band-index","core_cpi")
+        page.wait_for_function("!$('band-index').disabled")
+    else:
+        page.select_option("#contribution-index","CPI")
+        page.wait_for_function("!$('contribution-index').disabled")
+    page.locator('[data-years="all"]').first.click()
+    if spec=="gasoline" and page.input_value("#start")!=first:
+        return "All changed the available start from "+first+" to "+page.input_value("#start")
+    return page.evaluate("""()=>{
+        const d=chart.data, valid=d.datasets.map(s=>s.data.findIndex(Number.isFinite)).filter(i=>i>=0);
+        if (!valid.length || Math.min(...valid)!==0) return "All leaves empty months before the first reading: "+valid;
+    }""")
+
+
+def check_category_names(page,spec):
+    if spec!="bands":
+        page.select_option("#contribution-index",spec)
+        page.wait_for_function("!$('contribution-index').disabled")
+        page.select_option("#contribution-basket",label="Core")
+        page.wait_for_function("!$('contribution-basket').disabled")
+    return page.evaluate("""scope=>{
+        const bands=scope==='bands';
+        const ds=chart.data.datasets, item=ds.find(d=>bands ? d.seriesId.endsWith('_4') : d.seriesId.endsWith('_supercore'));
+        const legend=[...document.querySelectorAll('.series-choice .series-name')].map(n=>n.textContent);
+        const expected=bands ? '>4–6%' : 'Supercore';
+        if (bands && !ds.some(d=>d.label==='3–4%')) return 'Missing inclusive band for 4%';
+        const headings=chartCSVRows(chartSeries(),visibleDates(),$("rate").value,false)[0];
+        if (!headings.some(n=>n.startsWith(expected)) || item?.contributionTooltip?.name!==expected || !item.label.startsWith(expected) ||
+            !legend.some(n=>n.startsWith(expected))) return 'Check tooltip, exported label and legend for '+expected+' in '+legend;
+    }""",spec)
+
+
+def check_resize_readout(page,spec):
+    size=page.viewport_size
+    try:
+        page.set_viewport_size({"width":390,"height":810})
+        page.locator('[data-years="2"]').first.click()
+        canvas=page.locator("#chart")
+        canvas.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
+        page.wait_for_function("chart.width<390 && chart.width>200")
+        def show_month(n):
+            # Use observed months. Some labor transitions have gaps.
+            x,date=page.evaluate("""n=>{
+                const i=chart.data.labels.map((_,i)=>i).filter(i=>Number.isFinite(chart.data.datasets[0].data[i])).at(n);
+                return [chart.scales.x.getPixelForValue(i),chartDateLabel(chart.data.labels[i])];
+            }""",n)
+            canvas.click(position={"x":x,"y":118})
+            page.wait_for_function("d=>!$('chart-tooltip').hidden && $('chart-tooltip').innerText.startsWith(d)",arg=date,timeout=4000)
+        show_month(-5)
+        before=page.inner_text("#chart-tooltip")
+        for width,height in [(810,390),(390,810)]:
+            page.set_viewport_size({"width":width,"height":height})
+            page.wait_for_function("w=>Math.abs(chart.width-w)<135",arg=width)
+            page.evaluate("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))")
+            if page.is_visible("#chart-tooltip") and page.inner_text("#chart-tooltip")!=before:
+                return "Rotation switched the tooltip from "+before.splitlines()[0]+" to "+page.inner_text("#chart-tooltip").splitlines()[0]
+        show_month(4)
+    finally:
+        page.set_viewport_size(size)
+
+
+def check_mobile_totals(page,spec):
+    size=page.viewport_size
+    try:
+        if spec=="three":
+            page.select_option("#contribution-rate","three")
+            page.wait_for_function("!$('contribution-rate').disabled")
+        page.locator('[data-years="5"]').first.click()
+        page.locator("#stack-show").check()
+        page.wait_for_function("!!chart.data.stackAverage")
+        for w in (320,390):
+            page.set_viewport_size({"width":w,"height":810})
+            page.wait_for_function("w=>chart.width>w-60 && chart.width<w-20 && chart.height>400",arg=w,timeout=6000)
+            error=page.evaluate("""()=>{
+                const {ctx,chartArea,data}=chart, model=data.stackAverage, labels=[], draw=ctx.fillText;
+                ctx.fillText=function(text,x,y,...args) {
+                    labels.push({text,x,y,align:this.textAlign});
+                    return draw.call(this,text,x,y,...args);
+                };
+                try {chart.draw();} finally {ctx.fillText=draw;}
+                const header=labels.find(t=>t.text==='Total');
+                const first=labels.find(t=>t.text===model.rows[0].name);
+                if (!header || header.y<chartArea.bottom+46 || !first || first.y<header.y+24)
+                    return "Mobile totals need a dedicated row under the dates";
+                const x=chart.scales.x.getPixelForValue(data.labels.indexOf(model.date));
+                for(const [key,pos] of [['latest',x],['average',chart.width-30]]) {
+                    const total=model.rows.reduce((sum,row)=>sum+row[key],0).toFixed(1).replace('-','−')+'%';
+                    if (!labels.some(t=>t.text===total && Math.abs(t.x-pos)<1 && t.y===header.y && t.align==='center'))
+                        return "Incorrect or displaced "+key+" reading";
+                }
+            }""")
+            if error:
+                return error
+    finally:
+        page.set_viewport_size(size)
+
+
+def check_recover_controls(page,spec):
+    control,value=spec
+    reveal_command_box(page)
+    field=page.locator("#chart-command")
+    field.fill("unlisted indicator zqxq")
+    field.press("Enter")
+    page.wait_for_function("""!$('chart-command').readOnly &&
+        document.querySelector('.command-result').textContent.includes('recognize')""",timeout=18000)
+    # Briefings already keep the current plot on unsuccessful text edits.
+    if control not in ("trend-category","waterfall-measure") and page.is_visible("#chart"):
+        return "Failed request still presenting a chart"
+    before=page.evaluate("historyRevision")
+    page.select_option("#"+control,value)
+    page.wait_for_function("([id,rev])=>!$(id).disabled && historyRevision>rev",arg=[control,before],timeout=6000)
+    if not page.evaluate("""([id,value])=>$(id).value===value && $('unanswered-chart').hidden &&
+            $('chart').getBoundingClientRect().width>0 && !document.body.classList.contains('unanswered-chart') &&
+            !document.querySelector('.command-result').textContent.includes('Closest suggestions')""",spec):
+        return "An accepted "+control+" edit left the prior failure or chart hidden"
+
+
+def check_residual_label(page,spec):
+    family,basket,series,expected=spec
+    page.select_option("#contribution-index",family)
+    page.wait_for_function("!$('contribution-index').disabled")
+    page.select_option("#contribution-basket",label=basket)
+    page.wait_for_function("!$('contribution-basket').disabled")
+    page.locator('[data-years="1"]').first.click()
+    if issue:=check_contribution_hover(page):
+        return issue[1]
+    if not page.evaluate("""([id,name])=>{
+        const item=chart.data.datasets.find(d=>d.seriesId===id);
+        return item?.contributionTooltip?.name===name && item.directLabel===name &&
+            item.label.includes('residual') && $('chart-tooltip').textContent.includes(name) &&
+            chartCSVRows(chartSeries(),visibleDates(),$("rate").value,false)[0].some(n=>n.includes("residual"));
+    }""",[series,expected]):
+        return "Residual missing from "+series+" label or tooltip"
+    page.locator("#stack-show").check()
+    page.wait_for_function("!!chart.data.stackAverage")
+    if not page.evaluate("""([id,name])=>chart.data.stackAverage.rows.find(r=>r.id===id)?.name===name""",[series,expected]):
+        return "Residual missing from average comparison"
+
+
+def check_state_comparison(page,spec):
+    measure,text,codes,*dates=spec
+    for key,value in (("labor-measure",measure),("labor-compare","state")):
+        page.select_option("#"+key,value)
+        page.wait_for_function("id=>!$(id).disabled",arg=key)
+    before=page.evaluate("selected.join()")
+    reveal_command_box(page)
+    field=page.locator("#chart-command")
+    field.fill(text)
+    field.press("Enter")
+    page.wait_for_function("""()=>!$('chart-command').readOnly && (!$('chart-command').value ||
+        document.querySelector('.command-series-choices') || document.querySelector('.command-result').innerText.includes('states'))""",timeout=12000)
+    if page.locator(".command-series-choices:visible").count() or "WTI" in page.locator(".command-result").first.inner_text():
+        return "Off-topic series prompt for "+text
+    if not codes:
+        if before!=page.evaluate("selected.join()") or not page.is_visible("#chart") or "states" not in page.locator(".command-result").first.inner_text():
+            return "Invalid state comparison did not preserve the previous chart"
+        return
+    if not page.evaluate("""([measure,codes,dates])=>{
+        const ids=laborStateLines(measure,codes).map(row=>row[0]).join();
+        return !$('labor-outcomes').hidden && $('labor-measure').value===measure &&
+            $('labor-compare').value==='state' && $('labor-states').codes.join()===codes.join() &&
+            selected.join()===ids && chart.data.datasets.map(d=>d.seriesId).join()===ids &&
+            chart.data.datasets.every(d=>d.data.some(Number.isFinite)) &&
+            (!dates[0] || $('start').value===dates[0]) && (!dates[1] || $('end').value===dates[1]);
+    }""",[measure,codes,dates]):
+        return "Unexpected states, measure or range for "+text
+
+
+def check_date_overlap(page,spec):
+    size=page.viewport_size
+    try:
+        page.set_viewport_size({"width":360,"height":740})
+        page.locator('[data-years="5"]').first.click()
+        page.wait_for_function("chart.width<360")
+        canvas=page.locator("#chart")
+        canvas.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
+        canvas.click(position={"x":186,"y":148})
+        page.wait_for_function("!$('chart-tooltip').hidden",timeout=4000)
+        if not page.evaluate("""()=>{
+            const a=$('chart-tooltip').getBoundingClientRect();
+            return ['slider-start-label','slider-end-label'].every(id=>{
+                const b=$(id).getBoundingClientRect();
+                return b.width>0 && (a.bottom<=b.top || a.top>=b.bottom || a.right<=b.left || a.left>=b.right);
+            });
+        }"""):
+            return "Tooltip covers chart date"
+    finally:
+        page.set_viewport_size(size)
+
+
 def check_index_context(page, spec):
     state = """view=>{
         if (view==='bands' && !$('inflation-bands').hidden) return $('band-index').value;
@@ -1791,6 +2130,9 @@ def check_stack_average(page, spec):
     toggle.check()
 
     def correct(start, end):
+        # The mobile summary changes the canvas height. Wait for Chart.js to
+        # lay out the plot after toggling or restoring the comparison.
+        page.wait_for_function("!!chart.data.stackAverage && chart.chartArea.height>100",timeout=4000)
         return page.evaluate("""([start,end,size,inline,minGap])=>{
             const model=chart.data.stackAverage, bars=stackedChartDatasets();
             const names=[...document.querySelectorAll("#stack-readings button")];
@@ -1822,9 +2164,11 @@ def check_stack_average(page, spec):
                     const gap=slices[0].x-area.right;
                     if (gap<0 || gap>34 || area.width<chart.width*.47 ||
                             !chart.scales.x.ticks.some(t=>t.value===recent)) return false;
-                    for (const [key,x] of [["latest",current+4],["average",avg]]) {
+                    const totalRow=labels.find(t=>t.label==="Total" && t.y>area.bottom+44);
+                    if (!totalRow) return false;
+                    for (const [key,x] of [["latest",current],["average",avg]]) {
                         const total=fmt(model.rows.reduce((sum,r)=>sum+r[key],0))+"%";
-                        if (!labels.some(t=>t.label===total && Math.abs(t.x-x)<1)) return false;
+                        if (!labels.some(t=>t.label===total && Math.abs(t.x-x)<1 && t.y===totalRow.y && t.align==="center")) return false;
                     }
                     for (const row of model.rows) {
                         const heading=labels.find(t=>t.label===row.name && t.y>area.bottom);
@@ -5000,6 +5344,42 @@ def run_case(page, case, url, *, live=False):
     if spec := case.get("checkReadableInflation"):
         if problem := check_readable_inflation(page, spec):
             return "miss", problem, case["request"]
+    if spec := case.get("checkEditedFollowup"):
+        if problem := check_edited_followup(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkPathToggle"):
+        if problem := check_path_toggle(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkAverageTap"):
+        if problem := check_average_tap(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkPngRate"):
+        if problem := check_png_rate(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkAvailableHistory"):
+        if problem := check_available_history(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkCategoryNames"):
+        if problem := check_category_names(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkResizeReadout"):
+        if problem := check_resize_readout(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkMobileTotals"):
+        if problem := check_mobile_totals(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkRecoverControls"):
+        if problem := check_recover_controls(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkResidualLabel"):
+        if problem := check_residual_label(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkStateComparison"):
+        if problem := check_state_comparison(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkDateOverlap"):
+        if problem := check_date_overlap(page, spec):
+            return "miss", problem, case["request"]
     if spec := case.get("checkIndexContext"):
         if problem := check_index_context(page, spec):
             return "miss", problem, case["request"]
@@ -5229,19 +5609,26 @@ def run_case(page, case, url, *, live=False):
             if actual != title:
                 return "miss", f"Expected {title}", actual
     if target := case.get("exitHorizon"):
+        # Show as lines follows the current selection, including a switch from
+        # the default CPI chart to PCE categories.
+        family,other,ids={
+            "pce-components":("PCE","CPI",["pce_nonhousing_services","housing","core_goods"]),
+            "cpi":("CPI","PCE",["cpi","core_cpi"]),
+        }[target]
         page.select_option("#trend-category", target)
-        page.wait_for_function("t=>!$('trend-category').disabled && $('trend-category').value===t",arg=target)
-        # Show as lines follows the active measure. PCE components now have
-        # their own series, unlike the estimated CPI components.
-        expected = {"pce-components":["pce_nonhousing_services","housing","core_goods"],
-                    "cpi":["cpi","core_cpi"]}[target]
-        page.get_by_role("button",name="Show as lines",exact=True).click(timeout=5000)
+        page.wait_for_function("""([family,target])=>!$('trend-category').disabled &&
+            $('trend-category').value===target && briefingView.model.title.includes(family)""",arg=[family,target])
+        button=page.locator("#briefing-exit")
+        if button.inner_text()!="Show as lines":
+            return "miss", "Missing horizon line conversion", button.inner_text()
+        button.click()
         message = page.locator(".chart-commands .command-result").inner_text()
-        if not page.evaluate("""ids=>!briefingView && chart.data.datasets.map(d=>d.seriesId).join()===ids.join()
-            && chart.data.datasets.every(d=>d.type==="line" && d.data.some(Number.isFinite))
-            && document.querySelector(".chart-commands .command-result").textContent==="Showing "+chartTitle()+"."
-        """,expected) or (target=="cpi" and ("CPI" not in message or "PCE" in message)):
-            return "miss", "Horizon exit must describe the active series", message
+        if family not in message or other in message or not page.evaluate("""ids=>
+            !briefingView && chart.data.datasets.map(d=>d.seriesId).join()===ids.join() &&
+            chart.data.datasets.every((d,i)=>d.type==="line" && chart.getDatasetMeta(i).type==="line" && d.data.some(Number.isFinite)) &&
+            document.querySelector(".chart-commands .command-result").textContent==="Showing "+chartTitle()+"."
+        """,arg=ids):
+            return "miss", "Horizon exit must describe the selected "+family+" lines", message
     if steps := case.get("linkedContributionRates"):
         page.select_option("#contribution-basket", label="Core")
         page.wait_for_function("!$('contribution-basket').disabled")
@@ -5606,7 +5993,7 @@ def run_case(page, case, url, *, live=False):
             for weight in ("weighted","equal"):
                 page.select_option("#band-weight", weight)
                 page.wait_for_function("""prefix => chart.data.datasets.length===6 &&
-                  chart.data.datasets[4].label.startsWith("4–6%") &&
+                  chart.data.datasets[4].label.startsWith(">4–6%") &&
                   chart.data.datasets[5].label.startsWith("Above 6%") &&
                   chart.data.datasets.every(d=>d.seriesId.startsWith(prefix) && d.stack==="contributions" &&
                   d.data.some(Number.isFinite)) && !document.getElementById("band-weight").disabled""",

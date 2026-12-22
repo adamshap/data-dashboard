@@ -132,7 +132,7 @@ const StackAverage=(()=>{
     }
     return {min,max};
   }
-  const rowHeight=44;
+  const rowHeight=44, totalHeight=28;
   const labelFont='500 14px "Source Sans", sans-serif';
   const reading=row=>row.name+" "+number(row.latest);
   function dimensions(chart,model) {
@@ -221,19 +221,14 @@ const StackAverage=(()=>{
     if (small) {
       ctx.globalAlpha=1;
       const current=chart.scales.x.getPixelForValue(recent);
-      // Keep the small total clear of adjacent, sometimes taller, monthly bars.
-      let high=pixel(0);
-      for(const data of bars.values()) {
-        for(let j=recent;j>=0 && data[j].x>=current-36;j--) {
-          if(!data[j].skip) high=Math.min(high,data[j].y);
-        }
-      }
-      const total=key=>number(model.rows.reduce((sum,r)=>sum+r[key],0))+(model.subtotal?" pp":"%");
-      text(total("latest"),current+4,Math.max(9,high-12),13,color,"right",40);
-      text(total("average"),avg,Math.max(9,pixel(positive)-12),13,color,"center",44);
-      // Align the two readings with the last date and the average tick. The
-      // numbers live below the x axis, leaving the history its full height.
+      // A total over a nearby peak looks like that month's value. Put both
+      // totals in the same columns as their dates and component readings.
       const firstY=chart.height-rowHeight*(latest.length-.5);
+      const totalY=firstY-(rowHeight+totalHeight)/2;
+      const total=key=>number(model.rows.reduce((sum,r)=>sum+r[key],0))+(model.subtotal?" pp":"%");
+      text(model.subtotal?"Subtotal":"Total",22,totalY,14,color,"left");
+      text(total("latest"),current,totalY,14,color,"center",44);
+      text(total("average"),avg,totalY,14,color,"center",44);
       latest.sort((a,b)=>a.y-b.y).forEach((p,j)=>{
         const y=firstY+j*rowHeight;
         emphasis(p.i);
@@ -306,9 +301,9 @@ const StackAverage=(()=>{
         chart.$currentStack=model;
       }
       const {k,small,width}=dimensions(chart,model);
-      const rows=small?rowHeight*model.rows.length:0;
+      const rows=small?rowHeight*model.rows.length+totalHeight:0;
       if (k===1) chart.canvas.parentElement.style.setProperty("--stack-rows",rows+"px");
-      chart.options.layout.padding={right:width,top:(chart.data.legendHeight || 0)+(small?21:8*k),bottom:rows+(periodLabel(model,small).length===2?17:4)*k};
+      chart.options.layout.padding={right:width,top:(chart.data.legendHeight || 0)+8*k,bottom:rows+(periodLabel(model,small).length===2?17:4)*k};
       const ticks=chart.options.scales.x.ticks;
       ticks.maxTicksLimit=Math.max(2,Math.min(8,Math.floor((chart.width-width-44*k)/(k*(small?61:83)))));
     },

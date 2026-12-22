@@ -8,8 +8,13 @@ const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
   const data=JSON.parse(fs.readFileSync(path.join(root,file),"utf8"));
   const nodes={rate:{value:"series"},start:{value:data.dates[0]},end:{value:data.dates.at(-1)},recessions:{checked:false},"chart-note":{textContent:""}};
   const painted=[];let exported;
-  const pen={save(){this.savedFont=this.font;},restore(){this.font=this.savedFont;},
-    fillRect(){},drawImage(){},measureText:t=>({width:t.length*12}),fillText:t=>painted.push(t)};
+  // Legend measurement temporarily changes the export canvas font.
+  const savedFonts=[];
+  const pen={
+    save(){savedFonts.push(this.font);},
+    restore(){assert.ok(savedFonts.length,"Unmatched canvas restore");this.font=savedFonts.pop();},
+    fillRect(){},drawImage(){},measureText:t=>({width:t.length*12}),fillText:t=>painted.push(t)
+  };
   const document={fonts:{ready:Promise.resolve()},createElement:()=>({getContext:()=>pen,toBlob:fn=>fn({type:"image/png"})})};
   const ctx=vm.createContext({data,spendingView,laborView,displayedScatter:undefined,selected:[],chartRates:{},chartAxes:{},chartYBounds:{},chartText:{},horizons:["monthly","annualized","three","six","year"],colors:["#174f7c"],activityChartStyle:spendingView?"bar":"line",format:v=>v==null?"—":v.toFixed(2),$:id=>nodes[id],document,month:d=>d,recessionPlugin:{},recessionOptions:()=>({}),chartEvents:[],Chart:class {constructor(canvas,config){exported=config;}destroy(){}},visibleDates:()=>ctx.dates});
   ctx.chartGenie=false;
@@ -59,6 +64,11 @@ const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
     ctx.chart={data:{labels:ctx.dates.map(x=>x.d),datasets:plotted}};painted.length=0;
     await ctx.createChartPNG();
     assert.deepEqual(Array.from(exported.data.datasets[0].data),Array.from(plotted[0].data),raw.id+" "+rate+" PNG values match chart");
+    assert.equal(savedFonts.length,0,"PNG measurement restores the canvas state");
+    if (dataset.data.some(Number.isFinite)) {
+      assert.ok(exported.data.legendHeight>0,"Legend height measured for "+raw.id);
+      assert.equal(exported.options.layout.padding.top,exported.data.legendHeight,"PNG reserves space above the plot");
+    }
     const png=exported.data.datasets[0];
     if (Array.isArray(dataset.pointRadius))
       assert.deepEqual(Array.from(png.pointRadius),Array.from(dataset.pointRadius,radius=>radius*2));
