@@ -11694,7 +11694,7 @@ async function subtractPlottedLines(operands) {
   if (!left.data.some((v,i)=>Number.isFinite(v) && Number.isFinite(right.data[i])))
     return ask("The lines have no overlapping values in this date range.");
   const before=captureChartEdit();
-  const reply=await showGap({action:"namedGap",series:"["+left.seriesId+"]",other:"["+right.seriesId+"]"});
+  const reply=await showGap({action:"namedGap",plotted:true,series:"["+left.seriesId+"]",other:"["+right.seriesId+"]"});
   if (reply.error) return {...reply,keepChart:true,noSuggestions:true};
   rememberChartEdit(before);
   return reply;
@@ -11753,7 +11753,7 @@ async function showGap(command) {
   if (ids[0]===ids[1]) return {error:"Choose two different series."};
   // Keep published spreads consistent across wording variants. Reversed tenors
   // and differences between already plotted lines still use ordered subtraction.
-  if (named && ids[0]==="treasury_10y" && ["treasury_3m","treasury_2y"].includes(ids[1])) {
+  if (named && !command.plotted && ids[0]==="treasury_10y" && ["treasury_3m","treasury_2y"].includes(ids[1])) {
     const spread=ids[0]+"_"+ids[1].slice("treasury_".length);
     if (snapshot.series.some(item=>item.id===spread))
       return showCatalogQuestion({...command,action:"catalogQuestion",series:"["+spread+"]"});

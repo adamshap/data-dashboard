@@ -3960,6 +3960,8 @@ def check_custom_review(page, spec):
 
     if scenario == "monthColumn":
         measure()
+        if error := page.evaluate(SNAPSHOT, spec["initialDates"])["error"]:
+            return error
         pick("waterfall-to", "waterfall-picker", spec["end"])
         field("#waterfall-to").click()
         if not field(f'#waterfall-months [data-month="{spec["disabled"]}"]').is_disabled():
@@ -4135,12 +4137,12 @@ def check_review_bands_coverage(page, spec):
     select(index,target)
     if not range_matches(start,end) or not warned(spec["firstAvailable"]):
         return "CPI switch lost the requested dates or omitted coverage with Show average off"
-    if not page.evaluate("""breadth=>{
+    if not page.evaluate("""({breadth,categories})=>{
         const sets=chart.data.datasets, has=d=>d.data.some(Number.isFinite);
         return breadth ? sets.length===6 && !sets.some(has) :
-            sets.length===5 && sets.some(d=>d.seriesId==='cpi' && has(d)) &&
+            sets.length===categories+1 && sets.some(d=>d.seriesId==='cpi' && has(d)) &&
             sets.filter(d=>d.seriesId!=='cpi').every(d=>!has(d));
-    }""", breadth):
+    }""", {"breadth":breadth,"categories":spec.get("categories")}):
         return "Unexpected chart values before CPI coverage"
 
     page.locator("#stack-show").check()
@@ -4157,7 +4159,7 @@ def check_review_bands_coverage(page, spec):
     else:
         select("contribution-basket","Goods")
         select("contribution-rate","three")
-        if not warned("2012-01") or not range_matches(start,end):
+        if not warned(spec["goodsThreeMonthStart"]) or not range_matches(start,end):
             return "Goods left a stale coverage date after the measure or rate changed"
         select("contribution-basket","Headline")
     select(index,original)
@@ -4500,6 +4502,10 @@ def check_iterate_trends(page, spec):
         if expected not in credits or other in credits or "Unemployment" in credits:
             return f"Wrong waterfall credits for {value}: {credits}"
 
+    # Historical checks need fixed endpoints regardless of the rolling one-year default.
+    if initial := spec.get("initialDates"):
+        if error := page.evaluate(SNAPSHOT, initial)["error"]:
+            return error
     for request, start, end, *error in spec.get("dates", []):
         reply = page.evaluate(SNAPSHOT, request)
         if (error[0] not in (reply["error"] or "") if error else reply["error"]):
