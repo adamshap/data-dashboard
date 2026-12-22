@@ -1755,7 +1755,9 @@ def check_edited_followup(page,spec):
     field=page.locator("#chart-command")
     field.fill(spec)
     field.press("Enter")
-    page.wait_for_function("!$('chart-command').readOnly && !$('chart-command').value",timeout=10000)
+    # The first typed request after a preset also loads the command catalogs.
+    # Parsing can begin before the field locks, so wait for the cleared field too.
+    page.wait_for_function("!$('chart-command').readOnly && !$('chart-command').value",timeout=30000)
     if weighting:
         if not page.evaluate("""$('band-weight').value==='weighted' && $('band-cut').value==='6' &&
                 selected.join()==='above_core_pce_weighted_6'"""):
@@ -6669,17 +6671,17 @@ def run_case(page, case, url, *, live=False):
         }"""):
             return "miss","Comparison date color does not match the corresponding path",None
     if not problem and case.get("checkRateCaption"):
-        if not page.evaluate("""decimals=>{
-            const instance=treasuryCurveChart, ctx=instance.ctx, stroke=ctx.strokeText;
+        if not page.evaluate("""({decimals,prefix})=>{
+            const instance=treasuryCurveChart, ctx=instance.ctx, fill=ctx.fillText;
             const captions=[];
-            ctx.strokeText=function(text,...args){
-                if (text.startsWith("Fed funds ")) captions.push(text);
-                return stroke.call(this,text,...args);
+            ctx.fillText=function(text,...args){
+                if (String(text).startsWith(prefix)) captions.push(text);
+                return fill.call(this,text,...args);
             };
-            try { instance.draw(); } finally { ctx.strokeText=stroke; }
+            try { instance.draw(); } finally { ctx.fillText=fill; }
             const marker=instance.data.datasets.find(d=>d.pathKey===2);
             return captions.includes(marker.label+" · "+marker.data[0].y.toFixed(decimals)+"%");
-        }""", case["checkRateCaption"]["decimals"]):
+        }""", case["checkRateCaption"]):
             return "miss","Missing current rate caption on comparison paths",None
     if not problem and case.get("checkPathRemoval"):
         buttons=page.locator("#path-styles button")
@@ -6702,10 +6704,14 @@ def run_case(page, case, url, *, live=False):
                     not state["label"].endswith(" · "+", ".join(original[1:])) or state["legend"]!=original[1:]):
                 return "miss","Removed rate must disappear from every path legend",state
             if not direct:
-                page.evaluate("""() => {
-                    const legend=treasuryCurveChart.legend;
-                    legend.options.onClick({},legend.legendItems[0],legend);
-                }""")
+                if page.evaluate("desktopChartStyling()"):
+                    page.evaluate("""() => {
+                        const legend=treasuryCurveChart.legend;
+                        legend.options.onClick({},legend.legendItems[0],legend);
+                    }""")
+                else:
+                    # Touch devices open the style editor through the series buttons.
+                    buttons.first.click()
                 if page.locator("#chart-style-heading").inner_text()!=original[1]:
                     return "miss","Legend targeted the wrong remaining series",None
                 page.keyboard.press("Escape")

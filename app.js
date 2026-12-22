@@ -11751,6 +11751,13 @@ async function showGap(command) {
   if (error) return error;
   const ids=inputs.map(input=>input.series.id);
   if (ids[0]===ids[1]) return {error:"Choose two different series."};
+  // Keep published spreads consistent across wording variants. Reversed tenors
+  // and differences between already plotted lines still use ordered subtraction.
+  if (named && ids[0]==="treasury_10y" && ["treasury_3m","treasury_2y"].includes(ids[1])) {
+    const spread=ids[0]+"_"+ids[1].slice("treasury_".length);
+    if (snapshot.series.some(item=>item.id===spread))
+      return showCatalogQuestion({...command,action:"catalogQuestion",series:"["+spread+"]"});
+  }
   try {await DashboardData.ensure(snapshot,ids);}
   catch {return {error:"Could not load both series. Try again."};}
   if (snapshot!==data) return {error:"The data just updated. Run the command again."};
