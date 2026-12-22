@@ -55,7 +55,7 @@ function flows(c) {
   const status=k=>k==="N"?"Out of labor force":c.flowStatuses[k];
   const specs=Object.keys(c.flowSeries).map(key=>({
     key,name:status(key[0])+" → "+status(key[1]),
-    parts:[{id:c.flowId(key,measure),label:key[0]+" → "+key[1],color:lines[0]}]
+    parts:[{id:c.flowId(key,measure),label:key[0]+" → "+key[1],color:c.lineColor(c.flowId(key,measure)) || lines[0]}]
   }));
   const rate=measure==="rate";
   return history(c,{specs,active:panel.codes[0],rate:"reported",kind:"lines",canFit:true,format:rate?"percent":"count",
@@ -65,10 +65,13 @@ function flows(c) {
 function outcomes(c) {
   const {$}=c,panel=$("labor-outcomes"),{measure,compare,within}=panel.dataset;
   const rows=m=>compare==="state"?c.laborStateLines(m,$("labor-states").codes):c.laborComparisonLines(m,compare,within);
-  const visible=rows(measure).map(([id])=>c.selected.includes(id));
+  // Series IDs change across measures. Keep each visible group's color
+  // from the selected chart, including any user styling.
+  const visible=rows(measure).map(([id])=>c.selected.includes(id)?id:null);
+  const colors=visible.filter(Boolean).map(id=>c.lineColor(id));
   const specs=selectOptions($("labor-measure")).map(([key,name])=>({
     key,name,parts:rows(key).filter((_,i)=>visible[i]).map(([id,label],i)=>({
-      id,label:c.compactGroupLabel(label),color:lines[i%lines.length]
+      id,label:c.compactGroupLabel(label),color:colors[i] || lines[i%lines.length]
     }))
   }));
   const note=compare==="state"||within==="all"?"":$("labor-within").selectedOptions[0].text;

@@ -2239,6 +2239,76 @@ def check_slide_detail(page, spec):
         view.locator("#ic-exit").click()
 
 
+def check_slide_colors(page, comparison):
+    flows=comparison=="EU"
+    if flows:
+        page.locator('[data-flow="EU"]').click()
+        page.wait_for_function("()=>$('job-flows').codes.includes('EU')")
+    else:
+        for key,value in (("labor-measure","employment"),("labor-compare",comparison)):
+            page.select_option("#"+key,value)
+            page.wait_for_function("key=>!$(key).disabled",arg=key)
+        toggle=page.locator("#series-label-toggle")
+        if toggle.is_visible():
+            toggle.click()
+    colors=page.evaluate("chart.data.datasets.map(d=>d.borderColor)")
+    if len(colors)<2:
+        return "Expected multiple labor groups"
+    page.locator(".slideshow-launch:visible").click()
+    view=page.locator("#chart-slideshow[open]")
+    view.locator("#ic-play").click()
+    if flows:
+        view.locator("#ic-picker").select_option(label="Employed → Unemployed")
+        colors=colors[-1:]
+    for step in range(1 if flows else 2):
+        if step:
+            view.locator("#ic-next").click()
+        page.wait_for_function("""() => {
+            const el=$('slideshow-host').shadowRoot;
+            return el.querySelector('#ic-title').textContent===el.querySelector('#ic-picker').selectedOptions[0].text &&
+                el.querySelector('#ic-line circle');
+        }""",timeout=4500)
+        actual=view.locator("#ic-line path").evaluate_all("ps=>ps.map(p=>p.getAttribute('stroke'))")
+        if actual!=colors:
+            return f"{comparison} chart colors {colors} became {actual} in the slideshow"
+    view.locator("#ic-exit").click()
+
+
+def check_slide_dates(page, width):
+    size=page.viewport_size
+    page.set_viewport_size({"width":width,"height":740})
+    try:
+        page.locator('[data-years="1"]').first.click()
+        page.locator(".slideshow-launch:visible").click()
+        view=page.locator("#chart-slideshow[open]")
+        view.locator("#ic-play").click()
+        for i in range(2):
+            if i:
+                view.locator("#ic-next").click()
+            page.wait_for_function("()=>$('slideshow-host').shadowRoot.querySelector('#ic-line circle')")
+            warning=view.evaluate("""el=>{
+                const get=selector=>el.querySelector(selector);
+                const month=get('#ic-month').textContent;
+                const center=box=>box.left+box.width/2;
+                const last=center(get('#ic-line circle').getBoundingClientRect());
+                const ticks=[...el.querySelectorAll('#ic-line text')];
+                const label=ticks.at(-1);
+                if(!label || label.textContent!==month || Math.abs(last-center(label.getBoundingClientRect()))>2)
+                    return 'Final month not centered under the endpoint for '+month;
+                let prev=0;
+                for(const tick of ticks){
+                    const box=tick.getBoundingClientRect();
+                    if(box.left<=prev || box.right>innerWidth) return 'Date labels overlap or overflow';
+                    prev=box.right;
+                }
+            }""")
+            if warning:
+                return warning
+    finally:
+        page.keyboard.press("Escape")
+        page.set_viewport_size(size)
+
+
 def check_index_context(page, spec):
     state = """view=>{
         if (view==='bands' && !$('inflation-bands').hidden) return $('band-index').value;
@@ -5582,6 +5652,12 @@ def run_case(page, case, url, *, live=False):
             return "miss", problem, case["request"]
     if spec := case.get("checkSlideDetail"):
         if problem := check_slide_detail(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkSlideColors"):
+        if problem := check_slide_colors(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkSlideDates"):
+        if problem := check_slide_dates(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkIndexContext"):
         if problem := check_index_context(page, spec):

@@ -4550,6 +4550,7 @@ function slideshowButton(host,kind,before=null) {
         contributionDirectLabel,timingSeriesIds,timingColors,inflationBandColors,
         palette:SFFedFormat.palette,defaultColor:(item,i)=>seriesColor(item,i,true,true),quarterGrowthValues,isQuarterGrowthRate,
         flowSeries,flowStatuses,flowId,laborComparisonLines,laborStateLines,compactGroupLabel,
+        lineColor:id=>chart?.data.datasets.find(d=>d.seriesId===id)?.borderColor,
         cpiWeights:()=>inflationPathInputs()?.cpiWeights ?? presetFile("briefing-cpi-weights")
       });
       await ui.present(button,show);

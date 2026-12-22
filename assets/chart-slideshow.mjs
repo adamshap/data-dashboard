@@ -314,7 +314,10 @@ function playDeck(root,$,deck) {
     if(!width)return;
     small=width<=525 && !(side && width>=435 && innerHeight<=540);
     left=Math.max(26,Math.max(String(Math.round(max)).length,String(Math.round(min)).length)*8+13,tick<1?46:0);
-    right=width-(!side||small?8:width<640?160:185);
+    // Center month labels on the corresponding points, including the
+    // last one. Leave space for half a month label at the right edge.
+    const dated=!columns&&!curve&&frames[0].labels.length<=36;
+    right=width-(!side||small?(dated?25:8):width<640?160:185);
     bottom=height-(columns?47:31);
     $("view").setAttribute("viewBox","0 0 "+width+" "+height);
     Object.assign($("hit").style,{left:left+"px",width:(right-left)+"px",top:top+"px",height:(bottom-top)+"px"});
@@ -381,10 +384,12 @@ function playDeck(root,$,deck) {
             out+=text(x(j),bottom+19,d.slice(0,4),"var(--sub)",small?11:12,j===0?"start":j>=n-2?"end":"middle");
         });
       }else{
-        const count=Math.min(n,limit);
+        // Slides share the same calendar even when one index is a month
+        // behind. Label its last observation, not the empty slot after it.
+        const count=Math.min(m.end+1,Math.max(1,Math.floor(limit*(m.end+1)/n)));
         for(let i=0;i<count;i++){
-          const j=count===1?0:Math.round(i*(n-1)/(count-1));
-          out+=text(x(j),bottom+19,labels[j],"var(--sub)",11,j===0?"start":j===n-1?"end":"middle");
+          const j=count===1?m.end:Math.round(i*m.end/(count-1));
+          out+=text(x(j),bottom+19,labels[j],"var(--sub)",11);
         }
       }
     }
