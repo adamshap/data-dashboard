@@ -16759,6 +16759,11 @@ async function editInteractiveControl(input,prepared) {
       } else {
         from=change[1]==="start"?controlDate(change[2]):model.from;
         to=change[1]==="end"?controlDate(change[2]):model.to;
+        // An older end month can precede the rolling comparison's start.
+        // Keep its one-year span in that case. Never reorder an explicit pair.
+        const priorYear=d=>(Number(d.slice(0,4))-1)+d.slice(4);
+        if (change[1]==="end" && to && from>=to && model.from===priorYear(model.to))
+          from=priorYear(to);
       }
       if (from && to) {
         if (from>=to) return refuse("Choose a start month before the end month.");

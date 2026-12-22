@@ -8,10 +8,13 @@ const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
   const data=JSON.parse(fs.readFileSync(path.join(root,file),"utf8"));
   const nodes={rate:{value:"series"},start:{value:data.dates[0]},end:{value:data.dates.at(-1)},recessions:{checked:false},"chart-note":{textContent:""}};
   const painted=[];let exported;
-  const pen={fillRect(){},drawImage(){},measureText:t=>({width:t.length*12}),fillText:t=>painted.push(t)};
+  const pen={save(){this.savedFont=this.font;},restore(){this.font=this.savedFont;},
+    fillRect(){},drawImage(){},measureText:t=>({width:t.length*12}),fillText:t=>painted.push(t)};
   const document={fonts:{ready:Promise.resolve()},createElement:()=>({getContext:()=>pen,toBlob:fn=>fn({type:"image/png"})})};
   const ctx=vm.createContext({data,spendingView,laborView,displayedScatter:undefined,selected:[],chartRates:{},chartAxes:{},chartYBounds:{},chartText:{},horizons:["monthly","annualized","three","six","year"],colors:["#174f7c"],activityChartStyle:spendingView?"bar":"line",format:v=>v==null?"—":v.toFixed(2),$:id=>nodes[id],document,month:d=>d,recessionPlugin:{},recessionOptions:()=>({}),chartEvents:[],Chart:class {constructor(canvas,config){exported=config;}destroy(){}},visibleDates:()=>ctx.dates});
   ctx.chartGenie=false;
+  // The standalone dashboards have no active Chart Genie overlay.
+  ctx.briefingView=ctx.treasuryCurveQuery=ctx.recessionQuery=undefined;
   vm.runInContext(section("function hasReportedMeasures()","function latest()")+section("function axisLabel(","function syncPicker(")+section("function heatmapSeries(","function renderHeatmap(")+section("function chartValuesFor(","function draw(")+section("function chartCSVRows(",'if (!overviewPage) $("csv").onclick')+section("function chartTitle()","async function exportChart("),ctx);
   for (const raw of data.series) {
    ctx.selected=[raw.id];ctx.chartAxes={};

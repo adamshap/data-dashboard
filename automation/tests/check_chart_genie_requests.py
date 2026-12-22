@@ -977,7 +977,7 @@ def check_chart_name(page, spec):
 
 def check_control_parity(page, spec):
     before=page.evaluate("""()=>JSON.stringify((treasuryCurveChart||chart).data.datasets.map(d=>[d.label,d.data]))""")
-    for command in spec["commands"]:
+    for step, command in enumerate(spec["commands"]):
         reveal_command_box(page)
         field=page.locator("#chart-command")
         field.fill(command)
@@ -989,6 +989,9 @@ def check_control_parity(page, spec):
                 return "Did not explain why the rate is unavailable"
         elif field.input_value():
             return "Control edit failed "+command+" "+page.locator(".chart-commands .command-result").inner_text()
+        if step == 0 and spec.get("firstComparison"):
+            if page.evaluate("()=>[briefingView.model.from,briefingView.model.to]") != spec["firstComparison"]:
+                return "The first end-date edit did not preserve the one-year comparison"
     return page.evaluate("""async ([spec,before])=>{
         const result=document.querySelector(".chart-commands .command-result").textContent;
         const plots=(treasuryCurveChart||chart).data.datasets;
@@ -1482,6 +1485,10 @@ def check_keep_labels(page, spec):
             if not page.evaluate("document.activeElement.id==='path-date-1'"):
                 break
         page.wait_for_function("d=>treasuryCurveChart.data.datasets.some(x=>x.label===d)",arg=spec["expected"])
+        if spec.get("next"):
+            if not page.locator(f'.slideshow-launch[data-show="{spec["next"]}"]').evaluate("el=>el===document.activeElement"):
+                return "Tab skipped the path slideshow after adding a date"
+            page.keyboard.press("Tab")
         if not page.evaluate("!!document.activeElement.closest('#treasury-curve-source')"):
             return "Keyboard navigation restarted after adding a date"
         return
@@ -4929,6 +4936,8 @@ def run_case(page, case, url, *, live=False):
         if problem := check_control_parity(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkPresentation"):
+        if case.get("exportTitle") and not page.evaluate("title=>currentExportTitle().startsWith(title)",case["exportTitle"]):
+            return "miss", "Wrong export title", case["exportTitle"]
         if problem := check_presentation(page, spec, case.get("compactGroups")):
             return "miss", problem, case["request"]
     if spec := case.get("checkReturnState"):
