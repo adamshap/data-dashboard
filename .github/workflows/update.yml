@@ -1,5 +1,8 @@
 name: Update official inflation data
 on:
+  push:
+    branches: [main]
+    paths: ['tools/pce_companions.py']
   schedule:
     - cron: '31,41,51 8 * * *'
       timezone: America/New_York
@@ -39,10 +42,13 @@ jobs:
         env:
           ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
         run: node tools/private-build.cjs restore
+      - name: Check for newly published PCE companion charts
+        id: companions
+        run: python tools/pce_companions.py
       - name: Check official calendar before installing dependencies
         id: calendar
         env:
-          FORCE: ${{ inputs.force }}
+          FORCE: ${{ inputs.force || steps.companions.outputs.refresh == 'true' || github.event_name == 'push' }}
         run: python automation/check_release.py
       - name: Detect unfinished PCE refresh even outside the release window
         id: pair
@@ -78,7 +84,7 @@ jobs:
         if: steps.calendar.outputs.fetch_sources == 'true'
         continue-on-error: true
         env:
-          FORCE: ${{ inputs.force }}
+          FORCE: ${{ inputs.force || steps.companions.outputs.refresh == 'true' || github.event_name == 'push' }}
           CPI_EXPECTED: ${{ steps.calendar.outputs.cpi_expected }}
           BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
           PPI_EXPECTED: ${{ steps.calendar.outputs.ppi_expected }}

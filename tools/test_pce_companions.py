@@ -1,0 +1,32 @@
+import unittest
+from pce_companions import GROUPS, should_refresh
+
+
+class CompanionTiming(unittest.TestCase):
+    def setUp(self):
+        self.data = {"bea_through": "2026-11", "series": [
+            {"id": key, "through": "2026-10"} for ids in GROUPS.values() for key in ids
+        ]}
+
+    def test_either_can_publish_first(self):
+        for first in GROUPS:
+            self.assertTrue(should_refresh(
+                self.data, lambda repo: "2026-11" if repo == first else "2026-10"))
+
+    def test_before_and_after_release(self):
+        self.assertFalse(should_refresh(self.data, lambda repo: "2026-10"))
+        self.assertFalse(should_refresh(self.data, lambda repo: "2026-12"))
+        for row in self.data["series"]:
+            row["through"] = "2026-11"
+        self.assertFalse(should_refresh(self.data, lambda repo: self.fail(repo)))
+
+    def test_one_source_offline(self):
+        def release(repo):
+            if repo == "ismi-webapp":
+                raise TimeoutError()
+            return "2026-11"
+        self.assertTrue(should_refresh(self.data, release))
+
+
+if __name__ == "__main__":
+    unittest.main()

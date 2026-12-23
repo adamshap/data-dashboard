@@ -63,6 +63,32 @@ jobs:
         id: deployment_retry
         if: steps.deployment.outcome == 'failure'
 
+  check-pce:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install -r automation/chart-genie-test-requirements.txt
+      - name: Verify live PCE release and interactive charts on desktop and mobile
+        env:
+          EXPECTED_RELEASE: ${{ inputs.release }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          for delay in 0 15 45; do
+            sleep "$delay"
+            if python -u tools/check_live_pce.py; then exit 0; fi
+          done
+          exit 1
+
   replay-live:
     if: github.event_name != 'pull_request'
     needs: deploy

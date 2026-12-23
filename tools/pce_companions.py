@@ -1,0 +1,52 @@
+"""Trigger a normal source refresh when companion releases outrun the heat map."""
+import json
+import re
+import time
+from pathlib import Path
+from urllib.request import urlopen
+
+GROUPS = {
+    "ismi-webapp": ["ismi"],
+    "supply-demand-webapp": [
+        f"{component}_{scope}_pce" for scope in ("headline", "core")
+        for component in ("supply", "demand", "ambiguous")
+    ],
+}
+
+
+def published(repo):
+    base = f"https://adamshap.github.io/{repo}/"
+    with urlopen(base + f"data-manifest.json?v={time.time_ns()}", timeout=12) as response:
+        version = json.load(response)["version"]
+    if not re.fullmatch("[a-f0-9]{64}", version):
+        raise ValueError("Invalid release version")
+    with urlopen(base + f"data/{version}/data-update.json", timeout=12) as response:
+        return json.load(response)["data_through"]
+
+
+def should_refresh(data, read=published):
+    month = data["bea_through"]
+    series = {s["id"]: s for s in data["series"]}
+    refresh = False
+    for repo, ids in GROUPS.items():
+        oldest = min(series[key].get("through") or "" for key in ids)
+        if oldest >= month:
+            continue
+        try:
+            available = read(repo)
+            if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", available):
+                raise ValueError("Invalid month")
+        except (OSError, KeyError, ValueError, TypeError) as exc:
+            print(f"::warning::{repo} unavailable ({type(exc).__name__}), retry next check")
+            continue
+        print(f"{repo}: heat map {oldest}, published {available}, BEA {month}")
+        if available == month:
+            refresh = True
+    return refresh
+
+
+if __name__ == "__main__":
+    import os
+    if should_refresh(json.loads(Path("data.json").read_bytes())):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print("refresh=true", file=output)
