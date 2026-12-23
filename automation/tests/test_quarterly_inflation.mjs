@@ -28,6 +28,10 @@ gap.series[0].rates={monthly:monthly.map((v,i)=>i===2?null:v)};
 assert.equal(quarter(gap,"price"),null);
 assert.equal(calculate(q4,[null,NaN,.2]),null);
 assert.equal(calculate(q4,[null,.2,.2],{target:-100}),null);
+// The fourth power can be finite while the percentage overflows.
+const november=quarter(sample(5),"price");
+assert.ok(Number.isFinite(calculate(november,[null,null,1e78]).annualized));
+assert.equal(calculate(november,[null,null,1.1e79]),null);
 // CPI can finish a quarter weeks before PCE. Exercise every calendar boundary.
 for (let last=3;last<=12;last+=3) {
   const dates=Array.from({length:6},(_,i)=>new Date(Date.UTC(2026,last-6+i,1)).toISOString().slice(0,7));
@@ -78,6 +82,21 @@ for (const text of ["pi","inf","plot PI","show personal income","title this pi c
 assert.equal(parse("what would get us to 3% core PCE this quarter?").target,3);
 assert.equal(parse("convert monthly CPI to quarterly").measure,"cpi");
 assert.equal(parse("quarterly CPI calculator 0.5% q/q").annualized,false);
+for (const sign of ["−","-"])
+  assert.deepEqual(parse("quarterly CPI calculator "+sign+"0.5% q/q"),{measure:"cpi",target:-.5,annualized:false});
+for (const [text,target,annualized] of [
+  ["− 0.25% q/q",-.25,false],["- 0.25 percent Q / Q",-.25,false],["− .25% q/q",-.25,false],
+  ["+0.75% Q / Q",.75,false],["+ 0.75% Q/ Q",.75,false],["2.4% q/q at an annual rate",2.4,true],
+  ["− 0.25% quarter on quarter",-.25,false],["0.5% q-o-q",.5,false],["0.5% quarter-on-quarter",.5,false],
+  ["2.4% Q-o-Q at annual rates",2.4,true],["2.4% q/q not at annual rates",2.4,false],
+  ["2.4% Q / Q at an annual rate",2.4,true],["2.4% q/q not at an annual rate",2.4,false]
+]) assert.deepEqual(parse("quarterly CPI calculator "+text),{measure:"cpi",target,annualized},text);
+for (const units of ["Y / Y","y-o-y","year on year","Q4 to Q4","Q4 / Q4"])
+  assert.equal(parse("quarterly CPI calculator 2.4% "+units),null,units);
+for (const units of ["annualized quarterly rate","quarterly rate annualised","q/q SAAR"])
+  assert.equal(parse("quarterly PCE calculator 2% "+units).annualized,true,units);
+for (const units of ["nonannualized","non-annualized","non annualized","not annualized","unannualized","quarterly rate"])
+  assert.equal(parse("quarterly PCE calculator 2% "+units).annualized,false,units);
 
 for (const first of [-.5,0,.4]) for (const annualized of [-3,0,4]) {
   const path=impliedMonthlyRates({period:"2026-11",value:first},{period:"2027-01",value:annualized});

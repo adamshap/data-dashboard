@@ -4717,7 +4717,8 @@ function syncInflationCoverage(items,rate,dates) {
   const complete=i=>values.every(row=>Number.isFinite(row[i]));
   const first=data.dates[data.dates.findIndex((_,i)=>complete(i))];
   const last=data.dates[data.dates.findLastIndex((_,i)=>complete(i))];
-  const start=$("start").value,end=$("end").value;
+  // A manual monthly interval can include months outside its first and last quarter-ends.
+  const start=dates[0]?.d ?? $("start").value,end=dates.at(-1)?.d ?? $("end").value;
   const overlap=dates.some(({i})=>complete(i));
   if (overlap && start>=first && end<=last) return;
   const label=breadth ? $("band-index").selectedOptions[0].text+" breadth" :
@@ -5991,11 +5992,16 @@ function syncHeatmapView() {
     active.tabIndex = -1;
     active.closest("tr").querySelector(".heatmap-cell").tabIndex = 0;
   }
-  // Start at the newest months once. Keep the user's position when filters rebuild the rows.
+  // Align the newest month on opening or changing page width. Filters retain the scroll position.
   const history = compact && !currentOnly && $("heatmap-body").childElementCount > 0;
-  const opening = history && !scroller.classList.contains("heatmap-history-scroll");
+  const months = String(columns - 3);
+  const opening = history && (!scroller.classList.contains("heatmap-history-scroll") ||
+    scroller.style.getPropertyValue("--heatmap-months") !== months);
   scroller.classList.toggle("heatmap-history-scroll", history);
-  if (opening) scroller.scrollLeft = scroller.scrollWidth;
+  if (opening) {
+    scroller.style.setProperty("--heatmap-months", months);
+    scroller.scrollLeft = scroller.scrollWidth;
+  }
 }
 document.querySelectorAll("[data-heatmap-view]").forEach(button => button.addEventListener("click", () => {
   heatmapMobileView = button.dataset.heatmapView;
@@ -13878,10 +13884,12 @@ async function switchChartGrowth(rate) {
     : calculateGrowth();
   if (available.length!==items.length && items.some(contributionScope))
     return {error:"That growth rate is unavailable for the full contribution chart.",keepChart:true};
+  const previous=items.some(contributionScope) && quarterly!==quarterlyChart() && chartRangeSnapshot();
   for(const item of available) chartRates[item.id]=rate;
   if (!quarterly) for(const item of items) {
     if (isQuarterGrowthRate(chartRates[item.id]) && !available.includes(item)) delete chartRates[item.id];
   }
+  if (previous?.followLatest && previous.years) setRangeInputs(previous.years);
   draw();renderSources();
   const label={quarter:"quarter-over-quarter growth",quarterAnnualized:"annualized quarter-over-quarter growth",
     monthly:"month-over-month growth",annualized:"annualized month-over-month growth"}[rate];
@@ -13953,6 +13961,9 @@ function catalogTopicCommand(input, parsed) {
   }
   const picked=items.find(item=>item.id===commandChoiceOverrides?.get(choiceKey));
   const question=request.question || (request.compare && request.add ? "Which employment flow would you like to add?" : undefined);
+  // A full indicator chart can answer a broad question without reducing it to a single index.
+  if (question && !picked && !request.add && !request.period && parsed?.action==="briefingChart" &&
+      parsed.broadTopics?.length>1 && parsed.broadTopics.some(id=>request.ids.includes(id))) return parsed;
   if (question && !picked && (items.length>1 || request.ids.length===1))
     return {action:"catalogSeriesChoice",candidates:request.ids.filter(id=>items.some(item=>item.id===id)),
       reason:question,addToChart:request.add};
@@ -16958,6 +16969,11 @@ async function editInteractiveControl(input,prepared) {
   }
   const inflation=briefingView ? ["headline","components","waterfall"].includes(briefingView.command.kind) :
     !$("inflation-builder").hidden || !$("basket-control").hidden || !$("inflation-bands").hidden;
+  if (!briefingView && !$("basket-control").hidden && !$("contribution-rate-control").hidden && $("timing-key").hidden) {
+    // Explicit q/q edits sample quarter ends. The 3m annualized menu entry rolls each month.
+    const growth=quickChartGrowth(text);
+    if (growth && isQuarterGrowthRate(growth.rate)) return switchChartGrowth(growth.rate);
+  }
   const rate=inflation && interactiveRate(text,prepared);
   if (rate==="unsupported") return refuse("Choose a rate available for this chart.");
   if (briefingView) {

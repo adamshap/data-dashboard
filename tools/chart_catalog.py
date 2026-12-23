@@ -4,8 +4,9 @@ Run with an input directory to seed from public CSVs, or --refresh for scheduled
 from pathlib import Path
 from datetime import date, timedelta
 from io import BytesIO, StringIO
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-import csv, hashlib, json, math, os, re, sys
+import csv, hashlib, json, math, os, re, sys, time
 import openpyxl
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -309,6 +310,71 @@ def fred(raw,code):
     if table[0][1]!=code: raise ValueError('Unexpected column')
     return {t:float(v) for t,v in table[1:] if v not in ('','.')}
 
+def transient(exc):
+    if isinstance(exc, HTTPError):
+        return exc.code in (408, 500, 502, 503, 504)
+    return isinstance(getattr(exc, 'reason', exc), (TimeoutError, ConnectionError))
+
+
+def sep_read(read, *args):
+    # Retry only the affected vintage, once, within the refresh job's time limit.
+    try:
+        return read(*args)
+    except OSError as exc:
+        if not transient(exc):
+            raise
+        print(f'::warning::SEP request failed ({type(exc).__name__}), retrying once')
+        time.sleep(2)
+        return read(*args)
+
+
+BIS_TITLE = 'United States - Commercial property price index, all properties'
+
+
+def bis_bulk_rows(raw):
+    # In the flat export, title and unit live on a separate row for the series.
+    from zipfile import ZipFile
+    with ZipFile(BytesIO(raw)) as archive:
+        member = archive.getinfo('WS_CPP_csv_flat.csv')
+        if member.file_size > 16000000:
+            raise ValueError('Oversized BIS export')
+        table = csv.DictReader(StringIO(archive.read(member).decode('utf-8-sig')))
+    table.fieldnames = [field.partition(':')[0] for field in table.fieldnames]
+    dims = ('REF_AREA','COVERED_AREA','RE_TYPE','RE_VINTAGE','COMPILING_ORG','PRICED_UNIT','ADJUST_CODED')
+    series = [r for r in table if tuple(r[k].partition(':')[0] for k in dims) == ('US','0','A','0','2','6','0')]
+    metadata, = [r for r in series if not r['FREQ'] and not r['TIME_PERIOD']]
+    if (metadata['TITLE_GRP'] != BIS_TITLE or metadata['UNIT_MEASURE'].partition(':')[0] != '628'
+            or metadata['UNIT_MULT'].partition(':')[0] != '0'):
+        raise ValueError('Unexpected BIS commercial property series')
+    return (r for r in series if r['FREQ'].partition(':')[0] == 'Q')
+
+
+def bis_prices(read):
+    try:
+        raw = read('bis', 'https://stats.bis.org/api/v1/data/WS_CPP/Q.US?format=csv')
+    except OSError as exc:
+        if not transient(exc):
+            raise
+        print(f'::warning::BIS CPP API unavailable ({exc}), checking BIS bulk export')
+        records = bis_bulk_rows(read('bis_bulk', 'https://data.bis.org/static/bulk/WS_CPP_csv_flat.zip'))
+    else:
+        table = csv.DictReader(StringIO(raw.decode('utf-8-sig')))
+        records = (r for r in table if r['TITLE_GRP'] == BIS_TITLE and r['UNIT_MEASURE'] == '628')
+    pts = {}
+    for r in records:
+        value = float(r['OBS_VALUE'])
+        if not math.isfinite(value):
+            continue
+        year, quarter = re.fullmatch(r'(\d{4})-Q([1-4])', r['TIME_PERIOD']).groups()
+        day = f'{year}-{int(quarter)*3-2:02}-01'
+        if day in pts:
+            raise ValueError('Duplicate BIS observation')
+        pts[day] = value
+    if not pts:
+        raise ValueError('Missing BIS observations')
+    return pts
+
+
 def build(cache):
     sys.path.insert(0,str(ROOT/"automation"))
     previous=json.loads((OUT/'manifest.json').read_bytes()) if (OUT/'manifest.json').exists() else {}
@@ -426,7 +492,6 @@ def build(cache):
                     url=BEA_URL if code in households else None)
         run(spec[2],release)
     def special(name,url):
-        from urllib.error import HTTPError
         if cache:
             return (cache/name).read_bytes()
         try:
@@ -522,20 +587,14 @@ def build(cache):
             add(key,name,code,provider+' via FRED',unit,horizon,freq_name,definition+cite,[],pts)
         run(code,extra)
     def bis():
-        url='https://stats.bis.org/api/v1/data/WS_CPP/Q.US?format=csv'
-        table=csv.DictReader(StringIO(special('bis',url).decode('utf8')))
-        pts={}
-        for r in table:
-            if r['TITLE_GRP']!='United States - Commercial property price index, all properties' or r['UNIT_MEASURE']!='628': continue
-            if not math.isfinite(float(r['OBS_VALUE'])):continue
-            y,q=r['TIME_PERIOD'].split('-Q')
-            pts[f'{y}-{int(q)*3-2:02}-01']=float(r['OBS_VALUE'])
+        pts=bis_prices(special)
         add('bis_cre','U.S. commercial property prices','WS_CPP','Bank for International Settlements','index_level',
             'Index, 2010=100','Quarterly','Bank for International Settlements, commercial property price statistics, all U.S. commercial properties. National sources and methods change over time.',
             ['BIS commercial real estate prices'],pts,'https://data.bis.org/topics/CPP')
     run('BIS CPP',bis)
     def sep():
-        dots=sorted((int(t[:4]),v) for t,v in data('FEDTARMD').items())
+        current=sep_read(data,'FEDTARMD')
+        dots=sorted((int(t[:4]),v) for t,v in current.items())
         if dots and dots[-1][0]>=date.today().year:
             (OUT.parent/'sep-dots.json').write_bytes(encode(dots))
         # Each point is the contemporaneous median for the end of the survey year.
@@ -549,9 +608,9 @@ def build(cache):
                 if vintage<'2015-12' or vintage=='2020-03-31':continue
                 if vintage>date.today().isoformat():
                     if end[:2]!=date.today().strftime('%m'):continue
-                    table=data('FEDTARMD')
+                    table=current
                 else:
-                    raw=special('sep'+vintage,'https://alfred.stlouisfed.org/graph/alfredgraph.csv?id=FEDTARMD&vintage_date='+vintage)
+                    raw=sep_read(special,'sep'+vintage,'https://alfred.stlouisfed.org/graph/alfredgraph.csv?id=FEDTARMD&vintage_date='+vintage)
                     table={t:float(v) for t,v in rows(raw)[1:] if v not in ('.','')}
                 if f'{y}-01-01' in table:
                     pts[f'{y}-{1+q*3:02}-01']=table[f'{y}-01-01']

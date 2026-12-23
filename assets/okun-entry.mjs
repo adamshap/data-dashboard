@@ -4,6 +4,35 @@ export function annualDraft(fields, applied, number) {
   return { values, pending: !applied || values.some((v, i) => v !== applied[i]) };
 }
 
+// An unlabeled GDP column uses the selected units. Explicit units must agree.
+export function gdpHeaderUnits(header = "") {
+  const label = header.replace(/\s+/g, " ").replace(/ *\/ */g, "/");
+  if (/\b(?:yoy|y-o-y|y\/y|year[- ](?:over|on)[- ]year|q4(?:\/|[- ](?:over|to)[- ])q4)\b/i.test(label)) return "annual";
+  if (/\b(?:(?:un|non[- ]?|not )annuali[sz]ed|not (?:at )?(?:an )?annual rates?)\b/i.test(label)) return "quarterly";
+  if (/\b(?:annuali[sz]ed|annual rates?|saar|ann|ar)\b/i.test(label)) return "annualized";
+  if (/\b(?:q\/q|qoq|q-o-q|quarter[- ](?:over|on)[- ]quarter|quarterly rates?)\b/i.test(label)) return "quarterly";
+  return null;
+}
+
+export function gdpUnitError(header, frequency, units) {
+  const declared = gdpHeaderUnits(header);
+  if (!declared || declared === (frequency === "Annual" ? "annual" : units)) return "";
+  if (declared === "annual")
+    return "The GDP column shows year-over-year growth. Quarterly forecasts require Q/Q or Q/Q annualized growth.";
+  const expected = declared === "annualized" ? "Q/Q annualized" : "Q/Q";
+  if (frequency === "Annual")
+    return "The GDP column uses " + expected + ". Annual forecasts require Q4 / Q4 growth.";
+  return "The GDP column uses " + expected + ". Select GDP · " + expected + " in Quarterly before applying.";
+}
+
+// Only invalidate an acknowledged preview when its checks can change.
+export function importReviewChanged(previous, current) {
+  if (!previous || previous.frequency !== current.frequency) return true;
+  if (current.frequency === "Annual") return previous.modified !== current.modified;
+  return previous.pending !== current.pending || previous.units !== current.units ||
+    previous.horizon !== current.horizon;
+}
+
 // Presentation and import state are scoped to one open calculator.
 export function setup(root, base, sep, { number, quarter, readQuarter }) {
   const $ = (s) => root.querySelector(s);
@@ -168,6 +197,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
     applyBtn = by("commit");
   // Preview only. No cell changes until the reviewed range is applied.
   let matrix = [],
+    headers = [],
     parsed = [],
     warning = false,
     anchor = base + 1,
@@ -175,7 +205,21 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
     serial = 0,
     cache = "",
     sourceWarning = "",
-    lockedUnits = "";
+    reviewed = null;
+  function importContext() {
+    return {
+      frequency: by("freq").value,
+      units: by("ok-unit").value,
+      horizon: Number(by("ok-horizon").value),
+      pending: annualState().pending,
+      modified,
+    };
+  }
+  function refreshImport() {
+    if (mapping.hidden || !importReviewChanged(reviewed, importContext())) return false;
+    review();
+    return true;
+  }
   function clearReview() {
     applyBtn.disabled = true;
     parsed = [];
@@ -340,7 +384,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
       if (!a.length || a[0].length < 2)
         fail("Include both GDP growth and unemployment. Separate columns with tabs or commas.");
       const hasHeader = pair(a[0]) || a[0].some(kind);
-      const headers = hasHeader ? a.shift() : [];
+      headers = hasHeader ? a.shift() : [];
       if (!a.length) fail("Include data below the headings.");
       let n = Math.max(headers.length, ...a.map((r) => r.length));
       if (n > 40) fail("Select fewer columns or swap rows and columns.");
@@ -427,11 +471,12 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
   }
   function review() {
     clearReview();
+    reviewed = importContext();
     try {
       const g = +by("gcol").value,
         u = +by("ucol").value,
         d = +by("dcol").value,
-        annual = by("freq").value === "Annual",
+        annual = reviewed.frequency === "Annual",
         warnings = new Set([mapping.dataset.warn]);
       if (g < 0 || u < 0 || new Set([g, u, d]).size !== 3)
         fail("Choose distinct GDP and unemployment columns. Check any unrecognized headings.");
@@ -487,15 +532,16 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
               (annual ? result[i - 1][0] + 1 : quarter(result[i - 1][0] + 1)) +
               ". Include consecutive periods.",
           );
-      lockedUnits = by("ok-unit").value;
-      const units = annual ? "Q4 / Q4" : lockedUnits === "annualized" ? "Q/Q annualized" : "Q/Q";
-      if (!annual && result.at(-1)[0] > base + Number(by("ok-horizon").value))
+      const unitError = gdpUnitError(headers[g], reviewed.frequency, reviewed.units);
+      if (unitError) fail(unitError);
+      const units = annual ? "Q4 / Q4" : reviewed.units === "annualized" ? "Q/Q annualized" : "Q/Q";
+      if (!annual && result.at(-1)[0] > base + reviewed.horizon)
         warnings.add("Extend the closing quarter in Calibration settings to fit the entire import.");
-      if (annual && modified)
+      if (annual && reviewed.modified)
         warnings.add(
           "Annual entries are a separate draft. Applying them later will replace quarterly edits after confirmation.",
         );
-      if (!annual && annualState().pending) fail("Review your pending annual edits before importing quarters.");
+      if (!annual && reviewed.pending) fail("Review your pending annual edits before importing quarters.");
       by("summary").textContent =
         result.length +
         " " +
@@ -562,12 +608,8 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
     true,
   );
   applyBtn.onclick = () => {
-    if (
-      !parsed.length ||
-      (warning && !by("agree").checked) ||
-      raw.value !== cache ||
-      lockedUnits !== by("ok-unit").value
-    ) {
+    if (refreshImport()) return;
+    if (!parsed.length || (warning && !by("agree").checked) || raw.value !== cache) {
       check();
       return;
     }
@@ -711,6 +753,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
     toastTimer = setTimeout(() => (by("toast").hidden = true), 3200);
   }
   function refresh() {
+    refreshImport();
     const list = [...rowsEl.rows],
       pick = by("quarterPick");
     if (!list.length) return;

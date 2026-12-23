@@ -628,6 +628,49 @@ def check_heatmap_options(page, label):
     page.select_option('#heatmap-rate', 'year')
     if label == 'Inflation':
         check_breadth(False)
+    check_heatmap_history(page, label)
+
+
+def check_heatmap_history(page, label):
+    def choose(side, date):
+        page.locator('#heat-' + side).click()
+        page.select_option('#range-year', date[:4])
+        page.locator(f'#range-months [data-month="{date}"]').click()
+
+    choose('start', '2018-01')
+    expect(page.locator('#heat-pages span')).to_have_text('Jan 2018 – Dec 2018', timeout=20000)
+    if label == 'Inflation':
+        for rate in ('year', 'monthly'):
+            page.select_option('#heatmap-rate', rate)
+            for key in ('commodity_wti', 'commodity_brent'):
+                assert page.evaluate("""([id,rate])=>{
+                    const row=document.querySelector('[aria-controls="definition-heatmap-'+id+'"]').closest('tr');
+                    const cells=row.querySelectorAll('.heatmap-history-column button');
+                    const series=data.heatmap_oil.find(s=>s.id===id);
+                    const monthly=rate==='monthly', preview=monthly ? series.heatmap_monthly : series.heatmap_preview;
+                    const prices=heatHistory[id]?.heatmap, first=data.dates.indexOf('2018-01');
+                    return prices && cells.length===12 &&
+                        row.querySelector('.heatmap-cell').firstChild.nodeValue===format(preview.currentValue,rate) &&
+                        [...cells].every((cell,i)=>{
+                            const price=prices[first+i], previous=prices[first+i-1];
+                            const value=monthly ? 100*(price-previous)/previous : price;
+                            return Number.isFinite(price) && Number.isFinite(value) && cell.textContent===format(value,rate);
+                        });
+                }""", [key, rate]), (key, rate, '2018 monthly averages, changes and current quote')
+        page.select_option('#heatmap-rate', 'year')
+
+    # A 13-month range ends on a one-month page. Its values must clear the pinned names.
+    choose('end', '2019-01')
+    expect(page.locator('#heatmap-head .heatmap-history-column')).to_have_text('Jan 2019')
+    if page.evaluate("matchMedia('(max-width:640px)').matches"):
+        assert page.locator('.heatmap-scroll').evaluate("""s=>{
+            const left=s.querySelector('thead th').getBoundingClientRect().right;
+            const right=s.getBoundingClientRect().right;
+            return [s.querySelector('thead th:last-child'),s.querySelector('.heatmap-row td:last-child button')]
+                .every(el=>{const r=el.getBoundingClientRect();return r.width>0 && r.left>=left-1 && r.right<=right+1;});
+        }"""), (label, 'single month hidden behind sticky names')
+        page.locator('[data-heatmap-view="current"]').click()
+    page.locator('#heat-reset').click()
 
 
 def main():

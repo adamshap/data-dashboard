@@ -1,5 +1,5 @@
 from contextlib import redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO
 import json
 import sys
 import unittest
@@ -7,7 +7,9 @@ from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
+from urllib.error import HTTPError, URLError
+from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chart_catalog as catalog
@@ -45,6 +47,66 @@ class PublicCatalogTests(unittest.TestCase):
             path.write_bytes(catalog.encode(dict(id=key,rates=dict(reported=dict(start=0,values=[1])))))
             with self.assertRaises(ValueError):
                 catalog.correct_annual_dates({key:dict(frequency='Annual',through='2026-11')},Path(tmp))
+
+    def http_error(self, code):
+        error = HTTPError('url', code, 'fixture', {}, None)
+        self.addCleanup(error.close)
+        return error
+
+    def test_bis_api_selects_index_without_bulk(self):
+        raw = (b'TITLE_GRP,UNIT_MEASURE,TIME_PERIOD,OBS_VALUE\n'
+               b'"United States - Commercial property price index, all properties",628,2026-Q3,120\n'
+               b'"United States - Commercial property price index, all properties",999,2026-Q3,999\n')
+        read = Mock(return_value=raw)
+        self.assertEqual(catalog.bis_prices(read), {'2026-07-01':120})
+        read.assert_called_once_with('bis', 'https://stats.bis.org/api/v1/data/WS_CPP/Q.US?format=csv')
+
+    def test_bis_bulk_uses_exact_quarterly_series_and_metadata(self):
+        def bulk(unit='628'):
+            buf = BytesIO()
+            with ZipFile(buf, 'w') as archive:
+                archive.writestr('WS_CPP_csv_flat.csv',
+                    'FREQ:Frequency,REF_AREA:Reference area,COVERED_AREA,RE_TYPE,RE_VINTAGE,COMPILING_ORG,'
+                    'PRICED_UNIT,ADJUST_CODED,TIME_PERIOD,OBS_VALUE,TITLE_GRP,UNIT_MEASURE,UNIT_MULT\n'
+                    ',US: United States,0,A,0,2,6,0,,,"United States - Commercial property price index, all properties",'
+                    f'{unit}: Index,0: Units\n'
+                    'Q: Quarterly,US,0,A,0,2,6,0,2026-Q2,NaN,,,\n'
+                    'Q: Quarterly,US,0,A,0,2,6,0,2026-Q3,120,,,\n'
+                    'Q,US,0,A,0,2,6,1,2026-Q3,999,,,\n'
+                    'Q,CA,0,A,0,2,6,0,2026-Q3,999,,,\n'
+                    'A,US,0,A,0,2,6,0,2026,999,,,\n')
+            return buf.getvalue()
+
+        unavailable = self.http_error(503)
+        read = Mock(side_effect=[unavailable, bulk()])
+        with redirect_stdout(StringIO()) as log:
+            self.assertEqual(catalog.bis_prices(read), {'2026-07-01':120})
+        self.assertIn('503', log.getvalue())
+        self.assertEqual(read.call_args, call('bis_bulk','https://data.bis.org/static/bulk/WS_CPP_csv_flat.zip'))
+        with redirect_stdout(StringIO()), self.assertRaises(ValueError):
+            catalog.bis_prices(Mock(side_effect=[unavailable, bulk('999')]))
+        with redirect_stdout(StringIO()), self.assertRaises(TimeoutError):
+            catalog.bis_prices(Mock(side_effect=[unavailable, TimeoutError()]))
+
+    def test_sep_retries_same_request_once_and_propagates_outage(self):
+        for error in (TimeoutError(), URLError(ConnectionResetError()), self.http_error(503)):
+            read = Mock(side_effect=[error, b'csv'])
+            with patch.object(catalog.time,'sleep') as sleep, redirect_stdout(StringIO()):
+                self.assertEqual(catalog.sep_read(read,'sep2026-09-30','url'), b'csv')
+            self.assertEqual(read.call_args_list, [call('sep2026-09-30','url')]*2)
+            sleep.assert_called_once_with(2)
+        read = Mock(side_effect=TimeoutError())
+        with patch.object(catalog.time,'sleep'), redirect_stdout(StringIO()), self.assertRaises(TimeoutError):
+            catalog.sep_read(read,'FEDTARMD')
+        self.assertEqual(read.call_count, 2)
+
+    def test_permanent_errors_do_not_trigger_other_requests(self):
+        for fn in (catalog.bis_prices, catalog.sep_read):
+            for error in (self.http_error(404), ValueError('invalid CSV')):
+                read = Mock(side_effect=error)
+                with self.assertRaises(type(error)):
+                    fn(read)
+                read.assert_called_once()
 
     def test_bls_batches_and_exact_ids(self):
         batches = []

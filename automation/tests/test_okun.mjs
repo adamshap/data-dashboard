@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import {annualDraft} from "../../assets/okun-entry.mjs";
-import {fit,balanceFit,pastedCells,pastedForecast,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap,gdpGrowthAdjustment} from "../../assets/okun.mjs";
+import {annualDraft,gdpHeaderUnits,gdpUnitError,importReviewChanged} from "../../assets/okun-entry.mjs";
+import {fit,balanceFit,pastedCells,pastedForecast,forecastDraft,convertGrowthDraft,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap,gdpGrowthAdjustment} from "../../assets/okun.mjs";
 
 const draft=(growth,applied=[2.5,4.2])=>annualDraft([{value:growth},{value:"4.20"}],applied,Number);
 assert.equal(draft("2.50").pending,false);
@@ -10,6 +10,54 @@ assert.equal(edited.pending,true);
 assert.equal(draft("3.00",edited.values).pending,false);
 assert.equal(draft("2.5",edited.values).pending,true);
 assert.equal(draft("2.5",null).pending,true,"Explicit SEP reset must still apply");
+
+const preview={frequency:"Quarterly",units:"annualized",horizon:12,pending:false,modified:false};
+const pending={...preview,pending:edited.pending};
+assert.ok(importReviewChanged(preview,pending),"Annual edits block a ready quarterly preview");
+assert.ok(importReviewChanged(pending,preview),"Reviewing the edits restores the preview");
+assert.ok(importReviewChanged(preview,{...preview,units:"quarterly"}));
+assert.ok(importReviewChanged(preview,{...preview,horizon:4}));
+assert.equal(importReviewChanged(preview,{...preview,modified:true}),false);
+const annualPreview={...preview,frequency:"Annual"};
+assert.ok(importReviewChanged(preview,annualPreview));
+assert.ok(importReviewChanged(annualPreview,{...annualPreview,modified:true}));
+assert.equal(importReviewChanged(annualPreview,{...annualPreview,pending:true}),false);
+
+for (const label of ["GDP growth (Q/Q)","Real GDP QoQ","GDP (quarter-over-quarter)","GDP Q/Q non-annualized",
+    "GDP (Q-o-Q)","GDP quarterly rate","GDP quarter on quarter","GDP Q/Q not at annual rates"]) {
+  assert.equal(gdpHeaderUnits(label),"quarterly",label);
+  assert.equal(gdpUnitError(label,"Quarterly","quarterly"),"",label);
+  assert.match(gdpUnitError(label,"Quarterly","annualized"),/uses Q\/Q\./,label);
+  assert.match(gdpUnitError(label,"Annual","quarterly"),/Q4 \/ Q4/,label);
+}
+for (const label of ["GDP growth (Q/Q annualized)","Real GDP, SAAR","GDP qoq annualised",
+    "Real GDP growth (Q/Q at an annual rate)","GDP growth (annual rate)","GDP (Q / Q at an annual rate)",
+    "Real GDP growth (Q/Q at annual rates)","GDP Q-o-Q annualised"]) {
+  assert.equal(gdpHeaderUnits(label),"annualized",label);
+  assert.equal(gdpUnitError(label,"Quarterly","annualized"),"",label);
+  assert.match(gdpUnitError(label,"Quarterly","quarterly"),/Q\/Q annualized/,label);
+  assert.match(gdpUnitError(label,"Annual","annualized"),/Q4 \/ Q4/,label);
+}
+for (const label of ["GDP growth (YoY)","Real GDP (Y / Y)","GDP year-over-year","GDP (Q4/Q4)","GDP Q4 / Q4",
+    "GDP Y-o-Y","GDP Q4 to Q4","GDP Q4-to-Q4"]) {
+  for (const units of ["annualized","quarterly"])
+    assert.match(gdpUnitError(label,"Quarterly",units),/year-over-year/,label);
+}
+assert.equal(gdpUnitError("GDP Q4/Q4","Annual","quarterly"),"");
+assert.equal(gdpUnitError("GDP Q4 to Q4","Annual","annualized"),"");
+assert.match(gdpUnitError("GDP growth (Q/Q)","Annual","quarterly"),/Q4 \/ Q4/);
+for (const label of ["GDP",undefined]) {
+  assert.equal(gdpHeaderUnits(label),null);
+  assert.equal(gdpUnitError(label,"Annual","quarterly"),"");
+  assert.equal(gdpUnitError(label,"Quarterly","annualized"),"");
+}
+for (const text of ["0.000001","-0.000001","0.00000000012345","3.5","3.55123456789"]) {
+  const quarterly=convertGrowthDraft(text,false);
+  assert.ok(Math.abs(+quarterly/(100*Math.expm1(Math.log1p(+text/100)/4))-1)<1e-14);
+  assert.ok(Math.abs(+convertGrowthDraft(quarterly,true)/+text-1)<1e-14,text);
+}
+assert.deepEqual(pastedCells("2.5e-7\t4.1"),[[2.5e-7,4.1]]);
+for (const bad of ["1e309","1e-","1e2e3","Infinity"]) assert.equal(pastedCells(bad),null);
 
 const close=(got,expected)=>assert.ok(Math.abs(got-expected)<1e-9,got+" != "+expected);
 for (const annualized of [false,true]) for (const beta of [.25,.5,.8]) {
@@ -76,6 +124,21 @@ for(let i=0;i<=4;i++) {
   }
   if (i===2) close(forecast.rate(base+1,1),4.25);
 }
+// A partial-year projection that rounds to -100% must leave no horizon to commit.
+const base=previous+3;
+const extreme=sepBaseline(history,new Map([[base,[2,4.4]]]),base,{...vintage,growth:[-99,2.5,2.2,2.3]});
+const block=new Map(Array.from({length:extreme.last-base},(_,i)=>{
+  const q=base+i+1;
+  return [q,[Number(extreme.rate(q,0).toFixed(4)),extreme.rate(q,1)]];
+}));
+assert.deepEqual(forecastDraft(block,base,base),{error:"Check GDP growth and unemployment in Q4 2026."});
+block.set(base+1,[2.5,4.1]);
+const reviewed=forecastDraft(block,base,base);
+assert.equal(reviewed.horizon,13);
+assert.deepEqual(reviewed.imported.get(base+1),["2.5","4.1"]);
+block.set(extreme.last,[2.3,101]);
+assert.equal(forecastDraft(block,base,base).horizon,undefined);
+
 const ahead=sepBaseline(history,new Map([[previous+4,[undefined,4.6]]]),previous+3,vintage);
 assert.equal(ahead.rate(previous+4,1),undefined);
 close(ahead.rate(previous+5,1),4.5);

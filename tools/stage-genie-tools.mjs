@@ -48,6 +48,22 @@ const recent={daily:[daily[0],...daily.slice(-48)],effr};
 fs.writeFileSync(file("assets/implied-path-recent.json"),JSON.stringify(recent));
 console.log("Prepared four inflation calibrations and the latest Treasury comparison.");
 
+// The heat map uses EIA monthly spot averages. The identically named chart series use World Bank data.
+function oilHistory(dates,averages,series) {
+  const heatmap=dates.map(date=>Number.isFinite(averages[date]) ? averages[date] : null);
+  const monthly=heatmap.map((price,i)=>{
+    const previous=heatmap[i-1];
+    return price!==null && previous ? 100*(price-previous)/previous : null;
+  });
+  // Keep this release's preview, including missing months and the partial month's average.
+  // The current daily quote stays in the snapshot and never enters the monthly arrays.
+  for (const [values,preview] of [[heatmap,series.heatmap_preview],[monthly,series.heatmap_monthly]]) {
+    values.fill(null,-12);
+    for (const [i,value] of preview.points) values[i]=value;
+  }
+  return {heatmap,monthly};
+}
+
 // One optional history download per heat map. Keep it out of the initial HTML.
 for (const [prefix,overview] of [["","index.html"],["labor-","labor.html"],["spending-","spending.html"]]) {
   const {version}=json(prefix+"manifest.json");
@@ -58,6 +74,12 @@ for (const [prefix,overview] of [["","index.html"],["labor-","labor.html"],["spe
     const rate="reported" in rates ? "reported" :
       ["year","three","six","annualized","monthly"].find(k=>rates[k]?.some(Number.isFinite));
     rows[id]={heatmap:rates[rate],monthly:rates.monthly};
+  }
+  if (!prefix) {
+    const oil=JSON.parse(fs.readFileSync(new URL("../automation/heatmap-oil.json",import.meta.url),"utf8"));
+    assert.deepEqual(primary.dates,dates);
+    for (const series of primary.heatmap_oil)
+      rows[series.id]=oilHistory(dates,oil[series.id].monthly,series);
   }
   fs.writeFileSync(file("assets/"+prefix+"heatmap-history.json"),JSON.stringify({version,dates,series:rows}));
   const source=read(overview);

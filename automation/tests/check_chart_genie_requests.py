@@ -2218,6 +2218,55 @@ def check_range_while_loading(page, spec):
         return f"Changing {spec['id']} and choosing {spec['years']}Y left {field.input_value()} and {window}"
 
 
+def check_slide_state(page, spec):
+    def choose(key, value):
+        page.select_option("#" + key, value)
+        page.wait_for_function("k=>!$(k).disabled", arg=key)
+
+    if spec == "equalContributions":
+        choose("band-view", "above")
+        choose("band-weight", "equal")
+        choose("band-view", "bands")
+    elif spec == "partialBenchmark":
+        page.evaluate(SNAPSHOT, "average 2025-2026")
+        choose("trend-category", "cpi-core")
+        page.wait_for_function("$('briefing-subtitle').innerText.includes('Partial benchmark')")
+    elif spec == "missingTiming":
+        choose("contribution-index", "CPI")
+        choose("contribution-basket", "Core")
+        page.locator('[data-years="2"]').click()
+    else:
+        return f"Unknown slideshow scenario {spec}"
+
+    view = page.locator("#chart-slideshow[open]")
+    page.locator(".slideshow-launch:visible").click()
+    try:
+        view.locator("#ic-play").click(timeout=20000)
+        key = view.locator("#ic-key").inner_text()
+        if spec == "equalContributions":
+            if "Expenditure weights" not in key or "Equal weights" in key:
+                return f"Breadth contributions used the share view's weights: {key}"
+        elif spec == "partialBenchmark":
+            if "Partial benchmark" not in key or not re.search(r"\d+ of 24 months", key):
+                return f"Slideshow lost the partial benchmark warning: {key}"
+        else:
+            labels = page.evaluate("chart.data.labels.slice()")
+            box = view.locator("#ic-hit").bounding_box()
+            for month, missing in [("2026-07", True), ("2026-11", False)]:
+                x = box["x"] + box["width"] * (labels.index(month) + .5) / len(labels)
+                page.mouse.move(x, box["y"] + box["height"] / 2)
+                date = datetime.strptime(month, "%Y-%m").strftime("%b %Y")
+                view.locator("#ic-month").filter(has_text=date).wait_for(timeout=5000)
+                description = view.locator("#ic-description").text_content()
+                total = view.locator("#ic-total").inner_text()
+                if date not in description or total not in description or ("Breakdown unavailable" in description) != missing:
+                    return f"Stale slideshow reading for {date}: {description}"
+    finally:
+        if view.locator("#ic-exit").is_visible():
+            view.locator("#ic-exit").click()
+            view.wait_for(state="detached")
+
+
 def check_slide_readability(page, spec):
     size=page.viewport_size
     def choose(key,value):
@@ -4123,6 +4172,70 @@ def check_iterate_custom(page, spec):
         raise ValueError("Unknown custom interaction "+scenario)
 
 
+def check_calculator_edits(page, scenario):
+    field = page.locator
+    if scenario == "overflow":
+        field("#qi-rows input").last.fill("1.1e79")
+        if not field("#qi-validation").is_visible() or "∞" in field("#qi-results").inner_text():
+            return "A nonfinite quarterly estimate needs a validation message"
+        field("#qi-reset").click()
+    elif scenario == "slider":
+        field("#cp-settings summary").click()
+        value = field("#cp-value-0")
+        value.fill("2.40")
+        value.press("Tab")
+        field("#cp-range-0").press("ArrowLeft")
+        if value.evaluate("el=>el.valueAsNumber") != 2.39:
+            return "The slider should step down from the rate entered by the user"
+        field("#cp-reset").click()
+    elif scenario == "importPreview":
+        field("#quarterly").click()
+        field("#ok-import summary").first.click()
+        commit = field("#commit")
+        for units in ("Y-o-Y", "Q4 to Q4", "Q-o-Q", "quarterly rate", "Q/Q at annual rates"):
+            field("#raw").fill(f"Quarter,Real GDP growth ({units}),Unemployment\n2026Q4,2.4,4.1\n2027Q1,2.1,4.2")
+            if commit.is_enabled() != (units == "Q/Q at annual rates"):
+                return f"Unexpected import eligibility for {units} in annualized mode"
+        field("#yearly").click()
+        field("#g1").fill("3.7")
+        if commit.is_enabled():
+            return "A pending annual edit should block the previewed quarterly import"
+        field("#apply").click()
+        if not commit.is_enabled():
+            return "Reviewing the annual forecast should restore the quarterly import"
+    elif scenario == "gdpUnits":
+        field("#yearly").click()
+        field("#g0").fill("-99")
+        field("#apply").click()
+        field("#quarterly").click()
+        closing = field("#ok-horizon option:checked").inner_text()
+        if not (closing == field("#ok-close-period").text_content() == field("#ok-rows tr:last-child th").text_content()):
+            return "An invalid annual review must leave the closing quarter consistent"
+        field("#yearly").click()
+        field("#restore").click()
+        field("#apply").click()
+        first = field("#ok-rows tr:first-child input").first
+        first.fill("0.000001")
+        field("#ok-unit").select_option("quarterly")
+        if field("#ok-status").text_content():
+            return "A valid small GDP change became invalid on conversion"
+        field("#ok-unit").select_option("annualized")
+        if abs(float(first.input_value()) - 1e-6) > 1e-12:
+            return "GDP changed after switching units twice"
+        field("#ok-load-sep").click()
+        field("#ok-import summary").first.click()
+        field("#raw").fill("Quarter,GDP growth (Q/Q),Unemployment\n2026Q4,0.5,4.1\n2027Q1,0.6,4.2")
+        if field("#commit").is_enabled():
+            field("#commit").click()
+            field("#ok-unit").select_option("quarterly")
+            if abs(float(first.input_value()) - .5) > 1e-6:
+                return "Q/Q GDP imports must retain their specified units"
+        elif not field("#notice").inner_text().strip():
+            return "Explain why GDP import was blocked"
+    else:
+        raise ValueError(scenario)
+
+
 def check_custom_review(page, spec):
     scenario = spec["scenario"]
     field = page.locator
@@ -4174,27 +4287,43 @@ def check_custom_review(page, spec):
         try:
             page.set_viewport_size({"width":spec["width"], "height":780})
             pick("waterfall-to", "waterfall-picker", spec["to"])
-            pick("waterfall-from", "waterfall-picker", spec["from"])
-            page.wait_for_function("chart.width <= innerWidth")
-            if not page.evaluate(r"""spec => {
-                const {bars}=briefingView.model, flat=bars.findIndex(b=>Math.abs(b.delta)<.005);
-                const labels=chart.legend.legendItems, ctx=chart.ctx, readings=[];
-                const drawText=ctx.fillText;
-                ctx.fillText=function(text,...args) {
-                    if (/^[+−]\d+\.\d\d$|^0\.00$/.test(text))
-                        readings.push([text,parseFloat(this.font.match(/[\d.]+px/)[0])]);
-                    return drawText.call(this,text,...args);
-                };
-                try { chart.draw(); } finally { ctx.fillText=drawText; }
-                return flat>0 && readings.length===bars.length-2 && readings[flat-1][0]==="0.00" &&
-                    readings.every(([,size])=>size>=spec.minFont) &&
-                    labels.some(l=>l.text===spec.neutralKey && l.fillStyle===chart.data.datasets[0].backgroundColor[flat]) &&
-                    document.documentElement.scrollWidth<=innerWidth;
-            }""", spec):
-                return "Small-screen readings must be legible and the gray 0.00 step must have a matching key"
+            # A statistical revision can move any given step away from zero.
+            # Keep the original date pair and require both legend states using real data.
+            dates = page.evaluate("""spec => briefingView.model.dates.filter(d=>d<spec.to)
+                .slice(-spec.neutralLookback).reverse()""", spec)
+            states = set()
+            for date in dict.fromkeys([spec["from"], *dates]):
+                pick("waterfall-from", "waterfall-picker", date)
+                page.wait_for_function("chart.width <= innerWidth")
+                result = page.evaluate(r"""spec => {
+                    const {bars,from,to}=briefingView.model, steps=bars.slice(1,-1);
+                    const labels=chart.legend.legendItems, ctx=chart.ctx, readings=[];
+                    const drawText=ctx.fillText;
+                    ctx.fillText=function(text,...args) {
+                        if (/^[+−]\d+\.\d\d$|^0\.00$/.test(text))
+                            readings.push([text,parseFloat(this.font.match(/[\d.]+px/)[0])]);
+                        return drawText.call(this,text,...args);
+                    };
+                    try { chart.draw(); } finally { ctx.fillText=drawText; }
+                    const key=labels.find(l=>l.text===spec.neutralKey);
+                    const flat=steps.some(b=>Math.abs(b.delta)<.005);
+                    const ok=Boolean(key)===flat && readings.length===steps.length &&
+                        steps.every(({delta},i)=>{
+                            const tiny=Math.abs(delta)<.005;
+                            const value=tiny?"0.00":(delta<0?"−":"+")+Math.abs(delta).toFixed(2);
+                            return readings[i][0]===value && readings[i][1]>=spec.minFont &&
+                                (!tiny || key.fillStyle===chart.data.datasets[0].backgroundColor[i+1]);
+                        }) && document.documentElement.scrollWidth<=innerWidth;
+                    return {ok,flat,from,to};
+                }""", spec)
+                if not result["ok"] or result["from"] != date or result["to"] != spec["to"]:
+                    return f"Incorrect small-screen waterfall readings or neutral key for {date} to {spec['to']}"
+                states.add(result["flat"])
+                if len(states) == 2:
+                    return
+            return "Missing waterfall coverage with and without a gray 0.00 step"
         finally:
             page.set_viewport_size(original)
-        return
 
     ready()
     if "index" in spec:
@@ -5155,6 +5284,9 @@ def run_case(page, case, url, *, live=False):
             if problem:
                 return "miss", f"step {index + 1}: {problem}", request
 
+    if case.get("checkQuarterStack"):
+        page.locator('[data-years="10"]').click()
+        page.locator('#stack-show').check()
     if dashboard := case.get("dashboardDefinition"):
         # Navigate with a saved chart in this tab. Follow the actual definition link.
         genie = page.url.split("?")[0]
@@ -5990,6 +6122,21 @@ def run_case(page, case, url, *, live=False):
             return "miss", problem, case["request"]
     if spec := case.get("checkRangeWhileLoading"):
         if problem := check_range_while_loading(page, spec):
+            return "miss", problem, case["request"]
+    if quarter_rate := case.get("checkQuarterStack"):
+        if not page.evaluate("""rate=>{
+            const range=chartRangeSnapshot(), labels=chart.data.labels;
+            return range.years==="10" && range.followLatest && labels.length>=40 && labels.length<=41 &&
+                labels.every(date=>Number(date.slice(5))%3===0) && $("inflation-coverage").hidden &&
+                chart.data.datasets.every(d=>d.economicRate===rate) && chart.data.stackAverage?.count===16;
+        }""", quarter_rate):
+            return "miss", "Expected a complete rolling 10Y chart with quarter-end contributions and 16 quarterly benchmark readings", case["request"]
+        page.select_option("#contribution-rate", "year")
+        if not page.evaluate("""()=>chartRangeSnapshot().years==="10" && chartRangeSnapshot().followLatest &&
+                chart.data.labels.at(-1)===latest() && chart.data.stackAverage?.count===48"""):
+            return "miss", "Returning to monthly dates lost the rolling window or average", case["request"]
+    if spec := case.get("checkSlideState"):
+        if problem := check_slide_state(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkSlideReadability"):
         if problem := check_slide_readability(page, spec):
@@ -6993,6 +7140,18 @@ def run_case(page, case, url, *, live=False):
     if not problem and case.get("checkViewResume"):
         if resume_problem := check_view_resume(page, case["checkViewResume"]):
             return "miss", resume_problem, None
+    if not problem and case.get("checkRollingWindow"):
+        if not page.evaluate("""years=>{
+            const {start,end,followLatest}=chartRangeSnapshot();
+            const month = date => Number(date.slice(0,4))*12 + Number(date.slice(5,7));
+            return followLatest && month(end)-month(start)+1===years*12;
+        }""", case["checkRollingWindow"]):
+            return "miss", "Date edit did not restore the requested rolling window", case["request"]
+    if not problem and case.get("checkTargetUnit") and page.locator("#qi-unit").input_value() != case["checkTargetUnit"]:
+        return "miss", "Quarterly calculator misread the target units", case["request"]
+    if not problem and case.get("checkCalculatorEdits"):
+        if issue := check_calculator_edits(page, case["checkCalculatorEdits"]):
+            return "miss", issue, case["request"]
     if not problem and case.get("checkQuarterlyInflationCopy"):
         calculator=page.locator("#quarterly-inflation")
         result_text=calculator.locator("#qi-results").inner_text()

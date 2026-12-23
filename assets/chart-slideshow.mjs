@@ -90,6 +90,7 @@ h2,#ic-total {color:var(--text);margin:0;font:600 clamp(22px,4.25cqw,30px)/1.2 -
   font-size:12px; font-weight:600; text-align:center;
 }
 .ic-horizons #ic-mobile i { justify-self:center; width:10px; height:9px; border-radius:2px; }
+.ic-benchmark {flex-basis:100%;min-height:1lh}
 @container (max-width:420px) {
   /* Flow and demographic names can wrap as the slideshow advances. */
   #ic-player:has(#ic-fit) h2 { min-height:2.4em; }
@@ -97,6 +98,7 @@ h2,#ic-total {color:var(--text);margin:0;font:600 clamp(22px,4.25cqw,30px)/1.2 -
 @container (max-width:350px) {
   .ic-horizons #ic-mobile {font-size:11px}
   .ic-horizons #ic-key {min-height:36px}
+  .ic-horizons #ic-key:has(.ic-benchmark) {min-height:55px}
 }
 @media (prefers-reduced-motion:reduce) {
   * {transition:none!important}
@@ -249,6 +251,18 @@ export function fixedScale({kind,frames},fit=false) {
   return {min:Math.floor(low/tick)*tick,max:Math.ceil(high/tick)*tick,tick};
 }
 
+// Describe the same month as the visible stack, including a published rate
+// when the component breakdown is unavailable.
+export function stackReading(frame,i) {
+  const value=frame.values[i];
+  const missing=finite(value) && frame.series.some(s=>!finite(s.values[i]));
+  const note=missing?"Breakdown unavailable":frame.note;
+  const total=finite(value)?number(value)+"%":"—";
+  const context=[frame.name,frame.unit,frame.labels[i],total,note].filter(Boolean).join(" · ");
+  const rows=frame.series.map(s=>s.label+" "+number(s.values[i]));
+  return {note,description:context+". "+rows.join(". ")};
+}
+
 export async function present(button,load) {
   if(document.getElementById("slideshow-host"))return;
   const host=document.createElement("div");
@@ -295,6 +309,7 @@ function playDeck(root,$,deck) {
   const columns=waterfall||horizons;
   $("player").classList.toggle("ic-horizons",horizons);
   const maxGroups=horizons?Math.max(...frames.map(m=>m.groups.length)):0;
+  const partialBenchmark=horizons && frames.some(m=>m.benchmark);
   const shared=fixedScale(deck);
   let {min,max,tick}=shared;
   const fit=document.createElement("input");
@@ -361,7 +376,7 @@ function playDeck(root,$,deck) {
   }
   function details(m){
     $("title").textContent=m.name;
-    const context=[m.name,m.unit,m.note].filter(Boolean).join(" · ");
+    const context=[m.name,m.unit,m.note,m.benchmark].filter(Boolean).join(" · ");
     $("view").setAttribute("aria-label",context);
     const key=$("key");
     key.replaceChildren();
@@ -392,6 +407,15 @@ function playDeck(root,$,deck) {
     }
     if(deck.canFit)key.append(fitLabel);
     if(horizons)m.groups.forEach(g=>label(g.label,g.color));
+    if(partialBenchmark){
+      // Reserve a row across slides. One common count covers all groups
+      // only when every group has exactly the same partial sample size.
+      const counts=m.benchmark?.match(/\d+ of \d+ months/g) || [];
+      const shared=counts.length===m.groups.length && new Set(counts).size===1;
+      label(shared?"Partial benchmark · "+counts[0]:m.benchmark || "");
+      key.lastChild.className="ic-benchmark";
+    }
+    if(stack)return; // readout updates the live region for the inspected month.
     const info=m.bars?.map(b=>b.label+" "+number(b.total?b.high:b.delta)) ||
       m.groups?.map(g=>g.label+" "+g.values.map(v=>number(v)).join(", ")) ||
       m.series.map(s=>s.label+" "+number(s.values[m.end]));
@@ -493,14 +517,20 @@ function playDeck(root,$,deck) {
     }else $("line").innerHTML=linePaths(a,b,n,x,t);
   }
 
+  let announcedFrame,announcedIndex;
   function readout(m,i,x,step,alpha){
     const rows=[];
     let pos=0,neg=0,out="";
     const value=m.values[i];
-    const missing=stack && finite(value) && m.series.some(s=>!finite(s.values[i]));
     $("month").textContent=m.labels[i];
     $("total").textContent=side&&!stack?"":display(value);
-    if(stack && $("breakdown")) $("breakdown").textContent=missing?"Breakdown unavailable":m.note;
+    if(stack && (announcedFrame!==m || announcedIndex!==i)){
+      const {note,description}=stackReading(m,i);
+      if($("breakdown"))$("breakdown").textContent=note;
+      $("description").textContent=description;
+      announcedFrame=m;
+      announcedIndex=i;
+    }
     if(inspect>=0)out+=path("M"+x(i)+" "+top+"V"+bottom,"var(--trace)",1,.45);
     for(const part of stack?m.layers:m.series){
       if(!part)continue;

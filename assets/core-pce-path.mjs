@@ -120,6 +120,11 @@ export function calculate(data,{horizon=12,targets=[],base=false}={}) {
     end:month(data.date,horizon),horizon};
 }
 
+// Extend the slider for typed rates without moving its endpoints during a drag.
+export function sliderBounds([low,high],benchmark,value) {
+  return [Math.min(low,benchmark,value),Math.max(high,benchmark,value)];
+}
+
 const square=i=>'<span class="cp-dot cp-'+i+'" aria-hidden="true"></span>';
 const row=(name,values)=>'<tr><th scope="row">'+name+'</th>'+values.map(x=>'<td>'+x+'</td>').join("")+'</tr>';
 function plot(svg,model) {
@@ -371,9 +376,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       const slider=get("range-"+i),entry=get("value-"+i);
       const value=cents(goal[i]),defaultRate=cents(benchmark[i]);
       const [lo,hi]=data.ranges[i].map(cents);
-      // Keep the default selectable even when it lies outside the historical range.
-      slider.min=Math.min(lo,defaultRate);
-      slider.max=Math.max(hi,defaultRate);
+      [slider.min,slider.max]=sliderBounds([+slider.min,+slider.max],defaultRate,value);
       slider.disabled=slider.min===slider.max;
       slider.value=value;
       slider.setAttribute("aria-valuetext",pct(value));
@@ -454,6 +457,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   };
   get("reset").onclick=()=>{
     targets=[];
+    sliders();
     get("base").checked=false;
     render();
     onChange?.();

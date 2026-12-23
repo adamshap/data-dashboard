@@ -10,7 +10,7 @@ class Node {
  events={};
  addEventListener(type,listener){this.events[type]=listener;}
  classList={toggle(){}};
- after(...nodes){this.following=nodes;}
+ after(...nodes){this.children=this.children.filter(n=>!nodes.includes(n));this.following=nodes;}
  contains(node){return this.children.includes(node);}
  getBoundingClientRect(){return {left:0,top:80,width:600,height:280};}
  focus(){}
@@ -111,8 +111,17 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   views.children[0].onclick();
   await new Promise(resolve=>setImmediate(resolve));
   assert.match(updates.children[0].attrs['aria-valuetext'],/Dec 18/);
+  updates.children[0].onkeydown({key:'Home',preventDefault(){}});
+  assert.equal(movement.children[1].children[0].children[0].textContent,'Starting estimate');
   history.open=false;
-  history.events.toggle();
+  if (kind==='wage') history.events.toggle();
+  dial.events.keydown({key:' ',preventDefault(){}});
+  if (kind!=='wage') history.events.toggle();
+  assert.ok(movement.open && !history.contains(movement),'Delayed history close must not hide the reopened dial');
+  assert.equal(movement.children[1].children[0].children[2].children[0].textContent,'Dec 18',
+    'Reopening a dial must show the latest change even before toggle fires');
+  dial.events.click();
+  movement.events.toggle();
  }
  ctx.fetch=fetchReading;
  assert.equal(versions.length,8);
@@ -136,12 +145,57 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
  for (const kind of ['wage','activity']) {
   assert.equal(roots[kinds.indexOf(kind)].querySelector('.barometer-reading').textContent,'3.8%');
  }
+ // A release with no numerical change still adds a dated point and explanation.
+ const wage=roots[kinds.indexOf('wage')], history=wage.querySelector('.barometer-history');
+ const plot=history.querySelector('summary').following[1];
+ const wageRow={...details['wage-barometer'],value:3.75,updates:[['2026-12-19T18:00:00Z',3.75]]};
+ ctx.fetch=async url=>({ok:true,json:async()=>url.startsWith('assets/') ?
+  {'wage-barometer':wageRow} : {...payload('wage'),revision:'r3',history:[{...payload('wage').history.at(-1),value:3.75}]}});
+ history.open=true;
+ history.events.toggle();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(plot.textContent,/Tracking since Dec 19/);
+ const next={...wageRow,updates:[...wageRow.updates,['2026-12-20T18:00:00Z',3.75]]};
+ const revisionFetch=ctx.fetch;
+ ctx.fetch=async url=>url.startsWith('assets/') ? {ok:true,json:async()=>({'wage-barometer':next})} : revisionFetch(url);
+ await check({'wage-barometer':'r3'});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(plot.children[0].attrs['aria-valuetext'],/Dec 20/);
+ history.open=false;
+ history.events.toggle();
  ctx.fetch=async()=>({ok:false});
  await check({"activity-barometer":"r3"});
  for (const root of roots) assert.equal(root.querySelector('.barometer-instrument').attrs.hidden,undefined);
  // A new, unavailable reading must not carry the old window or readiness flag.
  ctx.clearTimeout=()=>{};
  ctx.setTimeout=()=>0;
+ for (const kind of ['activity','wage']) {
+  const root=roots[kinds.indexOf(kind)];
+  const snapshot=()=>[root.querySelector('.barometer-reading').textContent,
+   root.querySelector('.barometer-needle').attrs.x2,root.querySelector('.barometer-dial').attrs['aria-label']];
+  const before=snapshot(), broken=payload(kind);
+  broken.position=.9;
+  broken.benchmark=null;
+  broken.revision='incomplete';
+  ctx.fetch=async()=>({ok:true,json:async()=>broken});
+  await check({[root.id]:'incomplete'});
+  assert.deepEqual(snapshot(),before,'Incomplete revision must leave the entire verified dial intact');
+ }
+ // Reject invalid calendar months before replacing a verified needle or chart.
+ for (const kind of ['activity','gdp-forecast','gdp-year-forecast','employment','wage','tightness']) {
+  const root=roots[kinds.indexOf(kind)], svg=root.querySelector('.barometer-history-chart');
+  const needle=root.querySelector('.barometer-needle').attrs.x2, marks=svg.children;
+  for (const badMonth of ['2026-00','2026-13']) {
+   const broken={...payload(kind),position:.92,revision:badMonth};
+   broken.history.at(-1).date=badMonth;
+   ctx.fetch=async()=>({ok:true,json:async()=>broken});
+   await check({[root.id]:badMonth});
+   assert.equal(root.querySelector('.barometer-needle').attrs.x2,needle,kind+' rejected '+badMonth);
+   assert.equal(svg.children,marks,'Keep the verified history');
+   svg.onkeydown({key:'End',preventDefault(){}});
+  }
+ }
+ ctx.fetch=async()=>({ok:false});
  const update=()=>versions[0]({detail:{version:'v2'}});
  await update();
  assert.equal(card.querySelector('.barometer-period').textContent,'');
@@ -152,5 +206,159 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
  assert.equal(card.querySelector('.barometer-period').textContent,'Jan 2027 – Mar 2027');
  assert.equal(card.querySelector('.barometer-instrument').attrs['data-reading-ready'],'');
  assert.equal(card.querySelector('.barometer-history').hidden,false);
+ // A missing monthly estimate may leave past months available for inspection.
+ const monthly=new Node(), changes=[];
+ monthly.id='pce-nowcast-barometer';
+ const headline={period:'2026-12',monthly:.2,position:.55,history:[{date:'2026-11',monthly:.1}]};
+ const ui=vm.createContext({document:{...ctx.document,querySelectorAll:()=>[monthly],
+  getElementById:id=>id==='inflation-nowcast-measures'?{textContent:JSON.stringify({headline})}:null},
+  window:{...ctx.window,addEventListener:(event,fn)=>changes.push(fn)}});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../../assets/barometer.js'),'utf8'),ui);
+ const refresh=monthlyValue=>changes[0]({detail:{nowcasts:{headline:{...headline,monthly:monthlyValue}}}});
+ const past=monthly.querySelector('.barometer-history');
+ const views=past.querySelector('summary').following[0];
+ refresh(null);
+ assert.equal(past.hidden,false);
+ assert.equal(views.children[0].disabled,true);
+ assert.equal(views.children[1].attrs['aria-pressed'],'true');
+ assert.equal(past.children[0].hidden,true);
+ assert.equal(monthly.querySelector('.barometer-reading').textContent,'');
+ refresh(.3);
+ assert.equal(views.children[0].disabled,false);
+ assert.equal(views.children[0].attrs['aria-pressed'],'true');
+ assert.equal(past.children[0].hidden,false);
+ assert.equal(monthly.querySelector('.barometer-reading').textContent,'0.30%');
+ // Reject a malformed revision before it can replace the verified monthly chart.
+ const monthlyChart=monthly.querySelector('.barometer-history-chart');
+ const verifiedMarks=monthlyChart.children;
+ for (const badMonth of ['2026-00','2026-13']) {
+  for (const invalid of [{period:badMonth},{history:[{date:badMonth,monthly:.8}]}]) {
+   changes[0]({detail:{nowcasts:{headline:{...headline,monthly:.7,...invalid}}}});
+   assert.equal(monthly.querySelector('.barometer-reading').textContent,'0.30%');
+   assert.equal(monthly.querySelector('.barometer-period').textContent,'December 2026');
+   assert.equal(monthlyChart.children,verifiedMarks);
+   monthlyChart.onkeydown({key:'End',preventDefault(){}});
+   assert.equal(monthly.querySelector('.barometer-history-tooltip').querySelector('.barometer-tooltip-date').textContent,'Nov 2026');
+  }
+ }
+ refresh(.4);
+ assert.equal(monthly.querySelector('.barometer-reading').textContent,'0.40%');
+ // A new inflation release can add a flat point on all three open charts.
+ const inflation=[monthly,...roots.slice(0,2)].map(({id})=>Object.assign(new Node(),{id}));
+ const listeners=[], init=[];
+ let release='first', downloads=0;
+ const rows={};
+ for (const [key,period,value] of [['now','2026-12',.155],['3','2027-03',4.1],['12','2027-12',4.1]]) {
+  rows['headline/'+key]={date:'2026-12',period,value,unit:'pp',drivers:[],
+   updates:[['2026-12-18T18:00:00Z',value]]};
+ }
+ const nowcasts={headline:{...headline,monthly:.1549999}};
+ rows['headline/now'].value=nowcasts.headline.monthly;
+ const page=vm.createContext({document:{...ctx.document,querySelectorAll:()=>inflation,
+  getElementById:id=>id==='inflation-nowcast-measures'?{textContent:JSON.stringify(nowcasts)}:null,
+  addEventListener:(name,fn)=>{if(name==='DOMContentLoaded')init.push(fn);}},
+  window:{...ctx.window,addEventListener:(name,fn)=>{if(name==='inflation-data-updated')listeners.push(fn);},
+   DashboardData:{async download(url){
+    if (url==='assets/dial-details.json') {downloads++;return structuredClone(rows);}
+    const horizon=url.startsWith('barometer-year')?'12':'3';
+    const data=payload('inflation-'+horizon);
+    data.history.at(-1).target_period=rows['headline/'+horizon].period;
+    return {...data,version:release};
+   }}}});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../../assets/barometer.js'),'utf8'),page);
+ await Promise.all(init.map(fn=>fn()));
+ const panels=inflation.map(root=>root.querySelector('.barometer-history'));
+ const updatesFor=panel=>panel.querySelector('summary').following[1];
+ for (const panel of panels) {panel.open=true;panel.events.toggle();}
+ await new Promise(resolve=>setImmediate(resolve));
+ for (const panel of panels) assert.match(updatesFor(panel).textContent,/Tracking since Dec 18/);
+ assert.equal(downloads,1);
+ release='second';
+ for (const row of Object.values(rows)) row.updates.push(['2026-12-19T18:00:00Z',row.updates[0][1]]);
+ async function publishInflation() {
+  const event={detail:{barometerVersion:release,nowcasts:structuredClone(nowcasts)}};
+  await Promise.all(listeners.map(fn=>fn(event)));
+  await new Promise(resolve=>setImmediate(resolve));
+ }
+ await publishInflation();
+ for (const panel of panels) {
+  assert.match(updatesFor(panel).children[0]?.attrs['aria-valuetext'] || '',/Dec 19/);
+  const body=panel.children.find(n=>n.className==='dial-movement').children[1];
+  assert.equal(body.children[1].children[1].textContent,'No change');
+ }
+ assert.equal(downloads,2,'Fetch shared details once per inflation release');
+ // Use the full-precision current reading, but retain the six-place update for attribution.
+ const monthlyPlot=updatesFor(panels[0]).children[0];
+ assert.equal(inflation[0].querySelector('.barometer-reading').textContent,'0.15%');
+ assert.match(monthlyPlot.attrs['aria-valuetext'],/0\.15% m\/m/);
+ const explanation=panels[0].children.find(n=>n.className==='dial-movement').children[1];
+ const latestLevel=()=>explanation.children[0].children[2].children[1].textContent;
+ assert.equal(latestLevel(),'0.15%');
+ assert.equal(explanation.children[0].children[1].children[1].textContent,'0.15%','Flat levels must agree');
+ // A new nowcast asset need not change the forward forecasts' version.
+ const row=rows['headline/now'];
+ row.value=nowcasts.headline.monthly=-.1549999;
+ const before=row.updates.at(-1), after=['2026-12-20T18:00:00Z',-.155];
+ row.updates.push(after);
+ row.movements=[{before:row.updates[0],after:before,drivers:[]},
+  {before,after,drivers:[['Energy',-.31,'2026-12-20']]}];
+ await publishInflation();
+ assert.equal(downloads,3);
+ assert.equal(inflation[0].querySelector('.barometer-reading').textContent,'-0.15%');
+ assert.match(updatesFor(panels[0]).children[0].attrs['aria-valuetext'],/−0\.15% m\/m/);
+ assert.equal(latestLevel(),'−0.15%');
+ assert.equal(explanation.children[1].children[1].textContent,'−0.31 pp');
+ assert.equal(explanation.children[2].children[0].textContent,'Energy · Dec 20');
+ // Both previously observed endpoints must keep the precision shown during the flat run.
+ const priorLevel=()=>explanation.children[0].children[1].children[1].textContent;
+ const step=key=>{
+  const plot=updatesFor(panels[0]).children[0];
+  plot.onkeydown({key,preventDefault(){}});
+  return plot.attrs['aria-valuetext'];
+ };
+ assert.equal(priorLevel(),'0.15%');
+ assert.equal(explanation.children[2].children[1].textContent,'−0.31 pp');
+ assert.match(step('ArrowLeft'),/Dec 19 .*0\.15% m\/m/);
+ assert.equal(priorLevel(),'0.15%');
+ assert.equal(latestLevel(),'0.15%');
+ assert.equal(explanation.children[1].children[1].textContent,'No change');
+ assert.match(step('Home'),/Dec 18 .*0\.15% m\/m/);
+ step('End');
+ // An unobserved stamp with the same stored value has only six-place precision.
+ const initialPoint=row.updates[0];
+ row.updates[0]=['2026-12-18T19:00:00Z',.155];
+ await publishInflation();
+ assert.match(step('Home'),/Dec 18 .*0\.16% m\/m/,'Do not extend past precision to a backfilled stamp');
+ step('End');
+ row.updates[0]=initialPoint;
+ row.updates[1]=['2026-12-19T19:00:00Z',.155];
+ await publishInflation();
+ assert.equal(priorLevel(),'0.16%');
+ row.updates[1]=[before[0],.165];
+ await publishInflation();
+ assert.equal(priorLevel(),'0.17%','A correction to the same stamp supersedes the old level');
+ row.updates[1]=before;
+ row.date=row.period=nowcasts.headline.period='2027-01';
+ await publishInflation();
+ assert.equal(priorLevel(),'0.16%','An observation cannot cross forecast periods');
+ // Two verified readings can straddle a half-hundredth yet share six stored decimals.
+ for (const sign of [1,-1]) {
+  const prefix=sign<0?'−':'';
+  const day=sign<0?23:21;
+  row.value=nowcasts.headline.monthly=sign*.1549999;
+  row.updates.push(['2026-12-'+day+'T18:00:00Z',sign*.155]);
+  await publishInflation();
+  assert.equal(latestLevel(),prefix+'0.15%');
+  row.value=nowcasts.headline.monthly=sign*.1550001;
+  row.updates.push(['2026-12-'+(day+1)+'T18:00:00Z',sign*.155]);
+  await publishInflation();
+  assert.equal(priorLevel(),prefix+'0.15%','Keep the previous verified endpoint');
+  assert.equal(latestLevel(),prefix+'0.16%');
+  assert.equal(explanation.children[1].children[1].textContent,(sign<0?'↓':'↑')+' <0.01 pp');
+  assert.ok(step('ArrowLeft').endsWith(', '+prefix+'0.15% m/m'));
+  assert.equal(latestLevel(),prefix+'0.15%');
+  step('End');
+  assert.equal(priorLevel(),prefix+'0.15%');
+ }
  console.log('Dials render independently and refresh without a heat map change.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

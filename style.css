@@ -1316,7 +1316,7 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   .heatmap-history-scroll #heatmap-table {
     --measure-width: clamp(120px, 100cqi - 200px, 158px);
     --month-width: clamp(42px, (100cqi - var(--measure-width)) / 4, 66px);
-    width: calc(var(--measure-width) + 2 * 76px + 12 * var(--month-width));
+    width: max(100%, var(--measure-width) + 2 * 76px + var(--heatmap-months, 12) * var(--month-width));
     min-width: 0;
   }
   .heatmap-history-scroll #heatmap-table th:first-child { width: var(--measure-width); }

@@ -234,7 +234,6 @@ def check_monthly_history(card, display, expect):
         date = datetime.strptime(point["date"], "%Y-%m").strftime("%b %Y")
         expect(tip.locator(".barometer-tooltip-date")).to_have_text(date)
         displayed_number(tip.locator(".barometer-tooltip-value").inner_text(), point["monthly"], monthly=True)
-    chart.press("Escape")
 
 
 def exercise(card, row, expect, mobile, monthly=False):
@@ -299,9 +298,33 @@ def exercise(card, row, expect, mobile, monthly=False):
     first = detail.inner_text()
     card.get_by_role("button", name="Longer history", exact=True).click()
     expect(plot).to_be_hidden()
+    chart = card.locator(".barometer-history-chart")
+    tip = card.locator(".barometer-history-tooltip")
+    expect(chart).to_be_visible()
     if monthly:
         check_monthly_history(card, display, expect)
+    else:
+        chart.press("Home")
+        expect(tip).to_be_visible()
+        oldest = tip.locator(".barometer-tooltip-date").inner_text()
+        chart.press("ArrowRight")
+        expect(tip.locator(".barometer-tooltip-date")).not_to_have_text(oldest)
+        chart.press("End")
+        expect(tip.locator(".barometer-tooltip-date")).to_contain_text("Current")
+        displayed_number(tip.locator(".barometer-tooltip-value").inner_text(), row["value"])
+    # A monthly history can end before the current nowcast. A tap at its
+    # right edge should select the same observation as the End key.
+    endpoint = tip.inner_text()
+    chart.press("Escape")
+    expect(tip).to_be_hidden()
+    if mobile:
+        chart.scroll_into_view_if_needed()
+        box = chart.bounding_box()
+        card.page.touchscreen.tap(box["x"] + box["width"] - 2, box["y"] + box["height"]/2)
+        expect(tip).to_be_visible()
+        expect(tip).to_have_text(endpoint, use_inner_text=True)
     recent.click()
+    expect(tip).to_be_hidden()
     expect(plot).to_be_visible()
     expect(detail).to_have_text(first, use_inner_text=True)
     card.locator(".barometer-history > summary").click()
@@ -309,7 +332,14 @@ def exercise(card, row, expect, mobile, monthly=False):
     card.locator(".barometer-dial").click()
     expect(detail).to_be_visible()
     expect(detail).to_have_text(first, use_inner_text=True)
-    card.locator(".barometer-dial").click()
+    dial = card.locator(".barometer-dial")
+    dial.press("Space")
+    expect(detail).to_be_hidden()
+    expect(dial).to_have_attribute("aria-expanded", "false")
+    dial.press("Enter")
+    expect(detail).to_have_text(first, use_inner_text=True)
+    expect(dial).to_have_attribute("aria-expanded", "true")
+    dial.click()
     expect(detail).to_be_hidden()
 
 

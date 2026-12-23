@@ -42,7 +42,9 @@ function contributions(c,timing) {
 }
 
 function breadth(c) {
-  const {$}=c,method=$("band-weight").value,share=$("band-view").value==="above";
+  const {$}=c,share=$("band-view").value==="above";
+  // The hidden weight picker remembers the share view's preference.
+  const method=share?$("band-weight").value:"weighted";
   const monthly=share && $("inflation-bands").shareRate==="monthly";
   const cut=$("band-cut").value;
   const specs=selectOptions($("band-index")).map(([key,name])=>{
@@ -154,7 +156,9 @@ async function briefing(c,waterfall) {
     } else {
       const groups=model.groups.map((g,i)=>({label:(Array.isArray(g.label)?g.label[0]:g.label).replace("Housing (shelter)","Shelter"),
         values:g.values,color:c.palette[i]}));
-      frames.push({key,name,groups,labels:model.labels,unit:"Annualized inflation (%)",note:shortMonth(model.date)});
+      // The horizon model reports each incomplete sample in its subtitle.
+      const benchmark=model.subtitle.match(/Partial benchmark\b.*/)?.[0];
+      frames.push({key,name,groups,labels:model.labels,unit:"Annualized inflation (%)",note:shortMonth(model.date),benchmark});
     }
   }
   return {kind:waterfall?"waterfall":"horizons",frames,active:menu.value};

@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import {ids,inputs,calculate,measures} from "../../assets/core-pce-path.mjs";
+import {ids,inputs,calculate,measures,sliderBounds} from "../../assets/core-pce-path.mjs";
+
+const historical=[-.52,-.06];
+const extended=sliderBounds(historical,-.32,2.40);
+assert.deepEqual(extended,[-.52,2.40]);
+assert.deepEqual(sliderBounds(extended,-.32,2.39),extended);
+assert.deepEqual(sliderBounds(historical,-.32,-1.89),[-1.89,-.06]);
+assert.deepEqual(sliderBounds(historical,-.32,-.32),historical);
+assert.deepEqual(sliderBounds([2.78,3.30],2.66,3),[2.66,3.30]);
 
 const near=(x,y)=>assert.ok(Math.abs(x-y)<1e-9,`${x} != ${y}`);
 const dates=["1989-12","1990-01","1990-02","1995-04","2019-12","2020-01",

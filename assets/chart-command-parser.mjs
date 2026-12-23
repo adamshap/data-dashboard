@@ -3547,8 +3547,8 @@ var require_chart_commands = __commonJS({
         if (question) text = "show " + question[1] + " against " + question[2];
         const counts2 = text.match(/^are there more (.+?) than (.+)$/i);
         if (counts2) text = "show " + counts2[1] + " against " + counts2[2];
-        const briefing = briefingRequest(text, period, recentMonths);
-        if (briefing) return briefing;
+        const briefing2 = briefingRequest(text, period, recentMonths);
+        if (briefing2) return briefing2;
         const detrended = detrendedRequest(text, period, lambda);
         if (detrended) return detrended;
         const gapAverage = text.match(new RegExp("^(?:(?:show|plot|compare) )?((?:the |this |current |plotted )?(?:" + gapWords.join("|") + ")) (?:with|alongside|together with|overlaid with) (?:its |the )?" + averageReference + "$", "i"));
@@ -8515,7 +8515,7 @@ var require_exclusion_category_names = __commonJS({
 var require_inflation_exclusions = __commonJS({
   "inflation-exclusions.cjs"(exports, module) {
     "use strict";
-    var briefing = require_briefing_requests();
+    var briefing2 = require_briefing_requests();
     var grammar3 = require_chart_commands();
     var catalog2 = require_catalog();
     var everyday = require_exclusion_category_names();
@@ -8761,7 +8761,7 @@ var require_inflation_exclusions = __commonJS({
       const first = lead.replace(/^compare /i, "");
       const second = "add " + operands[2];
       if (!interpretExclusion(first) || !interpretExclusion(second)) return [text];
-      if (briefing.parse(text)) return [text];
+      if (briefing2.parse(text)) return [text];
       return [first, second];
     }
     module.exports = { interpretExclusion, exclusionFollowUp, categoryPhrases, splitBasketComparison };
@@ -8772,7 +8772,7 @@ var require_inflation_exclusions = __commonJS({
 var require_financial_interpret = __commonJS({
   "financial-interpret.cjs"(exports, module) {
     "use strict";
-    var briefing = require_briefing_requests();
+    var briefing2 = require_briefing_requests();
     var grammar3 = require_chart_commands();
     var catalog2 = require_catalog();
     var seriesNames = require_series_names();
@@ -9777,11 +9777,11 @@ var require_financial_interpret = __commonJS({
       return { ...command, action: /\b(?:add|include|overlay)\b/i.test(prefix2) ? "select" : "range" };
     }
     function interpret(text, allowComparison = true) {
-      text = text.trim().replace(briefing.preamble, "");
+      text = text.trim().replace(briefing2.preamble, "");
       const placement = text.match(/^put (.+?) on (?:this|the same|the current) (?:chart|plot|graph)[?.!]*$/i);
       const placed = placement && singleSeriesRequest(placement[1], true);
       if (placed) return placed;
-      const exhibit = briefing.parse(text);
+      const exhibit = briefing2.parse(text);
       if (exhibit) return exhibit;
       const averageOperand = text.match(/^(.*?\b\d+[ -]month moving average (?:of|for) )(.+?)([?.!]?)$/i);
       const axisOperand = text.match(/^((?:put|move) )(.+?)( (?:on|to) (?:the )?(?:(?:right|left) axis|rhs|lhs)[?.!]?)$/i);
@@ -10209,6 +10209,7 @@ function pathComparison(text, active = false) {
 // browser-parser.mjs
 var import_chart_commands2 = __toESM(require_chart_commands(), 1);
 var import_financial_interpret2 = __toESM(require_financial_interpret(), 1);
+var import_briefing_requests = __toESM(require_briefing_requests(), 1);
 var import_inflation_exclusions = __toESM(require_inflation_exclusions(), 1);
 var import_keyboard_neighbors = __toESM(require_keyboard_neighbors(), 1);
 
@@ -11098,7 +11099,7 @@ function chartIntent(text) {
     return plan("points", { id: "unrate", window: 1 });
   if (/^(?:unemployment|jobless) rate (?:yoy|annual|12 month|year over year) change$/.test(q))
     return plan("points", { id: "unrate", window: 12 });
-  const ten = q.match(/^(?:(add|include|overlay) (?:the )?)?10 ?(?:yr|year)s?$/);
+  const ten = q.match(/^(?:(add|include|overlay) (?:the )?)?10 ?(?:yr|year)$/);
   if (ten) return ten[1] ? plan("addTen") : plot("treasury_10y");
   if (/^(?:gap|spread)(?: instead)?$/.test(q) && /\b(?:show|plot|instead|their|the)\b/i.test(text)) return plan("gap");
   if (/^(?:(?:uk|u\.?k\.?|united kingdom|british|euro ?(?:zone|area)|european|eu|china|chinese|canada|canadian|japan|japanese|german|germany|france|french) (?:real |core |headline )?(?:inflation|consumer prices|cpi|gdp|unemployment)(?: rate| growth)?|(?:inflation|gdp|cpi|unemployment)(?: rate| growth)? (?:in|for) (?:the )?(?:uk|united kingdom|euro ?(?:zone|area)|china|canada|japan|germany|france))(?: since \d{4})?$/.test(q))
@@ -11169,6 +11170,7 @@ function everydayPhrasing(text) {
   if (/^how many jobs (?:were |have been |did (?:we|the (?:us |u\.s\. )?economy|employers|the country) |has the (?:us |u\.s\. )?economy |have employers )?(?:add|added|create|created|gain|gained)\b/i.test(body))
     return "show payroll growth over the last 2 years";
   const groups = body.match(/^(?:(?:show|plot|compare) )?(black|white|hispanic|latino|asian)(?: workers?)? (?:vs\.?|versus|and|compared (?:to|with)) (black|white|hispanic|latino|asian)(?: workers?)? (?:unemployment|jobless)(?: rates?)?(.*)$/i);
+  if (groups && groups[3] && import_chart_commands2.default.parse(body)?.action === "demographics") return body;
   if (groups) return groups[1] + " unemployment rate vs " + groups[2] + " unemployment rate" + groups[3];
   const spread = !/\b(?:vs\.?|versus|against|compared|relative|with)\b|,/i.test(body) && body.match(/^(?:(?:show|plot|chart|graph) )?(?:the )?(?:(?:spread|gap|difference) between (?:the )?([^ ]+(?: [^ ]+){0,3}?) and (?:the )?([^ ]+(?: [^ ]+){0,3}?)|([^ ]+(?: [^ ]+){0,3}?) (?:minus|less) (?:the )?([^ ]+(?: [^ ]+){0,3}?))( (?:since|from|over|in|during|for) .+)?$/i);
   if (spread) {
@@ -11298,6 +11300,12 @@ function customGrowthRequest(text) {
     mode
   };
 }
+function discover2(text) {
+  const menu = discover(text);
+  if (menu?.action === "catalogSeriesChoice" && import_briefing_requests.default.parse(normalizeRequestPhrasing(text))?.action === "briefingChart")
+    return null;
+  return menu;
+}
 function healthCarePriceRequest(text) {
   let q = text.toLowerCase().replace(/[-‐‑–—()]/g, " ").replace(/[?.!]+$/, "").replace(/\s+/g, " ").trim();
   if (!/\b(?:health|medical) ?care\b/.test(q)) return;
@@ -11369,7 +11377,7 @@ function laborStateComparison(input, names2) {
 var browser_parser_default = {
   laborStateComparison,
   pathComparison,
-  discover,
+  discover: discover2,
   axisRequest,
   correctRelationSpelling,
   // Exposed so the app's own text lookups see the same everyday rewrites as the parser.
@@ -11408,7 +11416,7 @@ var browser_parser_default = {
       text = everydayPhrasing(text);
       const healthCare = healthCarePriceRequest(text);
       if (healthCare) return healthCare;
-      const menu = discover(text);
+      const menu = discover2(text);
       if (menu) return menu;
       if (/\bism\b/i.test(text) && !/^(?:(?:please|pls|now) )*(?:label|lable|title|rename|name|call|set .*?(?:label|title)|change .*?(?:label|title))\b/i.test(text.trim()))
         return { action: "licensedSeriesUnavailable", provider: "ISM" };
@@ -11438,6 +11446,10 @@ var browser_parser_default = {
         if (benchmark?.kind === "relative" && benchmark.series && /,|\s(?:and|plus|&|\+|vs\.?|versus)\s/i.test(benchmark.series)) return benchmark;
       }
       const namedFinance = import_financial_interpret2.default.financialNameRequest(phrased);
+      if (namedFinance?.action === "range" && namedFinance.series === "[nfci]") {
+        const indicators = import_briefing_requests.default.parse(phrased);
+        if (indicators?.action === "briefingChart") return indicators;
+      }
       if (namedFinance) return namedFinance;
       const pair = phrased.match(/^put (.+?) and (.+?) on (?:the same|one|a single) (?:chart|graph|plot|axis)\b(.*)$/i);
       if (pair) return import_financial_interpret2.default.interpret("show " + pair[1] + " vs " + pair[2] + pair[3]);

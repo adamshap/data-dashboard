@@ -3,7 +3,9 @@ export const measures={headline:"Headline PCE",core:"Core PCE",cpi:"Headline CPI
 const names=["January","February","March","April","May","June","July","August","September","October","November","December"];
 
 export function parse(text) {
-  const s=text.toLowerCase().trim().replace(/[?!.,]+$/,"").replace(/\s+/g," ");
+  const s=text.toLowerCase().trim().replace(/−/g,"-").replace(/[?!.,]+$/,"")
+    .replace(/\s+/g," ").replace(/ *\/ */g,"/")
+    .replace(/\bq-o-q\b/g,"qoq").replace(/\by-o-y\b/g,"yoy");
   if (/^(?:rename|title|label|annotate|mark|add|remove|compare|plot|graph|chart)\b/.test(s)) return null;
   const cpi=/\b(?:cpi|consumer price index)\b/.test(s);
   const pce=/\b(?:pce|personal consumption expenditures)\b/.test(s);
@@ -12,17 +14,17 @@ export function parse(text) {
   const quarter=/\b(?:quarter(?:ly)?|qoq|q\/q|qtr)\b/.test(s);
   const calc=/\b(?:calculator|calc)\b/.test(s);
   const convert=/\b(?:monthly|month.to.month|month.over.month|mom|m\/m)\b.*\b(?:to|into|as|→)\s+(?:a )?(?:quarter(?:ly)?|qoq|q\/q|qtr)\b/.test(s);
-  const hit=s.match(/([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(?:%|percent\b)/);
+  const hit=s.match(/([+-]?)\s*(\d+(?:\.\d+)?|\.\d+)\s*(?:%|percent\b)/);
   const target=hit && /\b(?:get|gets|hit|reach|give|target|need|needed|require|imply|achieve|take|takes|deliver|solve)\b/.test(s);
   const shortcut=/^(?:(?:open|show) )?(?:quarterly|qoq|q\/q|inf|pi) calc(?:ulator)?$/.test(s);
   if (!(shortcut || calc && inflation && (quarter || !/\b(?:annual|yearly|monthly|basket)\b/.test(s))
       || inflation && (convert || quarter && target))) return null;
-  if (/\b(?:year.over.year|y\/y|yoy|gdp|ppi|deflator|median|trimmed|shelter|ex(?:cluding)?)\b/.test(s)) return null;
+  if (/\b(?:year.(?:over|on).year|y\/y|yoy|q4(?:\/|[- ](?:over|to)[- ])q4|gdp|ppi|deflator|median|trimmed|shelter|ex(?:cluding)?)\b/.test(s)) return null;
   const core=/\bcore\b/.test(s);
   const measure=cpi ? (core?"core_cpi":"cpi") : (core?"core":"headline");
-  const annualized=!/\b(?:unannualized|non[- ]annualized|not annualized|quarterly rate)\b/.test(s) &&
-    (!/\b(?:q\/q|qoq|quarter.over.quarter)\b/.test(s) || /\b(?:annualized|annualised|ann|ar|saar)\b/.test(s));
-  return {measure,target:hit?Number(hit[1]):null,annualized};
+  const annualized=!/\b(?:(?:un|non[- ]?|not )annuali[sz]ed|not (?:at )?(?:an )?annual rates?)\b/.test(s) &&
+    (/\b(?:annuali[sz]ed|annual rates?|ann|ar|saar)\b/.test(s) || !/\b(?:q\/q|qoq|quarter.(?:over|on).quarter|quarterly rates?)\b/.test(s));
+  return {measure,target:hit?Number(hit[1]+hit[2]):null,annualized};
 }
 
 // Anchor the calculation at the first unpublished month. All months preceding
@@ -87,8 +89,9 @@ export function calculate(period,assumptions,{target=null,annualized=true,lastOn
     total=required;
   }
   const ratio=total/prior;
-  if (!Number.isFinite(ratio**4) || ratio<=0) return null;
-  return {rates,quarterly:100*(ratio-1),annualized:100*(ratio**4-1)};
+  const annualRate=100*(ratio**4-1);
+  if (!Number.isFinite(annualRate) || ratio<=0) return null;
+  return {rates,quarterly:100*(ratio-1),annualized:annualRate};
 }
 
 const hundredth=new Intl.NumberFormat("en-US",{minimumFractionDigits:2,maximumFractionDigits:2,

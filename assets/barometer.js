@@ -25,6 +25,7 @@
     const span = Math.max(.5,...history.map(row=>Math.abs(row.value-target)));
     return history.map(row=>({...row,position:.5+(row.value-target)/(2*span)}));
   }
+  const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
   const formatMonth = (month, style = "short") => new Intl.DateTimeFormat("en-US", {
     month:style, year:"numeric", timeZone:"UTC"
   }).format(new Date(month + "-01T00:00:00Z"));
@@ -40,6 +41,18 @@
   // Reuse requests within that release only. Failed loads can always be retried.
   const files = new Map();
   let detailsFile, detailsChecked=0;
+  // A new nowcast asset can arrive independently of the forward forecast version.
+  // All three inflation dials share the same event and one details request.
+  let inflationRelease;
+  function onInflationUpdate(notify) {
+    window.addEventListener("inflation-data-updated",({detail})=>{
+      if (inflationRelease!==detail) {
+        inflationRelease=detail;
+        detailsFile=null;
+      }
+      return notify(detail);
+    });
+  }
   function readDetails() {
     // Republishing may restore history without changing a single dial value.
     // Share the fetch across the dials, then revalidate on a later opening.
@@ -199,7 +212,29 @@
     };
     show(pinned<0?last:pinned);
   }
-  function dialControls(root) {
+  // Remember only monthly levels shown on this page, keyed by the exact
+  // update. A later backfill can add other stamps with the same six decimals.
+  const monthlyEndpoints=new Map();
+  function monthlyLevels(points,{key,period,value}) {
+    const rounded=Number(value.toFixed(6));
+    // Fill gaps in a flat run without overwriting an earlier verified endpoint.
+    let first=points.length;
+    while (first && points[first-1][1]===rounded) first--;
+    return points.map((point,i)=>{
+      const [stamp,stored]=point;
+      const id=JSON.stringify([key,period,stamp]);
+      const seen=monthlyEndpoints.get(id);
+      if (i<points.length-1 && seen?.rounded===stored) return [stamp,seen.value];
+      if (i>=first) {
+        monthlyEndpoints.delete(id);
+        monthlyEndpoints.set(id,{rounded,value});
+        if (monthlyEndpoints.size>256) monthlyEndpoints.delete(monthlyEndpoints.keys().next().value);
+        return [stamp,value];
+      }
+      return point;
+    });
+  }
+  function dialControls(root,inflation) {
     const history=root.querySelector(".barometer-history");
     const dial=root.querySelector(".barometer-dial");
     const make=(tag,text,cls)=>{
@@ -234,16 +269,27 @@
     dial.setAttribute("aria-controls",movement.id);
     dial.setAttribute("aria-expanded","false");
     dial.setAttribute("aria-description","What moved the needle? Activate for details.");
+    function resetSelection() {
+      if (selectedStamp===null) return;
+      renderedHistory=null;
+      updates.replaceChildren();
+      selectUpdate(null,false);
+    }
     function toggleMovement() {
+      // History may have closed before its queued toggle event has run.
+      // Move the disclosure outside first so that event cannot close it again.
+      if (!history.open && history.contains(movement)) {
+        resetSelection();
+        history.after(movement);
+        movement.open=true;
+        return;
+      }
       // The dial describes today's reading even if an earlier update is pinned.
       if (selectedStamp!==null && selectedStamp!==lastVerified?.updates.at(-1)?.[0]) {
         renderedHistory=null;
         selectUpdate(null,true);
         return;
       }
-      // A click on the needle bypasses the history plot. Keep the same
-      // disclosure inside History at all other times.
-      if (!movement.open && !history.open) history.after(movement);
       movement.open=!movement.open;
     }
     dial.addEventListener("click",toggleMovement);
@@ -303,10 +349,12 @@
       const monthly=expected.key.endsWith("/now");
       const archive=row.dataComparison;
       const points=archive?[...(archive.points || [archive.baseline]),...row.updates]:row.updates;
+      // Keep the original pairs intact for interval matching and attribution.
+      const levels=monthly ? monthlyLevels(points,expected) : points;
       if (history.open && !updates.hidden) {
-        const chart=JSON.stringify([points,row.recalculatedThrough,archive?.points?.length,Boolean(archive?.drivers)]);
+        const chart=JSON.stringify([levels,row.recalculatedThrough,archive?.points?.length,Boolean(archive?.drivers)]);
         if (chart!==renderedHistory) {
-          renderUpdates(updates,row,points,monthly,selectedStamp,selectUpdate);
+          renderUpdates(updates,row,levels,monthly,selectedStamp,selectUpdate);
           renderedHistory=chart;
         }
       }
@@ -366,12 +414,15 @@
       const comparisonLabel=releaseComparison ? (archive.points?"Release replay":"Recent releases") :
         mixed ? "Forecast updates" : recalculated ? "Recalculated" : "Published";
       line(comparison,comparisonLabel+(sameDay?" · "+dates[1]:""),target);
-      pair.forEach(([,value],i)=>{
+      levels.slice(at-1,at+1).forEach(([,value],i)=>{
         const label=sameDay?(i===0?"Previous":latest?"Current":"Selected"):dates[i];
         line(comparison,label+(mixed?(i===0?" · Recalculated":" · Published"):""),amount(value,false,true));
       });
       body.append(comparison);
-      line(body,"Change",delta===0?"No change":amount(delta,true));
+      // Six-place updates can hide a small move between verified monthly readings.
+      // Use its direction for display only. Attribution still uses the published pair.
+      const shownDelta=monthly && delta===0 ? levels[at][1]-levels[at-1][1] : delta;
+      line(body,"Change",shownDelta===0?"No change":amount(shownDelta,true));
       if (delta===0) return;
       for (const [label,change,releaseDate] of drivers) {
         const released=interval ? releaseDate : releaseComparison ? releaseDate || archive.date : row.driverReleaseDates?.[label] || row.driverReleaseDate;
@@ -385,12 +436,9 @@
       if (history.open) {
         if (!history.contains(movement)) history.append(movement);
         populate();
-      } else {
+      } else if (history.contains(movement)) {
         movement.open=false;
-        if (selectedStamp!==null) {
-          selectedStamp=null;
-          renderedHistory=null;
-        }
+        resetSelection();
       }
     });
     movement.addEventListener("toggle",()=>{
@@ -398,8 +446,16 @@
       if (movement.open) populate();
       else if (!history.contains(movement)) history.append(movement);
     });
-    return (key,date,value,period)=>{
-      if (current?.key===key && current.date===date && current.value===value && current.period===period) return;
+    return (key,date,value,period,revision)=>{
+      if (current?.key===key && current.date===date && current.value===value && current.period===period) {
+        // A release can add a flat update without changing the dial value.
+        if (current.revision!==revision) {
+          if (!inflation) detailsFile=null;
+          current={...current,revision};
+          populate();
+        }
+        return;
+      }
       // Closed disclosures can become visible before the browser dispatches toggle.
       // Discard the previous measure immediately, even while History is collapsed.
       selectedStamp=null;
@@ -407,9 +463,15 @@
       lastVerified=null;
       updates.replaceChildren();
       body.replaceChildren();
-      current=Number.isFinite(value)?{key,date,value,period}:null;
+      current=Number.isFinite(value)?{key,date,value,period,revision}:null;
+      // An unavailable monthly reading can still have usable past estimates.
+      if (recent.disabled && current) chooseView(true);
+      recent.disabled=movement.hidden=!current;
       if (current) populate();
-      else movement.open=false;
+      else {
+        movement.open=false;
+        chooseView(false);
+      }
     };
   }
   async function readBarometer(file, version, cache, refresh) {
@@ -622,7 +684,7 @@
   const wage = root.id === "wage-barometer", tightness = root.id === "tightness-barometer", labor = wage || tightness || employment || unemployment;
   const barometerName = forecast ? forecastName : employment ? "Employment Nowcast" : unemployment ? "Unemployment Rate Nowcast" : wage ? "Wage Pressure Barometer" : tightness ? "Labor Market Tightness Barometer" : activity ? "GDP Nowcast" : "Inflation Barometer";
   const inflation = !gdp && !labor;
-  const updateControls=document.createElement ? dialControls(root) : ()=>{};
+  const updateControls=document.createElement ? dialControls(root,inflation) : ()=>{};
   const displayValue = value => nowcast ? hundredth(value)+"%" :
     employment ? (value > 0 ? "+" : "") + Math.round(value).toLocaleString("en-US") + "k" : tenth(value) + (tightness ? " V/U" : "%");
   const referenceText = value => employment ? "Estimated breakeven: " + Math.round(value).toLocaleString("en-US") + "k jobs/month" : tightness ? "Reference: V/U = 1" : unemployment ? "SEP longer-run median: "+tenth(value)+"%" : (wage ? "Nominal wage target: " : "CBO potential growth: ") + displayValue(value);
@@ -741,7 +803,23 @@
     host.ontoggle = () => { if (!host.open) hide(); };
   }
   if (nowcast) {
-    let nowcasts = JSON.parse(document.getElementById("inflation-nowcast-measures").textContent);
+    let nowcasts = {};
+    function acceptNowcasts(incoming) {
+      // Reject malformed dates before replacing a dial or its keyboard history.
+      const next={...incoming};
+      let accepted=true;
+      for (const [key,estimate] of Object.entries(next)) {
+        const rows=estimate?.history ?? [];
+        if ((Number.isFinite(estimate?.monthly) && !monthPattern.test(estimate.period)) ||
+            !Array.isArray(rows) || rows.some(row=>!monthPattern.test(row?.date))) {
+          next[key]=nowcasts[key];
+          if (key===selectedMeasure()) accepted=false;
+        }
+      }
+      nowcasts=next;
+      return accepted;
+    }
+    acceptNowcasts(JSON.parse(document.getElementById("inflation-nowcast-measures").textContent));
     function updateNowcast() {
       const estimate = nowcasts[selectedMeasure()];
       publishImportance(root, estimate?.importance);
@@ -767,19 +845,20 @@
         root.querySelector(".barometer-dial").setAttribute("aria-label",
           measureName() + " monthly nowcast, " + period.textContent + ", " + monthlyReading +
           " month over month, relative to the annual " + reference + ".");
-      } else instrument.removeAttribute("data-reading-ready");
+      } else {
+        instrument.removeAttribute("data-reading-ready");
+        root.querySelector(".barometer-reading").textContent="";
+        root.querySelector(".barometer-dial").removeAttribute("aria-label");
+      }
       root.querySelector(".barometer-history-tooltip span:last-child").textContent =
         measureName() + " · m/m";
       historyData = monthlyHistory(estimate?.history || []);
-      updateControls(selectedMeasure()+"/now",estimate?.period,estimate?.monthly,estimate?.period);
+      updateControls(selectedMeasure()+"/now",estimate?.period,estimate?.monthly,estimate?.period,inflationRelease);
       root.querySelector(".barometer-history").hidden = !historyData.length;
       if (historyData.length) renderHistory(historyData);
     }
-    window.addEventListener("inflation-data-updated", event => {
-      if (event.detail?.nowcasts) {
-        nowcasts = event.detail.nowcasts;
-        updateNowcast();
-      }
+    onInflationUpdate(detail=>{
+      if (!detail.nowcasts || acceptNowcasts(detail.nowcasts)) updateNowcast();
     });
     measureChanges.push(() => updateNowcast);
     updateNowcast();
@@ -793,7 +872,8 @@
     expectedVersion=expectedVersion || sourceVersion;
     if (expectedVersion) {
       if (inflight) await inflight;
-      if (!refresh && shown && shown.version === expectedVersion && shown.measure === selectedMeasure()) return;
+      if (!refresh && shown && shown.version === expectedVersion && shown.measure === selectedMeasure() &&
+          (!inflation || shown.revision === inflationRelease)) return;
     }
     const work = prepareReading(expectedVersion, refresh).then(update => update());
     inflight = work;
@@ -827,14 +907,18 @@
       if (!gdp && !labor && result.target_rate !== (horizon === 12 ? "forward_twelve_month" : "forward_three_month_annualized")) throw Error("Forecast rate unavailable");
       if (labor && result.units !== (employment ? "thousands" : tightness ? "ratio" : "percent")) throw Error("Labor units unavailable");
       if (employment && ((!panelEmployment && result.estimator_method !== "xgboost-payroll-consensus-residual-v2") || result.kind !== "employment")) throw Error("Employment model updating");
-      if (unemployment && (result.estimator_method !== "ridge-unemployment-consensus-v1" || result.kind !== "unemployment" || !/^\d{4}-\d{2}$/.test(result.target_period))) throw Error("Unemployment rate model updating");
+      if (unemployment && (result.estimator_method !== "ridge-unemployment-consensus-v1" || result.kind !== "unemployment")) throw Error("Unemployment rate model updating");
       if (wage && (result.estimator_method !== "ridge-wage-blend-v1" || result.kind !== "wage")) throw Error("Wage model updating");
       if (tightness && ((!panelTightness && result.estimator_method !== "xgboost-labor-v1") || result.kind !== "tightness")) throw Error("Tightness model updating");
       if (activity && result.estimator_method !== "ridge-gdp-consensus-surprise-v1") throw Error("Activity model updating");
       if (gdp && (![result.value,result.consensus,result.predicted_surprise].every(Number.isFinite) ||
         Math.abs(result.value - result.consensus - result.predicted_surprise)>1e-8)) throw Error("GDP model updating");
       if (!["percent","ratio","thousands","standard_deviations_from_2_percent_target"].includes(result.units)) throw Error("Barometer units unavailable");
-      if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 || !/^\d{4}-\d{2}$/.test(gdp || labor ? result.as_of_month : result.as_of) || !result.history?.length || result.history.some(row => !/^\d{4}-\d{2}$/.test(row.date) || !Number.isFinite(row.position) || !Number.isFinite(row.value) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
+      if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 ||
+          !monthPattern.test(inflation ? result.as_of : result.as_of_month) ||
+          (inflation && !monthPattern.test(result.target_end)) ||
+          !result.history?.length || result.history.some(row => !monthPattern.test(row.date) ||
+            !Number.isFinite(row.position) || !Number.isFinite(row.value) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
       const forwardMethod=forwardActivity
         ? (yearForecast ? "survey-trend-claims-activity-one-year-v2" : "survey-trend-claims-activity-next-quarter-v2")
         : forwardBlend
@@ -844,11 +928,18 @@
         result.estimator_method !== forwardMethod ||
         !/^\d{4}Q[1-4]$/.test(result.target_quarter) || result.history.some(row=>!/^\d{4}Q[1-4]$/.test(row.target_period))))
         throw Error(forecastName + " unavailable");
+      // Validate the entire revision before touching a previously verified dial.
+      if (gdp || labor) {
+        const target = gdp ? result.target_quarter : result.target_period;
+        const validPeriod = gdp || wage ? /^\d{4}Q[1-4]$/ : monthPattern;
+        if (!Number.isFinite(result.benchmark) || !Number.isFinite(Date.parse(result.as_of+"T00:00:00Z")) ||
+            !validPeriod.test(target) || result.history.some(row=>!Number.isFinite(row.benchmark) ||
+              (labor && !validPeriod.test(row.target_period)))) throw Error("Incomplete forecast release");
+      }
       const latestValue = result.history.at(-1).value;
       root.querySelector(".barometer-reading").textContent = displayValue(latestValue);
       setNeedle(root, result.position);
       if (gdp || labor) {
-        if (!Number.isFinite(result.benchmark) || result.history.some(row=>!Number.isFinite(row.benchmark))) throw Error("Potential-growth benchmark unavailable");
         root.querySelector(".barometer-reference").textContent=employment ? (Math.round(result.benchmark)).toLocaleString("en-US")+"k estimated breakeven" : tightness ? "V/U = 1" : tenth(result.benchmark)+(unemployment ? "% SEP median" : wage ? "% nominal wage target" : "% potential growth");
         const period = gdp ? result.target_quarter : result.target_period;
         const label = employment || unemployment || tightness
@@ -891,12 +982,13 @@
       root.querySelector(".barometer-history").hidden = false;
       historyData = result.history;
       const latest = historyData.at(-1);
+      const revision = inflation ? inflationRelease : result.revision;
       updateControls(inflation?measure+"/"+horizon:root.id,latest.date,latestValue,
-                     latest.target_period ?? latest.target_end ?? latest.date);
+                     latest.target_period ?? latest.target_end ?? latest.date,revision);
       renderHistory(historyData);
       publishImportance(root, result.importance);
       root.querySelector(".barometer-instrument").setAttribute("data-reading-ready","");
-      shown = result.version ? {version:result.version, measure,revision:result.revision} : null;
+      shown = result.version ? {version:result.version, measure, revision} : null;
     } catch (error) {
       if (current !== request) return;
       // Recover even when a poll sees an unchanged manifest. A later user
@@ -936,7 +1028,9 @@
       if (revision && revision!==shown?.revision) return load(sourceVersion,revision);
     });
   }
-  window.addEventListener(labor ? "labor-data-updated" : (gdp) ? "activity-data-updated" : "inflation-data-updated",event => load(event.detail.barometerVersion || event.detail.version));
+  if (inflation) onInflationUpdate(detail=>load(detail.barometerVersion || detail.version));
+  else window.addEventListener(labor ? "labor-data-updated" : "activity-data-updated",
+    event=>load(event.detail.barometerVersion || event.detail.version));
   document.addEventListener("DOMContentLoaded",() => load(sourceVersion),{once:true});
   }
   if (selector) {

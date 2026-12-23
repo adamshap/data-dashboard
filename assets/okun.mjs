@@ -1,4 +1,4 @@
-import {setup} from './okun-entry.mjs?v=4';
+import {setup} from './okun-entry.mjs?v=6';
 // A scenario lives only in the open calculator. Published rates come from
 // the dashboard, and no scenario inputs leave the browser.
 // Two monotone cubic segments join the starting, halfway and terminal values.
@@ -302,7 +302,17 @@ export function publishedQuarters(snapshot) {
 function number(text,percent=true) {
   let value=text.trim().replace(/−/g,"-");
   if (percent) value=value.replace(/\s*%$/,"");
-  return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)?Number(value):NaN;
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) return NaN;
+  const result=Number(value);
+  return Number.isFinite(result)?result:NaN;
+}
+
+// String can use exponent notation for small rates. Keep all significant digits
+// so changing units twice does not quantize a user's forecast to nine decimals.
+export function convertGrowthDraft(text,annualized) {
+  const growth=number(text);
+  if (!Number.isFinite(growth) || growth<=-100) return text;
+  return String(100*Math.expm1(Math.log1p(growth/100)*(annualized?4:.25)));
 }
 
 // Accept two Excel columns, one series at a time, or two horizontal paths.
@@ -353,6 +363,25 @@ export function pastedForecast(text) {
     forecast.set(q,rates);
   }
   return forecast;
+}
+
+// Validate the whole block before committing either the forecast or its horizon.
+export function forecastDraft(forecast,base,start) {
+  if (!forecast) return {error:"Use unique quarters such as 2027Q1, with GDP growth and unemployment."};
+  const upcoming=[...forecast.keys()].filter(q=>q>base);
+  if (!upcoming.length) return {error:"Include at least one forecast quarter after "+quarter(base)+"."};
+  const lastQuarter=upcoming.reduce((last,q)=>Math.max(last,q),base);
+  if (lastQuarter-start>400) return {error:"Paste at most 400 quarters after the base quarter."};
+  const imported=new Map();
+  for (let q=base+1;q<=lastQuarter;q++) {
+    const values=forecast.get(q);
+    if (!values || values[0]===null) return {error:"Include GDP growth for "+quarter(q)+"."};
+    const [growth,u]=values;
+    if (!Number.isFinite(growth) || growth<=-100 || u!==null && (!Number.isFinite(u) || u<0 || u>100))
+      return {error:"Check GDP growth and unemployment in "+quarter(q)+"."};
+    imported.set(q,values.map(value=>value===null?"":String(value)));
+  }
+  return {imported,horizon:lastQuarter-base};
 }
 
 const monthOf=q=>Math.floor(q/4)+"-"+String((q%4+1)*3).padStart(2,"0");
@@ -1211,12 +1240,7 @@ export function mount(container,snapshot,request,onClose) {
     // Convert user-entered growth as well as the SEP cells so mixed
     // paths retain the same GDP levels when changing units.
     for (const values of drafts.values()) {
-      if (!values[0]) continue;
-      const growth=number(values[0]);
-      if (Number.isFinite(growth) && growth>-100) {
-        const v=100*Math.expm1(Math.log1p(growth/100)*(annualized()?4:.25));
-        values[0]=String(Number(v.toFixed(9)));
-      }
+      if (values[0]) values[0]=convertGrowthDraft(values[0],annualized());
     }
     renderRows();
   };
@@ -1332,24 +1356,12 @@ export function mount(container,snapshot,request,onClose) {
       if(!Number.isFinite(g)||!Number.isFinite(u))return "No quarterly projection for "+quarter(q)+".";
       forecast.set(q,[annualized()?g:100*Math.expm1(Math.log1p(g/100)/4),u].map(v=>Number(v.toFixed(4))));
     }
-    horizonSelect.value=String(plan.last-base);
-    return importForecast(forecast);
+    return importForecast(forecast,true);
   };
-  function importForecast(forecast) {
-    if (!forecast) return "Use unique quarters such as 2027Q1, with GDP growth and unemployment.";
-    const upcoming=[...forecast.keys()].filter(q=>q>base);
-    if (!upcoming.length) return "Include at least one forecast quarter after "+quarter(base)+".";
-    const lastQuarter=upcoming.reduce((last,q)=>Math.max(last,q),base);
-    if (lastQuarter-Number(start.value)>400) return "Paste at most 400 quarters after the base quarter.";
-    const imported=new Map();
-    for (let q=base+1;q<=lastQuarter;q++) {
-      const values=forecast.get(q);
-      if (!values || values[0]===null) return "Include GDP growth for "+quarter(q)+".";
-      const [growth,u]=values;
-      if (growth<=-100 || u!==null && (u<0 || u>100))
-        return "Check GDP growth and unemployment in "+quarter(q)+".";
-      imported.set(q,values.map(value=>value===null?"":String(value)));
-    }
+  function importForecast(forecast,annual=false) {
+    const {error,imported,horizon}=forecastDraft(forecast,base,Number(start.value));
+    if (error) return error;
+    if (annual) horizonSelect.value=String(horizon);
     // Replace the forecast as one block after validating every quarter.
     // Published cells and any explicit constraints on u* and g* stay fixed.
     useSep=false;

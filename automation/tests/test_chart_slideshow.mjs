@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import {fixedScale} from "../../assets/chart-slideshow.mjs";
+import {fixedScale,stackReading} from "../../assets/chart-slideshow.mjs";
+import * as engine from "../../assets/briefing-charts.mjs";
 import {slides} from "../../assets/slideshow-data.mjs";
 
 // Positive and negative stacks must both fit, even when the net is small.
@@ -19,16 +20,21 @@ const controls={"band-index":{value:"cpi",options},"band-weight":{value:"equal"}
   "band-cut":{value:"4"},"band-view":{value:"bands"},"inflation-bands":{shareRate:"monthly"}};
 const context={$:id=>controls[id],snapshot:{dates:["2025-09","2025-10","2025-11"]},
   range:{start:"2025-09",end:"2025-10",followLatest:true},isQuarterGrowthRate:()=>false,
-  ensure:async ids=>assert(ids.every(id=>id.includes("_equal_"))),
+  ensure:async ids=>assert.deepEqual(ids,options.flatMap(({value})=>
+    context.inflationBandColors.map((_,i)=>"bands_"+value+"_weighted_"+i))),
   find:id=>({through:"2025-11",rates:{reported:[1,id.includes("_cpi_")?null:2,3],monthly:[7,null,9]}}),
   inflationBandColors:["a","b","c","d","e","f"]};
 const bands=await slides("breadth",context);
 assert.equal(bands.active,"cpi");
+assert.equal(bands.frames[1].note,"Expenditure weights");
+assert.equal(controls["band-weight"].value,"equal");
 assert.deepEqual(bands.frames[1].values,[6,null,18]);
 assert.deepEqual(bands.frames[0].series.map(s=>s.color),context.inflationBandColors);
 controls["band-view"].value="above";
 context.range.followLatest=false;
-const shares=await slides("breadth",context);
+const shares=await slides("breadth",{...context,
+  ensure:async ids=>assert.deepEqual(ids,["above_pce_equal_4","above_cpi_equal_4"])});
+assert.equal(shares.frames[0].note,"Equal weights");
 assert.equal(shares.kind,"lines");
 assert.deepEqual(shares.frames[0].values,[7,null]);
 assert.match(shares.frames[0].unit,/4%/);
@@ -58,6 +64,36 @@ assert.deepEqual(timing.frames[0].values,[2.39,null,3]);
 assert.deepEqual(timing.frames[1].values,[3,null,3]);
 assert.deepEqual(timing.frames[0].series[0].values,[null,null,.75]);
 
+// Scrubbing away from the latest reading must update the live description.
+const frame=timing.frames[0];
+const gap=stackReading(frame,0);
+assert.equal(gap.note,"Breakdown unavailable");
+assert.match(gap.description,/Sep 2025 · 2\.39% · Breakdown unavailable/);
+assert.match(gap.description,/Months 1–3 —/);
+assert.doesNotMatch(gap.description,/0\.75/);
+assert.match(stackReading(frame,1).description,/Oct 2025 · —/);
+const latest=stackReading(frame,frame.end);
+assert.match(latest.description,/Nov 2025 · 3\.00% · Months 1–3 are most recent/);
+assert.match(latest.description,/Months 1–3 0\.75/);
+assert.doesNotMatch(latest.description,/unavailable/);
+
+// Use the real horizon models so a partial benchmark is disclosed only on
+// the slides with incomplete observations, including the active slide.
+const dates=Array.from({length:12},(_,i)=>"2025-"+String(i+1).padStart(2,"0"));
+const rates=dates.map(()=>2);
+const snapshot={dates,series:["core_cpi","core"].map(id=>({id,rates:{
+  year:rates.map((v,i)=>id==="core_cpi" && i===9?null:v),six:rates,three:rates,annualized:rates
+}}))};
+const command={kind:"headline",family:"cpi",only:"core",years:["2025","2025"]};
+const trend=await slides("trend",{
+  snapshot,view:{command,engine,model:engine.makeModel(command,snapshot)},
+  $:()=>({value:"cpi-core",options:[{value:"cpi-core",text:"Core CPI"},{value:"pce-core",text:"Core PCE"}]}),
+  ensure:async ids=>assert.deepEqual(ids,["core_cpi","core"]),cpiWeights:()=>({}),palette:["red"]
+});
+assert.equal(trend.frames[0].note,"Dec 2025");
+assert.equal(trend.frames[0].benchmark,"Partial benchmark · Core CPI 11 of 12 months");
+assert.equal(trend.frames[1].benchmark,undefined);
+
 const row=(date,v)=>[date,...Array(10).fill(v)];
 const path=await slides("path",{presetFile:async()=>({daily:[
   row("2026-02-12",3),row("2026-02-27",4),row("2026-03-18",3.5)
@@ -65,4 +101,4 @@ const path=await slides("path",{presetFile:async()=>({daily:[
 assert.deepEqual(path.frames.map(f=>f.key),["2026-02-27","2026-03-18"]);
 assert.equal(path.active,"2026-03-18");
 assert.equal(path.frames[0].values[9],4);
-console.log("Slideshow scales, release gaps, view settings and monthly path snapshots passed.");
+console.log("Slideshow scales, live readings, benchmark coverage, view settings and monthly path snapshots passed.");

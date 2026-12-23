@@ -59,6 +59,25 @@ assert.equal(ctx.heatmapSeries(breadth,dates,"heatmap").mean,3);
 const compact={rates:{year:[],monthly:[]},heatmap_monthly:{mean:.25,sd:.3,latestIndex:5,points:[[5,.1]]}};
 assert.equal(ctx.heatmapRowRate(compact,true),"monthly");
 assert.equal(ctx.heatmapSeries(compact,dates,"monthly").values[5],.1);
+// Test the packer independently of the release's oil archive.
+const stage=fs.readFileSync(path.join(__dirname,"../../tools/stage-genie-tools.mjs"),"utf8");
+vm.runInContext(stage.match(/^function oilHistory\([\s\S]*?^}/m)[0],ctx);
+const calendar=Array.from({length:18},(_,i)=>new Date(Date.UTC(2024,i,1)).toISOString().slice(0,7));
+const oil={
+  heatmap_preview:{currentValue:87,latestIndex:17,points:[[16,80],[17,84]]},
+  heatmap_monthly:{currentValue:5,latestIndex:17,points:[[17,5]]}
+};
+const history=ctx.oilHistory(calendar,{
+  "2024-01":80,"2024-02":84,"2024-04":70,"2024-05":0,"2024-06":72,
+  "2024-07":73,"2025-06":85
+},oil);
+assert.deepEqual(history.heatmap.slice(0,7),[80,84,null,70,0,72,null]);
+assert.deepEqual(history.monthly.slice(0,7),[null,5,null,null,-100,null,null]);
+assert.deepEqual(history.heatmap.slice(-2),[80,84],"Keep the packaged monthly averages");
+assert.deepEqual(history.monthly.slice(-2),[null,5],"Do not fill gaps in the preview");
+assert.equal(ctx.heatmapCurrent({...oil.heatmap_preview,values:history.heatmap}),87);
+assert.equal(ctx.heatmapCurrent({...oil.heatmap_monthly,values:history.monthly}),5);
+
 ctx.sourceReleaseKey=s=>s.source;
 ctx.matchingRelease=(key,items,data)=>data.source_releases[key];
 ctx.observationLabel=s=>s.source_as_of;
