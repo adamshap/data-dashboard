@@ -218,6 +218,25 @@ def check_breakdown(stats, row, index=-1, monthly=False):
     require(all(abs(d[1]) <= threshold for d in remaining), "missing visible driver")
 
 
+def check_monthly_history(card, display, expect):
+    page = card.page
+    measure = page.locator("#inflation-measure").input_value()
+    record = json.loads(page.locator("#inflation-nowcast-measures").text_content())[measure]
+    chart = card.locator(".barometer-history-chart")
+    tip = card.locator(".barometer-history-tooltip")
+    expect(chart).to_be_visible()
+    expect(card.locator(".barometer-history .note")).to_contain_text(display + " m/m")
+    expect(card.locator(".barometer-instrument")).to_have_attribute("title", display + " m/m")
+    for key, point in (("Home", record["history"][0]), ("End", record["history"][-1])):
+        chart.press(key)
+        expect(tip).to_be_visible()
+        expect(tip.locator("span:last-child")).to_contain_text("m/m")
+        date = datetime.strptime(point["date"], "%Y-%m").strftime("%b %Y")
+        expect(tip.locator(".barometer-tooltip-date")).to_have_text(date)
+        displayed_number(tip.locator(".barometer-tooltip-value").inner_text(), point["monthly"], monthly=True)
+    chart.press("Escape")
+
+
 def exercise(card, row, expect, mobile, monthly=False):
     display = card.locator(".barometer-reading").inner_text()
     displayed_number(display, row["value"], monthly)
@@ -280,6 +299,8 @@ def exercise(card, row, expect, mobile, monthly=False):
     first = detail.inner_text()
     card.get_by_role("button", name="Longer history", exact=True).click()
     expect(plot).to_be_hidden()
+    if monthly:
+        check_monthly_history(card, display, expect)
     recent.click()
     expect(plot).to_be_visible()
     expect(detail).to_have_text(first, use_inner_text=True)

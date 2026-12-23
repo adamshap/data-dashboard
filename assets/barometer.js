@@ -16,6 +16,15 @@
   const selectedMeasure = () => selector?.value || "headline";
   const measureName = () => selector?.selectedOptions[0]?.textContent || "Headline PCE";
   const inflationReference = () => selectedMeasure() === "headline" ? "2% target" : "2% reference";
+  // Older cached histories have only the compounded annual rate.
+  const monthlyRate = annual => 100*Math.expm1(Math.log1p(annual/100)/12);
+  function monthlyHistory(rows) {
+    const target = monthlyRate(2);
+    const history = rows.map(row=>({date:row.date,value:row.monthly ?? monthlyRate(row.value)}));
+    // Center the reference line on the monthly equivalent of 2% and include every peak.
+    const span = Math.max(.5,...history.map(row=>Math.abs(row.value-target)));
+    return history.map(row=>({...row,position:.5+(row.value-target)/(2*span)}));
+  }
   const formatMonth = (month, style = "short") => new Intl.DateTimeFormat("en-US", {
     month:style, year:"numeric", timeZone:"UTC"
   }).format(new Date(month + "-01T00:00:00Z"));
@@ -614,7 +623,8 @@
   const barometerName = forecast ? forecastName : employment ? "Employment Nowcast" : unemployment ? "Unemployment Rate Nowcast" : wage ? "Wage Pressure Barometer" : tightness ? "Labor Market Tightness Barometer" : activity ? "GDP Nowcast" : "Inflation Barometer";
   const inflation = !gdp && !labor;
   const updateControls=document.createElement ? dialControls(root) : ()=>{};
-  const displayValue = value => employment ? (value > 0 ? "+" : "") + Math.round(value).toLocaleString("en-US") + "k" : tenth(value) + (tightness ? " V/U" : "%");
+  const displayValue = value => nowcast ? hundredth(value)+"%" :
+    employment ? (value > 0 ? "+" : "") + Math.round(value).toLocaleString("en-US") + "k" : tenth(value) + (tightness ? " V/U" : "%");
   const referenceText = value => employment ? "Estimated breakeven: " + Math.round(value).toLocaleString("en-US") + "k jobs/month" : tightness ? "Reference: V/U = 1" : unemployment ? "SEP longer-run median: "+tenth(value)+"%" : (wage ? "Nominal wage target: " : "CBO potential growth: ") + displayValue(value);
   const ns = "http://www.w3.org/2000/svg";
   let request = 0, historyData = [], sourceVersion;
@@ -738,7 +748,7 @@
       const instrument = root.querySelector(".barometer-instrument");
       const status = root.querySelector(".barometer-status");
       const period = root.querySelector(".barometer-period");
-      const available = Number.isFinite(estimate?.value);
+      const available = Number.isFinite(estimate?.monthly);
       instrument.hidden = !available;
       status.hidden = available;
       status.textContent = available ? "" : "No current estimate available.";
@@ -746,21 +756,21 @@
       root.querySelector("h3").textContent = "Monthly nowcast";
       const reference = inflationReference();
       root.querySelector(".barometer-reference").textContent = reference;
-      instrument.title=available ? displayValue(estimate.value)+" annualized" : "";
+      const monthlyReading=available ? displayValue(estimate.monthly) : "";
+      instrument.title=available ? monthlyReading+" m/m" : "";
       root.querySelector(".barometer-history .note").textContent=available ?
-        period.textContent+" · "+instrument.title : "Annualized monthly nowcasts";
+        period.textContent+" · "+instrument.title : "Monthly nowcasts · m/m";
       if (available) {
-        const monthlyReading=hundredth(estimate.monthly)+"%";
         root.querySelector(".barometer-reading").textContent=monthlyReading;
         setNeedle(root, estimate.position);
         instrument.setAttribute("data-reading-ready","");
         root.querySelector(".barometer-dial").setAttribute("aria-label",
           measureName() + " monthly nowcast, " + period.textContent + ", " + monthlyReading +
-          " month over month, " + displayValue(estimate.value) + " annualized, relative to the " + reference + ".");
+          " month over month, relative to the annual " + reference + ".");
       } else instrument.removeAttribute("data-reading-ready");
       root.querySelector(".barometer-history-tooltip span:last-child").textContent =
-        measureName() + " · monthly annualized";
-      historyData = estimate?.history || [];
+        measureName() + " · m/m";
+      historyData = monthlyHistory(estimate?.history || []);
       updateControls(selectedMeasure()+"/now",estimate?.period,estimate?.monthly,estimate?.period);
       root.querySelector(".barometer-history").hidden = !historyData.length;
       if (historyData.length) renderHistory(historyData);
