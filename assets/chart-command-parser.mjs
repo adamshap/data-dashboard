@@ -11329,10 +11329,51 @@ function axisRequest(text, options, resolveAll = false) {
   const resolved = import_financial_interpret2.default.interpret(placement);
   return ["axis", "scatterXAxis", "scatterAxisEdit"].includes(resolved?.action) ? resolved : axis;
 }
+function breadthChart(text) {
+  if (!/\b(?:inflation|cpi|pce)\b/i.test(text) || !/\b(?:growth|breadth|groups?|bands?|buckets?|categories|above|over)\b/i.test(text)) return null;
+  let q = text.trim().toLowerCase().replace(/[.?!…]+$/, "").replace(/\s+/g, " ").replace(/^(?:(?:please|can you|could you|show(?: me)?|graph|chart|plot|display|give me|break down|the) )+/, "").replace(/\b(?:price|rate|growth|year)[-‐‑–](?=[a-z])/g, (s) => s.slice(0, -1) + " ");
+  const span = {};
+  const dates = q.match(/ (?:since|from|between|(?:for (?:the )?)?(?:last|past)) .+$/);
+  if (dates) {
+    const tail2 = dates[0].trim().replace(/^since (?=.+ (?:to|through) )/, "from ");
+    const recent = tail2.match(/^(?:for (?:the )?)?(?:last|past) ([1-9]\d?) (months?|years?)$/);
+    if (recent) span.months = Number(recent[1]) * (recent[2].startsWith("year") ? 12 : 1);
+    else {
+      const range = import_chart_commands2.default.parse(tail2);
+      if (range?.action !== "range" || range.series || !range.period) return null;
+      span.period = range.period;
+    }
+    q = q.slice(0, dates.index);
+  }
+  const preset = { action: "preset", key: "inflation-bands", basket: "pce", ...span };
+  const list = q.match(/^(.+?) (?:above|over|greater than|higher than) (.+)$/);
+  if (list && /,|\band\b|&/.test(list[2])) {
+    const values = list[2].split(/\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+/);
+    if (values.length < 2 || values.length > 6 || !values.every((s) => /^[1-6](?:\s*(?:%|percent|pct))?$/.test(s))) return null;
+    const cuts = values.map((v) => Number(v[0]));
+    if (new Set(cuts).size !== cuts.length) return null;
+    const subject = list[1];
+    const explicit = /\b(?:share|breadth|portion|percent(?:age)?|fraction|proportion)\b/.test(subject);
+    if (!explicit && !/^(?:(?:core |headline )?(?:cpi|pce) )?(?:inflation|categories|components|prices|items)(?: (?:are )?(?:increasing|rising|growing|running))?$/.test(subject)) return null;
+    const share = inflationShare((explicit ? "" : "share of ") + subject + " above 2%");
+    const match = share?.series.match(/^\[above_((?:core_)?(?:pce|cpi))_(weighted|equal)_2\]$/);
+    return match ? { ...preset, basket: match[1], weight: match[2], cuts } : null;
+  }
+  if (list) return null;
+  const basket = q.match(/^(?:(core|headline) )?(pce|cpi) /);
+  if (basket) {
+    preset.basket = (basket[1] === "core" ? "core_" : "") + basket[2];
+    q = q.slice(basket[0].length);
+  }
+  if (basket && /^(?:by |grouped by )/.test(q)) q = "inflation " + q;
+  if (/^(?:inflation breadth|breadth of inflation|inflation (?:growth |rate )?(?:bands|buckets|groups)|categories of (?:the )?inflation)$/.test(q) || /^(?:inflation|price growth) (?:grouped |broken down |split )?(?:by|into) (?:price )?(?:growth(?: rates?)?|inflation rates?|rates?)(?: (?:groups?|buckets?|bands?|ranges?|categories|bins?))?$/.test(q))
+    return preset;
+  return null;
+}
 function inflationShare(text) {
-  if (!/\b(?:above|over|higher|hotter|exceed\w*|faster|greater|more)\b|>/i.test(text) || /[-−–]\s*(?:\d|two\b|three\b|four\b|six\b)/i.test(text)) return null;
+  if (!/\b(?:above|over|higher|hotter|exceed\w*|faster|greater|more)\b|>/i.test(text) || /[-−–]\s*(?:\d|one\b|two\b|three\b|four\b|five\b|six\b)/i.test(text)) return null;
   const q = text.toLowerCase().replace(/[’]/g, "'").replace(/[-‐‑–—]/g, " ").replace(/\s+/g, " ").trim().replace(/[?.!]+$/, "").replace(/^(?:(?:please|can you|could you|show(?: me)?|graph|chart|plot|display|give me|what(?:'s| is)?|the) )+/, "").replace(/\bconsumer price index\b/g, "cpi").replace(/\bpersonal consumption expenditures?\b/g, "pce").replace(/\bfederal reserve\b/g, "fed").replace(/\bhow much of\b/, "share of").replace(/\b(?:portion|proportion|fraction|percentage|percent)\b(?= of )/, "share").replace(/\b(?:over the (?:last|past) (?:year|12 months)|year over year|yoy|12 month)\b/g, " ").replace(/\s+/g, " ").trim();
-  const m = q.match(/^(.+?) (?:above|over|higher than|hotter than|greater than|more than|exceed(?:ing|s)?|faster than|>) *(?:the )?(?:fed(?:'s)? )?(?:(2|3|4|6|two|three|four|six) *(?:%|percent|pct)?(?: inflation)?(?: target| goal)?|(?:inflation )?(?:target|goal))(?: (?:by |using |weighted by )(spending|expenditures?|equal|count)(?: weights?)?)?$/);
+  const m = q.match(/^(.+?) (?:above|over|higher than|hotter than|greater than|more than|exceed(?:ing|s)?|faster than|>) *(?:the )?(?:fed(?:'s)? )?(?:([1-6]|one|two|three|four|five|six) *(?:%|percent|pct)?(?: inflation)?(?: target| goal)?|(?:inflation )?(?:target|goal))(?: (?:by |using |weighted by )(spending|expenditures?|equal|count)(?: weights?)?)?$/);
   if (!m) return null;
   const subject = m[1];
   if (!/\b(?:share|fraction|proportion|portion|percentage|percent|breadth)\b|%/.test(subject) || !/\b(?:pce|cpi|inflation|consumer spending)\b/.test(subject)) return null;
@@ -11344,7 +11385,7 @@ function inflationShare(text) {
   if (equal && spending) return null;
   const rest = subject.replace(/\b(?:pce|cpi|core|headline|inflation|prices?|consumer|components?|(?:sub)?categor(?:y|ies)|items?|basket|breadth|share|percent(?:age)?|fraction|proportion|portion|equal(?:ly)?|weight(?:ed)?|raw|unweighted|expenditures?|spending|of|the|in|with|are|is|up|rising|growing|running|increasing|for|that|have|has|increases?|gains?)\b|%/g, "").trim();
   if (rest) return null;
-  const cut = { two: 2, three: 3, four: 4, six: 6 }[m[2]] || m[2] || 2;
+  const cut = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 }[m[2]] || m[2] || 2;
   const index2 = (/\bcore\b/.test(subject) ? "core_" : "") + (families[0] || "pce");
   const weight = !equal && (spending || /\bweighted\b/.test(subject)) ? "weighted" : "equal";
   return { action: "range", series: "[above_" + index2 + "_" + weight + "_" + cut + "]", rate: "reported" };
@@ -11389,7 +11430,7 @@ var browser_parser_default = {
   },
   demographicKey: import_chart_commands2.default.demographicKey,
   split(text) {
-    if (pathComparison(text)) return [text];
+    if (breadthChart(text) || pathComparison(text)) return [text];
     if (/,/.test(text) && /\b(?:unemployment|jobless)\b/i.test(text)) {
       const plan = chartIntent(text);
       if (plan?.id?.startsWith("laus_") || plan?.ids?.every((id) => id.startsWith("laus_"))) return [text];
@@ -11407,7 +11448,7 @@ var browser_parser_default = {
   },
   parse(text) {
     try {
-      const share = inflationShare(text);
+      const share = breadthChart(text) || inflationShare(text);
       if (share) return share;
       const comparison = pathComparison(text);
       if (comparison) return comparison;

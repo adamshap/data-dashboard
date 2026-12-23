@@ -5096,6 +5096,35 @@ def check_review_horizon(page, spec):
 
 
 def check_iterate_breadth(page, scenario):
+    if scenario == "thresholds":
+        def check(basket, weight, cuts):
+            return page.evaluate("""([basket,weight,cuts])=>{
+                const lines=chart.data.datasets;
+                return !$("inflation-bands").hidden && $("band-index").value===basket &&
+                    $("band-weight").value===weight && $("band-view").value==="above" &&
+                    $("band-cut").value===cuts.join(",") && lines.length===cuts.length &&
+                    document.documentElement.scrollWidth<=innerWidth+1 &&
+                    lines.every((line,j)=>{
+                        const id="above_"+basket+"_"+weight+"_"+cuts[j];
+                        const values=data.series.find(s=>s.id===id).rates.reported;
+                        return line.type==="line" && line.seriesId===id && line.data.some(Number.isFinite) &&
+                            line.data.every((v,i)=>v===values[data.dates.indexOf(chart.data.labels[i])] &&
+                                (j===0 || v==null || v<=lines[j-1].data[i]));
+                    });
+            }""", [basket, weight, cuts])
+        cuts = [1, 2, 3, 4, 5, 6]
+        if not check("core_pce", "equal", cuts):
+            return "Core PCE shares should decline across the six thresholds"
+        for key, value in [("index", "core_cpi"), ("weight", "weighted"), ("cut", "5"),
+                           ("cut", "1,2,3,4,5,6"), ("view", "bands"), ("view", "above")]:
+            page.select_option("#band-"+key, value)
+            page.wait_for_function("!$('band-cut').disabled")
+            if value == "bands":
+                if not page.locator("#band-cut-control").is_hidden():
+                    return "The cutoff selector belongs only to the share view"
+            elif not check("core_cpi", "equal" if key=="index" else "weighted", [5] if value=="5" else cuts):
+                return "Incorrect category share after changing " + key
+        return
     if scenario != "allDates":
         return f"Unknown breadth check {scenario}"
     all_dates = page.locator('[data-years="all"]').first
