@@ -85,6 +85,19 @@ h2,#ic-total {color:var(--text);margin:0;font:600 clamp(22px,4.25cqw,30px)/1.2 -
   #ic-mobile .ic-pair {font-size:11px}
   .cg-key {gap:9px}
 }
+.ic-horizons #ic-mobile {
+  display:grid; align-items:center; grid-auto-rows:19px; margin:0; gap:0;
+  font-size:12px; font-weight:600; text-align:center;
+}
+.ic-horizons #ic-mobile i { justify-self:center; width:10px; height:9px; border-radius:2px; }
+@container (max-width:420px) {
+  /* Flow and demographic names can wrap as the slideshow advances. */
+  #ic-player:has(#ic-fit) h2 { min-height:2.4em; }
+}
+@container (max-width:350px) {
+  .ic-horizons #ic-mobile {font-size:11px}
+  .ic-horizons #ic-key {min-height:36px}
+}
 @media (prefers-reduced-motion:reduce) {
   * {transition:none!important}
 }
@@ -121,6 +134,15 @@ button:focus-visible,select:focus-visible {outline:2px solid var(--fill);outline
   .cg-key {margin-top:2px}
   .ic-strip {margin:3px 0}
   #ic-player {max-height:calc(100dvh - 42px)}
+}
+@media(max-height:370px) and (min-width:480px) {
+  .ic-horizons .cg-heading {display:flex;align-items:center;gap:18px}
+  .ic-horizons #ic-exit {margin-bottom:0;flex-shrink:0}
+  .ic-horizons #ic-month {line-height:26px;margin:0}
+  .ic-horizons #ic-total:empty {display:none}
+  .ic-horizons #ic-mobile {grid-auto-rows:15px;font-size:11px}
+  .ic-horizons #ic-plot {height:auto;flex:1 1 auto;min-height:74px}
+  #ic-player.ic-horizons {height:calc(100dvh - 44px)}
 }
 </style>
 <dialog id="chart-slideshow" aria-label="Chart slideshow">
@@ -187,7 +209,8 @@ const mix=(a,b,t)=>a+(b-a)*t;
 const number=(v,digits=2)=>!finite(v)?"—":(v<-.5*10**-digits?"−":"")+
   Math.abs(v).toLocaleString("en-US",{minimumFractionDigits:digits,maximumFractionDigits:digits});
 const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
-const ink=c=>"color-mix(in srgb,"+c+" 64%,var(--text))";
+// Limit the tint so even pale bar colors remain legible on white.
+const ink=c=>"color-mix(in srgb,"+c+" 38%,var(--text))";
 const fmt=x=>Math.round(x*100)/100;
 const text=(x,y,label,color="var(--sub)",size=12,align="middle",weight=400)=>
   '<text x="'+fmt(x)+'" y="'+fmt(y)+'" dominant-baseline="middle" text-anchor="'+align+'" fill="'+color+
@@ -270,6 +293,8 @@ function playDeck(root,$,deck) {
   const {frames,kind,format}=deck;
   const stack=kind==="stack",curve=kind==="curve",waterfall=kind==="waterfall",horizons=kind==="horizons";
   const columns=waterfall||horizons;
+  $("player").classList.toggle("ic-horizons",horizons);
+  const maxGroups=horizons?Math.max(...frames.map(m=>m.groups.length)):0;
   const shared=fixedScale(deck);
   let {min,max,tick}=shared;
   const fit=document.createElement("input");
@@ -291,7 +316,7 @@ function playDeck(root,$,deck) {
   const button=$("play"),icon=$("playicon"),playPath=icon.getAttribute("d");
   let index=Math.max(0,frames.findIndex(f=>f.key===deck.active)),prior=index;
   let progress=1,playing=true,speed=1,elapsed=0,stamp=0,raf=0,inspect=-1,holding=false;
-  let width,height,left,right,bottom,small,top=15;
+  let width,height,left,right,bottom,small,compactValues,top=15;
   const side=!columns&&!curve&&frames.some(f=>f.series.length>1);
   const y=value=>top+(max-value)*(bottom-top)/(max-min);
   const display=v=>!finite(v)?"—":format==="usd"?"$"+number(v):format==="count"?number(v,0):number(v)+"%";
@@ -318,11 +343,19 @@ function playDeck(root,$,deck) {
     // last one. Leave space for half a month label at the right edge.
     const dated=!columns&&!curve&&frames[0].labels.length<=36;
     right=width-(!side||small?(dated?25:8):width<640?160:185);
-    bottom=height-(columns?47:31);
+    // Choose the same label layout for the entire deck, even on a one-series slide.
+    compactValues=horizons && (right-left)*.75/frames[0].labels.length/maxGroups<31;
+    bottom=height-(horizons&&compactValues&&!small?31:columns?47:31);
     $("view").setAttribute("viewBox","0 0 "+width+" "+height);
     Object.assign($("hit").style,{left:left+"px",width:(right-left)+"px",top:top+"px",height:(bottom-top)+"px"});
     $("hit").hidden=columns;
-    $("mobile").hidden=!side||!small;
+    $("mobile").hidden=!compactValues && (!side||!small);
+    if(compactValues){
+      const rows=$("mobile");
+      rows.style.gridTemplateColumns=left+"px repeat("+frames[0].labels.length+",minmax(0,1fr))";
+      rows.style.paddingRight=(width-right)+"px";
+      rows.style.gridTemplateRows="repeat("+maxGroups+", "+getComputedStyle(rows).gridAutoRows+")";
+    }
     if(side)$("mobile").style.minHeight=23*Math.ceil(Math.max(...frames.map(f=>f.series.length))/2)+"px";
     grid();draw();
   }
@@ -353,7 +386,10 @@ function playDeck(root,$,deck) {
       mark.style.cssText="height:2px;width:17px;background:var(--trace)";
       key.lastChild.prepend(mark);
     }
-    if(m.note&&!horizons)label(m.note);
+    if(m.note&&!horizons){
+      label(m.note);
+      if(stack)key.lastChild.id="ic-breakdown";
+    }
     if(deck.canFit)key.append(fitLabel);
     if(horizons)m.groups.forEach(g=>label(g.label,g.color));
     const info=m.bars?.map(b=>b.label+" "+number(b.total?b.high:b.delta)) ||
@@ -424,7 +460,7 @@ function playDeck(root,$,deck) {
     $("line").innerHTML=path(line,"var(--trace)",small?1.7:2.1)+
       (progress===1&&finite(m.values[m.end])?dot(x(m.end),y(m.values[m.end]),"var(--trace)"):"");
   }
-  function linePlot(a,b,n,x,t){
+  function linePaths(a,b,n,x,t){
     let svg="";
     for(let k=0;k<Math.max(a.series.length,b.series.length);k++){
       const before=a.series[k],after=b.series[k],series=after||before;
@@ -442,15 +478,29 @@ function playDeck(root,$,deck) {
       const end=after?.values.findLastIndex(finite);
       if(progress===1&&end>=0)svg+=dot(x(end),y(after.values[end]),series.color);
     }
-    $("line").innerHTML=svg;
+    return svg;
+  }
+  function linePlot(a,b,n,x,t){
+    if(curve && a.labels.length!==b.labels.length && progress<1){
+      // A changed contract count has no one-to-one correspondence. Fade between
+      // the two real curves on their own grids instead of bending the last segment.
+      const layer=(frame,opacity)=>{
+        const size=frame.labels.length;
+        const at=j=>left+(right-left)*(j+.5)/size;
+        return '<g opacity="'+opacity+'">'+linePaths(frame,frame,size,at,1)+'</g>';
+      };
+      $("line").innerHTML=layer(a,1-t)+layer(b,t);
+    }else $("line").innerHTML=linePaths(a,b,n,x,t);
   }
 
   function readout(m,i,x,step,alpha){
     const rows=[];
     let pos=0,neg=0,out="";
     const value=m.values[i];
+    const missing=stack && finite(value) && m.series.some(s=>!finite(s.values[i]));
     $("month").textContent=m.labels[i];
     $("total").textContent=side&&!stack?"":display(value);
+    if(stack && $("breakdown")) $("breakdown").textContent=missing?"Breakdown unavailable":m.note;
     if(inspect>=0)out+=path("M"+x(i)+" "+top+"V"+bottom,"var(--trace)",1,.45);
     for(const part of stack?m.layers:m.series){
       if(!part)continue;
@@ -524,21 +574,21 @@ function playDeck(root,$,deck) {
       m.labels.forEach((label,j)=>{
         const barW=w*.75/count;
         m.groups.forEach((g,k)=>{
-          const x=left+w*j+w*.125+barW*k;
+          const x=left+w*j+w*.125+barW*(k+.04);
           const v=g.values[j],va=a.groups[k]?.values[j]??0,vb=b.groups[k]?.values[j]??0;
           const py=y(mix(va,vb,t));
           svg+=fill(bar(x,barW*.92,y(0),py),g.color);
-          if(barW>=31)labels+=text(x+barW*.46,py+(v>=0?-9:10),number(v,1),"var(--text)",fs);
+          if(!compactValues)labels+=text(x+barW*.46,py+(v>=0?-9:10),number(v,1),"var(--text)",fs);
         });
         labels+=split(label,j);
       });
-      if(small&&w*.75/count<31){
-        $("mobile").hidden=false;
-        $("mobile").style.display="block";
-        $("mobile").style.opacity=1;
-        $("mobile").innerHTML=m.groups.map(g=>'<div style="display:flex;gap:4px;font-size:11px;line-height:19px;color:'+ink(g.color)+'"><b style="flex:1.6">'+esc(g.label)+'</b>'+
-          g.values.map(v=>'<span style="flex:1;text-align:right">'+number(v,1)+'</span>').join("")+'</div>').join("");
-      }else $("mobile").hidden=true;
+      if(compactValues){
+        // The first column is exactly the axis gutter. Each value sits under its own bar group.
+        $("mobile").style.opacity=$("readout").style.opacity;
+        $("mobile").innerHTML=m.groups.map(g=>'<i title="'+esc(g.label)+'" style="background:'+g.color+'"></i>'+
+          g.values.map((v,j)=>'<span aria-label="'+esc(g.label+' '+m.labels[j]+' '+number(v,1))+
+            '" style="color:'+ink(g.color)+'">'+number(v,1)+'</span>').join("")).join("");
+      }
     }
     $("columns").innerHTML=svg;
     $("readout").innerHTML=labels;
@@ -551,15 +601,12 @@ function playDeck(root,$,deck) {
     for(const id of ["title","month","total","readout","key"])$(id).style.opacity=alpha;
     if(columns){columnsPlot(a,b,m,t);return}
     const n=m.labels.length,step=(right-left)/n;
-    const x=i=>{
-      if (a.labels.length===b.labels.length) return left+step*(i+.5);
-      const position=f=>(Math.min(i,f.labels.length-1)+.5)/f.labels.length;
-      return left+(right-left)*mix(position(a),position(b),t);
-    };
+    const x=i=>left+step*(i+.5);
     if(stack)stackPlot(a,b,n,x,step);else linePlot(a,b,n,x,t);
     const i=inspect<0?m.end:Math.min(inspect,m.end);
     $("readout").innerHTML=readout(m,i,x,step,alpha);
-    $("line").insertAdjacentHTML("beforeend",captions(m,x,n));
+    const ticks=captions(m,x,n);
+    $("line").insertAdjacentHTML("beforeend",curve && progress<1?'<g opacity="'+alpha+'">'+ticks+'</g>':ticks);
   }
   function controls(){
     $("picker").value=index;
@@ -574,22 +621,28 @@ function playDeck(root,$,deck) {
       fill.style.opacity=i<index?".38":"1";
     });
   }
-  // A fixed comparison scale is useful in playback, but can hide the
-  // movement of a small flow. Fit a paused frame without changing the chart.
+  // Small flows can disappear beside the number staying employed. Show when
+  // the scale is fitted, and keep the common scale if the viewer opts out.
+  let autoFit=format==="count";
+  const smallFlow=()=>autoFit && frames[index].values.every(v=>!finite(v)||v<shared.max*.2);
+  fit.checked=smallFlow();
   function scaleFrame(){
     ({min,max,tick}=fit.checked?fixedScale({kind,frames:[frames[index]]},true):shared);
     progress=1;
     layout();
   }
   fit.onchange=()=>{
+    if(!fit.checked)autoFit=false;
     playing=false;inspect=-1;
     scaleFrame();controls();
   };
   function move(next,manual=false){
     if(manual)playing=false;
+    const fitted=fit.checked;
     prior=index;index=(next+count)%count;elapsed=0;inspect=-1;holding=false;
     progress=reduced.matches||prior===index?1:0;
-    if(fit.checked)scaleFrame();
+    if(autoFit)fit.checked=smallFlow();
+    if(fitted||fit.checked)scaleFrame();
     controls();draw();schedule();
   }
   function schedule(){
@@ -614,7 +667,7 @@ function playDeck(root,$,deck) {
   button.onclick=()=>{
     playing=!playing;inspect=-1;stamp=0;
     if(!playing)progress=1;
-    if(playing && fit.checked){fit.checked=false;scaleFrame()}
+    if(playing && fit.checked && !smallFlow()){fit.checked=false;scaleFrame()}
     controls();draw();schedule();
   };
   $("prev").onclick=()=>move(index-1,true);
@@ -640,7 +693,7 @@ function playDeck(root,$,deck) {
   hit.onpointercancel=()=>{holding=false;inspect=-1;draw()};
   const visible=()=>{stamp=0;schedule()};
   const resize=new ResizeObserver(layout);
-  controls();layout();schedule();
+  controls();scaleFrame();schedule();
   resize.observe($("plot"));
   document.addEventListener("visibilitychange",visible);
   return ()=>{

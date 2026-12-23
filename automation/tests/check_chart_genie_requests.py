@@ -2195,6 +2195,139 @@ def check_range_while_loading(page, spec):
         return f"Changing {spec['id']} and choosing {spec['years']}Y left {field.input_value()} and {window}"
 
 
+def check_slide_readability(page, spec):
+    size=page.viewport_size
+    def choose(key,value):
+        page.select_option("#"+key,value)
+        page.wait_for_function("k=>!$(k).disabled",arg=key)
+    if "within" in spec:
+        choose("labor-within",spec["within"])
+        page.get_by_role("button",name=re.compile(r"^(remove|hide).*women",re.I)).click()
+    elif "state" in spec:
+        choose("labor-compare","state")
+        page.locator("#labor-states summary").click()
+        page.locator('#labor-states input[value="tx"]').uncheck()
+        page.locator("#labor-states button").click()
+        page.wait_for_function("$('labor-states').codes.length===1 && !$('labor-compare').disabled")
+    elif spec.get("smallCounts"):
+        choose("flow-measure","count")
+    view=page.locator("#chart-slideshow[open]")
+    page.emulate_media(reduced_motion="reduce")
+    try:
+        page.locator(".slideshow-launch:visible").click()
+        view.locator("#ic-play").click(timeout=20000)
+        picker=view.locator("#ic-picker")
+        if "horizons" in spec:
+            for width in spec["horizons"]:
+                page.set_viewport_size({"width":width,"height":800})
+                page.wait_for_timeout(120)
+                positions=[]
+                for i in (0,2,3,7):
+                    picker.select_option(index=i)
+                    positions.append(view.locator("#ic-next").bounding_box()["y"])
+                    aligned=view.evaluate("""(el,groups)=>{
+                        const values=[...el.querySelectorAll('#ic-mobile span')];
+                        const bars=el.querySelectorAll('#ic-columns path');
+                        if(!values.length || !el.querySelector('#ic-mobile').offsetWidth)
+                            return el.querySelectorAll('#ic-readout text').length>=bars.length+5;
+                        if(values.length!==groups*5)return false;
+                        const rect=n=>n.getBoundingClientRect();
+                        return values.every((v,k)=>{
+                            const j=k%5;
+                            const mid=(rect(bars[j*groups]).left+rect(bars[(j+1)*groups-1]).right)/2;
+                            return Math.abs(rect(v).left+rect(v).width/2-mid)<2 && v.innerText;
+                        });
+                    }""",2 if i==0 else 1 if i==2 else 3)
+                    if not aligned:
+                        return f"Horizon values missing or misaligned at {width}px on slide {i+1}"
+                if spec["stableNext"] and max(positions)-min(positions)>1:
+                    return f"Playback controls shift at {width}px: {positions}"
+        elif "single" in spec or "state" in spec:
+            for i in range(3):
+                picker.select_option(index=i)
+                for key in ("single","state","qualifier"):
+                    if key in spec and spec[key] not in view.locator("#ic-key").inner_text():
+                        return "Missing demographic context "+spec[key]
+        elif "smallCounts" in spec:
+            picker.select_option(index=0)  # Employed to employed uses the shared scale.
+            ticks=view.locator("#ic-grid")
+            shared=ticks.text_content()
+            for i in (5,6,7):
+                picker.select_option(index=i)
+                if not view.locator("#ic-fit").is_checked() or ticks.text_content()==shared:
+                    return "Small job counts lost their fitted scale"
+            view.locator("#ic-fit").uncheck()
+            picker.select_option(index=6)
+            if ticks.text_content()!=shared:
+                return "Shared scale selection was lost"
+        elif "cpiGaps" in spec:
+            picker.select_option(label="Headline CPI")
+            readings=view.evaluate("""el=>{
+                const hit=el.querySelector('#ic-hit'),r=hit.getBoundingClientRect(),out={};
+                for(let i=0;i<512;i++){
+                    hit.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',clientX:r.left+r.width*i/512}));
+                    out[el.querySelector('#ic-month').textContent]=[el.querySelector('#ic-total').textContent,el.querySelector('#ic-key').textContent];
+                }
+                return out;
+            }""")
+            for date,rate in spec["cpiGaps"].items():
+                label=datetime.strptime(date,"%Y-%m").strftime("%b %Y")
+                value,note=readings.get(label,(None,""))
+                if value!=rate or "Breakdown unavailable" not in note:
+                    return f"Missing annual rate or breakdown notice in {label}: {value}, {note}"
+        elif "contrast" in spec:
+            # Resolve color-mix through a canvas so the browser handles the color space.
+            if not view.evaluate("""(el,minimum)=>{
+              const c=document.createElement('canvas').getContext('2d');
+              const labels=[...el.querySelectorAll('#ic-readout text,#ic-mobile .ic-pair')].filter(n=>n.getClientRects().length);
+              return labels.length>0 && labels.every(n=>{
+                const style=getComputedStyle(n);
+                c.fillStyle=n instanceof SVGElement?style.fill:style.color;
+                c.fillRect(0,0,1,1);
+                const rgb=c.getImageData(0,0,1,1).data;
+                const light=[.2126,.7152,.0722].reduce((sum,k,i)=>{
+                    const v=rgb[i]/255;
+                    return sum+k*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+                },0);
+                return 1.05/(light+.05)>=minimum;
+              });
+            }""",spec["contrast"]):
+                return "Low-contrast slideshow readout"
+        elif spec.get("curveTransition"):
+            # Find a change in contract count even as the 12-month window rolls forward.
+            pair=view.evaluate("""el=>{
+              const p=el.querySelector('#ic-picker'),paths=[];
+              for(let i=0;i<p.options.length;i++){
+                p.selectedIndex=i;p.dispatchEvent(new Event('change'));
+                const d=el.querySelector('#ic-line path').getAttribute('d');
+                if(i && paths[i-1].split('L').length!==d.split('L').length)return [i-1,paths[i-1],d];
+                paths.push(d);
+              }
+            }""")
+            if pair:
+                page.emulate_media(reduced_motion="no-preference")
+                if not view.evaluate("""(el,[target,prev,next])=>{
+                  const p=el.querySelector('#ic-picker');
+                  p.selectedIndex=target;p.dispatchEvent(new Event('change'));
+                  return new Promise(resolve=>{
+                    const check=()=>{
+                      const paths=[...el.querySelectorAll('#ic-line path')];
+                      const labels=[...el.querySelectorAll('#ic-line text')].map(t=>t.getBoundingClientRect());
+                      if(paths.some(a=>![prev,next].includes(a.getAttribute('d'))) ||
+                          labels.some((r,i)=>i && r.left<labels[i-1].right))return resolve(false);
+                      if(el.querySelector('#ic-line circle'))return resolve(true);
+                      requestAnimationFrame(check);
+                    };
+                    check();
+                  });
+                }""",pair):
+                    return "Curve transition distorted a contract or overlapped delivery labels"
+    finally:
+        page.keyboard.press("Escape")
+        page.set_viewport_size(size)
+        page.emulate_media(reduced_motion=None)
+
+
 def check_slide_detail(page, spec):
     if spec=="prices":
         page.locator("#oil-months select").first.select_option(label="Dec 2025")
@@ -2252,6 +2385,10 @@ def check_slide_detail(page, spec):
                 return "Slideshow controls unavailable after rotating a small phone"
         elif spec in ("counts","unemployment"):
             ticks=view.locator("#ic-grid")
+            if spec=="counts":
+                if not view.locator("#ic-fit").is_checked():
+                    return "Small initial count series was not fitted"
+                view.locator("#ic-fit").uncheck(timeout=2500)
             before=ticks.text_content()
             view.locator("#ic-fit").check(timeout=2500)
             if play.inner_text().strip()!="Resume" or before==ticks.text_content():
@@ -5808,6 +5945,9 @@ def run_case(page, case, url, *, live=False):
             return "miss", problem, case["request"]
     if spec := case.get("checkRangeWhileLoading"):
         if problem := check_range_while_loading(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkSlideReadability"):
+        if problem := check_slide_readability(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkSlideDetail"):
         if problem := check_slide_detail(page, spec):

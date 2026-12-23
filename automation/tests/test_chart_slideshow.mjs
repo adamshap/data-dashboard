@@ -33,6 +33,31 @@ assert.equal(shares.kind,"lines");
 assert.deepEqual(shares.frames[0].values,[7,null]);
 assert.match(shares.frames[0].unit,/4%/);
 
+// An annual change only needs the endpoints. Missing quarter boundaries
+// must not suppress that reading or invent its quarterly contributions.
+const timingSeries=[
+  {id:"cpi",through:"2025-11",rates:{year:[2.39,null,9]}},
+  {id:"first",group:"first",contribution_scope:"goods",rates:{year:[1,1,1]}},
+  {id:"second",group:"second",contribution_scope:"goods",rates:{year:[2,null,2]}},
+  {id:"overlap",group:"other",contribution_scope:"goods",rates:{year:[10,10,10]}},
+  {id:"total",rates:{reported:[null,null,3]}},
+  {id:"component",rates:{reported:[null,null,.75]}}
+];
+const timing=await slides("timing",{
+  ...context, range:{start:"2025-09",end:"2025-10",followLatest:true},snapshot:{...context.snapshot,series:timingSeries},
+  find:id=>timingSeries.find(s=>s.id===id),
+  ensure:async ids=>assert.deepEqual(ids.sort(),["component","cpi","first","second","total"]),
+  $:id=>({"contribution-index":{value:"CPI"},"contribution-basket":{selectedIndex:0},
+    "timing-key":{textContent:"Months 1–3 are most recent"}})[id],
+  definitions:{headline:{family:"CPI",label:"Headline CPI",total:"cpi"},
+    goods:{family:"CPI",label:"Goods CPI",groups:["first","second"]}},
+  scopes:{PCE:[],CPI:["headline","goods"]},contributionGroup:s=>s.group,
+  timingSeriesIds:()=>["total","component"],timingColors:["red"]
+});
+assert.deepEqual(timing.frames[0].values,[2.39,null,3]);
+assert.deepEqual(timing.frames[1].values,[3,null,3]);
+assert.deepEqual(timing.frames[0].series[0].values,[null,null,.75]);
+
 const row=(date,v)=>[date,...Array(10).fill(v)];
 const path=await slides("path",{presetFile:async()=>({daily:[
   row("2026-02-12",3),row("2026-02-27",4),row("2026-03-18",3.5)

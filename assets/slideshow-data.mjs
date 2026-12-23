@@ -14,11 +14,15 @@ function contributions(c,timing) {
   const rate=timing?"reported":$("contribution-rate").value;
   const specs=[...scopes.PCE,...scopes.CPI].map(key=>{
     const def=definitions[key],name=def.label;
+    const list=snapshot.series.filter(s=>s.contribution_scope===key);
     if (timing) {
       const [total,...ids]=c.timingSeriesIds(key);
-      return {key,name,total,parts:ids.map((id,i)=>({id,label:"Months "+(3*i+1)+"–"+(3*i+3),color:c.timingColors[i]}))};
+      // A missing three-month boundary need not erase the annual CPI rate.
+      // Only use the same non-overlapping groups as the contributions chart.
+      const annual=def.family!=="CPI"?[]:def.total?[def.total]:
+        def.groups.map(group=>list.find(s=>c.contributionGroup(s)===group)?.id);
+      return {key,name,total,annual,parts:ids.map((id,i)=>({id,label:"Months "+(3*i+1)+"–"+(3*i+3),color:c.timingColors[i]}))};
     }
-    const list=snapshot.series.filter(s=>s.contribution_scope===key);
     const total=def.barsOnly || key==="supercore"?null:def.total||key;
     const goods=key==="goods" || key==="cpiGoods";
     const groups=goods?[...def.groups].reverse():["headline","market","cpiHeadline"].includes(key)?
@@ -75,15 +79,19 @@ function outcomes(c) {
       id,label:c.compactGroupLabel(label),color:colors[i] || lines[i%lines.length]
     }))
   }));
-  const note=compare==="state"||within==="all"?"":$("labor-within").selectedOptions[0].text;
-  return history(c,{specs,active:measure,rate:"reported",kind:"lines",canFit:true,unit:"Percent by "+$("labor-compare").selectedOptions[0].text.toLowerCase(),note});
+  const single=specs[0].parts.length===1;
+  const unit=single?"Percent · "+rows(measure).find((_,i)=>visible[i])[1]:
+    "Percent by "+$("labor-compare").selectedOptions[0].text.toLowerCase();
+  const group=compare==="state"||within==="all"?"":$("labor-within").selectedOptions[0].text;
+  const note=[group,c.laborEducationGroup(compare,within) && "ages 25+"].filter(Boolean).join(" · ");
+  return history(c,{specs,active:measure,rate:"reported",kind:"lines",canFit:true,unit,note});
 }
 
 // Use the same calendar on every frame. A missing release stays blank even
 // if adjacent months and other measures are available.
 async function history(c,options) {
   const {specs,rate,kind,unit,note,active,format="percent"}=options;
-  const ids=specs.flatMap(s=>[s.total,...s.parts.map(p=>p.id)]).filter(Boolean);
+  const ids=specs.flatMap(s=>[s.total,...s.parts.map(p=>p.id),...(s.annual || [])]).filter(Boolean);
   await c.ensure([...new Set(ids)]);
   const {range,snapshot}=c;
   const quarterly=c.isQuarterGrowthRate(rate);
@@ -94,7 +102,7 @@ async function history(c,options) {
   });
   const dates=indexes.map(i=>snapshot.dates[i]);
   const labels=dates.map(shortMonth);
-  const frames=specs.map(({key,name,total,parts})=>{
+  const frames=specs.map(({key,name,total,parts,annual})=>{
     const sample=id=>{
       const item=c.find(id);
       const series=quarterly?c.quarterGrowthValues(item,rate,ids):item?.rates?.[rate];
@@ -106,6 +114,13 @@ async function history(c,options) {
       if(!series.every(b=>finite(b.values[i])))return null;
       return series.reduce((sum,b)=>sum+b.values[i],0);
     });
+    if(annual?.length && annual.every(Boolean)){
+      const rates=annual.map(id=>c.find(id)?.rates?.year);
+      indexes.forEach((i,j)=>{
+        if(!finite(values[j]) && rates.every(row=>finite(row?.[i])))
+          values[j]=rates.reduce((sum,row)=>sum+row[i],0);
+      });
+    }
     const end=Math.max(lastValue(values),...series.map(b=>lastValue(b.values)));
     const adjustment=kind==="lines" && series.some(s=>c.find(s.id)?.seasonal_adjustment==="NSA")
       ? "Not seasonally adjusted" : "";

@@ -4571,7 +4571,7 @@ function slideshowButton(host,kind,before=null,partial=false) {
         scopes:inflationBaskets,definitions:contributionBreakdowns,contributionGroup,
         contributionDirectLabel,timingSeriesIds,timingColors,inflationBandColors,
         palette:SFFedFormat.palette,defaultColor:(item,i)=>seriesColor(item,i,true,true),quarterGrowthValues,isQuarterGrowthRate,
-        flowSeries,flowStatuses,flowId,laborComparisonLines,laborStateLines,compactGroupLabel,
+        flowSeries,flowStatuses,flowId,laborComparisonLines,laborStateLines,laborEducationGroup,compactGroupLabel,
         lineColor:id=>chart?.data.datasets.find(d=>d.seriesId===id)?.borderColor,
         cpiWeights:()=>inflationPathInputs()?.cpiWeights ?? presetFile("briefing-cpi-weights")
       });
@@ -15490,6 +15490,9 @@ function jobFlowCaption(codes) {
   if (codes.length>2) return codes.map(flowLabel).join(" · ");
   return codes.map(c=>flowStatuses[c[0]]+" → "+flowStatuses[c[1]]).join(" · ");
 }
+function laborEducationGroup(compare,within) {
+  return compare==="education" || compare==="sex" && laborComparisons.education.some(([key])=>key===within);
+}
 function laborOutcomeCaption(panel,ids) {
   const {compare,within}=panel.dataset;
   const measure=$("labor-measure").selectedOptions[0].text;
@@ -15497,7 +15500,7 @@ function laborOutcomeCaption(panel,ids) {
   const labels=ids.map(id=>panel.shortLabels.get(id));
   if (compare==="education" && ids.length===laborComparisons.education.length)
     return measure+" by education (ages 25+)"+(group ? " · "+group : "")+".";
-  const education=compare==="education" || compare==="sex" && laborComparisons.education.some(([key])=>key===within);
+  const education=laborEducationGroup(compare,within);
   return [measure+(education ? " (ages 25+)" : ""),group,labels.join(", ")].filter(Boolean).join(" · ")+".";
 }
 // Read the final plotted window, including manual date edits and legend removals.
