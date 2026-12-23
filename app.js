@@ -2893,13 +2893,14 @@ function chartDataset(s,dates,rate,chartType,j) {
   const color=seriesColor(s,j,Boolean(scope && !s.timing_scope && s.measure_type!=="inflation_band"));
   const spanGaps = s.frequency === "Quarterly" || s.frequency === "Annual" || s.frequency==="Semiannual" || !!s.stock_closes || s.observation_schedule === "beige_book";
   const pointRadius = type==="line" ? linePointRadii(visibleValues, spanGaps) : 0;
-  const economicRate=chartGenie ? selectedSeriesRate(s,rate) : undefined;
+  const resolvedRate=selectedSeriesRate(s,rate);
   return {
     label: [stacked ? contributionLabel(s) : legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
     yAxisID: seriesAxis(s),
     isBls: s.source === "BLS via FRED" || Boolean(s.timing_scope && s.family==="CPI"),
     unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : (isActivityLevel(s) || (supportsSeriesLevels(s) && selectedSeriesRate(s,rate) === "level")) ? s.level_unit || "Index" : isIndexMeasure(s) ? "zscore" : s.measure_type==="cpi_detail" && hasSeriesRates(s) ? "percent" : s.unit || "percent",
-    seriesId:s.id,economicRate,monthlyGrowth:economicRate==="monthly" && !isBreadthRate(s),
+    seriesId:s.id,economicRate:chartGenie ? resolvedRate : undefined,
+    monthlyGrowth:resolvedRate==="monthly" && !isBreadthRate(s),
     chartLabel:typeof chartStyles==="undefined" ? undefined : chartStyles[s.id]?.chartLabel,
     type,
     ...(stacked ? {stack:"contributions"} : {}),
@@ -9359,6 +9360,28 @@ function showRemovedComponent(command) {
   draw();renderSources();
   return {message:"Added "+fit.label+"."};
 }
+function preservesRate(command) {
+  return !command.cumulativeTrend && ["reference","alternateRate","benchmark","relative","trend","rolling",
+    "rollingMedian","ema","centered","gaussian","bandpass","detrend","difference","hpCycle","hpTrend",
+    "trailingCycle","trailingTrend","relativeTrailing","residualized"].includes(command.kind);
+}
+// Follow the actual input of a derived line. A gap or a smoothed custom basket
+// can retain its monthly rate after the original series leaves the chart.
+function monthlyAnalysis(command,items,rate) {
+  if (command.kind==="periodGrowth") return !command.annualize && (command.window===undefined
+    ? command.growth==="month" : command.frequency==="month" && command.window===1);
+  const basket=command.kind==="exclusionEffect" ? command.basketInput : command;
+  if (isBasketLine(basket) || basket.kind==="inflationOriginal")
+    return !basket.quickQuarterly && basket.exclusionRate==="monthly";
+  const monthly=(id,i)=>{
+    const item=items.find(s=>s.id===id);
+    return !!item && !isBreadthRate(item) && selectedSeriesRate(item,command.sourceRates?.[i] || rate)==="monthly";
+  };
+  if (command.kind==="subtract" || command.kind==="add") return command.ids.every(monthly);
+  if (!preservesRate(command)) return false;
+  const input=command.gapInput || command.seriesInput;
+  return input ? monthlyAnalysis(input,items,rate) : monthly(command.ids[0],0);
+}
 function chartAnalysisDatasets(datasets, visible, items, rate) {
   // A basket is a percent change even when its inputs include dollar amounts
   // or price index levels. Reuse the axis of other plotted percentage rates.
@@ -9376,7 +9399,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const byDate=new Map(derived.input.dates.map((date,j)=>[date,derived.values[j]]));
     const values=visible.map(point=>byDate.get(point.d) ?? null);
     if (!values.some(Number.isFinite)) return [];
-    const sameUnits=!command.cumulativeTrend && !command.gapInput && !command.seriesInput && ["reference","alternateRate","benchmark","relative","trend","rolling","rollingMedian","ema","centered","gaussian","bandpass","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing","residualized"].includes(command.kind);
+    const sameUnits=!command.gapInput && !command.seriesInput && preservesRate(command);
     const basketAxis=(isBasketLine(command) || command.kind==="inflationOriginal") && percentAxis;
     const style=command.style;
     const type=style?.type==="bar" ? "bar" : "line";
@@ -9390,12 +9413,8 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const label=name+(relativePercent?" (pp)":"");
     const spanGaps=command.kind==="periodGrowth" && command.window!==undefined && (primary.frequency==="Annual" || command.sourceQuarterly && !quarterlyChart());
     const pointRadius=type==="line" ? linePointRadii(values,spanGaps) : 0;
-    const basket=command.kind==="exclusionEffect" ? command.basketInput : command;
-    const monthlyGrowth=command.kind==="periodGrowth" ? command.growth==="month" && !command.annualize :
-      isBasketLine(basket) || basket.kind==="inflationOriginal" ? !basket.quickQuarterly && basket.exclusionRate==="monthly" :
-      sameUnits && (command.sourceRates?.[0] ? command.sourceRates[0]==="monthly" : original.monthlyGrowth);
     return [{
-      ...original,label,type,monthlyGrowth,
+      ...original,label,type,monthlyGrowth:monthlyAnalysis(command,items,rate),
       ...(command.stackComparison ? {economicRate:command.sourceRates[0],directLabel:label,contributionTooltip:undefined} : {}),
       ...(command.kind==="subtract" && unit==="billions" ? {economicRate:"level"} : {}),
       sfAverage:["rolling","centered","ema","rollingMedian"].includes(command.kind),

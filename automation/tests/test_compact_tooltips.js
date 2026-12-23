@@ -1,6 +1,8 @@
 "use strict";
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const root=path.join(__dirname,'../..'),source=fs.readFileSync(path.join(root,'app.js'),'utf8');
+const hundredths=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false,signDisplay:'negative'});
+let monthlySeries=0;
 for(const [file,laborView,spendingView] of [['data.json',false,false],['spending-data.json',false,true],['labor-data.json',true,false]]){
  const data=JSON.parse(fs.readFileSync(path.join(root,file),'utf8'));
  const ctx=vm.createContext({data,laborView,spendingView,selected:[],chartRates:{},chartAxes:{},$:()=>({value:'series'})});
@@ -10,7 +12,19 @@ for(const [file,laborView,spendingView] of [['data.json',false,false],['spending
  assert.deepEqual([.175,-.025,-.001,0,.2,null].map(v=>ctx.showValue(v,"monthly")),['0.18','-0.03','0.00','0.00','0.20','—']);
  vm.runInContext(source.slice(source.indexOf('function hasReportedMeasures()'),source.indexOf('function latest()'))+source.slice(source.indexOf('function tooltipSeriesName('),source.indexOf('function draw(')),ctx);
  for(const s of data.series){
-  ctx.selected=[s.id];const rate=ctx.selectedSeriesRate(s,'series'),raw=ctx.valuesFor(s,rate)?.findLast(Number.isFinite);
+  ctx.selected=[s.id];
+  if(ctx.hasSeriesRates(s) && !ctx.isBreadthRate(s) && s.rates.monthly?.some(Number.isFinite)){
+   ctx.chartRates[s.id]='monthly';
+   const raw=s.rates.monthly.findLast(Number.isFinite);
+   const point={raw,dataIndex:0,dataset:{seriesId:s.id,yAxisID:'y',rawValues:[raw],unit:s.unit}};
+   const reading=hundredths.format(raw)+(s.unit==='pp'?' pp':'%');
+   assert.equal(ctx.chartTooltipEntry(point,'series',true).reading,reading,s.id+' m/m tooltip');
+   for(const width of [320,390,1280])
+    assert.ok(ctx.chartTooltipLines(point,'series',width).join(' ').includes(reading),s.id+' m/m chart hover');
+   delete ctx.chartRates[s.id];
+   monthlySeries++;
+  }
+  const rate=ctx.selectedSeriesRate(s,'series'),raw=ctx.valuesFor(s,rate)?.findLast(Number.isFinite);
   if(!Number.isFinite(raw))continue;
   const c={raw,dataIndex:0,dataset:{seriesId:s.id,yAxisID:'y',rawValues:[raw],label:s.name+' (right axis) · a deliberately long definition',unit:s.unit}};
   for(const width of [320,390,1280]){
@@ -43,4 +57,5 @@ for(const [file,laborView,spendingView] of [['data.json',false,false],['spending
  assert.equal(callbacks.title([]),"September 2026");
  assert.deepEqual(callbacks.label(point),[long,"X  2.3%","Y  −3.1 pp"]);
 }
-console.log('Compact tooltip labels retain distinct series, dates and readings.');
+assert.ok(monthlySeries>0);
+console.log('Compact tooltips retain distinct labels and dates. Verified m/m precision for '+monthlySeries+' series.');

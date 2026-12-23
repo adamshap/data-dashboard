@@ -513,8 +513,8 @@ def check_horizon_change_display(page, checks):
         return "Core goods reading missing or overlapping its category label"
 
 
-def check_mobile_hover(page, spec):
-    card=page.evaluate("""()=>{
+def check_mobile_hover(page, spec, decimals=None):
+    card=page.evaluate("""digits=>{
         const ds=chart.data.datasets, tip=$("chart-tooltip");
         const index=ds[0].data.findLastIndex((_,i)=>ds.every(d=>Number.isFinite(d.data[i])));
         if (index<0) return null;
@@ -523,15 +523,26 @@ def check_mobile_hover(page, spec):
         const rows=[...tip.querySelectorAll(".chart-tooltip-row")], box=tip.getBoundingClientRect();
         const result={title:tip.firstElementChild.textContent,labels:rows.map(r=>r.children[1].textContent),
             values:rows.map(r=>r.lastElementChild.textContent),
+            expected:digits?.map((n,i)=>{
+                const d=ds[i];
+                if (!d) return null;
+                const fmt=new Intl.NumberFormat("en-US",{minimumFractionDigits:n,maximumFractionDigits:n,
+                    useGrouping:false,signDisplay:"negative"});
+                return fmt.format(d.rawValues?.[index] ?? d.data[index])+(d.unit==="pp"?" pp":"%");
+            }),
             full:chart.tooltip.dataPoints.map(p=>chartTooltipEntry(p,$("rate").value).name),
             singleLine:rows.every(r=>r.offsetHeight<=Math.ceil(parseFloat(getComputedStyle(r).lineHeight))),
             fits:!tip.hidden && box.left>=0 && box.right<=innerWidth && tip.scrollWidth<=tip.clientWidth &&
                 rows.length===ds.length};
         chart.tooltip.setActiveElements([],pos);
         return result;
-    }""")
+    }""", decimals)
     if not card or not card["fits"] or not all(card["values"]):
         return "miss", "Tooltip should fit in the viewport with all values", card
+    if decimals and [v.split(" · ")[0] for v in card["values"]] != card["expected"]:
+        return "miss", "Hover readings should use the precision of each plotted rate", card
+    if not spec:
+        return
     if page.viewport_size["width"]<=640:
         heading=spec.get("heading")
         if (not card["singleLine"] or sorted(card["labels"])!=sorted(spec["labels"]) or
@@ -5776,8 +5787,8 @@ def run_case(page, case, url, *, live=False):
         fills = page.evaluate("stackedChartDatasets().map(d=>d.backgroundColor)")
         if fills != palette:
             return "miss", "Expected contrasting stacked bar colors", fills
-    if hover := case.get("checkMobileHover"):
-        if issue := check_mobile_hover(page, hover):
+    if case.get("checkMobileHover") or case.get("checkHoverDecimals"):
+        if issue := check_mobile_hover(page, case.get("checkMobileHover"), case.get("checkHoverDecimals")):
             return issue
     if names := case.get("checkContributionHover"):
         if issue := check_contribution_hover(page, names, "q/q ann." if "Real GDP" in names else "y/y"):
