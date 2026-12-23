@@ -4562,6 +4562,7 @@ function slideshowButton(host,kind,before=null,partial=false) {
   existing?.remove();
   const button=template.content.firstElementChild.cloneNode(true);
   button.dataset.show=kind;
+  button.title="Play on a fixed scale. Choose Fit slide to pause and zoom in.";
   if (partial) {
     button.dataset.partial="";
     button.append(" · full breakdown");

@@ -11,10 +11,10 @@ const markup=`<style>
   font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;user-select:none;
 }
 * {box-sizing:border-box}
-header,.ic-player,.ic-trailing,.ic-transport,.cg-menu,.cg-key,.cg-key span,.ic-ahead {
+.ic-player,.ic-trailing,.ic-transport,.cg-menu,.cg-key,.cg-key span,.ic-ahead {
   display:flex;align-items:center
 }
-header {justify-content:space-between;gap:6px;align-items:flex-start}
+header {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:6px;align-items:center}
 .cg-context {color:var(--sub);font-size:14px;line-height:1.3;font-weight:500;letter-spacing:-.015em;margin-bottom:3px}
 .cg-metric {text-align:right;white-space:nowrap}
 h2,#ic-total {color:var(--text);margin:0;font:600 clamp(22px,4.25cqw,30px)/1.2 -apple-system,BlinkMacSystemFont,"SF Pro Display","Helvetica Neue","Segoe UI",Arial,sans-serif;letter-spacing:-.045em;min-height:36px;display:flex;align-items:center}
@@ -26,17 +26,16 @@ h2,#ic-total {color:var(--text);margin:0;font:600 clamp(22px,4.25cqw,30px)/1.2 -
 .cg-menu:has(:focus-visible) {outline:2px solid var(--fill);outline-offset:3px;border-radius:8px}
 .cg-key {margin:18px 0 4px;gap:18px;color:var(--sub);font-size:12px}
 .cg-key span {gap:6px}
-.ic-fit {display:flex;align-items:center;gap:5px;cursor:pointer;margin-left:auto;color:var(--text);white-space:nowrap}
-.ic-fit input {margin:0;accent-color:var(--active)}
+.ic-fit {display:flex;align-items:center;gap:6px;cursor:pointer;justify-self:end;font-size:13px;white-space:nowrap}
+.ic-fit input {margin:0;accent-color:var(--active);cursor:pointer}
 #ic-plot {position:relative;height:clamp(260px,48cqw,345px);width:100%}
 #ic-view {display:block;width:100%;height:100%;overflow:visible;font:inherit;font-variant-numeric:tabular-nums}
 #ic-view text {font-family:inherit;letter-spacing:-.01em}
 #ic-hit {position:absolute;touch-action:pan-y;cursor:crosshair}
 #ic-hit:focus-visible {outline:2px solid var(--fill);outline-offset:3px}
 #ic-labels {display:contents}
-.ic-compare header {align-items:flex-end}
 .ic-compare #ic-total:empty {display:none}
-.ic-compare #ic-month {margin-bottom:8px;font-variant-numeric:tabular-nums}
+.ic-compare #ic-month {margin:0;font-variant-numeric:tabular-nums}
 #ic-compare {display:flex;gap:24px;margin:12px 0 4px;min-height:24px}
 #ic-compare span {display:flex;align-items:center;gap:7px;font-size:13px;color:var(--sub)}
 #ic-compare i {display:inline-block;flex:none;width:16px;height:3px;border-radius:3px}
@@ -76,8 +75,7 @@ h2,#ic-total {color:var(--text);margin:0;font:600 clamp(22px,4.25cqw,30px)/1.2 -
 .ic-player button:active {transform:scale(.95)}
 @media (pointer:coarse) {
   .ic-player button,.ic-speed {min-width:44px;min-height:44px}
-  .ic-fit {position:relative}
-  .ic-fit::before {content:"";position:absolute;inset:-10px -4px}
+  .ic-fit {min-height:44px}
   .cg-menu select {height:max(44px,100%);top:50%;transform:translateY(-50%)}
 }
 @container (max-width:594px) {
@@ -114,8 +112,8 @@ h2,#ic-total {color:var(--text);margin:0;font:600 clamp(22px,4.25cqw,30px)/1.2 -
 .ic-horizons #ic-mobile i { justify-self:center; width:10px; height:9px; border-radius:2px; }
 .ic-benchmark {flex-basis:100%;min-height:1lh}
 @container (max-width:420px) {
-  /* Flow and demographic names can wrap as the slideshow advances. */
-  #ic-player:has(#ic-fit) h2 { min-height:2.4em; }
+  /* Keep the controls stable when a longer slide title wraps. */
+  h2 {min-height:2.4em}
 }
 @container (max-width:350px) {
   .ic-horizons #ic-mobile {font-size:11px}
@@ -127,7 +125,7 @@ h2,#ic-total {color:var(--text);margin:0;font:600 clamp(22px,4.25cqw,30px)/1.2 -
 }
 dialog {padding:0;border:0;background:transparent;border-radius:22px;max-height:calc(100dvh - 20px);width: min(1000px, 96vw);max-width:none;overscroll-behavior:contain;box-shadow:0 18px 75px #06192d42}
 dialog::backdrop {background:#06182c70;backdrop-filter:blur(6px)}
-#ic-exit {display:inline-flex;align-items:center;gap:4px;background:none;color:var(--fill);padding:0;border:0;font:inherit;font-weight:500;margin:0 0 3px -2px;min-height:22px}
+#ic-exit {display:inline-flex;align-items:center;justify-self:start;gap:4px;background:none;color:var(--fill);padding:0;border:0;font:inherit;font-weight:500;margin:0 0 3px -2px;min-height:22px}
 button {cursor:pointer}
 button:focus-visible,select:focus-visible {outline:2px solid var(--fill);outline-offset:3px}
 .cg-heading {min-width:0}
@@ -146,35 +144,31 @@ button:focus-visible,select:focus-visible {outline:2px solid var(--fill);outline
   #cg-measures {padding:9px 16px}
   h2,#ic-total {font-size:19px;min-height:20px}
   .cg-key {margin:6px 0 0}
-  #ic-player {display:flex;flex-direction:column;max-height:calc(100dvh - 40px)}
-  #ic-plot {height:calc(100dvh - 174px);min-height:100px}
+  #ic-player {display:flex;flex-direction:column;height:calc(100dvh - 44px)}
+  #ic-plot {height:auto;flex:1;min-height:100px}
   #ic-player > :not(#ic-plot) {flex-shrink:0}
   .cg-menu select {max-height:100%}
   #ic-mobile {margin-top:2px}
   #ic-compare {margin:2px 0;gap:8px;min-height:16px}
   #ic-compare span {flex:none;display:flex;gap:4px;font-size:11px}
   #ic-compare b {flex-basis:auto;font-size:12px}
-  .ic-compare .cg-heading {display:flex;align-items:center;gap:14px}
-  .ic-compare #ic-exit {margin:0;flex-shrink:0}
-  .ic-compare #ic-month {margin:0 0 4px}
-  .ic-compare #ic-plot {height:auto;flex:1;min-height:100px}
-  #ic-player.ic-compare {height:calc(100dvh - 44px)}
   .ic-strip {margin:6px 0}
-  #ic-exit {min-height:24px}
+  #ic-exit,.ic-fit {min-height:24px}
+}
+@media(max-height:540px) and (min-width:480px) {
+  header {grid-template-columns:auto minmax(0,1fr) auto auto;column-gap:12px}
+  .ic-fit {order:1;font-size:12px}
+  #ic-exit {margin-bottom:0}
+  #ic-total:empty {display:none}
 }
 @media(max-height:340px) {
   .cg-key {margin-top:2px}
   .ic-strip {margin:3px 0}
-  #ic-player {max-height:calc(100dvh - 42px)}
 }
 @media(max-height:370px) and (min-width:480px) {
-  .ic-horizons .cg-heading {display:flex;align-items:center;gap:18px}
-  .ic-horizons #ic-exit {margin-bottom:0;flex-shrink:0}
   .ic-horizons #ic-month {line-height:26px;margin:0}
-  .ic-horizons #ic-total:empty {display:none}
   .ic-horizons #ic-mobile {grid-auto-rows:15px;font-size:11px}
-  .ic-horizons #ic-plot {height:auto;flex:1 1 auto;min-height:74px}
-  #ic-player.ic-horizons {height:calc(100dvh - 44px)}
+  .ic-horizons #ic-plot {min-height:74px}
 }
 </style>
 <dialog id="chart-slideshow" aria-label="Chart slideshow">
@@ -182,8 +176,9 @@ button:focus-visible,select:focus-visible {outline:2px solid var(--fill);outline
 <div id="ic-message" role="status">Preparing slideshow…<button id="ic-cancel" type="button">Cancel</button></div>
 <section id="ic-player" hidden>
   <header>
+    <button type="button" id="ic-exit"><svg width="12" height="15" viewBox="0 0 12 16" aria-hidden="true"><path d="M8.5 2.6 3 8l5.5 5.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>Exit slideshow</button>
+    <label class="ic-fit" title="Pause and fit this slide. Resume to restore the shared scale."><input id="ic-fit" type="checkbox">Fit slide</label>
     <div class="cg-heading">
-      <button type="button" id="ic-exit"><svg width="12" height="15" viewBox="0 0 12 16" aria-hidden="true"><path d="M8.5 2.6 3 8l5.5 5.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>Exit slideshow</button>
       <h2 class="cg-menu">
         <span id="ic-title"></span>
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m3 6 5 5 5-5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -257,7 +252,8 @@ const dot=(x,y,c)=>'<circle cx="'+x+'" cy="'+y+'" r="3.1" fill="'+c+'"/>';
 // Resolve a single axis before playback. Extents include both sides of a
 // diverging stack, floating waterfall bars and any independent total line.
 export function fixedScale({kind,frames},fit=false) {
-  const bounds=fit || kind==="curve";
+  // Fitting may crop a line's unused range. Bars need their zero baseline.
+  const bounds=kind==="curve" || (fit && kind==="lines");
   let low=bounds?Infinity:0,high=bounds?-Infinity:0;
   const include=v=>{if(finite(v)){low=Math.min(low,v);high=Math.max(high,v)}};
   for (const frame of frames) {
@@ -345,13 +341,7 @@ function playDeck(root,$,deck) {
   const partialBenchmark=horizons && frames.some(m=>m.benchmark);
   const shared=fixedScale(deck);
   let {min,max,tick}=shared;
-  const fit=document.createElement("input");
-  fit.type="checkbox";fit.id="ic-fit";
-  const fitLabel=document.createElement("label");
-  fitLabel.className="ic-fit";
-  fitLabel.title="Pause and fit the vertical scale to this slide";
-  fitLabel.append(fit,"Fit slide");
-  if(deck.canFit)$("key").append(fitLabel);
+  const fit=$("fit");
   const count=frames.length;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   const rail=root.querySelector(".ic-strip");
@@ -708,29 +698,22 @@ function playDeck(root,$,deck) {
       fill.style.opacity=i<index?".38":"1";
     });
   }
-  // Small flows can disappear beside the number staying employed. Show when
-  // the scale is fitted, and keep the common scale if the viewer opts out.
-  let autoFit=format==="count";
-  const smallFlow=()=>autoFit && frames[index].series.every(s=>s.values.every(v=>!finite(v)||v<shared.max*.2));
-  fit.checked=smallFlow();
+  // Fitting is a paused inspection mode. Playback always shares one axis.
   function scaleFrame(){
     ({min,max,tick}=fit.checked?fixedScale({kind,frames:[frames[index]]},true):shared);
     progress=1;
     layout();
   }
   fit.onchange=()=>{
-    if(!fit.checked)autoFit=false;
     playing=false;
     scaleFrame();controls();
   };
   function move(next,manual=false){
     if(manual)playing=false;
-    const fitted=fit.checked;
     prior=index;index=(next+count)%count;elapsed=0;inspect=-1;holding=false;
     progress=reduced.matches||prior===index?1:0;
-    if(autoFit)fit.checked=smallFlow();
-    if(fitted||fit.checked)scaleFrame();
-    controls();draw();schedule();
+    if(fit.checked)scaleFrame();else draw();
+    controls();schedule();
   }
   function schedule(){
     if(!raf&&(playing||progress<1)&&!document.hidden)raf=requestAnimationFrame(tickFrame);
@@ -754,8 +737,9 @@ function playDeck(root,$,deck) {
   button.onclick=()=>{
     playing=!playing;inspect=-1;stamp=0;
     if(!playing)progress=1;
-    if(playing && fit.checked && !smallFlow()){fit.checked=false;scaleFrame()}
-    controls();draw();schedule();
+    if(playing && fit.checked){fit.checked=false;scaleFrame()}
+    else draw();
+    controls();schedule();
   };
   $("prev").onclick=()=>move(index-1,true);
   $("next").onclick=()=>move(index+1,true);

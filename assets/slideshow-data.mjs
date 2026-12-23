@@ -92,7 +92,7 @@ function flows(c) {
   }));
   const active=sets.find(([,codes])=>codes.includes(panel.codes[0]))?.[1][0];
   const rate=measure==="rate";
-  return history(c,{specs,active,rate:"reported",kind:"lines",canFit:true,compare:true,format:rate?"percent":"count",
+  return history(c,{specs,active,rate:"reported",kind:"lines",compare:true,format:rate?"percent":"count",
     unit:rate?"% of each starting group":"People (thousands)"});
 }
 
@@ -125,7 +125,7 @@ function outcomes(c) {
     "Percent by "+$("labor-compare").selectedOptions[0].text.toLowerCase();
   const group=compare==="state"||within==="all"?"":$("labor-within").selectedOptions[0].text;
   const note=[group,c.laborEducationGroup(compare,within) && "ages 25+"].filter(Boolean).join(" · ");
-  return history(c,{specs,active,rate:"reported",kind:"lines",canFit:true,compare:single,unit,note});
+  return history(c,{specs,active,rate:"reported",kind:"lines",compare:single,unit,note});
 }
 
 // Use the same calendar on every frame. A missing release stays blank even
@@ -167,7 +167,7 @@ async function history(c,options) {
       ? "Not seasonally adjusted" : "";
     return {key,name,series,values,end,labels,dates,unit,note:[note,adjustment].filter(Boolean).join(" · ")};
   }).filter(f=>f.end>=0);
-  return {kind,format,frames,active,canFit:Boolean(options.canFit),compare:options.compare};
+  return {kind,format,frames,active,compare:options.compare};
 }
 
 async function briefing(c,waterfall) {

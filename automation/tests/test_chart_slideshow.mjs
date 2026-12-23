@@ -15,6 +15,19 @@ assert(horizon.min<=-12.4 && horizon.max>=5);
 const curve=fixedScale({kind:"curve",frames:[{series:[{values:[2.5,3,2.7]}]}]});
 assert(curve.min>0 && curve.min<=2.5 && curve.max>=3);
 
+// Only line charts may crop zero. Fitting a single slide must keep both
+// ends of floating bars, opposing stack segments and independent totals.
+const fitted=(kind,frame)=>fixedScale({kind,frames:[frame]},true);
+const participation={series:[{values:[61,62,null,63]}]};
+assert.equal(fixedScale({kind:"lines",frames:[participation]}).min,0);
+assert.equal(fitted("lines",participation).min,61);
+assert.equal(fitted("horizons",{groups:[{values:[2,3,4]}]}).min,0);
+assert.equal(fitted("horizons",{groups:[{values:[-2,-3,-4]}]}).max,0);
+assert.equal(fitted("waterfall",{bars:[{low:2,high:3},{low:3,high:2.5}]}).min,0);
+const diverging=fitted("stack",{series:[{values:[1,1]},{values:[2,-2]}],values:[3,4]});
+assert(diverging.min<=-2 && diverging.max>=4);
+assert.deepEqual(fitted("curve",{series:[{values:[2.5,3,2.7]}]}),curve);
+
 const options=[{value:"pce",text:"PCE"},{value:"cpi",text:"CPI"}];
 const controls={"band-index":{value:"cpi",options},"band-weight":{value:"equal"},
   "band-cut":{value:"4"},"band-view":{value:"bands"},"inflation-bands":{shareRate:"monthly"}};
