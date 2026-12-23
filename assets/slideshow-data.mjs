@@ -7,6 +7,19 @@ const lines=["#2d5c86","#ad171a","#087664","#8051a3","#a05215","#505050"];
 const period={monthly:"Monthly",annualized:"1m annualized",three:"3m annualized",six:"6m annualized",year:"12-month",quarter:"Quarterly",quarterAnnualized:"Quarterly annualized"};
 const selectOptions=el=>Array.from(el.options,o=>[o.value,o.text]);
 const lastTwelve=rows=>rows.slice(-12);
+const shortDate=iso=>new Date(iso+"T00:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
+
+// Keep the chart's chosen colors. Reserve them before assigning fallback
+// colors so that a selected line can sit anywhere in a comparison.
+function comparison(parts) {
+  const rgb=color=>color.slice(1).match(/../g).map(x=>parseInt(x,16));
+  const custom=parts.map(p=>p.color).filter(c=>/^#[a-f\d]{6}$/i.test(c)).map(rgb);
+  const available=lines.filter(color=>{
+    const candidate=rgb(color);
+    return custom.every(c=>Math.hypot(...c.map((v,i)=>v-candidate[i]))>75);
+  });
+  return parts.map(p=>({...p,color:p.color || available.shift()}));
+}
 
 function contributions(c,timing) {
   const {definitions,scopes,$,snapshot}=c;
@@ -47,26 +60,40 @@ function breadth(c) {
   const method=share?$("band-weight").value:"weighted";
   const monthly=share && $("inflation-bands").shareRate==="monthly";
   const cut=$("band-cut").value;
-  const specs=selectOptions($("band-index")).map(([key,name])=>{
-    const parts=share?[{id:"above_"+key+"_"+method+"_"+cut,label:"Above "+cut+"%",color:lines[0]}]:
-      c.inflationBandColors.map((color,i)=>({id:"bands_"+key+"_"+method+"_"+i,label:["Below 0%","0–<2%","2–<3%","3–4%",">4–6%","Above 6%"][i],color}));
+  const options=selectOptions($("band-index"));
+  const specs=options.filter(([key])=>!share || !key.startsWith("core_")).map(([key,name])=>{
+    const parts=share?options.filter(([id])=>id===key || id==="core_"+key).map(([id])=>({
+      id:"above_"+id+"_"+method+"_"+cut,label:id===key?"Headline":"Core",color:lines[Number(id!==key)]
+    })):c.inflationBandColors.map((color,i)=>({id:"bands_"+key+"_"+method+"_"+i,label:["Below 0%","0–<2%","2–<3%","3–4%",">4–6%","Above 6%"][i],color}));
     return {name:name+" breadth",key,parts};
   });
-  return history(c,{specs,active:$("band-index").value,rate:monthly?"monthly":"reported",
+  const index=$("band-index").value;
+  return history(c,{specs,active:share?index.replace(/^core_/,""):index,rate:monthly?"monthly":"reported",compare:share,
     kind:share?"lines":"stack",unit:share?"Share above "+cut+"% · "+(monthly?"1m ann.":"12m")+" (%)":"12-month rate (%)",
     note:method==="equal"?"Equal weights":"Expenditure weights"});
 }
 
 function flows(c) {
   const panel=c.$("job-flows"),measure=panel.dataset.measure;
-  const status=k=>k==="N"?"Out of labor force":c.flowStatuses[k];
-  const specs=Object.keys(c.flowSeries).map(key=>({
-    key,name:status(key[0])+" → "+status(key[1]),
-    parts:[{id:c.flowId(key,measure),label:key[0]+" → "+key[1],color:c.lineColor(c.flowId(key,measure)) || lines[0]}]
+  // Separate the two very large persistence flows so they don't flatten
+  // departures from employment and entries into the labor force.
+  const sets=[
+    ["Unchanged status",["EE","NN"]],
+    ["Leaving employment",["EU","EN"]],
+    ["From unemployment",["UE","UU","UN"]],
+    ["Entering the labor force",["NE","NU"]]
+  ];
+  const status={E:"Employed",U:"Unemployed",N:"Out of labor force"};
+  const specs=sets.map(([name,codes])=>({
+    key:codes[0],name,parts:comparison(codes.map(code=>{
+      const id=c.flowId(code,measure);
+      return {id,label:status[code[1]],color:c.lineColor(id)};
+    }))
   }));
+  const active=sets.find(([,codes])=>codes.includes(panel.codes[0]))?.[1][0];
   const rate=measure==="rate";
-  return history(c,{specs,active:panel.codes[0],rate:"reported",kind:"lines",canFit:true,format:rate?"percent":"count",
-    unit:rate?"Transition rate (%)":"People (thousands)"});
+  return history(c,{specs,active,rate:"reported",kind:"lines",canFit:true,compare:true,format:rate?"percent":"count",
+    unit:rate?"% of each starting group":"People (thousands)"});
 }
 
 function outcomes(c) {
@@ -82,11 +109,23 @@ function outcomes(c) {
     }))
   }));
   const single=specs[0].parts.length===1;
+  let active=measure;
+  if(single){
+    const participation=specs.find(s=>s.key==="lfp"),employment=specs.find(s=>s.key==="employment");
+    if(participation && employment){
+      participation.name="Participation & employment";
+      participation.parts=comparison([participation,employment].map((s,i)=>({
+        ...s.parts[0],label:i?"Employment/pop.":"Participation",color:s.key===measure?colors[0]:null
+      })));
+      specs.splice(specs.indexOf(employment),1);
+      if(active==="employment")active="lfp";
+    }
+  }
   const unit=single?"Percent · "+rows(measure).find((_,i)=>visible[i])[1]:
     "Percent by "+$("labor-compare").selectedOptions[0].text.toLowerCase();
   const group=compare==="state"||within==="all"?"":$("labor-within").selectedOptions[0].text;
   const note=[group,c.laborEducationGroup(compare,within) && "ages 25+"].filter(Boolean).join(" · ");
-  return history(c,{specs,active:measure,rate:"reported",kind:"lines",canFit:true,unit,note});
+  return history(c,{specs,active,rate:"reported",kind:"lines",canFit:true,compare:single,unit,note});
 }
 
 // Use the same calendar on every frame. A missing release stays blank even
@@ -128,7 +167,7 @@ async function history(c,options) {
       ? "Not seasonally adjusted" : "";
     return {key,name,series,values,end,labels,dates,unit,note:[note,adjustment].filter(Boolean).join(" · ")};
   }).filter(f=>f.end>=0);
-  return {kind,format,frames,active,canFit:Boolean(options.canFit)};
+  return {kind,format,frames,active,canFit:Boolean(options.canFit),compare:options.compare};
 }
 
 async function briefing(c,waterfall) {
@@ -161,34 +200,74 @@ async function briefing(c,waterfall) {
       frames.push({key,name,groups,labels:model.labels,unit:"Annualized inflation (%)",note:shortMonth(model.date),benchmark});
     }
   }
-  return {kind:waterfall?"waterfall":"horizons",frames,active:menu.value};
+  if(waterfall)return {kind:"waterfall",frames,active:menu.value};
+  // Keep a standalone horizon slide only when its readings aren't
+  // represented by the paired chart, e.g. a different latest month.
+  let active=menu.value;
+  const unique=frames.filter(frame=>{
+    const [family,only]=frame.key.split("-");
+    if(!["headline","core"].includes(only))return true;
+    const pair=frames.find(f=>f.key===family && f.note===frame.note);
+    const item=frame.groups[0];
+    if(!pair?.groups.some(g=>g.label===item.label && g.values.every((v,i)=>v===item.values[i])))return true;
+    if(active===frame.key)active=family;
+    return false;
+  });
+  return {kind:"horizons",frames:unique,active};
+}
+
+// Compare up to three observations at once. Balance short histories so
+// a final group isn't left with one line when it can be paired.
+function curveGroups(rows){
+  const count=rows.length<4?rows.length:Math.ceil(rows.length/3);
+  const edge=i=>Math.floor(i*rows.length/count);
+  return Array.from({length:count},(_,i)=>rows.slice(edge(i),edge(i+1)));
+}
+
+function curveFrame(rows,oil) {
+  const first=rows[0].id,last=rows.at(-1).id;
+  const sameYear=first.slice(0,4)===last.slice(0,4);
+  const name=rows.length===1?shortDate(first):
+    (sameYear?shortMonth(first).split(" ")[0]:shortMonth(first))+" – "+shortMonth(last);
+  const n=Math.max(...rows.map(row=>row.values.length));
+  const series=rows.map(({id,values,estimated},i)=>({
+    id,values:Array.from({length:n},(_,j)=>values[j]??null),
+    label:(estimated?"≈ ":"")+shortDate(id),color:lines[i]
+  }));
+  // Start at a comparable tenor. Longer contracts remain inspectable.
+  const labels=Array.from({length:n},(_,i)=>oil?(i+1)+"M":i+"–"+(i+1)+"y");
+  const common=labels.findLastIndex((_,i)=>series.every(s=>finite(s.values[i])));
+  const values=series.at(-1).values;
+  return {key:last,name,series,labels,values,end:n-1,reference:common>=0?common:n-1,step:!oil,
+    unit:oil?"WTI · USD per barrel":"Treasury-implied rate (%)",
+    note:oil?"Months to delivery"+(rows.some(r=>r.estimated)?" · ≈ estimated":""):"Years ahead · Monthly snapshots"};
 }
 
 async function curves(c,oil) {
-  let frames;
+  let rows,focus;
   if(oil){
     const {history=[],...current}=await c.presetFile("wti-futures");
-    const rows=[current,...history].sort((a,b)=>a.asOf.localeCompare(b.asOf));
-    const focus=c.view.model.date;
-    const end=rows.findIndex(r=>r.asOf===focus);
-    frames=lastTwelve(rows.slice(0,Math.max(12,end+1))).map(row=>{
-      const values=row.points.map(p=>p[1]);
-      return {key:row.asOf,name:shortMonth(row.asOf),labels:row.points.map(p=>shortMonth(p[0])),
-        series:[{label:"WTI",values,color:lines[0]}],values,end:values.length-1,unit:"WTI · USD per barrel",
-        note:row.estimated?"Estimated · Delivery month":"Delivery month"};
+    const all=[current,...history].sort((a,b)=>a.asOf.localeCompare(b.asOf));
+    focus=c.view.model.date;
+    const end=all.findIndex(r=>r.asOf===focus);
+    const month=date=>Number(date.slice(0,4))*12+Number(date.slice(5,7));
+    rows=lastTwelve(all.slice(0,Math.max(12,end+1))).map(row=>{
+      // A vintage can start at 2M. Align on the observed months to delivery,
+      // just as the chart does when the user selects more than one curve.
+      const values=[];
+      for(const [date,price] of row.points)values[month(date)-month(row.asOf)-1]=price;
+      return {id:row.asOf,values,estimated:row.estimated};
     });
   } else {
     const {daily}=await c.presetFile("implied-path");
     const byMonth=new Map();
     for(const row of daily)byMonth.set(row[0].slice(0,7),row);
-    frames=lastTwelve([...byMonth.values()]).map(row=>{
-      const values=row.slice(1,11);
-      return {key:row[0],name:new Date(row[0]+"T00:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}),
-        labels:values.map((_,i)=>i+"–"+(i+1)+"y"),series:[{label:"Implied rate",values,color:lines[0]}],
-        values,end:values.length-1,unit:"Treasury-implied rate (%)",note:"Years ahead",step:true};
-    });
+    rows=lastTwelve([...byMonth.values()]).map(row=>({id:row[0],values:row.slice(1,11)}));
+    focus=rows.at(-1)?.id;
   }
-  return {kind:"curve",frames,active:oil?c.view.model.date:frames.at(-1).key,format:oil?"usd":"percent"};
+  const frames=curveGroups(rows).map(group=>curveFrame(group,oil));
+  const active=frames.find(frame=>frame.series.some(s=>s.id===focus))?.key;
+  return {kind:"curve",frames,active,compare:true,format:oil?"usd":"percent"};
 }
 
 export async function slides(kind,c) {

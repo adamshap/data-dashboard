@@ -101,4 +101,107 @@ const path=await slides("path",{presetFile:async()=>({daily:[
 assert.deepEqual(path.frames.map(f=>f.key),["2026-02-27","2026-03-18"]);
 assert.equal(path.active,"2026-03-18");
 assert.equal(path.frames[0].values[9],4);
-console.log("Slideshow scales, live readings, benchmark coverage, view settings and monthly path snapshots passed.");
+
+// Grouping must preserve the selected series even when it isn't the first line.
+function checkFocus({frames,active},id) {
+  const selected=frames.find(f=>f.series.some(s=>s.id===id));
+  assert(selected?.key,"Missing frame for "+id);
+  assert.equal(active,selected.key);
+  assert.equal(new Set(frames.map(f=>f.key)).size,frames.length);
+  return selected;
+}
+const frameIds=deck=>deck.frames.map(f=>f.series.map(s=>s.id));
+const flowGroups=[["EE","NN"],["EU","EN"],["UE","UU","UN"],["NE","NU"]];
+const flowSeries=Object.fromEntries(["EE","EU","EN","UE","UU","UN","NE","NU","NN"].map(code=>[code,"source_"+code]));
+const flowId=(code,measure)=>measure+"_"+flowSeries[code];
+for(const measure of ["rate","count"]){
+  const ids=flowGroups.map(group=>group.map(code=>flowId(code,measure)));
+  const focus=measure==="rate"?"UN":"NU";
+  // Reserve the first default color for a later series, including mixed-case hex.
+  const color=measure==="rate"?"#2D5C86":"#123456";
+  const panel={dataset:{measure},codes:[focus,"EE"]};
+  const flows=await slides("flows",{...context,flowId,
+    $:id=>id==="job-flows"?panel:undefined,
+    ensure:async requested=>assert.deepEqual([...requested].sort(),ids.flat().sort()),
+    lineColor:id=>id===flowId(focus,measure)?color:undefined
+  });
+  assert.equal(flows.kind,"lines");
+  assert.equal(flows.format,measure==="rate"?"percent":"count");
+  assert.deepEqual(frameIds(flows),ids);
+  const active=checkFocus(flows,flowId(focus,measure));
+  for(const {series,unit} of flows.frames){
+    assert.match(unit,measure==="rate"?/%/:/thousands/i);
+    assert(series.every(s=>s.color));
+    assert.equal(new Set(series.map(s=>s.color.toLowerCase())).size,series.length);
+  }
+  assert.equal(active.series.find(s=>s.id===flowId(focus,measure)).color,color);
+}
+
+// A missing observation in one index must leave its partner on the same calendar.
+const families=[["cpi","core_cpi"],["pce","core_pce"]];
+const indexes=families.flat().map((value,i)=>({value,text:["CPI","Core CPI","PCE","Core PCE"][i]}));
+for(const [weight,cut,rate,focus] of [["equal","6","monthly","core_pce"],["weighted","3","reported","core_cpi"]]){
+  const menu={"band-index":{value:focus,options:indexes},"band-view":{value:"above"},
+    "band-cut-control":{hidden:true},"band-cut":{value:cut},"band-weight":{value:weight},
+    "inflation-bands":{shareRate:rate}};
+  const shareId=key=>"above_"+key+"_"+weight+"_"+cut;
+  const ids=families.map(group=>group.map(shareId));
+  const readings=new Map(ids.flat().map((id,i)=>[id,{
+    monthly:[10+i,i%2?null:20+i,30+i],reported:[40+i,i%2?50+i:null,60+i]
+  }]));
+  const deck=await slides("breadth",{...context,$:id=>menu[id],
+    range:{...context.range,followLatest:true},
+    ensure:async requested=>assert.deepEqual([...requested].sort(),ids.flat().sort()),
+    find:id=>({through:"2025-11",rates:readings.get(id)})
+  });
+  assert.equal(deck.kind,"lines");
+  assert.deepEqual(frameIds(deck),ids);
+  checkFocus(deck,shareId(focus));
+  for(const slide of deck.frames){
+    assert.equal(slide.note,weight==="equal"?"Equal weights":"Expenditure weights");
+    assert(slide.unit.includes(cut+"%"));
+    assert.deepEqual(slide.dates,["2025-09","2025-10","2025-11"]);
+    for(const part of slide.series)assert.deepEqual(part.values,readings.get(part.id)[rate]);
+  }
+}
+
+// Fourteen months cross a year boundary. The path ends at the latest quote,
+// while the WTI window ends at the selected historical observation.
+const month=i=>new Date(Date.UTC(2024,11+i,1)).toISOString().slice(0,7);
+const months=Array.from({length:14},(_,i)=>month(i));
+const paths=months.map((m,i)=>[m+"-26",...Array.from({length:10},(_,j)=>j===4?null:i+j/10)]);
+const oilRows=months.map((m,i)=>({
+  asOf:m+"-06",workbook:true,
+  points:Array.from({length:8},(_,j)=>[month(i+j+1),60+i+j/10]).slice(i%2)
+}));
+function checkCurves(deck,expected,focus,labels,count){
+  assert.equal(deck.kind,"curve");
+  assert.equal(deck.frames.length,count);
+  assert.deepEqual(frameIds(deck).flat(),expected.map(s=>s.id));
+  checkFocus(deck,focus);
+  assert.deepEqual(deck.frames.flatMap(f=>f.series.map(s=>s.values)),expected.map(s=>s.values));
+  for(const slide of deck.frames){
+    assert(slide.series.length>=(expected.length===2?1:2) && slide.series.length<=3);
+    assert.deepEqual(slide.labels,labels);
+  }
+}
+for(const [size,count] of [[2,2],[4,2],[7,3],[12,4],[14,4]]){
+  const quotes=paths.slice(0,size);
+  const daily=quotes.flatMap(r=>[row(r[0].slice(0,7)+"-03",99),r]);
+  const ratesDeck=await slides("path",{presetFile:async()=>({daily})});
+  const expectedRates=quotes.slice(-12).map(([id,...values])=>({id,values}));
+  checkCurves(ratesDeck,expectedRates,quotes.at(-1)[0],
+    ["0–1y","1–2y","2–3y","3–4y","4–5y","5–6y","6–7y","7–8y","8–9y","9–10y"],count);
+  assert(ratesDeck.frames.every(f=>f.step===true));
+
+  const rows=oilRows.slice(0,size);
+  const focus=rows[size===14?12:Math.floor(size/2)].asOf;
+  const oil=await slides("oil",{view:{model:{date:focus}},
+    presetFile:async()=>({...rows.at(-1),history:rows.slice(0,-1).reverse()})});
+  // Odd-indexed rows start with the second delivery. Keep the missing 1M slot.
+  const expectedOil=(size===14?rows.slice(1,13):rows).map(({asOf,points})=>({
+    id:asOf,values:[...Array(8-points.length).fill(null),...points.map(p=>p[1])]
+  }));
+  checkCurves(oil,expectedOil,focus,["1M","2M","3M","4M","5M","6M","7M","8M"],count);
+}
+console.log("Slideshow scales, live readings, benchmarks, grouped flows, breadth and monthly curves passed.");

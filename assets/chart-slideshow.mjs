@@ -32,6 +32,26 @@ h2,#ic-total {color:var(--text);margin:0;font:600 clamp(22px,4.25cqw,30px)/1.2 -
 #ic-view {display:block;width:100%;height:100%;overflow:visible;font:inherit;font-variant-numeric:tabular-nums}
 #ic-view text {font-family:inherit;letter-spacing:-.01em}
 #ic-hit {position:absolute;touch-action:pan-y;cursor:crosshair}
+#ic-hit:focus-visible {outline:2px solid var(--fill);outline-offset:3px}
+#ic-labels {display:contents}
+.ic-compare header {align-items:flex-end}
+.ic-compare #ic-total:empty {display:none}
+.ic-compare #ic-month {margin-bottom:8px;font-variant-numeric:tabular-nums}
+#ic-compare {display:flex;gap:24px;margin:12px 0 4px;min-height:24px}
+#ic-compare span {display:flex;align-items:center;gap:7px;font-size:13px;color:var(--sub)}
+#ic-compare i {display:inline-block;flex:none;width:16px;height:3px;border-radius:3px}
+#ic-compare b {font-size:15px;color:var(--text);font-weight:600;letter-spacing:-.02em}
+@container (max-width:625px) {
+  #ic-compare {gap:8px;margin:9px 0 2px}
+  #ic-compare span {flex:1;display:grid;grid-template-columns:auto 1fr;gap:3px 5px;align-content:end;font-size:12px}
+  #ic-compare i {width:10px;grid-area:2/1}
+  #ic-compare b {grid-area:2/2}
+  #ic-compare small {grid-column:1/-1}
+}
+#ic-compare small {font-size:inherit}
+@container (max-width:365px) {
+  #ic-compare span {font-size:11px}
+}
 #ic-mobile {display:none}
 .ic-strip {display:flex;gap:4px;margin:20px 0 14px;height:4px}
 .ic-strip i {flex:1;position:relative;background:var(--track);height:100%;border-radius:10px;overflow:hidden}
@@ -56,6 +76,8 @@ h2,#ic-total {color:var(--text);margin:0;font:600 clamp(22px,4.25cqw,30px)/1.2 -
 .ic-player button:active {transform:scale(.95)}
 @media (pointer:coarse) {
   .ic-player button,.ic-speed {min-width:44px;min-height:44px}
+  .ic-fit {position:relative}
+  .ic-fit::before {content:"";position:absolute;inset:-10px -4px}
   .cg-menu select {height:max(44px,100%);top:50%;transform:translateY(-50%)}
 }
 @container (max-width:594px) {
@@ -129,6 +151,14 @@ button:focus-visible,select:focus-visible {outline:2px solid var(--fill);outline
   #ic-player > :not(#ic-plot) {flex-shrink:0}
   .cg-menu select {max-height:100%}
   #ic-mobile {margin-top:2px}
+  #ic-compare {margin:2px 0;gap:8px;min-height:16px}
+  #ic-compare span {flex:none;display:flex;gap:4px;font-size:11px}
+  #ic-compare b {flex-basis:auto;font-size:12px}
+  .ic-compare .cg-heading {display:flex;align-items:center;gap:14px}
+  .ic-compare #ic-exit {margin:0;flex-shrink:0}
+  .ic-compare #ic-month {margin:0 0 4px}
+  .ic-compare #ic-plot {height:auto;flex:1;min-height:100px}
+  #ic-player.ic-compare {height:calc(100dvh - 44px)}
   .ic-strip {margin:6px 0}
   #ic-exit {min-height:24px}
 }
@@ -165,12 +195,13 @@ button:focus-visible,select:focus-visible {outline:2px solid var(--fill);outline
       <div id="ic-total"></div>
     </div>
   </header>
-  <div class="cg-key" id="ic-key"></div>
+  <div class="cg-key" id="ic-key"><div id="ic-labels"></div></div>
+  <div id="ic-compare" hidden></div>
   <div id="ic-plot">
     <svg id="ic-view" role="img" aria-label="Chart">
       <g id="ic-grid"></g><g id="ic-columns"></g><g id="ic-line"></g><g id="ic-readout"></g>
     </svg>
-    <div id="ic-hit"></div>
+    <div id="ic-hit" role="slider" tabindex="0" aria-label="Inspect readings" aria-valuemin="1"></div>
   </div>
   <div id="ic-mobile"></div>
   <div class="ic-strip" aria-hidden="true"></div>
@@ -304,10 +335,12 @@ export async function present(button,load) {
 }
 
 function playDeck(root,$,deck) {
-  const {frames,kind,format}=deck;
+  const {frames,kind,format,compare}=deck;
   const stack=kind==="stack",curve=kind==="curve",waterfall=kind==="waterfall",horizons=kind==="horizons";
   const columns=waterfall||horizons;
   $("player").classList.toggle("ic-horizons",horizons);
+  $("player").classList.toggle("ic-compare",!!compare);
+  $("compare").hidden=!compare;
   const maxGroups=horizons?Math.max(...frames.map(m=>m.groups.length)):0;
   const partialBenchmark=horizons && frames.some(m=>m.benchmark);
   const shared=fixedScale(deck);
@@ -318,6 +351,7 @@ function playDeck(root,$,deck) {
   fitLabel.className="ic-fit";
   fitLabel.title="Pause and fit the vertical scale to this slide";
   fitLabel.append(fit,"Fit slide");
+  if(deck.canFit)$("key").append(fitLabel);
   const count=frames.length;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   const rail=root.querySelector(".ic-strip");
@@ -332,7 +366,7 @@ function playDeck(root,$,deck) {
   let index=Math.max(0,frames.findIndex(f=>f.key===deck.active)),prior=index;
   let progress=1,playing=true,speed=Number($("speed").value),elapsed=0,stamp=0,raf=0,inspect=-1,holding=false;
   let width,height,left,right,bottom,small,compactValues,top=15;
-  const side=!columns&&!curve&&frames.some(f=>f.series.length>1);
+  const side=!columns&&!compare&&!curve&&frames.some(f=>f.series.length>1);
   const y=value=>top+(max-value)*(bottom-top)/(max-min);
   const display=v=>!finite(v)?"—":format==="usd"?"$"+number(v):format==="count"?number(v,0):number(v)+"%";
   const interval=4600;
@@ -378,7 +412,7 @@ function playDeck(root,$,deck) {
     $("title").textContent=m.name;
     const context=[m.name,m.unit,m.note,m.benchmark].filter(Boolean).join(" · ");
     $("view").setAttribute("aria-label",context);
-    const key=$("key");
+    const key=$("labels");
     key.replaceChildren();
     const label=(name,color)=>{
       const span=document.createElement("span");
@@ -405,7 +439,6 @@ function playDeck(root,$,deck) {
       label(m.note);
       if(stack)key.lastChild.id="ic-breakdown";
     }
-    if(deck.canFit)key.append(fitLabel);
     if(horizons)m.groups.forEach(g=>label(g.label,g.color));
     if(partialBenchmark){
       // Reserve a row across slides. One common count covers all groups
@@ -415,10 +448,9 @@ function playDeck(root,$,deck) {
       label(shared?"Partial benchmark · "+counts[0]:m.benchmark || "");
       key.lastChild.className="ic-benchmark";
     }
-    if(stack)return; // readout updates the live region for the inspected month.
+    if(!columns)return; // readout announces the inspected date and values.
     const info=m.bars?.map(b=>b.label+" "+number(b.total?b.high:b.delta)) ||
-      m.groups?.map(g=>g.label+" "+g.values.map(v=>number(v)).join(", ")) ||
-      m.series.map(s=>s.label+" "+number(s.values[m.end]));
+      m.groups.map(g=>g.label+" "+g.values.map(v=>number(v)).join(", "));
     $("description").textContent=context+". "+info.join(". ");
   }
   function captions(m,x,n){
@@ -491,26 +523,30 @@ function playDeck(root,$,deck) {
       let d="",gap=true;
       for(let j=0;j<n;j++){
         const va=before?.values[j],vb=after?.values[j];
-        if(!finite(t<.5?va:vb)){gap=true;continue}
+        if(!finite(t<.5?va:vb)){
+          if(b.step&&!gap)d+="H"+fmt(x(j-.5));
+          gap=true;continue;
+        }
         const v=mix(va??vb,vb??va,t),px=fmt(x(j)),py=fmt(y(v));
-        d+=gap?"M"+px+" "+py:b.step?"H"+fmt(x(j-.5))+"V"+py+"H"+px:"L"+px+" "+py;
-        if(b.step&&gap)d="M"+fmt(x(j-.5))+" "+py+"H"+px;
+        if(b.step)d+=gap?"M"+fmt(x(j-.5))+" "+py+"H"+px:"H"+fmt(x(j-.5))+"V"+py+"H"+px;
+        else d+=(gap?"M":"L")+px+" "+py;
         if(b.step&&j===n-1)d+="H"+fmt(x(j+.5));
         gap=false;
       }
+      if(!d)continue;
       svg+=path(d,series.color,2.4);
-      const end=after?.values.findLastIndex(finite);
-      if(progress===1&&end>=0)svg+=dot(x(end),y(after.values[end]),series.color);
+      const end=curve ? (inspect<0?b.reference:inspect) : after?.values.findLastIndex(finite);
+      if(progress===1 && end>=0 && finite(after?.values[end]))svg+=dot(x(end),y(after.values[end]),series.color);
     }
     return svg;
   }
   function linePlot(a,b,n,x,t){
-    if(curve && a.labels.length!==b.labels.length && progress<1){
-      // A changed contract count has no one-to-one correspondence. Fade between
-      // the two real curves on their own grids instead of bending the last segment.
+    if(curve && progress<1){
+      // Keep actual observations intact while switching date groups,
+      // even if the two groups have the same number of maturities.
       const layer=(frame,opacity)=>{
         const size=frame.labels.length;
-        const at=j=>left+(right-left)*(j+.5)/size;
+        const at=j=>left+(right-left)/size*(j+.5);
         return '<g opacity="'+opacity+'">'+linePaths(frame,frame,size,at,1)+'</g>';
       };
       $("line").innerHTML=layer(a,1-t)+layer(b,t);
@@ -523,22 +559,43 @@ function playDeck(root,$,deck) {
     let pos=0,neg=0,out="";
     const value=m.values[i];
     $("month").textContent=m.labels[i];
-    $("total").textContent=side&&!stack?"":display(value);
-    if(stack && (announcedFrame!==m || announcedIndex!==i)){
-      const {note,description}=stackReading(m,i);
-      if($("breakdown"))$("breakdown").textContent=note;
+    $("total").textContent=(side||compare)&&!stack?"":display(value);
+    if(announcedFrame!==m || announcedIndex!==i){
+      let description;
+      if(stack){
+        const reading=stackReading(m,i);
+        if($("breakdown"))$("breakdown").textContent=reading.note;
+        description=reading.description;
+      }else{
+        const readings=m.series.map(s=>s.label+" "+display(s.values[i]));
+        description=[m.name,m.unit,m.note,m.labels[i],...readings].filter(Boolean).join(" · ");
+        if(compare){
+          $("compare").replaceChildren(...m.series.map(s=>{
+            const row=document.createElement("span"),swatch=document.createElement("i"),v=document.createElement("b");
+            const label=document.createElement("small");
+            label.textContent=s.label;
+            swatch.style.backgroundColor=s.color;
+            v.textContent=display(s.values[i]);
+            row.append(swatch,label,v);
+            return row;
+          }));
+        }
+      }
+      $("hit").setAttribute("aria-valuemax",m.end+1);
+      $("hit").setAttribute("aria-valuenow",i+1);
+      $("hit").setAttribute("aria-valuetext",description);
       $("description").textContent=description;
       announcedFrame=m;
       announcedIndex=i;
     }
-    if(inspect>=0)out+=path("M"+x(i)+" "+top+"V"+bottom,"var(--trace)",1,.45);
+    if(inspect>=0 || curve)out+=path("M"+x(i)+" "+top+"V"+bottom,"var(--trace)",1,.32);
     for(const part of stack?m.layers:m.series){
       if(!part)continue;
       const v=part.values[i],base=v>=0?pos:neg;
       if(v>=0)pos+=v||0;else neg+=v||0;
       const anchor=finite(v)?y(stack?base+v/2:v):bottom;
-      if(inspect>=0&&!stack&&finite(v))out+=dot(x(i),anchor,part.color);
-      rows.push({name:part.label,value:number(v),anchor,cy:anchor,color:ink(part.color)});
+      if(inspect>=0&&!curve&&!stack&&finite(v))out+=dot(x(i),anchor,part.color);
+      rows.push({name:part.label,value:format==="count"?number(v,0):number(v),anchor,cy:anchor,color:ink(part.color)});
     }
     if(inspect>=0&&stack&&finite(value))out+=dot(x(i),y(value),"var(--trace)");
     if(side&&small){
@@ -628,12 +685,12 @@ function playDeck(root,$,deck) {
     const a=frames[prior],b=frames[index],m=progress<.5?a:b;
     const t=smooth(progress),alpha=smooth(Math.abs(progress*2-1));
     if($("title").textContent!==m.name || !$("key").childElementCount)details(m);
-    for(const id of ["title","month","total","readout","key"])$(id).style.opacity=alpha;
+    for(const id of ["title","month","total","readout","key","compare"])$(id).style.opacity=alpha;
     if(columns){columnsPlot(a,b,m,t);return}
     const n=m.labels.length,step=(right-left)/n;
     const x=i=>left+step*(i+.5);
     if(stack)stackPlot(a,b,n,x,step);else linePlot(a,b,n,x,t);
-    const i=inspect<0?m.end:Math.min(inspect,m.end);
+    const i=inspect<0?(m.reference??m.end):Math.min(inspect,m.end);
     $("readout").innerHTML=readout(m,i,x,step,alpha);
     const ticks=captions(m,x,n);
     $("line").insertAdjacentHTML("beforeend",curve && progress<1?'<g opacity="'+alpha+'">'+ticks+'</g>':ticks);
@@ -654,7 +711,7 @@ function playDeck(root,$,deck) {
   // Small flows can disappear beside the number staying employed. Show when
   // the scale is fitted, and keep the common scale if the viewer opts out.
   let autoFit=format==="count";
-  const smallFlow=()=>autoFit && frames[index].values.every(v=>!finite(v)||v<shared.max*.2);
+  const smallFlow=()=>autoFit && frames[index].series.every(s=>s.values.every(v=>!finite(v)||v<shared.max*.2));
   fit.checked=smallFlow();
   function scaleFrame(){
     ({min,max,tick}=fit.checked?fixedScale({kind,frames:[frames[index]]},true):shared);
@@ -663,7 +720,7 @@ function playDeck(root,$,deck) {
   }
   fit.onchange=()=>{
     if(!fit.checked)autoFit=false;
-    playing=false;inspect=-1;
+    playing=false;
     scaleFrame();controls();
   };
   function move(next,manual=false){
@@ -711,6 +768,14 @@ function playDeck(root,$,deck) {
     }
   });
   const hit=$("hit");
+  hit.onkeydown=e=>{
+    if(!["ArrowLeft","ArrowDown","ArrowRight","ArrowUp","Home","End"].includes(e.key))return;
+    e.preventDefault();e.stopPropagation();
+    const frame=frames[index],at=inspect<0?(frame.reference??frame.end):inspect;
+    const next=at+(["ArrowLeft","ArrowDown"].includes(e.key)?-1:1);
+    inspect=e.key==="Home"?0:e.key==="End"?frame.end:Math.max(0,Math.min(frame.end,next));
+    playing=false;progress=1;controls();draw();
+  };
   function sample(e){
     const rect=hit.getBoundingClientRect(),frame=frames[index];
     const i=Math.min(frame.end,Math.max(0,Math.floor((e.clientX-rect.left)/rect.width*frame.labels.length)));

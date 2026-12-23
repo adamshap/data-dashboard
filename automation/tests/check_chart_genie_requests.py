@@ -2218,6 +2218,106 @@ def check_range_while_loading(page, spec):
         return f"Changing {spec['id']} and choosing {spec['years']}Y left {field.input_value()} and {window}"
 
 
+def check_slide_comparison(page, spec):
+    def choose(key, value):
+        page.select_option("#" + key, value)
+        page.wait_for_function("k=>!$(k).disabled", arg=key)
+
+    if spec == "pairedShare":
+        choose("band-view", "above")
+        choose("band-weight", "equal")
+        choose("band-index", "core_pce")
+    elif spec == "pairedHorizon":
+        choose("trend-category", "pce-core")
+    state = page.evaluate("JSON.stringify(chartHistoryState())")
+    size = page.viewport_size
+    page.emulate_media(reduced_motion="reduce")
+    view = page.locator("#chart-slideshow[open]")
+    page.locator(".slideshow-launch:visible").click()
+    try:
+        view.locator("#ic-play").click(timeout=20000)
+        picker = view.locator("#ic-picker")
+        count = 2 if spec == "pairedShare" else 4
+        if picker.locator("option").count() != count:
+            return f"Expected {count} comparisons for {spec}"
+        if spec == "pairedHorizon":
+            if view.locator("#ic-title").inner_text() != "Headline & core PCE":
+                return "Core PCE should open its paired horizon chart"
+            for i in range(count):
+                picker.select_option(index=i)
+                if view.locator("#ic-columns path").count() != (15 if i % 2 else 10):
+                    return "Paired horizon chart lost a category or period"
+        else:
+            if spec == "flowRates":
+                if view.locator("#ic-title").inner_text() != "From unemployment":
+                    return "The active job flow should select its comparison"
+                fit = view.locator("#ic-fit")
+                fit.focus()
+                for _ in range(2):
+                    page.keyboard.press("ArrowRight")
+                    if not fit.evaluate("el=>el.getRootNode().activeElement===el"):
+                        return "Slide navigation lost keyboard focus"
+            if spec == "pairedShare" and ("PCE" not in view.locator("#ic-title").inner_text() or
+                                           "Equal weights" not in view.locator("#ic-key").inner_text()):
+                return "Breadth lost the selected family or weighting"
+            dates = set()
+            grid = view.locator("#ic-grid").inner_html()
+            for i in range(count):
+                picker.select_option(index=i)
+                series = view.locator("#ic-compare small").all_text_contents()
+                expected = (2, 2, 3, 2)[i] if spec == "flowRates" else 2 if spec == "pairedShare" else 3
+                if len(series) != expected or view.locator("#ic-line path").count() != expected:
+                    return f"Expected {expected} lines and labels on {spec} slide {i+1}"
+                if view.locator("#ic-grid").inner_html() != grid:
+                    return "Shared comparison scale changed"
+                if spec == "pairedShare" and series != ["Headline", "Core"]:
+                    return "Expected headline and core together"
+                if spec in ("oilCurves", "rateCurves"):
+                    dates.update(series)
+                    if not all(view.locator("#ic-compare b").evaluate_all(
+                            "(nodes,unit)=>nodes.map(n=>n.textContent.includes(unit))", "$" if spec == "oilCurves" else "%")):
+                        return "Missing curve reading at the shared maturity"
+                hit = view.locator("#ic-hit")
+                hit.press("Home")
+                if hit.get_attribute("aria-valuenow") != "1":
+                    return "Keyboard inspection missed first period"
+                hit.press("ArrowRight")
+                description = view.locator("#ic-description").text_content()
+                if hit.get_attribute("aria-valuenow") != "2" or description != hit.get_attribute("aria-valuetext"):
+                    return "Accessible inspection did not advance with the display"
+                if not all(v in description for v in [*series, *view.locator("#ic-compare b").all_text_contents(),
+                                                       view.locator("#ic-month").inner_text()]):
+                    return "Stale date, measure or reading during inspection"
+                if spec == "flowRates":
+                    fit.check()
+                    if hit.get_attribute("aria-valuenow") != "2":
+                        return "Fitting the chart discarded the inspected month"
+                    fit.uncheck()
+            if dates and len(dates) != 12:
+                return "Market comparisons lost or duplicated a date"
+        for width, height in ((320, 640), (568, 320)):
+            page.set_viewport_size({"width":width, "height":height})
+            page.wait_for_timeout(100)
+            for i in range(count):
+                picker.select_option(index=i)
+                if not view.evaluate("""el=>{
+                  const bounds=el.getBoundingClientRect();
+                  const visible=n=>{const r=n.getBoundingClientRect();
+                    return !r.width || (r.left>=bounds.left && r.right<=bounds.right &&
+                      r.top>=bounds.top && r.bottom<=bounds.bottom+1)};
+                  return el.scrollWidth<=el.clientWidth+1 &&
+                    [...el.querySelectorAll('#ic-compare small,#ic-compare b,#ic-next,#ic-speed,#ic-picker')].every(visible);
+                }"""):
+                    return f"Comparison clipped at {width}px on {spec} slide {i+1}"
+    finally:
+        page.keyboard.press("Escape")
+        view.wait_for(state="detached")
+        page.set_viewport_size(size)
+        page.emulate_media(reduced_motion=None)
+    if page.evaluate("JSON.stringify(chartHistoryState())") != state:
+        return "Slide inspection changed the underlying chart"
+
+
 def check_slide_state(page, spec):
     def choose(key, value):
         page.select_option("#" + key, value)
@@ -2294,7 +2394,7 @@ def check_slide_readability(page, spec):
                 page.set_viewport_size({"width":width,"height":800})
                 page.wait_for_timeout(120)
                 positions=[]
-                for i in (0,2,3,7):
+                for i in range(4):
                     picker.select_option(index=i)
                     positions.append(view.locator("#ic-next").bounding_box()["y"])
                     aligned=view.evaluate("""(el,groups)=>{
@@ -2309,27 +2409,33 @@ def check_slide_readability(page, spec):
                             const mid=(rect(bars[j*groups]).left+rect(bars[(j+1)*groups-1]).right)/2;
                             return Math.abs(rect(v).left+rect(v).width/2-mid)<2 && v.innerText;
                         });
-                    }""",2 if i==0 else 1 if i==2 else 3)
+                    }""",2 if i%2==0 else 3)
                     if not aligned:
                         return f"Horizon values missing or misaligned at {width}px on slide {i+1}"
                 if spec["stableNext"] and max(positions)-min(positions)>1:
                     return f"Playback controls shift at {width}px: {positions}"
         elif "single" in spec or "state" in spec:
-            for i in range(3):
+            if picker.locator("option").count()!=2:
+                return "A single labor group should pair participation and employment"
+            for i in range(2):
                 picker.select_option(index=i)
+                if view.locator("#ic-line path").count()!=(2 if i==0 else 1):
+                    return "Wrong number of labor measures in a single-group comparison"
                 for key in ("single","state","qualifier"):
                     if key in spec and spec[key] not in view.locator("#ic-key").inner_text():
                         return "Missing demographic context "+spec[key]
         elif "smallCounts" in spec:
-            picker.select_option(index=0)  # Employed to employed uses the shared scale.
+            picker.select_option(index=0)  # EE and NN both use the shared scale.
             ticks=view.locator("#ic-grid")
             shared=ticks.text_content()
-            for i in (5,6,7):
+            if view.locator("#ic-fit").is_checked():
+                return "Large counts should keep the shared scale"
+            for i in (1,2,3):
                 picker.select_option(index=i)
                 if not view.locator("#ic-fit").is_checked() or ticks.text_content()==shared:
                     return "Small job counts lost their fitted scale"
             view.locator("#ic-fit").uncheck()
-            picker.select_option(index=6)
+            picker.select_option(index=2)
             if ticks.text_content()!=shared:
                 return "Shared scale selection was lost"
         elif "cpiGaps" in spec:
@@ -2366,15 +2472,17 @@ def check_slide_readability(page, spec):
             }""",spec["contrast"]):
                 return "Low-contrast slideshow readout"
         elif spec.get("curveTransition"):
-            # Find a change in contract count even as the 12-month window rolls forward.
+            # Compare the complete set of dated curves through the transition.
             pair=view.evaluate("""el=>{
               const p=el.querySelector('#ic-picker'),paths=[];
               for(let i=0;i<p.options.length;i++){
                 p.selectedIndex=i;p.dispatchEvent(new Event('change'));
-                const d=el.querySelector('#ic-line path').getAttribute('d');
-                if(i && paths[i-1].split('L').length!==d.split('L').length)return [i-1,paths[i-1],d];
+                const d=[...el.querySelectorAll('#ic-line path')].map(n=>n.getAttribute('d'));
+                if(i && paths[i-1].some((s,k)=>s.split('L').length!==d[k]?.split('L').length))
+                  return [i-1,paths[i-1],d];
                 paths.push(d);
               }
+              return [paths.length-2,...paths.slice(-2)];
             }""")
             if pair:
                 page.emulate_media(reduced_motion="no-preference")
@@ -2385,7 +2493,7 @@ def check_slide_readability(page, spec):
                     const check=()=>{
                       const paths=[...el.querySelectorAll('#ic-line path')];
                       const labels=[...el.querySelectorAll('#ic-line text')].map(t=>t.getBoundingClientRect());
-                      if(paths.some(a=>![prev,next].includes(a.getAttribute('d'))) ||
+                      if(paths.some(a=>![...prev,...next].includes(a.getAttribute('d'))) ||
                           labels.some((r,i)=>i && r.left<labels[i-1].right))return resolve(false);
                       if(el.querySelector('#ic-line circle'))return resolve(true);
                       requestAnimationFrame(check);
@@ -2497,8 +2605,7 @@ def check_slide_colors(page, comparison):
     view=page.locator("#chart-slideshow[open]")
     view.locator("#ic-play").click()
     if flows:
-        view.locator("#ic-picker").select_option(label="Employed → Unemployed")
-        colors=colors[-1:]
+        view.locator("#ic-picker").select_option(label="Leaving employment")
     for step in range(1 if flows else 2):
         if step:
             view.locator("#ic-next").click()
@@ -2508,7 +2615,10 @@ def check_slide_colors(page, comparison):
                 el.querySelector('#ic-line circle');
         }""",timeout=4500)
         actual=view.locator("#ic-line path").evaluate_all("ps=>ps.map(p=>p.getAttribute('stroke'))")
-        if actual!=colors:
+        if flows:
+            if len(set(actual))!=2 or actual[0]!=colors[-1]:
+                return f"Employed to unemployed lost its selected color: {colors[-1]} vs {actual}"
+        elif actual!=colors:
             return f"{comparison} chart colors {colors} became {actual} in the slideshow"
     view.locator("#ic-exit").click()
 
@@ -6135,6 +6245,9 @@ def run_case(page, case, url, *, live=False):
         if not page.evaluate("""()=>chartRangeSnapshot().years==="10" && chartRangeSnapshot().followLatest &&
                 chart.data.labels.at(-1)===latest() && chart.data.stackAverage?.count===48"""):
             return "miss", "Returning to monthly dates lost the rolling window or average", case["request"]
+    if spec := case.get("checkSlideComparison"):
+        if problem := check_slide_comparison(page, spec):
+            return "miss", problem, case["request"]
     if spec := case.get("checkSlideState"):
         if problem := check_slide_state(page, spec):
             return "miss", problem, case["request"]
