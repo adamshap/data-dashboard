@@ -1,5 +1,7 @@
 """Check first-paint dials and layout stability while navigating between dashboards."""
 import argparse
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import json
 import mimetypes
 import re
@@ -348,6 +350,33 @@ def check_forward_release_comparison(page, details):
         tab.close()
 
 
+def update_label(row, index):
+    """Distinguish consecutive updates on the same Pacific calendar day."""
+    archive = row.get('dataComparison')
+    prior = (archive.get('points') or [archive['baseline']]) if archive else []
+    points = [*prior, *row['updates']]
+    zone = ZoneInfo('America/Los_Angeles')
+    dates = [datetime.fromisoformat(stamp.replace('Z', '+00:00')).astimezone(zone)
+             for stamp, _ in points]
+    index = index if index >= 0 else len(dates) + index
+    selected = dates[index]
+    label = f'{selected:%b} {selected.day}'
+    if any(0 <= j < len(dates) and dates[j].date() == selected.date()
+           for j in (index - 1, index + 1)):
+        label += f' {selected.hour % 12 or 12}:{selected:%M %p} PT'
+    return label
+
+
+def check_latest_update_label(plot, row):
+    if len(row['updates']) == 1 and not row.get('dataComparison'):
+        expect(plot).not_to_contain_text(re.compile(r'\d{1,2}:\d{2}|\b(?:AM|PM|PT)\b'))
+        return
+    label = update_label(row, -1)
+    expect(plot.locator('.dial-stat span')).to_have_text(
+        re.compile('^' + re.escape(label) + r'(?: · (?:Published|Recalculated))?$'))
+    expect(plot.locator('svg')).not_to_contain_text(re.compile(r'\d{1,2}:\d{2}|\b(?:AM|PM|PT)\b'))
+
+
 def check_update_charts(page, label):
     """Exercise each disclosure against the actual release served to this tab."""
     cards = page.locator('section.inflation-barometer')
@@ -387,9 +416,7 @@ def check_update_charts(page, label):
                     slider.press('Home')
                     for index, (stamp, value) in enumerate(replay):
                         expect(slider).to_have_attribute('aria-valuenow', str(index))
-                        date = page.evaluate('''s => new Intl.DateTimeFormat("en-US", {
-                            timeZone:"America/Los_Angeles", month:"short", day:"numeric"
-                        }).format(new Date(s))''', stamp)
+                        date = update_label(row, index)
                         expect(plot.locator('.dial-stat span')).to_have_text(date + ' · estimate')
                         check_displayed_forecast(plot.locator('strong'), value)
                         slider.press('ArrowRight')
@@ -420,7 +447,7 @@ def check_update_charts(page, label):
                 expect(plot).to_contain_text('Tracking since', timeout=15_000)
                 expect(card.locator('.dial-detail')).to_contain_text('No revisions yet')
             expect(plot).not_to_contain_text('recalculated from archived releases')
-            expect(plot).not_to_contain_text(re.compile(r'\d{1,2}:\d{2}|\b(?:AM|PM|PT)\b'))
+            check_latest_update_label(plot, row)
             expect(card.locator('.dial-detail')).not_to_contain_text(re.compile(r'\d{1,2}:\d{2}|\b(?:AM|PM|PT)\b'))
     cards.evaluate_all("""cards => cards.forEach(card => {
         card.querySelector('.barometer-history').open = false;
@@ -464,7 +491,7 @@ def check_forecast_periods(page, root):
         updates = card.locator('.dial-updates')
         expect(updates).to_be_visible()
         expect(updates).to_contain_text(re.compile(r'(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}'))
-        expect(updates).not_to_contain_text(re.compile(r'\d{1,2}:\d{2}|\b(?:AM|PM|PT)\b'))
+        check_latest_update_label(updates, row)
         expect(card.locator('.barometer-history-chart')).to_be_hidden()
         card.get_by_role('button', name='Longer history').click()
         expect(card.locator('.barometer-history-chart')).to_be_visible()
