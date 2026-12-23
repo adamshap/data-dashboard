@@ -1975,8 +1975,13 @@ def check_recover_controls(page,spec):
     field=page.locator("#chart-command")
     field.fill("unlisted indicator zqxq")
     field.press("Enter")
-    page.wait_for_function("""!$('chart-command').readOnly &&
-        document.querySelector('.command-result').textContent.includes('recognize')""",timeout=18000)
+    # This can be the first typed command in a fresh browser with a cold catalog.
+    try:
+        page.wait_for_function("""!$('chart-command').readOnly &&
+            document.querySelector('.command-result').textContent.includes('recognize')""",timeout=PRESET_COMMAND_TIMEOUT_MS)
+    except BrowserTimeout:
+        message=page.locator(".command-result").first.text_content()
+        return f"Missing rejection before changing {control} (busy={field.evaluate('el=>el.readOnly')}, response={message!r})"
     # Briefings already keep the current plot on unsuccessful text edits.
     if control not in ("trend-category","waterfall-measure") and page.is_visible("#chart"):
         return "Failed request still presenting a chart"
