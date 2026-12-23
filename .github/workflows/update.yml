@@ -44,14 +44,20 @@ jobs:
         env:
           FORCE: ${{ inputs.force }}
         run: python automation/check_release.py
+      - name: Detect unfinished PCE refresh even outside the release window
+        id: pair
+        run: |
+          if ! python tools/check_pce_pair.py; then
+            echo 'retry=true' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-python@v7
-        if: steps.calendar.outputs.fetch_sources == 'true' || steps.calendar.outputs.fetch_cpi_detail == 'true' || steps.calendar.outputs.check_wti == 'true' || steps.calendar.outputs.check_heatmap_oil == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
+        if: steps.pair.outputs.retry == 'true' || steps.calendar.outputs.fetch_sources == 'true' || steps.calendar.outputs.fetch_cpi_detail == 'true' || steps.calendar.outputs.check_wti == 'true' || steps.calendar.outputs.check_heatmap_oil == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
         with:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: automation/requirements.txt
       - run: pip install -r automation/requirements.txt
-        if: steps.calendar.outputs.fetch_sources == 'true' || steps.calendar.outputs.fetch_cpi_detail == 'true' || steps.calendar.outputs.check_wti == 'true' || steps.calendar.outputs.check_heatmap_oil == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
+        if: steps.pair.outputs.retry == 'true' || steps.calendar.outputs.fetch_sources == 'true' || steps.calendar.outputs.fetch_cpi_detail == 'true' || steps.calendar.outputs.check_wti == 'true' || steps.calendar.outputs.check_heatmap_oil == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
       - run: python -m unittest discover -s automation/tests
         env:
           FRED_API_KEY: ""
@@ -116,6 +122,13 @@ jobs:
           CPI_EXPECTED: ${{ steps.calendar.outputs.cpi_expected }}
           BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
         run: python automation/report_refresh.py "CPI detail and exclusions" python -u automation/cpi_detail.py --expected "$CPI_EXPECTED"
+      - name: Synchronize BEA detail before saving the inflation release
+        if: steps.pair.outputs.retry == 'true' || steps.calendar.outputs.fetch_sources == 'true'
+        run: |
+          if ! python tools/check_pce_pair.py; then
+            python automation/report_refresh.py "PCE detail" python automation/pce_detail.py
+            python tools/check_pce_pair.py
+          fi
       - name: Protect updated state before saving
         if: steps.barometer.outcome == 'success' || steps.barometer.outcome == 'skipped'
         env:
@@ -126,6 +139,7 @@ jobs:
         id: commit
         run: |
           python automation/validate_barometers.py --group inflation
+          git add pce-detail-data.json.gz pce-detail-manifest.json
           git add .github/build-inputs/spf-inflation.json.enc .github/build-inputs/pce-first-releases.json.enc .github/build-inputs/pce-component-releases.json.enc .github/build-inputs/pce-wti-daily.csv.enc .github/build-inputs/pce-brent-daily.csv.enc .github/build-inputs/heatmap-oil.json.enc data.json manifest.json inflation.csv inflation.xlsx barometer.json barometer-quarter.json barometer-year.json barometer-measures.json cpi-detail-data.json.gz cpi-detail-manifest.json
           public_changed=false
           if ! git diff --cached --quiet; then public_changed=true; fi

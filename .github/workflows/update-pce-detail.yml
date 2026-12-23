@@ -1,5 +1,10 @@
 name: Update Chart Genie PCE detail
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/update-pce-detail.yml
+      - tools/check_pce_pair.py
   schedule:
     - cron: '17 13 * * 1-5'
       timezone: America/New_York
@@ -31,6 +36,7 @@ jobs:
           python-version: '3.13'
       - run: pip install openpyxl==3.1.5
       - run: python automation/report_refresh.py "PCE detail" python automation/pce_detail.py
+      - run: python tools/check_pce_pair.py
       - name: Save changed source data
         id: commit
         run: |
