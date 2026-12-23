@@ -12,7 +12,7 @@ jobs:
   update:
     runs-on: ubuntu-latest
     concurrency:
-      group: inflation-data-update
+      group: financial-fiscal-data-update
       queue: max
       cancel-in-progress: false
     env:

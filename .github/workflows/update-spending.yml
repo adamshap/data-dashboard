@@ -30,7 +30,9 @@ jobs:
   update:
     runs-on: ubuntu-latest
     concurrency:
-      group: inflation-data-update
+      # A manual inflation rebuild shares the price files. Routine activity
+      # refreshes write a separate dataset and can run alongside price releases.
+      group: ${{ inputs.rebuild_inflation_barometer && 'inflation-data-update' || 'activity-data-update' }}
       queue: max
       cancel-in-progress: false
     env:
@@ -126,7 +128,12 @@ jobs:
         id: quantity
         continue-on-error: true
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] || ! git diff --quiet -- spending-manifest.json || [ "$(TZ=America/New_York date +%H)" = 18 ]; then
+          pending=$(python -c 'import json,gzip
+          latest=json.load(open("spending-manifest.json"))["bea_through"]
+          data=json.load(gzip.open("bea-quantity-data.json.gz"))
+          archives=json.load(open("tools/series_history.json"))
+          print(any(s["frequency"]=="Monthly" and s["through"]<latest and archives.get(s["id"])!=s["through"] for s in data["series"]))')
+          if [ "$pending" = True ] || [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] || ! git diff --quiet -- spending-manifest.json || [ "$(TZ=America/New_York date +%H)" = 18 ]; then
             python automation/report_refresh.py "BEA quantity indexes for Chart Genie" python -u automation/bea_quantity.py
           fi
       - name: Refresh Real Activity Barometer
@@ -159,13 +166,20 @@ jobs:
         if: steps.barometer.outcome == 'success'
         env:
           ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
-        run: node tools/private-build.cjs save activity-potential.json barometer-config.json barometer-state.json gdp-activity-releases.json gdp-claims-monthly.json okun-sep.json
+        run: |
+          node tools/private-build.cjs save activity-potential.json gdp-activity-releases.json gdp-claims-monthly.json okun-sep.json
+          if [[ "${{ inputs.rebuild_inflation_barometer }}" == "true" ]]; then
+            node tools/private-build.cjs save barometer-config.json barometer-state.json
+          fi
       - name: Save validated source updates
         if: steps.barometer.outcome == 'success'
         id: commit
         run: |
           python automation/validate_barometers.py --group activity
-          git add .github/build-inputs/barometer-config.json.enc .github/build-inputs/barometer-state.json.enc barometer.json barometer-quarter.json barometer-year.json barometer-measures.json spending-data.json spending-manifest.json spending.csv spending.xlsx gdp-forecast.json gdp-year-forecast.json .github/build-inputs/gdp-claims-monthly.json.enc .github/build-inputs/gdp-activity-releases.json.enc activity-barometer.json .github/build-inputs/activity-potential.json.enc .github/build-inputs/okun-sep.json.enc assets/briefing-compensation.json bea-quantity-data.json.gz bea-quantity-manifest.json
+          if [[ "${{ inputs.rebuild_inflation_barometer }}" == "true" ]]; then
+            git add .github/build-inputs/barometer-config.json.enc .github/build-inputs/barometer-state.json.enc barometer.json barometer-quarter.json barometer-year.json barometer-measures.json
+          fi
+          git add spending-data.json spending-manifest.json spending.csv spending.xlsx gdp-forecast.json gdp-year-forecast.json .github/build-inputs/gdp-claims-monthly.json.enc .github/build-inputs/gdp-activity-releases.json.enc activity-barometer.json .github/build-inputs/activity-potential.json.enc .github/build-inputs/okun-sep.json.enc assets/briefing-compensation.json bea-quantity-data.json.gz bea-quantity-manifest.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else

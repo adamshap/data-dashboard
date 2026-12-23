@@ -68,5 +68,6 @@ jobs:
       artifact_id: ${{ needs.prepare.outputs.artifact_id }}
       release: ${{ needs.prepare.outputs.release }}
       source_sha: ${{ needs.prepare.outputs.source_sha }}
+      catalogs: ${{ needs.prepare.outputs.catalogs }}
       forecast_digest: ${{ needs.prepare.outputs.forecast_digest }}
       test_base: ${{ needs.prepare.outputs.test_base }}

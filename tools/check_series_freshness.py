@@ -15,6 +15,7 @@ from release_calendar import decide, download_calendar, parse_calendar
 from source_releases import period_in
 from bls_price_calendar import expected_prices
 from check_pce_pair import check
+from check_published_series import live
 from pce_companions import GROUPS, published
 
 
@@ -31,11 +32,13 @@ def overdue(row, today, archives):
         return False
     # Conservative fallback for providers without a release calendar. The
     # quarterly Business Employment Dynamics and annual MNE tables arrive later.
-    allowance = {"Annual": 24, "Quarterly": 6}.get(row.get("frequency"), 3)
+    allowance = {"Annual": 24, "Semiannual": 9, "Quarterly": 6}.get(row.get("frequency"), 3)
     if key in {"private_gross_job_gains", "private_gross_job_losses"}:
         allowance = 10
     if key.startswith("us_mne_affiliate_"):
         allowance = 30
+    if key in {"termcbccallns", "termcbauto48ns"}:
+        allowance = 5
     if key == "fhfa_house_prices":
         allowance = 4
     return ordinal(today.strftime("%Y-%m")) - ordinal(last) > allowance
@@ -90,6 +93,97 @@ def atlanta_periods(records, cutoff):
     return periods
 
 
+def gdpnow_issues(records, spending, cutoff):
+    row = next((r for r in records if r["IconAlias"] == "GDPNow"), None)
+    if not row:
+        return ["GDPNow indicator missing from Atlanta Fed"]
+    stamp = datetime.fromisoformat(row["UpdatedDate"])
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=ZoneInfo("America/New_York"))
+    if stamp > cutoff:
+        return []
+    target = re.search(r"(\d{4}):Q([1-4])", row["Name"])
+    if not target:
+        return ["GDPNow target quarter unrecognized"]
+    expected = f"{target[1]}-{3 * int(target[2]):02d}"
+    source = next((s for s in spending["series"] if s["id"] == "gdpnow_atlanta"), None)
+    if not source or source["through"] < expected:
+        return [f"GDPNow target missing for {expected}"]
+    if source["through"] > expected:
+        return []
+    if source.get("source_release_date", "") < stamp.date().isoformat():
+        return [f"GDPNow missing updated vintage of {stamp.date()}"]
+    estimate = source["rates"]["reported"][spending["dates"].index(expected)]
+    if estimate is None or abs(estimate - float(row["Indicator"].rstrip("%"))) > .050001:
+        return [f"GDPNow differs from the Atlanta Fed update of {stamp.date()}"]
+    return []
+
+
+def coverage_issues(root, data, openings, today, archives):
+    issues = []
+    for row in data["series"]:
+        key = row["id"]
+        file = root / "assets" / "coverage" / (key + ".json")
+        try:
+            payload = json.loads(file.read_bytes())
+            valid = payload["id"] == key
+            for rate in row["rates"]:
+                values = payload["rates"][rate]
+                end = max(i for i, v in enumerate(values["values"]) if v is not None)
+                valid &= data["dates"][values["start"] + end] == row["through"]
+            if not valid:
+                issues.append(f"{key}: coverage dates disagree with chart history")
+        except (OSError, KeyError, TypeError, IndexError, ValueError):
+            issues.append(f"{key}: missing or unreadable chart history")
+        if row["source"] == "BLS · JOLTS" and row["through"] < openings:
+            issues.append(f"{key}: missing industry JOLTS for {openings}")
+        if row["frequency"] == "Annual" and not row["through"].endswith("-12"):
+            issues.append(f"{key}: annual observation not dated at year-end")
+        if overdue(row, today, archives) and not (row["source"] == "BLS · JOLTS" and row["through"] < openings):
+            issues.append(f"{key}: stalled chart history through {row['through']}")
+    return issues
+
+
+def supplemental_issues(root, today):
+    curves = json.loads(gzip.decompress((root / "treasury-curves.json.gz").read_bytes()))
+    path = json.loads((root / "assets/implied-path.json").read_bytes())
+    oil = json.loads((root / "automation/heatmap-oil.json").read_bytes())
+    futures = json.loads((root / "assets/wti-futures.json").read_bytes())
+    states = json.loads((root / "assets/state-education.json").read_bytes())
+    issues = []
+    stamps = [(key, curves[key]["rows"][-1][0], 7) for key in ("nominal", "real")]
+    stamps += [("Treasury implied path", path["daily"][-1][0], 10),
+               ("effective funds rate", path["effr"][0], 7),
+               ("WTI futures", futures["asOf"], 50)]
+    for key, stamp, limit in stamps:
+        if (today - date.fromisoformat(stamp)).days > limit:
+            issues.append(f"{key}: stalled at {stamp}")
+    for key in ("commodity_wti", "commodity_brent"):
+        close = date.fromisoformat(oil[key]["as_of"])
+        # A delayed wholesale quote must not block other releases.
+        if sum((today - timedelta(days=i)).weekday() < 5
+               for i in range(1, min(15, (today - close).days))) >= 3:
+            issues.append(f"{key}: no new spot close since {close}")
+    if len(states) != 51 or len({max(years) for years in states.values()}) != 1 or any(
+            today.year - int(max(years)) > 2 for years in states.values()):
+        issues.append("State education years are incomplete or stale")
+    return issues
+
+
+def primary_release_issues(bea, bls, read=live):
+    # Check the data actually served to visitors, even if the scheduled source
+    # job never ran or committed successfully without deploying.
+    path = json.loads(read("manifest.json"))["browser_data"]
+    if not re.fullmatch(r"assets/data/[0-9a-f]+\.json", path):
+        raise ValueError("Invalid live inflation catalog")
+    panel = json.loads(read(path))
+    rows = {s["id"]: s for s in panel["series"]}
+    issues = check_period(rows, ("headline", "core"), bea)
+    issues += check_period(rows, ("cpi", "core_cpi"), bls.get("cpi"))
+    issues += check_period(rows, ("ppi", "ppi_core"), bls.get("ppi"))
+    return ["Live release late: " + issue for issue in issues]
+
+
 def main(now):
     archives = json.loads((ROOT / "tools/series_history.json").read_bytes())
     panels, issues, total = {}, [], 0
@@ -102,7 +196,7 @@ def main(now):
         for row in data["series"]:
             if overdue(row, now.date(), archives):
                 issues.append(f"{row['id']}: review stalled history through {row['through']}")
-        if prefix in ("", "spending-", "pce-detail-"):
+        if prefix in ("", "spending-", "pce-detail-", "labor-", "bea-quantity-"):
             panels[prefix] = data
     prices, spending, detail = (panels[k] for k in ("", "spending-", "pce-detail-"))
     check(prices, detail, json.loads((ROOT / "pce-detail-manifest.json").read_bytes()))
@@ -111,22 +205,57 @@ def main(now):
     # Do not declare a failed release while the independent jobs are in flight.
     cutoff = now - timedelta(hours=3)
     month = prices["bea_through"]
+    releases, bls = [], {}
     try:
-        expected = decide(parse_calendar(download_calendar()), month, cutoff)["expected_month"]
-        issues += check_period(series, ["headline", "core", "goods", "services"], expected)
-        households = {s["id"]: s for s in spending["series"] if "household spending" in s["source"].lower()}
+        releases = parse_calendar(download_calendar())
+        expected = decide(releases, month, cutoff)["expected_month"]
+        keys = {"headline", "core", "goods", "services"} | {
+            k for k, s in series.items() if s["source"] == "BEA"}
+        issues += check_period(series, keys, expected)
+        for group in GROUPS.values():
+            issues += check_period(series, group, expected)
+        quantity = {s["id"]: s for s in panels["bea-quantity-"]["series"]
+                    if s["frequency"] == "Monthly" and archives.get(s["id"]) != s["through"]}
+        issues += check_period(quantity, quantity, expected)
+        households = {s["id"]: s for s in spending["series"] if "household spending" in s["source"].lower()
+                      or s.get("code") in {"RPI", "W875RX1", "DSPIC96", "PSAVERT"}}
         issues += check_period(households, households, expected)
+        extra = json.loads((ROOT / "assets/coverage/manifest.json").read_bytes())
+        issues += check_period({r["id"]: r for r in extra["series"]},
+                               ("a229rx0", "total_population", "population_growth"), expected)
     except (OSError, ValueError) as exc:
         issues.append(f"BEA calendar unavailable: {exc}")
     try:
-        expected = expected_prices(cutoff)
+        expected = expected_prices(cutoff, include_imports=True)
+        bls = expected
         for release, keys in [("cpi", ["cpi", "core_cpi"]), ("ppi", ["ppi", "ppi_core"])]:
             issues += check_period(series, keys, expected.get(release))
+        for k, s in series.items():
+            source = s["source"]
+            if source in ("BLS via FRED", "BLS · CPI breadth", "BLS · CPI contributions"):
+                issues += check_period(series, [k], expected["cpi"])
+            elif source in ("BLS · Producer prices", "BLS · Import prices"):
+                issues += check_period(series, [k], expected["ppi" if "Producer" in source else "imports"])
     except (OSError, ValueError) as exc:
         issues.append(f"BLS calendar unavailable: {exc}")
     try:
+        deadline = now - timedelta(minutes=25)
+        due = decide(releases, month, deadline)["expected_month"] if releases else ""
+        # BLS price releases have their own calendars. During the morning
+        # use the earlier alert deadline only for the two main price reports.
+        if 8 <= now.astimezone(ZoneInfo("America/New_York")).hour < 12:
+            try:
+                bls = expected_prices(deadline)
+            except (ValueError, OSError) as exc:
+                issues.append(f"BLS release deadline unavailable: {exc}")
+        issues += primary_release_issues(due, bls)
+    except (OSError, ValueError, KeyError) as exc:
+        issues.append(f"Live price check unavailable: {exc}")
+    try:
         with urlopen("https://www.atlantafed.org/data/research-data", timeout=15) as response:
-            atlanta = atlanta_periods(json.load(response)["ResearchData"], cutoff)
+            records = json.load(response)["ResearchData"]
+            atlanta = atlanta_periods(records, cutoff)
+        issues += gdpnow_issues(records, spending, cutoff)
         issues += check_period(series, ["exp_bie"], atlanta["BIE"])
         issues += check_period(series, ["sticky_cpi", "flexible_cpi", "core_sticky_cpi",
                                         "core_flexible_cpi"], atlanta["CPI"])
@@ -143,7 +272,12 @@ def main(now):
         last = date.fromisoformat(points[-1][0])
         if (now.date() - last).days > (730 if code == "RUT" else 7):
             issues.append(f"{code}: latest close dated {last}")
-    print(f"Checked {total} source histories and {len(stocks)} stock indexes")
+    coverage = json.loads((ROOT / "assets/coverage/manifest.json").read_bytes())
+    openings = next(s["through"] for s in panels["labor-"]["series"] if s["id"] == "jtsjol")
+    issues += coverage_issues(ROOT, coverage, openings, now.date(), archives)
+    issues += supplemental_issues(ROOT, now.astimezone(ZoneInfo("America/New_York")).date())
+    print(f"Checked {total} source histories, {len(coverage['series'])} chart histories, "
+          f"{len(stocks)} stock indexes and supplemental feeds")
     if issues:
         for problem in issues[:25]:
             print(f"::error::{problem}")

@@ -2,7 +2,7 @@
 Run with an input directory to seed from public CSVs, or --refresh for scheduled updates.
 """
 from pathlib import Path
-from datetime import date
+from datetime import date, timedelta
 from io import BytesIO, StringIO
 from urllib.request import Request, urlopen
 import csv, hashlib, json, math, os, re, sys
@@ -80,6 +80,165 @@ def digest(raw):
 def packed(d):
     return dict(start=min(d)-FIRST, values=[d.get(i) for i in range(min(d),max(d)+1)])
 
+BEA_URL = 'https://apps.bea.gov/national/Release/XLS/Survey/Section2All_xls.xlsx'
+ANNUAL_START = {'poverty_rate': 1959, 'major_work_stoppages': 1947, 'union_membership': 1983}
+
+
+def observation_month(day, frequency):
+    if frequency == 'Annual':
+        return int(day[:4])*12 + 11
+    return idx(day) + (2 if frequency == 'Quarterly' else 0)
+
+
+def unpack(history):
+    return {label(FIRST+history['start']+i)+'-01': v
+            for i,v in enumerate(history['values']) if v is not None}
+
+
+def correct_annual_dates(catalog, output):
+    """Repair only the old December + 11 months layout, even during a source outage."""
+    for key, year in ANNUAL_START.items():
+        meta = catalog.get(key)
+        if not meta or meta['through'].endswith('-12'):
+            continue
+        path = output/(key+'.json')
+        payload = json.loads(path.read_bytes())
+        series = payload['rates']['reported']
+        values = series['values']
+        if (meta['frequency'] != 'Annual' or payload['id'] != key or
+                series['start'] != idx(f'{year+1}-11')-FIRST or
+                not values or values[0] is None or values[-1] is None or
+                any(i % 12 for i,v in enumerate(values) if v is not None) or
+                label(FIRST+series['start']+len(values)-1) != meta['through']):
+            raise ValueError('Unrecognized annual history: '+key)
+        series['start'] -= 11
+        meta['through'] = label(FIRST+series['start']+len(values)-1)
+        raw = encode(payload)
+        meta['history_url'] = f'assets/coverage/{key}.json?v={digest(raw)}'
+        path.write_bytes(raw)
+
+
+def bea_households(raw):
+    """BEA NIPA 2.6, monthly, matching POPTHM and A229RX0 units."""
+    table = sheet(raw, 'T20600-M')
+    periods = next(row for row in table if row[0] == 'Line')[3:]
+    if not periods or any(period != label(idx('1959-01')+i).replace('-', 'M')
+                          for i,period in enumerate(periods)):
+        raise ValueError('Unexpected BEA 2.6 monthly calendar')
+    result = {}
+    for code, series, units in [('B230RC','POPTHM','thousands'),
+                                ('A229RX','A229RX0','Chained (2017) dollars')]:
+        row, = [r for r in table if r[2] == code]
+        if units not in row[1] or len(row[3:]) != len(periods) or any(
+                not isinstance(v,(int,float)) or not math.isfinite(v) or v <= 0 for v in row[3:]):
+            raise ValueError('Unexpected BEA 2.6 row: '+code)
+        result[series] = {p.replace('M','-')+'-01':float(v) for p,v in zip(periods,row[3:])}
+    return result
+
+
+def bls_recent(ids, year, read):
+    """Fetch exact IDs in unauthenticated BLS batches, including the revision window."""
+    out = {}
+    for start in range(0, len(ids), 25):
+        batch = ids[start:start+25]
+        body = json.dumps(dict(seriesid=batch, startyear=str(year-2), endyear=str(year))).encode()
+        request = Request('https://api.bls.gov/publicAPI/v2/timeseries/data/', data=body,
+                          headers={'Content-Type':'application/json'})
+        response = json.loads(read(request))
+        if response.get('status') != 'REQUEST_SUCCEEDED':
+            raise ValueError('BLS API unavailable')
+        rows = response['Results']['series']
+        if len(rows) != len(batch) or {r['seriesID'] for r in rows} != set(batch):
+            raise ValueError('Incomplete BLS API batch')
+        for row in rows:
+            points = {}
+            for record in row['data']:
+                period = record['period']
+                if period == 'M13' or record['value'] in ('-', ''):
+                    continue
+                if not re.fullmatch('M(0[1-9]|1[0-2])', period) or not year-2 <= int(record['year']) <= year:
+                    raise ValueError('Invalid JOLTS period')
+                day = record['year']+'-'+period[1:]+'-01'
+                value = float(record['value'])
+                if day in points or not math.isfinite(value) or value < 0:
+                    raise ValueError('Invalid JOLTS observation')
+                points[day] = value
+            if not points:
+                raise ValueError('Empty JOLTS response')
+            out[row['seriesID']] = points
+    return out
+
+
+def publication_months(root):
+    """Use already published dashboard observations, never an assumed release date."""
+    bea = jolts = ''
+    if (root/'manifest.json').exists():
+        bea = json.loads((root/'manifest.json').read_bytes()).get('bea_through','')
+    if (root/'labor-data.json').exists():
+        rows = json.loads((root/'labor-data.json').read_bytes())['series']
+        jolts = max((r['through'] for r in rows if r['id'] in ('jtsjol','jtsqul','jts1000jol')), default='')
+    return bea, jolts
+
+
+def coverage_issues(catalog, output, today, bea='', jolts=''):
+    """Check observations as well as HTTP outcomes. Allow slower release schedules."""
+    issues = []
+    month = idx(today.isoformat())
+    family = ('a229rx0','total_population','population_growth')
+    bea = max([bea] + [catalog[key]['through'] for key in family if key in catalog])
+    jolts = max([jolts] + [s['through'] for s in catalog.values() if s.get('source') == 'BLS · JOLTS'])
+    for key, row in catalog.items():
+        through = row['through']
+        if (key, through) in {('wu_xia_shadow','2022-02'), ('drtscrel','2013-09')}:
+            continue
+        frequency = row['frequency']
+        limit = {'Monthly':3, 'Quarterly':7, 'Annual':24, 'Semiannual':7, 'Weekly':1}[frequency]
+        if key in ('termcbccallns','termcbauto48ns'):
+            limit = 5  # Quarterly surveys reported as monthly series.
+        expected = ''
+        if key in family:
+            expected = bea
+        if row.get('source') == 'BLS · JOLTS':
+            expected = jolts
+        if through < expected or month-idx(through) > limit:
+            issues.append(f'{key} through {through}, expected {expected or "a more recent release"}')
+        elif frequency == 'Weekly':
+            last = json.loads((output/(key+'.json')).read_bytes())['stock_closes'][-1][0]
+            if date.fromisoformat(last) < today-timedelta(days=15):
+                issues.append(f'{key} last weekly observation {last}')
+    return issues
+
+
+def merge_jolts(old, bulk, recent, expected):
+    """Preserve earlier history and reject partial or disconnected backfills."""
+    if not bulk and not old:
+        raise ValueError('Missing JOLTS baseline')
+    candidate = dict(old)
+    for points in (bulk, recent):
+        if points and max(points) >= max(candidate, default=''):
+            candidate.update(points)
+    if not candidate or max(candidate)[:7] < expected:
+        raise ValueError('JOLTS behind release')
+    start, end = idx(min(candidate)), idx(max(candidate))
+    if len(candidate) != end-start+1 or not all(math.isfinite(v) and v >= 0 for v in candidate.values()):
+        raise ValueError('Incomplete JOLTS history')
+    return candidate
+
+
+def check_histories(catalog, output):
+    """A partial refresh can ship only if each referenced series is still intact."""
+    for key, row in catalog.items():
+        raw = (output/(key+'.json')).read_bytes()
+        if row['history_url'] != f'assets/coverage/{key}.json?v={digest(raw)}':
+            raise ValueError('Wrong history version: '+key)
+        payload = json.loads(raw)
+        history = payload['rates']['reported']
+        values = history['values']
+        if (payload['id'] != key or not values or values[-1] is None or
+                label(FIRST+history['start']+len(values)-1) != row['through'] or
+                any(v is not None and not math.isfinite(v) for v in values)):
+            raise ValueError('Invalid history or observation date: '+key)
+
 # Only a moved file explicitly linked by its original publisher qualifies.
 INDEXES = {
     'MedianGrowthRate.xlsx': 'https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/livingston-historical-data',
@@ -130,12 +289,17 @@ def relocated(url):
 
 
 def fetch(url):
-    with urlopen(Request(url,headers={'User-Agent':'EconHeatmap public series refresh'}),timeout=25) as response:
+    request = url if isinstance(url, Request) else Request(url)
+    request.add_header('User-Agent','EconHeatmap public series refresh')
+    with urlopen(request,timeout=25) as response:
         return response.read()
 
 def sheet(raw,name=None):
     w=openpyxl.load_workbook(BytesIO(raw),data_only=True,read_only=True)
-    return list((w[name] if name else w.active).values)
+    try:
+        return list((w[name] if name else w.active).values)
+    finally:
+        w.close()
 
 def rows(raw):
     return list(csv.reader(StringIO(raw.decode('utf-8-sig'))))
@@ -151,9 +315,24 @@ def build(cache):
     catalog={s['id']:s for s in previous.get('series',[])}
     issues=[]
     moved={}
+    bea = jolts_month = ''
+    households = {}
+    if not cache:
+        correct_annual_dates(catalog, OUT)
+        bea, jolts_month = publication_months(ROOT)
+        try:
+            households = bea_households(fetch(BEA_URL))
+            if max(households['POPTHM'])[:7] < bea:
+                raise ValueError('BEA table behind published release')
+            bea = max(households['POPTHM'])[:7]
+        except Exception as exc:
+            households = {}
+            print(f'::warning::BEA table 2.6 unavailable ({type(exc).__name__}), checking FRED')
     def add(key,name,code,source,unit,horizon,frequency,definition,aliases,points,url=None,group='Economic data'):
         if not points or not all(math.isfinite(n) for n in points.values()): raise ValueError(key)
-        observations={idx(t)+{'Quarterly':2,'Annual':11}.get(frequency,0):v for t,v in sorted(points.items())}
+        observations={observation_month(t,frequency):v for t,v in sorted(points.items())}
+        if frequency == 'Annual' and len(observations) != len(points):
+            raise ValueError('Duplicate annual observations')
         through=label(max(observations))
         payload=dict(id=key,rates={'reported':packed(observations)})
         if frequency=='Weekly': payload['stock_closes']=sorted(points.items())
@@ -167,11 +346,17 @@ def build(cache):
                 raise ValueError('Moved workbook differs from published history')
             url=moved[key]
         if key in catalog and not cache:
-            old=json.loads(path.read_bytes())['rates']['reported']
+            previous_payload=json.loads(path.read_bytes())
+            old=previous_payload['rates']['reported']
             new=payload['rates']['reported']
-            if key not in ('exhoslusm495s','hosmedusm052n','hosinvusm495n','fixhai') and (through<catalog[key]['through'] or new['start']>old['start'] or any(
-                v is not None and new['values'][old['start']+i-new['start']] is None for i,v in enumerate(old['values']))):
+            rolling = key in ('exhoslusm495s','hosmedusm052n','hosinvusm495n','fixhai')
+            if through<catalog[key]['through'] or (not rolling and new['start']>old['start']) or any(
+                v is not None and old['start']+i >= new['start'] and new['values'][old['start']+i-new['start']] is None for i,v in enumerate(old['values'])):
                 raise ValueError('Lost previous observations')
+            if frequency == 'Weekly':
+                prior = previous_payload['stock_closes']
+                if not {t for t,_ in prior} <= points.keys():
+                    raise ValueError('Lost weekly observations')
         path.write_bytes(raw)
         catalog[key]=dict(id=key,name=name,provider_name=name,group=group,family=group,source=source,
             source_url=url or 'https://fred.stlouisfed.org/series/'+code,unit=unit,horizon=horizon,
@@ -184,6 +369,8 @@ def build(cache):
             issues.append(key)
             print(f'::warning::Retained previous {key} history ({type(exc).__name__})')
     def data(code):
+        if code in households:
+            return households[code]
         if cache: raw=(cache/(code+'.csv')).read_bytes()
         else:
             from fred_download import read
@@ -231,11 +418,12 @@ def build(cache):
                 pts={**older,**pts}
             if code=='GDPPOT':
                 pts={t:v for t,v in pts.items() if t<=date.today().isoformat()}
-            add(*spec,pts)
+            add(*spec,pts,url=BEA_URL if code in households else None)
             if code=='POPTHM':
                 changes={t:round(100*(v/pts[str(int(t[:4])-1)+t[4:]]-1),6) for t,v in pts.items() if str(int(t[:4])-1)+t[4:] in pts}
                 add('population_growth','U.S. population growth','POPTHM','BEA','percent','12-month change, percent','Monthly',
-                    'Percent change from the same month a year earlier in the BEA population series.',[],changes)
+                    'Percent change from the same month a year earlier in the BEA population series.',[],changes,
+                    url=BEA_URL if code in households else None)
         run(spec[2],release)
     def special(name,url):
         from urllib.error import HTTPError
@@ -244,6 +432,8 @@ def build(cache):
         try:
             return fetch(url)
         except HTTPError as exc:
+            if exc.code in (403,404,410) and name in ('stops10','jt2','jt5'):
+                return fetch(url.replace('https://download.bls.gov/', 'https://downloadt.bls.gov/'))
             if exc.code not in (404,410) or name not in ('livingxlsx','wu.xlsx','census'):
                 raise
             link, raw = relocated(url)
@@ -292,11 +482,16 @@ def build(cache):
         url='https://api.bls.gov/publicAPI/v2/timeseries/data/LUU0204899600'
         if not cache:
             old=json.loads((OUT/'union_membership.json').read_bytes())['rates']['reported']
-            pts={label(FIRST+old['start']+i)+'-01':v for i,v in enumerate(old['values']) if v is not None}
-        for start in (range(1983,2026,10) if cache else [date.today().year-8]):
+            pts=unpack(old)
+        for start in (range(1983,date.today().year+1,10) if cache else [date.today().year-8]):
             raw=special('union'+str(start),url+f'?startyear={start}&endyear={min(date.today().year,start+9)}')
-            series=json.loads(raw)['Results']['series'][0]
+            response=json.loads(raw)
+            if response.get('status') != 'REQUEST_SUCCEEDED':
+                raise ValueError('Union series unavailable')
+            series=response['Results']['series'][0]
             if series['seriesID']!='LUU0204899600':raise ValueError('Union series mismatch')
+            if not any(row['period']=='A01' for row in series['data']):
+                raise ValueError('Missing union membership history')
             for row in series['data']:
                 if row['period']=='A01': pts[row['year']+'-12-01']=float(row['value'])
         add('union_membership','Union membership rate','LUU0204899600','BLS · CPS','percent','Percent','Annual',
@@ -317,6 +512,9 @@ def build(cache):
                     old={label(FIRST+h['start']+i-2)+'-01':v for i,v in enumerate(h['values']) if v is not None and FIRST+h['start']+i<2005*12}
                 pts={**old,**pts}
             freq_name={'W':'Weekly','M':'Monthly','Q':'Quarterly'}[freq]
+            if code in households:
+                add(key,name,code,provider,unit,horizon,freq_name,definition+' BEA NIPA Table 2.6, line 39.',[],pts,url=BEA_URL)
+                return
             cite=f' {provider}, {name} [{code}], via FRED, Federal Reserve Bank of St. Louis.'
             if provider.startswith('National Association'):
                 cite+=' Copyright © 2016 National Association of REALTORS®. FRED reprints with permission.'
@@ -363,32 +561,67 @@ def build(cache):
     run('SEP',sep)
     industries=json.loads((ROOT/'tools/jolts_industries.json').read_bytes())
     def jolts(kind,file,url):
-        published=special(file,url).decode()
+        nonlocal jolts_month
+        try:
+            published=special(file,url).decode()
+        except (OSError, UnicodeError):
+            if cache: raise
+            published=''
         by_industry={code:{} for code in industries}
         for line in published.splitlines()[1:]:
             fields=line.split()
             if len(fields)<4: continue
             sid,y,m,v=fields[:4]
             group=sid[3:9]
-            if group in industries and sid=='JTS'+group+'000000000'+kind and m!='M13' and v!='-':
+            if group in industries and sid=='JTS'+group+'000000000'+kind and re.fullmatch('M(0[1-9]|1[0-2])',m) and v!='-':
                 by_industry[group][y+'-'+m[1:]+'-01']=float(v)
-        for industry,pts in by_industry.items():
-            short=industry if industry.endswith('99') else industry[:4]
-            code='JTS'+short+kind
-            # FRED also distributes selected BLS industries. Prefer the latest official release.
-            if (cache and (cache/(code+'.csv')).exists()) or (not cache and (code.lower() in catalog and catalog[code.lower()]['through']>max(pts)[:7])):
+        ids = {industry:'JTS'+industry+'000000000'+kind for industry in industries}
+        recent = {}
+        if not cache:
+            latest = max((row['through'] for row in catalog.values() if row.get('source')=='BLS · JOLTS'), default='')
+            newest = max(max(p,default='')[:7] for p in by_industry.values())
+            jolts_month = max(jolts_month, latest, newest)
+            # Bulk files can be valid but frozen. Probe the API even when the
+            # national dashboard has yet to ingest the next monthly release.
+            probe = label(idx(date.today().isoformat())-2)
+            missing = [ids[k] for k,p in by_industry.items()
+                       if not p or max(p)[:7] < max(jolts_month,probe)]
+            for offset in range(0,len(missing),25):
+                batch = missing[offset:offset+25]
+                try:
+                    recent.update(bls_recent(batch, date.today().year, fetch))
+                except Exception as exc:
+                    print(f'::warning::JOLTS {kind} batch unavailable ({type(exc).__name__})')
+                    issues.append(f'JOLTS {kind} batch {offset//25+1}')
+            if recent:
+                jolts_month = max(jolts_month, max(max(p)[:7] for p in recent.values()))
+        def publish(industry):
+            code='JTS'+(industry if industry.endswith('99') else industry[:4])+kind
+            sid=ids[industry]
+            pts=by_industry[industry]
+            if cache and (cache/(code+'.csv')).exists():
                 fresher=data(code)
-                if max(fresher)>=max(pts):pts=fresher
+                if max(fresher)>=max(pts,default=''):pts=fresher
+            elif not cache:
+                old = {}
+                if code.lower() in catalog:
+                    old=unpack(json.loads((OUT/(code.lower()+'.json')).read_bytes())['rates']['reported'])
+                pts=merge_jolts(old,pts,recent.get(sid,{}),jolts_month)
             what='Job openings' if kind=='JOL' else 'Quits'
             name=industries[industry]
-            sid='JTS'+industry+'000000000'+kind
             add(code.lower(),what+' · '+name,code,'BLS · JOLTS','thousands','Thousands of positions' if kind=='JOL' else 'Thousands of quits',
                 'Monthly',f'{what}, {name}, seasonally adjusted. BLS JOLTS {sid}. Openings are measured on the last business day. Quits are monthly flows.',
                 [what+' in '+name,name+' '+what],pts,'https://data.bls.gov/timeseries/'+sid,group='JOLTS by industry')
+        for industry in industries:
+            run(ids[industry],lambda:publish(industry))
     run('JOLTS openings',lambda:jolts('JOL','jt2','https://download.bls.gov/pub/time.series/jt/jt.data.2.JobOpenings'))
     run('JOLTS quits',lambda:jolts('QUL','jt5','https://download.bls.gov/pub/time.series/jt/jt.data.5.Quits'))
 
-    assert len(catalog)>=76
+    if len(catalog)<76 or len(catalog)<len(previous.get('series',[])):
+        raise ValueError('Incomplete public catalog')
+    check_histories(catalog, OUT)
+    if not cache:
+        issues.extend(coverage_issues(catalog,OUT,date.today(),bea,jolts_month))
     extensions=json.loads((OUT/'prefixes.json').read_bytes())
     latest=max(idx(s['through']) for s in catalog.values())
     obj=dict(extensions=extensions,series=list(catalog.values()),dates=[label(i) for i in range(FIRST,latest+1)])

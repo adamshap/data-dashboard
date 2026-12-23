@@ -11,6 +11,8 @@ on:
         value: ${{ jobs.build.outputs.release }}
       source_sha:
         value: ${{ jobs.build.outputs.source_sha }}
+      catalogs:
+        value: ${{ jobs.build.outputs.catalogs }}
       forecast_digest:
         value: ${{ jobs.build.outputs.forecast_digest }}
       test_base:
@@ -75,6 +77,8 @@ jobs:
           node tools/test-private-build.cjs
           python -m unittest discover -s tools -p 'test_pce*.py'
           python tools/test_series_freshness.py
+          python tools/test_chart_catalog.py
+          python .github/test_release_clock.py
           python -m unittest discover -s automation/tests -p 'test_release_inputs.py'
           python -m unittest discover -s automation/tests -p 'test_atlanta_downloads.py'
           node automation/tests/test_data_loader.js
@@ -143,6 +147,7 @@ jobs:
       artifact_id: ${{ steps.site.outputs.artifact_id }}
       release: ${{ steps.release.outputs.id }}
       source_sha: ${{ steps.release.outputs.source_sha }}
+      catalogs: ${{ steps.release.outputs.catalogs }}
       forecast_digest: ${{ steps.forecasts.outputs.sha }}
       test_base: ${{ steps.test_base.outputs.sha }}
     steps:
@@ -191,6 +196,8 @@ jobs:
         if: github.event_name != 'pull_request'
         id: release
         run: |
+          catalogs=$(python tools/check_published_series.py _site)
+          printf 'catalogs=%s\n' "$catalogs" >> "$GITHUB_OUTPUT"
           release="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           # Carry forward only the readings that made it to the public site.
           curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 15 \
@@ -242,7 +249,7 @@ jobs:
       fail-fast: false
       matrix:
         suite: [requests]
-        partition: [0, 1, 2, 3]
+        partition: [0, 1, 2, 3, 4, 5]
         include:
           - suite: resilience
           - suite: navigation
@@ -284,7 +291,7 @@ jobs:
         run: >-
           python automation/tests/check_chart_genie_requests_parallel.py
           --quick --base '${{ needs.build.outputs.test_base }}'
-          --partitions 4 --partition ${{ matrix.partition }}
+          --partitions 6 --partition ${{ matrix.partition }}
           --channel chrome --site _site --output chart-genie-replay.json
       - name: Simulate interrupted dashboard and Chart Genie downloads
         if: matrix.suite == 'resilience'

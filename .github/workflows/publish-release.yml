@@ -11,6 +11,9 @@ on:
       source_sha:
         required: true
         type: string
+      catalogs:
+        required: true
+        type: string
       forecast_digest:
         required: true
         type: string
@@ -42,9 +45,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
-          # Give Pages the same propagation interval that recovered earlier deployments.
-          sleep 15
-          for attempt in {1..12}; do
+          # Check immediately while preserving the full indexing retry window.
+          for attempt in {1..15}; do
             if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" |
                 jq -e --arg id "$ARTIFACT_ID" 'any(.artifacts[]; (.id | tostring) == $id and .expired == false and .size_in_bytes > 0)' >/dev/null; then
               exit 0
@@ -78,6 +80,10 @@ jobs:
         with:
           python-version: '3.13'
       - run: pip install -r automation/chart-genie-test-requirements.txt
+      - name: Compare every live dashboard catalog and supplemental feed with the staged release
+        env:
+          EXPECTED_CATALOGS: ${{ inputs.catalogs }}
+        run: python tools/check_published_series.py --live
       - name: Verify live PCE release and interactive charts on desktop and mobile
         env:
           EXPECTED_RELEASE: ${{ inputs.release }}
@@ -133,10 +139,9 @@ jobs:
           path: chart-genie-live.json
           if-no-files-found: ignore
 
-  # The release monitor relies on these two job names. Still run the independent
-  # forecast and interaction checks if an earlier browser partition failed.
-  check-live:
-    needs: [deploy, replay-live]
+  # Run the separate dashboard checks concurrently with the request replays.
+  inspect-live:
+    needs: deploy
     if: "!cancelled() && needs.deploy.result == 'success' && github.event_name != 'pull_request'"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -199,6 +204,25 @@ jobs:
             chart-genie-round2-live.jsonl
             chart-genie-ism-live.jsonl
           if-no-files-found: ignore
-      - name: Require all live request partitions
-        if: needs.replay-live.result != 'success'
-        run: exit 1
+
+  # Preserve the two monitored completion checks and hold the release lock
+  # until the browser tests, all replays and numerical comparisons finish.
+  check-live:
+    needs: [deploy, replay-live, inspect-live, check-pce]
+    if: "!cancelled() && needs.deploy.result == 'success' && github.event_name != 'pull_request'"
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 2
+    strategy:
+      fail-fast: false
+      matrix:
+        viewport: [desktop, mobile]
+    steps:
+      - name: Require every live test to pass
+        env:
+          REPLAY: ${{ needs.replay-live.result }}
+          DASHBOARDS: ${{ needs.inspect-live.result }}
+          NUMBERS: ${{ needs.check-pce.result }}
+        run: |
+          echo "Request replays $REPLAY, dashboard tests $DASHBOARDS, live values $NUMBERS"
+          [[ "$REPLAY" == success && "$DASHBOARDS" == success && "$NUMBERS" == success ]]

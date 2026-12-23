@@ -59,6 +59,8 @@ def check(page, data, detail, spending, labor):
     columns += [("ismi", "reported"), ("exp_bie", "reported")]
     columns += [(key, field) for key in GROUPS["supply-demand-webapp"] for field in ("monthly", "year")]
     columns += [(key, "year") for key in ("sticky_cpi", "flexible_cpi", "core_sticky_cpi", "core_flexible_cpi")]
+    columns += [(key, "year") for key in ("cyclical_pce", "acyclical_pce",
+                                           "pce_contrib_cyclical", "pce_contrib_acyclical")]
     verify(page, "", data, columns)
     page.goto(BASE + "chart-genie.html", wait_until="domcontentloaded")
     page.wait_for_function("!!window.DashboardData")
@@ -66,7 +68,7 @@ def check(page, data, detail, spending, labor):
     verify(page, "pce-detail-", detail, [(key, "levels") for key in detail_ids])
     for path, snapshot, checks in [
         ("spending", spending, [(s["id"], "levels") for s in spending["series"]
-                                if "household spending" in s["source"].lower()]),
+                                if "household spending" in s["source"].lower()] + [("gdpnow_atlanta", "reported")]),
         ("labor", labor, [("payems", "reported"), ("unrate", "reported")]),
     ]:
         page.goto(BASE + path + ".html", wait_until="domcontentloaded")

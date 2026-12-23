@@ -47,6 +47,7 @@ jobs:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python automation/report_refresh.py "education indicators" python -u automation/education.py
       - name: Refresh state education estimates
+        id: state_education
         continue-on-error: true
         run: python automation/state_education.py
       - name: Refresh demographic indicators
@@ -101,6 +102,11 @@ jobs:
             echo "::error::education indicators failed. See the run summary for the affected source."
             exit 1
           fi
+      - name: Verify state education estimates
+        if: always() && !cancelled() && steps.state_education.outcome == 'failure'
+        run: |
+          echo "::error::State education estimates failed."
+          exit 1
       - name: Verify demographic indicators
         if: always() && !cancelled() && (steps.demographics.outcome == 'success' || steps.demographics.outcome == 'failure')
         env:
