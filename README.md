@@ -4,6 +4,7 @@ New unique failure signatures per million evaluated requests. Controls, blocked 
 
 Day (UTC) | Everyday tested | Everyday new per million | Other tested | Total tested | New | New per million | Misses | Blocked | Replayed | Still failing | Unverified | Pending browser replay
 ---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:
+2026-12-23 | 8000 | 0 | 2010 | 10010 | 0 | 0 | 823 | 267 | 85 | 39 | 0 | 0
 2026-12-22 | 8000 | 0 | 2012 | 10012 | 1 | 99.88 | 838 | 286 | 84 | 38 | 0 | 0
 2026-12-21 | 8000 | 0 | 2012 | 10012 | 3 | 299.64 | 797 | 277 | 81 | 36 | 0 | 0
 2026-12-20 | 8000 | 0 | 2012 | 10012 | 2 | 199.76 | 822 | 276 | 79 | 34 | 0 | 0
@@ -12,4 +13,4 @@ Day (UTC) | Everyday tested | Everyday new per million | Other tested | Total te
 
 ## Latest examples by family, original wording and changed wording
 
-    ["detrended pretrend","plot industrial output since 2010!","give me a chart industrial output since 2010! please"]
+No new signatures today.
