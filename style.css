@@ -3343,7 +3343,7 @@ body[data-dashboard="genie"] :is(#path-dates,#oil-months) :is(select,input) {
   #inflation-controls .waterfall-date button { padding:0 8px; gap:4px; }
 }
 #flow-count, #flow-latest { align-self:center; }
-#band-cut-control[hidden] { display:none !important; }
+#inflation-bands .flow-options label[hidden] { display:none !important; }
 #band-note { margin-top:6px; font-size:13px; color:#506477; }
 #inflation-coverage:not([hidden]) {
   display:flex; align-items:center; flex-wrap:wrap; gap:0 12px;

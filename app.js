@@ -190,6 +190,14 @@ if(savedView) {
     spendingRankingContext=savedView.spendingRankingContext;
   if (typeof savedView.contributionStack?.key==="string" && typeof savedView.contributionStack.enabled==="boolean")
     contributionStack=savedView.contributionStack;
+  // Migrate retired equal-weight contribution stacks without changing category shares.
+  if (savedView.selected.some(id=>/^bands_.*_equal_/.test(id))) {
+    const weighted=id=>id.replace(/^(bands_(?:core_)?(?:pce|cpi))_equal_/, "$1_weighted_");
+    savedView.selected=savedView.selected.map(weighted);
+    if (contributionStack) contributionStack.key=contributionStack.key.split(",").map(weighted).sort().join(",");
+    for (const map of [savedView.styles,savedView.rates,savedView.axes])
+      if (map) for (const id of Object.keys(map)) if (weighted(id)!==id) map[weighted(id)]=map[id];
+  }
   selected=[...new Set(savedView.selected)];
   if (Array.isArray(savedView.analysis)) chartAnalysis.push(...savedView.analysis.slice(0,12).filter(entry=>
     entry && typeof entry.label==="string" && entry.label.length<=(isBasketLine(entry)?4000:300) && Array.isArray(entry.ids) &&
@@ -6587,7 +6595,7 @@ function chartTitle() {
   const bands=selected[0]?.match(/^bands_(core_)?(cpi|pce)_(weighted|equal)_[0-5]$/);
   if (bands && selected.every(id=>id.startsWith(bands[0].slice(0,-1))))
     return (bands[1]?"Core ":"")+bands[2].toUpperCase()+" inflation breadth · "+
-      (bands[3]==="equal"?"equal weighted":"expenditure weighted")+
+      "12-month contributions"+
       (selected.length===inflationBandColors.length?"":" · selected bands");
   if (chartText.sfFed && !briefingView && !chartAnalysis.length && selected.length &&
       selected.every(id=>["cpi","core_cpi","headline","core"].includes(id) &&
@@ -15348,7 +15356,12 @@ async function editInflationBreadth(input) {
     $("band-cut").value=String(Number(cut[1]));
     $("band-view").value="above";
   } else if (key.endsWith("cpi") || key.endsWith("pce")) $("band-index").value=key.replace(" ","_");
-  else if (key.includes("weight")) $("band-weight").value=key.startsWith("equal")?"equal":"weighted";
+  else if (key.includes("weight")) {
+    if ($("band-view").value==="bands" && key.startsWith("equal"))
+      return {error:"Contributions use spending weights. Choose Share above to count categories equally.",
+        clarification:true,keepChart:true,noSuggestions:true};
+    $("band-weight").value=key.startsWith("equal")?"equal":"weighted";
+  }
   else $("band-view").value=key==="share above"?"above":"bands";
   const result=await inflationBandsPreset(false,range);
   if (result.error) syncInflationBands();
@@ -15366,6 +15379,7 @@ function syncInflationBands() {
   if (panel.hidden) return;
   $("band-view").value=share?"above":"bands";
   $("band-cut-control").hidden=!share;
+  $("band-weight").closest("label").hidden=!share;
   if (share) {
     $("band-cut").value=match[3];
     const rate=selectedSeriesRate(seriesWithIds(selected)[0],"series");
@@ -15375,13 +15389,13 @@ function syncInflationBands() {
     panel.shareRate=rate;
   } else if (contributionStack?.key===selected.slice().sort().join(",")) {
     // The contributions use 12-month inflation. Keep the other view's settings with this stack.
-    const prefs=contributionStack.bandShare ??= {cut:$("band-cut").value,rate:panel.shareRate};
+    const prefs=contributionStack.bandShare ??= {cut:$("band-cut").value,rate:panel.shareRate,weight:$("band-weight").value};
     $("band-cut").value=["2","3","4","6"].includes(prefs.cut) ? prefs.cut : "2";
     panel.shareRate=prefs.rate==="monthly" ? "monthly" : "reported";
   }
   $("band-index").value=match[1];
-  $("band-weight").value=match[2];
-  const method=match[2]==="equal" ? (share ? "Each category counts equally." : "Equal category weights before adjustment.") :
+  $("band-weight").value=share ? match[2] : contributionStack?.bandShare?.weight || "weighted";
+  const method=match[2]==="equal" ? "Each category counts equally." :
     match[1].endsWith("cpi") ? (share ? "Uses the latest complete December CPI weights available for each year." :
       "Uses December CPI weights and changes in category prices.") :
     share ? "Uses prior-month PCE spending shares." : "Uses monthly Fisher weights from BEA spending and prices.";
@@ -15420,7 +15434,7 @@ async function inflationBandsPreset(reset,range) {
   const panel=$("inflation-bands");
   const monthly=share && panel.shareRate==="monthly";
   const ids=share?["above_"+basket+"_"+method+"_"+$("band-cut").value]:
-    colors.map((_,i)=>"bands_"+basket+"_"+method+"_"+i);
+    colors.map((_,i)=>"bands_"+basket+"_weighted_"+i);
   const focused=document.activeElement;
   index.disabled=weight.disabled=$("band-view").disabled=$("band-cut").disabled=true;
   try {
@@ -15429,6 +15443,7 @@ async function inflationBandsPreset(reset,range) {
     if (average) chartText.stackAverage=average;
     if (labels) chartText.seriesLabels=labels;
     if (reset) {
+      weight.value="weighted";
       $("band-cut").value="2";
       panel.shareRate="reported";
     }

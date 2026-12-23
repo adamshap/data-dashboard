@@ -869,14 +869,17 @@ def check_official_totals(page, spec):
                     !$("stack-notice").hidden""", spec["firstAvailable"]):
                 return "A partial comparison should identify the first available CPI month"
             pick("from", spec["start"])
-        choices = "band-weight", spec["weights"]
+        if page.is_visible("#band-weight"):
+            return "Unexpected contribution weight selector"
+        choices = None, ["weighted"]
     else:
         select("contribution-index", spec["index"])
         select("contribution-basket", spec["basket"])
         choices = "contribution-rate", spec["rates"]
     field, options = choices
     for option in options:
-        select(field, option)
+        if field:
+            select(field, option)
         rate = "year" if spec["mode"] == "breadth" else option
         problem = page.evaluate("""async ([spec,rate])=>{
             const model=chart.data.stackAverage, bars=stackedChartDatasets();
@@ -888,7 +891,7 @@ def check_official_totals(page, spec):
             if(!model || model.from!==spec.start || model.to!==spec.end ||
                model.rows.length!==bars.length || bars.length<(spec.parts || 3)) return "Missing comparison or incorrect dates";
             const series=bars.map(d=>data.series.find(s=>s.id===d.seriesId));
-            const basis=spec.mode==="breadth" && $("band-weight").value==="equal" ? spec.equalBasis : spec.basis;
+            const basis=spec.basis;
             if (!series.every(s=>s.definition.includes(basis))) return "Missing contribution method: "+basis;
             const history=bars.map((d,i)=>series[i].rates[d.economicRate]);
             const split=spec.parts || (spec.mode==="breadth" ? 6 : spec.basket==="Core" ? 3 : 5);
@@ -2655,7 +2658,7 @@ def check_stack_average(page, spec):
     if not correct(spec["customStart"], spec["customEnd"]):
         return "Comparison should use the chosen window even outside the plotted dates"
     if spec["parts"] == 6:
-        for key, value in (("weight", "equal"), ("index", "core_cpi"), ("view", "above"), ("view", "bands")):
+        for key, value in (("index", "core_cpi"), ("view", "above"), ("weight", "equal"), ("view", "bands")):
             page.select_option("#band-"+key, value)
             page.wait_for_function("!$('band-view').disabled")
             if value == "above" and (toggle.is_visible() or page.evaluate("!!chart.data.stackAverage")):
@@ -2743,8 +2746,10 @@ def check_breadth_interaction(page, scenario):
             return "CPI shares should show the CPI source after switching baskets"
         return
     choose("index", "core_cpi")
-    choose("weight", "equal")
+    if page.is_visible("#band-weight"):
+        return "Weight selector should only appear for shares"
     choose("view", "above")
+    choose("weight", "equal")
     choose("cut", "6")
     page.locator('[data-years="3"]').click()
     edit_inflation_rate(page, "monthly")
@@ -2775,7 +2780,7 @@ def check_breadth_interaction(page, scenario):
         button.click()
         page.wait_for_function("selected[0]==='bands_pce_weighted_0' && !$('chart-command').readOnly")
         page.locator("#chart-undo").click()
-        page.wait_for_function("!historyBusy && selected[0]==='bands_core_cpi_equal_0'")
+        page.wait_for_function("!historyBusy && selected[0]==='bands_core_cpi_weighted_0'")
     else:
         return "Unknown breadth interaction"
     if page.locator("#band-view").input_value() != "bands":
@@ -4157,8 +4162,8 @@ def check_review_bands_coverage(page, spec):
     pick("from","2017-03",True)
     pick("to","2019-05",True)
     if breadth:
-        select("band-weight","equal")
         select("band-view","above")
+        select("band-weight","equal")
         select("band-cut","4")
         edit_inflation_rate(page,"monthly")
         if not warned("2010-01") or not range_matches(start,end):
@@ -6422,23 +6427,21 @@ def run_case(page, case, url, *, live=False):
             return "miss","Insufficient separation of the highest inflation bands",None
         for basket in ("cpi","core_cpi","pce","core_pce"):
             page.select_option("#band-index", basket)
-            for weight in ("weighted","equal"):
-                page.select_option("#band-weight", weight)
-                page.wait_for_function("""prefix => chart.data.datasets.length===6 &&
-                  chart.data.datasets[4].label.startsWith(">4–6%") &&
-                  chart.data.datasets[5].label.startsWith("Above 6%") &&
-                  chart.data.datasets.every(d=>d.seriesId.startsWith(prefix) && d.stack==="contributions" &&
-                  d.data.some(Number.isFinite)) && !document.getElementById("band-weight").disabled""",
-                  arg=f"bands_{basket}_{weight}_",timeout=8000)
-                if issue := check_contribution_hover(page, palette=case.get("checkInflationPalette")):
-                    return issue
-                if case.get("checkCpiInterpolation") and basket.endswith("cpi"):
-                    page.wait_for_function("""() => selected.every(id => {
-                        const rates=data.series.find(s=>s.id===id).rates.reported;
-                        return ["2024-06","2024-07","2024-08","2024-09","2025-11","2026-01","2026-02","2026-04"]
-                          .every(m=>Number.isFinite(rates[data.dates.indexOf(m)])) &&
-                          ["2025-10","2026-10"].every(m=>rates[data.dates.indexOf(m)]===null);
-                    })""",timeout=5000)
+            page.wait_for_function("""prefix => chart.data.datasets.length===6 &&
+              chart.data.datasets[4].label.startsWith(">4–6%") &&
+              chart.data.datasets[5].label.startsWith("Above 6%") &&
+              chart.data.datasets.every(d=>d.seriesId.startsWith(prefix) && d.stack==="contributions" &&
+              d.data.some(Number.isFinite)) && !document.getElementById("band-weight").disabled""",
+              arg=f"bands_{basket}_weighted_",timeout=8000)
+            if issue := check_contribution_hover(page, palette=case.get("checkInflationPalette")):
+                return issue
+            if case.get("checkCpiInterpolation") and basket.endswith("cpi"):
+                page.wait_for_function("""() => selected.every(id => {
+                    const rates=data.series.find(s=>s.id===id).rates.reported;
+                    return ["2024-06","2024-07","2024-08","2024-09","2025-11","2026-01","2026-02","2026-04"]
+                      .every(m=>Number.isFinite(rates[data.dates.indexOf(m)])) &&
+                      ["2025-10","2026-10"].every(m=>rates[data.dates.indexOf(m)]===null);
+                })""",timeout=5000)
         if followup := case.get("hoverFollowup"):
             response = page.evaluate(SNAPSHOT, followup)
             expected = {"series":["core","supply_core_pce","demand_core_pce","ambiguous_core_pce"]}

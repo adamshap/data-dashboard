@@ -73,10 +73,10 @@ assert.equal(ctx.seriesAtChartClick(mixedChart,{x:80,y:52}),undefined,"Clicking 
 mixedChart.data.datasets[1]={seriesId:"core",isAnalysis:true,analysisIndex:0};
 assert.equal(ctx.seriesAtChartClick(mixedChart,{x:30,y:30}),0,"The first analysis overlay can be styled independently");
 assert.equal(ctx.chartTitle(),"PCE Inflation");
-ctx.selected=[0,1,2,3,4,5].map(i=>"bands_core_cpi_equal_"+i);
-assert.equal(ctx.chartTitle(),"Core CPI inflation breadth · equal weighted");
+ctx.selected=[0,1,2,3,4,5].map(i=>"bands_core_cpi_weighted_"+i);
+assert.equal(ctx.chartTitle(),"Core CPI inflation breadth · 12-month contributions");
 ctx.selected.splice(1,1);
-assert.equal(ctx.chartTitle(),"Core CPI inflation breadth · equal weighted · selected bands");
+assert.equal(ctx.chartTitle(),"Core CPI inflation breadth · 12-month contributions · selected bands");
 ctx.selected=["headline","core"];
 assert.equal(ctx.chartTitle(),"PCE Inflation");
 const originalSeries=ctx.data.series;
