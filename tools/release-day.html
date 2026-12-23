@@ -1,0 +1,1537 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <link rel="icon" href="assets/favicon.svg" />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Release day · EconHeatmap</title>
+    <style>
+      @font-face {
+        font-family: S;
+        src: url(assets/source-sans-3.woff2) format("woff2");
+        font-weight: 200 900;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: #162b3d;
+        background: white;
+        font:
+          16px S,
+          Arial,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      main {
+        max-width: 1176px;
+        margin: auto;
+        padding: 0 36px;
+      }
+      header,
+      nav,
+      .bar,
+      .title,
+      .head,
+      .controls,
+      .key {
+        display: flex;
+        align-items: center;
+      }
+      header,
+      .bar,
+      .head,
+      .title {
+        justify-content: space-between;
+      }
+      header {
+        height: 66px;
+        border-bottom: 1px solid #dce5ec;
+      }
+      strong {
+        color: #506477;
+        font-weight: 600;
+        font-size: 17px;
+        letter-spacing: -0.04em;
+        display: flex;
+        align-items: center;
+      }
+      strong img {
+        width: 16px;
+        height: 16px;
+        margin-right: 0.35em;
+      }
+      nav {
+        gap: 30px;
+        height: 100%;
+      }
+      button {
+        border: none;
+        background: none;
+        font: inherit;
+        color: #506477;
+        cursor: pointer;
+        padding: 0;
+      }
+      nav button {
+        height: 100%;
+        font-weight: 600;
+        position: relative;
+      }
+      button:hover,
+      button.on {
+        color: #085fae;
+      }
+      nav .on:after {
+        content: "";
+        position: absolute;
+        bottom: -1px;
+        height: 3px;
+        background: currentColor;
+        left: 0;
+        right: 0;
+      }
+      .bar {
+        margin: 30px 0 4px;
+      }
+      h1 {
+        font-size: 37px;
+        line-height: 1.08;
+        letter-spacing: -0.034em;
+        margin: 0;
+        font-weight: 680;
+      }
+      .date {
+        color: #567086;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .controls {
+        gap: 16px;
+      }
+      .ranges {
+        display: flex;
+        border-radius: 10px;
+        padding: 3px;
+        background: #f0f4f8;
+      }
+      .ranges button {
+        padding: 5px 13px;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .ranges .on {
+        box-shadow: 0 1px 4px #15385c26;
+        border-radius: 8px;
+        background: white;
+      }
+      .export {
+        display: flex;
+        color: #085fae;
+        gap: 6px;
+        align-items: center;
+        font-size: 15px;
+      }
+      p {
+        margin: 7px 0 0;
+        color: #506477;
+        font-size: 18px;
+        line-height: 1.35;
+      }
+      h2 {
+        display: flex;
+        align-items: center;
+        gap: 17px;
+        margin: 30px 0 6px;
+        font-size: 20px;
+        font-weight: 660;
+        letter-spacing: -0.015em;
+      }
+      h2:after {
+        content: "";
+        background: #dce5ec;
+        height: 1px;
+        flex: 1;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        column-gap: 52px;
+        row-gap: 6px;
+      }
+      article {
+        min-width: 0;
+        padding: 12px 0 8px;
+        position: relative;
+      }
+      h3 {
+        font-size: 18px;
+        letter-spacing: -0.015em;
+        font-weight: 620;
+        margin: 0;
+        line-height: 1.2;
+      }
+      .head {
+        align-items: flex-start;
+        min-height: 55px;
+      }
+      .stat {
+        text-align: right;
+        white-space: nowrap;
+      }
+      b {
+        font-size: 26px;
+        font-weight: 650;
+        letter-spacing: -0.025em;
+        line-height: 1;
+      }
+      small {
+        font-size: 14px;
+        color: #587083;
+        display: block;
+        line-height: 1.45;
+      }
+      .plot {
+        display: block;
+        overflow: visible;
+        width: 100%;
+        touch-action: pan-y;
+      }
+      .key {
+        gap: 12px;
+        font-size: 13px;
+        color: #506477;
+        flex-wrap: wrap;
+      }
+      .key span:before {
+        content: "";
+        background: var(--c);
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        border-radius: 2px;
+        margin-right: 4px;
+      }
+      .tip {
+        padding: 7px 10px;
+        position: absolute;
+        pointer-events: none;
+        background: #132c43;
+        color: white;
+        z-index: 2;
+        border-radius: 7px;
+        font-size: 14px;
+        white-space: pre;
+        box-shadow: 0 3px 12px #10305120;
+      }
+      footer {
+        border-top: 1px solid #dce5ec;
+        margin: 24px 0;
+        padding: 16px 0;
+        color: #587083;
+        font-size: 14px;
+      }
+      svg text {
+        font: 13px S;
+        fill: #5b7182;
+      }
+      @media (max-width: 760px) {
+        main {
+          padding: 0 18px;
+        }
+        .grid {
+          grid-template-columns: 1fr;
+          row-gap: 0;
+        }
+        header {
+          height: 54px;
+        }
+        nav {
+          gap: 18px;
+          font-size: 15px;
+        }
+        strong {
+          font-size: 15px;
+        }
+        .bar {
+          margin-top: 21px;
+          align-items: start;
+          flex-direction: column;
+          gap: 10px;
+        }
+        h1 {
+          font-size: 29px;
+        }
+        .controls {
+          width: 100%;
+          justify-content: space-between;
+        }
+        .date {
+          font-size: 15px;
+        }
+        p {
+          font-size: 16px;
+          margin-top: 12px;
+        }
+        .ranges button {
+          padding: 3px 10px;
+        }
+        .export {
+          display: none;
+        }
+        h2 {
+          margin-top: 22px;
+          font-size: 19px;
+        }
+        h3 {
+          font-size: 17px;
+        }
+        b {
+          font-size: 23px;
+        }
+        .head {
+          min-height: 51px;
+        }
+        article {
+          padding-top: 10px;
+        }
+        .key {
+          gap: 7px;
+          font-size: 12px;
+        }
+        small {
+          font-size: 13px;
+        }
+      }
+      @media print {
+        main {
+          padding: 0;
+        }
+        header,
+        .controls {
+          display: none;
+        }
+        .grid {
+          grid-template-columns: 1fr 1fr;
+        }
+        .group {
+          break-inside: avoid;
+        }
+        .group:nth-child(3) {
+          break-before: page;
+        }
+        h2 {
+          margin-top: 12px;
+        }
+        article {
+          padding: 4px 0;
+        }
+      }
+      label {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        color: #506477;
+        font-size: 15px;
+        cursor: pointer;
+      }
+      input {
+        accent-color: #1466a3;
+        width: 15px;
+        height: 15px;
+        margin: 0;
+      }
+      .head {
+        min-height: 46px;
+      }
+      .key {
+        min-height: 22px;
+        margin: 1px 0 7px;
+        gap: 5px 13px;
+        font-size: 14px;
+      }
+      .key i {
+        width: 20px;
+        border-top: 1.5px dashed #536574;
+      }
+      em {
+        font-weight: 650;
+        font-style: normal;
+        color: var(--c);
+        margin-left: 2px;
+      }
+      .baseline {
+        font-size: 14px;
+        color: #587083;
+        margin: 5px 0 0 39px;
+      }
+      .tip {
+        font-size: 13px;
+        white-space: pre-wrap;
+        max-width: 100%;
+      }
+      .grid {
+        row-gap: 12px;
+      }
+      .plot {
+        margin-top: 1px;
+      }
+      .key:empty {
+        display: none;
+      }
+      @media (max-width: 940px) {
+        .bar {
+          align-items: flex-start;
+          flex-direction: column;
+          gap: 12px;
+        }
+        .controls {
+          flex-wrap: wrap;
+          gap: 9px 13px;
+        }
+        .export {
+          display: none;
+        }
+      }
+      @media (max-width: 760px) {
+        .controls label {
+          font-size: 14px;
+          order: 3;
+          width: 100%;
+        }
+        .key {
+          font-size: 13px;
+        }
+        .baseline {
+          font-size: 13px;
+        }
+        .head {
+          min-height: 44px;
+        }
+        .grid {
+          row-gap: 5px;
+        }
+        h2 {
+          margin-top: 26px;
+        }
+      }
+      .plot .end {
+        font: 600 14px S;
+      }
+      .plot .num {
+        font: 680 17px S;
+      }
+      .baseline,
+      .key {
+        display: flex;
+        align-items: center;
+        gap: 4px 11px;
+        flex-wrap: wrap;
+        margin: 6px 0 0 12px;
+        font-size: 14px;
+        line-height: 1.2;
+      }
+      .baseline i {
+        width: 16px;
+        border-top: 1.5px dashed #354d63;
+        margin-right: -5px;
+      }
+      .key span,
+      .baseline span {
+        white-space: nowrap;
+      }
+      .head {
+        gap: 6px;
+      }
+      .key em {
+        color: #162b3d;
+      }
+      .stat {
+        min-width: max-content;
+      }
+      .head small {
+        line-height: 1.25;
+      }
+      .plot {
+        margin-top: 5px;
+      }
+      .grid {
+        row-gap: 9px;
+      }
+      @media (max-width: 760px) {
+        .bar {
+          margin-top: 14px;
+          gap: 7px;
+        }
+        .controls {
+          gap: 6px;
+        }
+        h2 {
+          margin-top: 17px;
+        }
+        .baseline,
+        .key {
+          margin-left: 5px;
+          font-size: 13px;
+          gap: 3px 8px;
+        }
+        article {
+          padding: 8px 0;
+        }
+        .stat b {
+          font-size: 22px;
+        }
+        .head {
+          min-height: 41px;
+        }
+        p {
+          margin-top: 8px;
+        }
+      }
+      .home {
+        text-decoration: none;
+      }
+      .key span {
+        white-space: normal;
+      }
+      @media (max-width: 370px) {
+        nav {
+          gap: 11px;
+        }
+        main {
+          padding-inline: 12px;
+        }
+      }
+      @media print {
+        .plot {
+          max-height: 145px;
+        }
+        .group {
+          break-inside: avoid;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <a class="home" href="./"
+          ><strong
+            ><img src="assets/favicon.svg" alt="" />EconHeatmap</strong
+          ></a
+        >
+        <nav aria-label="Release">
+          <button>PCE</button><button>CPI</button
+          ><button class="on">Jobs</button>
+        </nav>
+      </header>
+      <div class="bar">
+        <h1></h1>
+        <div class="controls">
+          <div class="date"></div>
+          <label
+            ><input type="checkbox" id="pre" checked /> 2015–19 averages</label
+          >
+          <div class="ranges">
+            <button>1Y</button><button class="on">3Y</button><button>5Y</button>
+          </div>
+          <button class="export" onclick="window.print()">
+            <svg
+              width="16"
+              height="17"
+              viewBox="0 0 16 17"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.45"
+            >
+              <path d="M8 1v10m-4-4 4 4 4-4M2 11v4h12v-4" /></svg
+            >Print / PDF
+          </button>
+        </div>
+      </div>
+      <p></p>
+      <div id="charts"></div>
+      <footer></footer>
+    </main>
+    <script type="application/json" id="release-data">
+      RELEASE_DATA
+    </script>
+    <script>
+      const releases = JSON.parse(
+          document.querySelector("#release-data").textContent,
+        ),
+        blue = "#1466a3",
+        teal = "#078379",
+        gold = "#cb862d",
+        rose = "#b54e57",
+        grey = "#98adbc",
+        pal = [blue, teal, gold, rose],
+        $ = (s) => document.querySelector(s);
+      const tabs = ["pce", "cpi", "jobs"];
+      let page = 0,
+        n = 36,
+        db,
+        period,
+        prevLabel;
+      function month(offset = 0, style = "long") {
+        const [year, num] = period.split("-").map(Number);
+        return new Date(year, num - 1 + offset, 1).toLocaleDateString("en-US", {
+          month: style,
+        });
+      }
+      const m = "Monthly change",
+        y = "12-month change",
+        r = "Rate",
+        j = "Monthly change · thousands",
+        idx = "ISMI · share balance";
+      function c(
+        name,
+        id,
+        rate = "year",
+        unit = y,
+        color = blue,
+        type = "line",
+        labels = [],
+      ) {
+        return { name, id: id.split(" "), rate, unit, color, type, labels };
+      }
+      const mo = (name, id, col) => c(name, id, "monthly", m, col, "bar"),
+        level = (name, id) => c(name, id, "reported", r, teal),
+        pair = (name, id, labels, rate = "year", unit = y) =>
+          c(name, id, rate, unit, blue, "pair", labels.split("|")),
+        jobs = (name, id, labels) =>
+          c(
+            name,
+            id,
+            "reported",
+            id.startsWith("lns")
+              ? "Household survey · Monthly change · thousands"
+              : j,
+            blue,
+            "jobs",
+            labels.split("|"),
+          );
+      function inflation(a, b, label) {
+        return [
+          mo("Headline " + label, a, blue),
+          mo("Core " + label, b, teal),
+          pair("Headline and core " + label, a + " " + b, "Headline|Core"),
+          pair(
+            "Core " + label,
+            b + " " + b,
+            "3-month|6-month",
+            ["three", "six"],
+            "3- and 6-month annualized change",
+          ),
+        ];
+      }
+      const breadth = (k) =>
+        pair(
+          "Spending by inflation rate",
+          k + "_breadth_weighted_ge4 " + k + "_breadth_weighted_lt0",
+          "≥4% y/y|Below 0% y/y",
+          "reported",
+          "Expenditure share",
+        );
+      const stack = (title, ids, labels) =>
+        c(
+          title,
+          ids,
+          "monthly",
+          "Monthly contributions · pp",
+          blue,
+          "stack",
+          labels.split("|"),
+        );
+      const sets = [
+        [
+          "PCE release",
+          [
+            "Inflation at a glance",
+            "Inflation by category and source",
+            "Underlying inflation",
+            "Household finances",
+          ],
+          [
+            ...inflation("headline", "core", "PCE"),
+            stack(
+              "Core PCE by category",
+              "pce_contrib_core_core_goods pce_contrib_core_housing pce_contrib_core_supercore",
+              "Goods|Housing|Other services",
+            ),
+            stack(
+              "Core PCE by source",
+              "demand_core_pce supply_core_pce ambiguous_core_pce",
+              "Demand|Supply|Ambiguous",
+            ),
+            c("Food prices", "food"),
+            c("Energy prices", "energy", "year", y, teal),
+            mo(
+              "Services excluding energy and housing",
+              "pce_nonhousing_services",
+            ),
+            pair(
+              "Trimmed mean and median",
+              "trimmed median_pce",
+              "Trimmed mean|Median",
+            ),
+            breadth("pce"),
+            pair(
+              "Inflation Shock Momentum Index",
+              "ismi ismi_core_pce",
+              "Headline|Core",
+              "reported",
+              idx,
+            ),
+            mo("Real spending", "real_pce"),
+            mo("Real disposable income", "real_disposable_income", teal),
+            pair(
+              "Real spending by category",
+              "real_goods real_services",
+              "Goods|Services",
+            ),
+            level("Personal saving rate", "personal_saving_rate"),
+          ],
+          "BEA, Federal Reserve Banks of San Francisco, Dallas and Cleveland, and EconHeatmap",
+        ],
+        [
+          "CPI release",
+          ["Inflation at a glance", "Monthly CPI contributions and prices"],
+          [
+            ...inflation("cpi", "core_cpi", "CPI"),
+            stack(
+              "Headline CPI by category",
+              "cpi_contrib_headline_core_goods cpi_contrib_headline_housing cpi_contrib_headline_supercore cpi_contrib_headline_food_energy",
+              "Core goods|Shelter|Other services|Food & energy",
+            ),
+            stack(
+              "Core CPI by category",
+              "cpi_contrib_core_core_goods cpi_contrib_core_housing cpi_contrib_core_supercore",
+              "Goods|Shelter|Other services",
+            ),
+            mo("Food", "cpi_food"),
+            mo("Energy", "cpi_energy"),
+          ],
+          "BLS and EconHeatmap",
+        ],
+        [
+          "Jobs report",
+          [
+            "Labor market at a glance",
+            "Where jobs changed",
+            "Labor supply and employment",
+            "Pay and labor market slack",
+          ],
+          [
+            c(
+              "Nonfarm payrolls",
+              "payems_change payems_change",
+              ["reported", "ma"],
+              j,
+              blue,
+              "combo",
+              ["Monthly", "3-month avg"],
+            ),
+            level("Unemployment rate", "unrate"),
+            c(
+              "Average hourly earnings",
+              "ces0500000003",
+              "monthly",
+              "Private sector · Monthly change",
+              blue,
+              "bar",
+            ),
+            c(
+              "Average weekly hours",
+              "awhaetp",
+              "reported",
+              "Private sector · Hours per week",
+              teal,
+            ),
+            jobs(
+              "Private and government payrolls",
+              "uspriv_change usgovt_change",
+              "Private|Government",
+            ),
+            jobs(
+              "Education & health vs. leisure & hospitality",
+              "usehs_change uslah_change",
+              "Private education & health|Leisure & hospitality",
+            ),
+            jobs(
+              "Construction and manufacturing",
+              "uscons_change manemp_change",
+              "Construction|Manufacturing",
+            ),
+            jobs(
+              "Professional and business services",
+              "uspbs_change temphelps_change",
+              "Total|Of which, temp help",
+            ),
+            pair(
+              "Participation and employment rates",
+              "civpart emratio",
+              "Participation|Emp. ratio",
+              "reported",
+              "Ages 16 and older",
+            ),
+            pair(
+              "Participation and employment rates",
+              "lns11300060 lns12300060",
+              "Participation|Emp. ratio",
+              "reported",
+              "Prime age · 25–54",
+            ),
+            pair(
+              "Household and payroll employment",
+              "ce16ov_change payems_change",
+              "Households|Payrolls",
+              "ma",
+              "3-month avg. change · thousands",
+            ),
+            jobs(
+              "Full- and part-time employment",
+              "lns12500000_change lns12600000_change",
+              "Full time|Part time",
+            ),
+            pair(
+              "Hourly earnings by worker group",
+              "ces0500000003 ahetpi",
+              "All private|Production & nonsup.",
+            ),
+            c(
+              "Aggregate weekly hours",
+              "awhi",
+              "three",
+              "Production & nonsupervisory · 3-month annualized",
+            ),
+            level("Broad unemployment · U-6", "u6rate"),
+            c(
+              "Long-term unemployment",
+              "uemp27ov",
+              "share",
+              "27+ weeks · share of unemployed",
+              teal,
+            ),
+          ],
+          "BLS and EconHeatmap",
+        ],
+      ];
+      const rate = (o, i) => (Array.isArray(o.rate) ? o.rate[i] : o.rate);
+      function series(o) {
+        const rows = o.id.map((k, i) => db[k][rate(o, i)].slice(-n));
+        if (o.type === "stack")
+          for (let i = 0; i < n; i++)
+            if (rows.some((s) => s[i] == null)) for (let s of rows) s[i] = null;
+        return rows;
+      }
+      function fmt(v, o, sign = false) {
+        return v == null
+          ? "—"
+          : (sign && v > 0 ? "+" : "") +
+              v
+                .toFixed(
+                  o.unit.includes("thousands")
+                    ? o.id.includes("temphelps_change") &&
+                      Math.abs(v - Math.round(v)) > 0.0001
+                      ? 1
+                      : 0
+                    : o.unit == idx || o.id[0] == "cpi_ex_shelter"
+                      ? 3
+                      : o.unit == r ||
+                          o.unit.includes("Hours") ||
+                          o.unit.toLowerCase().includes("share") ||
+                          o.unit.includes("Ages") ||
+                          o.unit.includes("Prime") ||
+                          o.unit.includes("Share")
+                        ? 1
+                        : 2,
+                )
+                .replace("-", "−") +
+              (o.unit.includes("thousands")
+                ? "k"
+                : o.unit == idx
+                  ? ""
+                  : o.unit.includes("Hours")
+                    ? " h"
+                    : o.type == "stack"
+                      ? " pp"
+                      : "%");
+      }
+      const date = (i) =>
+        new Date(
+          +period.slice(0, 4),
+          +period.slice(5) - n + i,
+          1,
+        ).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+      function changes(o) {
+        const mobile = innerWidth <= 760,
+          split = mobile || n === 60 || o.id[0] == "uspbs_change",
+          W = mobile ? 370 : 524,
+          H = split ? 213 : 170,
+          L = 46,
+          R = W - (mobile ? 97 : 113),
+          dx = (R - L) / n,
+          X = (i) => L + (i + 0.5) * dx;
+        const values = series(o),
+          names = o.labels.map((t) =>
+            t
+              .replace("Private education & health", "Private ed. & health")
+              .replace("Leisure & hospitality", "Leisure & hosp.")
+              .replace("Of which, temp help", "Temp help¹"),
+          ),
+          colors = [blue, "#b05c1b"];
+        let nums = values.flat().filter(Number.isFinite),
+          lo = Math.min(...nums, 0),
+          hi = Math.max(...nums, 0);
+        function tick(range) {
+          let base = 10 ** Math.floor(Math.log10(range || 1));
+          return [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]
+            .map((v) => v * base)
+            .find((x) => x >= range);
+        }
+        let step = tick((hi - lo) / (split ? 2.4 : 3.8)),
+          min = Math.floor(lo / step) * step,
+          max = Math.ceil(hi / step) * step;
+        if (max == min) max += step;
+        const top = (k) => 10 + (split ? 100 * k : 0),
+          height = split ? 78 : 130,
+          Y = (v, k) => top(k) + ((max - v) / (max - min)) * height;
+        const art = document.createElement("article");
+        art.innerHTML =
+          "<div class=head><div><h3>" +
+          o.name +
+          "</h3><small>" +
+          o.unit +
+          "</small></div></div>";
+        let svg =
+          '<svg class=plot viewBox="0 0 ' +
+          W +
+          " " +
+          H +
+          '" role=img aria-label="' +
+          o.name +
+          " " +
+          o.unit +
+          '">';
+        for (let k = 0; k < (split ? 2 : 1); k++) {
+          for (let v = min; v <= max; v += step)
+            svg +=
+              '<path d="M' +
+              L +
+              " " +
+              Y(v, k) +
+              "H" +
+              R +
+              '" stroke="' +
+              (v === 0 ? "#849bad" : "#e3eaf0") +
+              '"/><text x="' +
+              (L - 6) +
+              '" y="' +
+              (Y(v, k) + 4) +
+              '" text-anchor="end">' +
+              v +
+              "</text>";
+        }
+        for (let i of mobile
+          ? [0, Math.round(n / 2) - 1, n - 1]
+          : [0, Math.round(n / 3) - 1, Math.round((2 * n) / 3) - 1, n - 1])
+          svg +=
+            '<text x="' +
+            X(i) +
+            '" y="' +
+            (H - 5) +
+            '" text-anchor="' +
+            (i === 0 ? "start" : i === n - 1 ? "end" : "middle") +
+            '">' +
+            date(i).replace(" 20", " ’") +
+            "</text>";
+        let marks = [];
+        values.forEach((seq, k) => {
+          let width = dx * (split ? 0.72 : 0.38),
+            center = (i) => X(i) + (split ? 0 : (k - 0.5) * dx * 0.42);
+          seq.forEach((v, i) => {
+            if (v == null) return;
+            svg +=
+              '<rect data-series="' +
+              k +
+              '" x="' +
+              (center(i) - width / 2) +
+              '" y="' +
+              Y(Math.max(0, v), k) +
+              '" width="' +
+              width +
+              '" height="' +
+              Math.abs(Y(v, k) - Y(0, k)) +
+              '" fill="' +
+              colors[k] +
+              '" opacity="' +
+              (i === n - 1 ? 1 : 0.74) +
+              '"/>';
+          });
+          let v = seq.at(-1);
+          marks.push({ k, v, py: Y(v ?? 0, k), px: center(n - 1) + width / 2 });
+        });
+        marks.sort((a, b) => a.py - b.py);
+        let mid = Math.max(50, Math.min(100, (marks[0].py + marks[1].py) / 2));
+        marks.forEach(({ k, v, py, px }, i) => {
+          let cy = split
+            ? Math.min(top(k) + height - 14, Math.max(top(k) + 14, py))
+            : i
+              ? Math.min(128, Math.max(mid + 26, py))
+              : Math.max(23, Math.min(mid - 26, py));
+          let t = names[k]
+            .replace("Private ed. & health", "Ed. & health")
+            .replace("Leisure & hosp.", "Leisure & hosp.");
+          svg +=
+            '<path stroke="' +
+            colors[k] +
+            '" d="M' +
+            (R + 1) +
+            " " +
+            py +
+            "L" +
+            (R + 10) +
+            " " +
+            cy +
+            '"/><text x="' +
+            (R + 13) +
+            '" y="' +
+            (cy - 4) +
+            '" style="font:600 ' +
+            (mobile ? 12 : 14) +
+            "px S;fill:" +
+            colors[k] +
+            '">' +
+            t +
+            '</text><text class=num x="' +
+            (R + 13) +
+            '" y="' +
+            (cy + 17) +
+            '" style="fill:' +
+            colors[k] +
+            '">' +
+            fmt(v, o, true) +
+            "</text>";
+        });
+        art.insertAdjacentHTML(
+          "beforeend",
+          svg +
+            '<path pointer-events="none" stroke="#506477" stroke-dasharray="3 3"/></svg><div class=tip hidden></div>',
+        );
+        let plot = art.querySelector("svg"),
+          tip = art.querySelector(".tip");
+        plot.onpointermove = plot.onpointerdown = (e) => {
+          let box = plot.getBoundingClientRect(),
+            i = Math.min(
+              n - 1,
+              Math.max(
+                0,
+                Math.floor((((e.clientX - box.left) * W) / box.width - L) / dx),
+              ),
+            );
+          tip.hidden = false;
+          tip.textContent =
+            date(i) +
+            "\n" +
+            values
+              .map((z, k) => o.labels[k] + "  " + fmt(z[i], o, true))
+              .join("\n");
+          tip.style.top = "46px";
+          tip.style.left =
+            Math.min(
+              box.width - tip.offsetWidth,
+              Math.max(0, (X(i) * box.width) / W - tip.offsetWidth / 2),
+            ) + "px";
+          plot.lastElementChild.setAttribute(
+            "d",
+            "M" + X(i) + " 8V" + (H - 25),
+          );
+        };
+        plot.onpointerleave = plot.onpointercancel = () => {
+          tip.hidden = true;
+          plot.lastElementChild.removeAttribute("d");
+        };
+        return art;
+      }
+      function draw(o) {
+        if (o.type == "jobs") return changes(o);
+        let data = series(o),
+          [a, b] = data,
+          stack = o.type == "stack",
+          combo = o.type == "combo",
+          bars = stack || combo || o.type == "bar",
+          names = o.labels;
+        let colors = stack
+          ? [blue, gold, "#579887", rose]
+          : combo
+            ? ["#6fabc4", "#733f77"]
+            : o.name == "Spending by inflation rate"
+              ? [rose, blue]
+              : [o.color, teal];
+        let avgs = o.id.map((k, i) => db[k].avg[rate(o, i)]),
+          bench =
+            $("#pre").checked &&
+            !stack &&
+            !o.unit.includes("thousands") &&
+            o.unit != idx &&
+            avgs.every(Number.isFinite);
+        let art = document.createElement("article"),
+          latest = a.at(-1),
+          prev = a.at(-2);
+        let singleLine = !b && (!bars || page == 2) && Number.isFinite(latest),
+          pairLabel =
+            b && !stack && data.every((s) => Number.isFinite(s.at(-1)));
+        let latestKey = stack
+          ? names
+              .map(
+                (name, i) =>
+                  '<span style="--c:' +
+                  colors[i] +
+                  '">' +
+                  name +
+                  " <em>" +
+                  fmt(data[i].at(-1), o, true).replace(" pp", "") +
+                  "</em></span>",
+              )
+              .join("")
+          : "";
+        art.innerHTML =
+          "<div class=head><div><h3>" +
+          o.name +
+          "</h3>" +
+          (o.unit == r ? "" : "<small>" + o.unit + "</small>") +
+          "</div>" +
+          (!b && !singleLine
+            ? '<div class=stat><b style="color:' +
+              o.color +
+              '">' +
+              fmt(latest, o, bars) +
+              "</b><small>" +
+              prevLabel +
+              " " +
+              fmt(prev, o, bars) +
+              "</small></div>"
+            : "") +
+          "</div>";
+        let W = innerWidth <= 760 ? 370 : 524,
+          H = innerWidth <= 760 ? 163 : 162,
+          L = o.unit.includes("thousands") ? 48 : 39,
+          R = W - 12,
+          T = 12,
+          B = H - 25,
+          values = data.flat().filter(Number.isFinite);
+        let ctx = document.createElement("canvas").getContext("2d");
+        ctx.font = "600 14px S,Arial";
+        let lab = names.map((t) =>
+          t
+            .replace("Production & nonsup.", "Prod. & nonsup.")
+            .replace("Of which, temp help", "Temp help¹")
+            .replace("Owners’ equivalent", "Owners’ equiv.")
+            .replace("Leisure & hospitality", "Leisure & hosp.")
+            .replace("Education & health", "Educ. & health"),
+        );
+        if (singleLine) R = W - 86;
+        if (pairLabel)
+          R =
+            W - 22 - Math.max(60, ...lab.map((t) => ctx.measureText(t).width));
+        let panel = sets[page][2],
+          ix = panel.indexOf(o);
+        if (page < 2 && ix < 2)
+          values.push(...series(panel[ix ^ 1])[0].filter(Number.isFinite));
+        if (stack)
+          for (let i = 0; i < n; i++)
+            for (let sign of [1, -1])
+              values.push(
+                sign * data.reduce((s, z) => s + Math.max(0, z[i] * sign), 0),
+              );
+        if (bars || o.unit == idx || !values.length) values.push(0);
+        if (bench && !b) values.push(...avgs);
+        let lo = Math.min(...values),
+          hi = Math.max(...values),
+          raw = (hi - lo || 1) / 3,
+          mag = 10 ** Math.floor(Math.log10(raw)),
+          step = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]
+            .map((z) => z * mag)
+            .find((z) => z >= raw),
+          min = Math.floor(lo / step) * step,
+          max = Math.ceil(hi / step) * step;
+        if (max == min) max += step;
+        let dx = (R - L) / (n - (bars ? 0 : 1)),
+          x = (i) => L + dx * (i + (bars ? 0.5 : 0)),
+          Y = (v) => B - ((B - T) * (v - min)) / (max - min),
+          w = dx * 0.72;
+        let svg =
+          '<svg class=plot viewBox="0 0 ' +
+          W +
+          " " +
+          H +
+          '" role=img aria-label="' +
+          o.name +
+          " " +
+          o.unit +
+          '">';
+        for (let v = min; v < max + step / 2; v += step)
+          svg +=
+            '<path d="M' +
+            L +
+            " " +
+            Y(v) +
+            "H" +
+            R +
+            '" stroke="' +
+            (Math.abs(v) < 1e-6 ? "#9dafbf" : "#e1e8ee") +
+            '"/><text x="' +
+            (L - 7) +
+            '" y="' +
+            (Y(v) + 4) +
+            '" text-anchor="end">' +
+            +v.toFixed(3) +
+            "</text>";
+        let ticks =
+          n == 12
+            ? [0, 3, 6, 9, 11]
+            : n == 36
+              ? [0, 11, 23, 35]
+              : [0, 11, 23, 35, 47, 59];
+        if (W < 400 || (n == 12 && W < 500))
+          ticks = [0, Math.round(n / 2) - 1, n - 1];
+        for (let i of ticks)
+          svg +=
+            '<text x="' +
+            x(i) +
+            '" y="' +
+            (H - 4) +
+            '" text-anchor="' +
+            (i == 0 ? "start" : i == n - 1 ? "end" : "middle") +
+            '">' +
+            date(i).replace(" 20", " ’") +
+            "</text>";
+        if (bars)
+          svg +=
+            '<rect x="' +
+            (x(n - 1) - dx * 0.5) +
+            '" y="' +
+            T +
+            '" width="' +
+            dx +
+            '" height="' +
+            (B - T) +
+            '" fill="#18558b" opacity=".055"/>';
+
+        let pos = Array(n).fill(0),
+          neg = pos.slice();
+        data.forEach((s, k) => {
+          let d = "",
+            move = true;
+          s.forEach((v, i) => {
+            if (v == null) {
+              move = true;
+              return;
+            }
+            if (bars && (!combo || k == 0)) {
+              let acc = v >= 0 ? pos : neg,
+                z = acc[i];
+              acc[i] += v;
+              svg +=
+                '<rect x="' +
+                (x(i) - w / 2) +
+                '" y="' +
+                Math.min(Y(z), Y(z + v)) +
+                '" width="' +
+                w +
+                '" height="' +
+                Math.abs(Y(z) - Y(z + v)) +
+                '" fill="' +
+                (stack ? colors[k] : v < 0 ? "#b6515b" : colors[k]) +
+                '" opacity="' +
+                (stack || i == n - 1 ? 1 : 0.72) +
+                '" rx="1"/>';
+            } else {
+              d += (move ? "M" : "L") + x(i) + " " + Y(v);
+              move = false;
+            }
+          });
+          if (!bars || (combo && k == 1))
+            svg +=
+              '<path d="' +
+              d +
+              '" stroke="' +
+              colors[k] +
+              '" stroke-width="2.45" stroke-linejoin="round" stroke-linecap="round" fill="none"/><circle cx="' +
+              x(n - 1) +
+              '" cy="' +
+              Y(s.at(-1)) +
+              '" r="' +
+              (!Number.isFinite(s.at(-1))
+                ? 0
+                : pairLabel && Math.abs(Y(a.at(-1)) - Y(b.at(-1))) < 9
+                  ? k
+                    ? 2.8
+                    : 5.6
+                  : 4.2) +
+              '" fill="' +
+              colors[k] +
+              '" stroke="white" stroke-width="1.4"/>';
+        });
+        if (singleLine) {
+          let cy = Math.max(T + 6, Math.min(B - 18, Y(latest)));
+          svg +=
+            '<text class=num x="' +
+            (R + 10) +
+            '" y="' +
+            (cy + 1) +
+            '" style="fill:' +
+            colors[0] +
+            '">' +
+            fmt(latest, o, bars) +
+            '</text><text x="' +
+            (R + 10) +
+            '" y="' +
+            (cy + 22) +
+            '">' +
+            prevLabel +
+            " " +
+            fmt(prev, o) +
+            "</text>";
+        }
+        if (b && !stack && !pairLabel)
+          art.insertAdjacentHTML(
+            "beforeend",
+            "<small>" +
+              names
+                .map((v, i) => v + " " + fmt(data[i].at(-1), o))
+                .join(" · ") +
+              "</small>",
+          );
+        if (pairLabel) {
+          let marks = data
+            .map((s, i) => ({ i, v: s.at(-1), py: Y(s.at(-1)) }))
+            .sort((a, b) => a.py - b.py);
+          let mid = Math.max(
+            T + 34,
+            Math.min(B - 34, (marks[0].py + marks[1].py) / 2),
+          );
+          marks.forEach(({ i, v, py }, j) => {
+            let cy = j
+              ? Math.min(B - 10, Math.max(mid + 25, py))
+              : Math.max(T + 10, Math.min(mid - 25, py));
+            let color =
+              combo && i == 0 ? (v < 0 ? rose : "#356789") : colors[i];
+            svg +=
+              '<path d="M' +
+              (x(n - 1) + 4) +
+              " " +
+              py +
+              " L" +
+              (R + 13) +
+              " " +
+              cy +
+              '" stroke="' +
+              color +
+              '" stroke-width="1.6" fill="none"/><text class=end x="' +
+              (R + 17) +
+              '" y="' +
+              (cy - 4) +
+              '" style="fill:' +
+              color +
+              '">' +
+              lab[i] +
+              '</text><text class=num x="' +
+              (R + 17) +
+              '" y="' +
+              (cy + 17) +
+              '" style="fill:' +
+              color +
+              '">' +
+              fmt(v, o, o.unit.includes("thousands")) +
+              "</text>";
+          });
+        }
+        if (bench && !b)
+          svg +=
+            '<path class=avgline d="M' +
+            L +
+            " " +
+            Y(avgs[0]) +
+            "H" +
+            R +
+            '" stroke="#586c80" stroke-width="1.4" stroke-dasharray="5 4"/>';
+        art.insertAdjacentHTML(
+          "beforeend",
+          svg +
+            '<path class=hair stroke="#52697d" stroke-dasharray="3 3"/></svg><div hidden class=tip></div>',
+        );
+        if (stack)
+          art.insertAdjacentHTML(
+            "beforeend",
+            "<div class=key>" + latestKey + "</div>",
+          );
+        if (bench)
+          art.insertAdjacentHTML(
+            "beforeend",
+            "<div class=baseline>" +
+              (!b ? "<i></i>" : "") +
+              "2015–19 avg. &nbsp; " +
+              avgs
+                .map(
+                  (v, i) =>
+                    "<span>" +
+                    (b ? lab[i] + " " : "") +
+                    '<em style="color:' +
+                    colors[i] +
+                    '">' +
+                    (o.id[0] == "awhaetp" ? v.toFixed(2) + " h" : fmt(v, o)) +
+                    "</em></span>",
+                )
+                .join(" ") +
+              "</div>",
+          );
+        let plot = art.querySelector("svg"),
+          tip = art.querySelector(".tip");
+        function hide() {
+          tip.hidden = true;
+          plot.lastElementChild.removeAttribute("d");
+        }
+        plot.onpointermove = plot.onpointerdown = (e) => {
+          let box = plot.getBoundingClientRect(),
+            i = Math.max(
+              0,
+              Math.min(
+                n - 1,
+                Math.round(
+                  (((e.clientX - box.left) * W) / box.width - x(0)) / dx,
+                ),
+              ),
+            );
+          tip.hidden = false;
+          tip.textContent =
+            date(i) +
+            "\n" +
+            data
+              .map(
+                (s, k) =>
+                  (b ? names[k] + "  " : "") +
+                  fmt(s[i], o) +
+                  (bench ? "  ·  avg. " + fmt(avgs[k], o) : ""),
+              )
+              .join("\n");
+          tip.style.top = "48px";
+          tip.style.left =
+            Math.min(
+              box.width - tip.offsetWidth,
+              Math.max(0, (x(i) * box.width) / W - tip.offsetWidth / 2),
+            ) + "px";
+          plot.lastElementChild.setAttribute(
+            "d",
+            "M" + x(i) + " " + T + "V" + B,
+          );
+        };
+        plot.onpointerleave = hide;
+        plot.onpointercancel = hide;
+        return art;
+      }
+      function render() {
+        page = Math.max(0, tabs.indexOf(location.hash.slice(1).toLowerCase()));
+        const current = releases[tabs[page]];
+        db = current.series;
+        period = current.period;
+        prevLabel = month(-1, "short");
+        $(".date").textContent = month() + " " + period.slice(0, 4);
+        $(".home").href = page === 2 ? "labor.html" : "./";
+        document.querySelectorAll("nav button").forEach((el, i) => {
+          el.classList.toggle("on", i === page);
+          el.setAttribute("aria-pressed", i === page);
+        });
+        let [title, heads, items, sources] = sets[page],
+          h = series(items[0])[0],
+          k = series(items[1])[0];
+        $("h1").textContent = title;
+        document.title =
+          title + " · " + $(".date").textContent + " · EconHeatmap";
+        const change = (label, value, measure) =>
+          label +
+          (value === 0
+            ? " were unchanged"
+            : (value < 0 ? " fell " : " rose ") +
+              fmt(Math.abs(value), measure));
+        let summary = [];
+        if (Number.isFinite(h.at(-1)))
+          summary.push(
+            page === 2
+              ? "Payrolls " +
+                  (h.at(-1) === 0
+                    ? "were unchanged"
+                    : (h.at(-1) < 0 ? "fell" : "rose") +
+                      " by " +
+                      Math.abs(h.at(-1) * 1000).toLocaleString("en-US")) +
+                  "."
+              : change("Headline prices", h.at(-1), items[0]) +
+                  " in " +
+                  month() +
+                  ".",
+          );
+        if (Number.isFinite(k.at(-1))) {
+          let prior = Number.isFinite(k.at(-2))
+            ? ", compared with " + fmt(k.at(-2), items[1]) + " in " + month(-1)
+            : "";
+          summary.push(
+            (page === 2
+              ? "Unemployment was " + fmt(k.at(-1), items[1])
+              : change("Core prices", k.at(-1), items[1])) +
+              prior +
+              ".",
+          );
+        }
+        $("p").textContent = summary.join(" ");
+        $("#charts").replaceChildren();
+        heads.forEach((t, i) => {
+          let g = document.createElement("section");
+          g.className = "group";
+          g.innerHTML = "<h2>" + t + "</h2><div class=grid></div>";
+          for (let o of items.slice(i * 4, i * 4 + 4)) {
+            let chart = draw(o);
+            if (series(o).some((row) => row.at(-1) === null))
+              chart.insertAdjacentHTML(
+                "beforeend",
+                "<small>Latest observation unavailable for one or more series.</small>",
+              );
+            g.lastChild.append(chart);
+          }
+          $("#charts").append(g);
+        });
+        $("footer").textContent =
+          "Sources: " +
+          sources +
+          ". " +
+          $(".date").textContent +
+          ". Averages use all 60 monthly observations from 2015 through 2019.  Gaps indicate unavailable observations. " +
+          (page == 2
+            ? "The employment ratio is employment divided by population. The household survey counts employed people, while the payroll survey counts jobs. Full- and part-time changes are independently seasonally adjusted. ¹ Temp help is part of professional and business services."
+            : page == 1
+              ? "pp = percentage points. Goods in contribution charts exclude food and energy."
+              : "pp = percentage points. Breadth uses expenditure weights. Goods in contribution charts exclude food and energy. ISMI measures the balance of persistent positive and negative price shocks.");
+      }
+      ["nav", ".ranges"].forEach((s, g) => {
+        let buttons = $(s).querySelectorAll("button");
+        buttons.forEach(
+          (b, i) =>
+            (b.onclick = () => {
+              buttons.forEach((x) => x.classList.toggle("on", x == b));
+              if (g) n = [12, 36, 60][i];
+              else location.hash = tabs[i];
+              render();
+            }),
+        );
+      });
+      $("input").onchange = render;
+      window.addEventListener("hashchange", render);
+      document.fonts.ready.then(render);
+      let mobile = matchMedia("(max-width:760px)");
+      mobile.onchange = render;
+      render();
+    </script>
+  </body>
+</html>

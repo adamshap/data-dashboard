@@ -180,6 +180,7 @@ jobs:
         run: |
           python automation/package_site.py --output _site
           node tools/stage-genie-tools.mjs _site
+          python tools/stage_release_days.py _site
           node automation/tests/test_data_loader.js _site
           node automation/tests/test_chart_renderer.js _site
       - name: Stage ISMI and supply-demand dashboards
