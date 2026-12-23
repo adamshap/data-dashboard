@@ -3297,17 +3297,18 @@ body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .remove-series 
 #inflation-controls:not(:has(> label:not([hidden]))) { display:none; }
 body[data-dashboard="genie"] .chart-section button.slideshow-launch {
   display:inline-flex; align-items:center; justify-content:center; gap:8px;
-  padding:0 16px; height:44px; border-radius:10px; grid-column:1/-1;
-  color:#0566bd; background:#ebf4ff; border:1px solid #bedcff;
-  font:600 15px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  letter-spacing:-.015em; transition:background-color .15s, transform .15s;
+  grid-column:1/-1; justify-self:start; max-width:100%; cursor:pointer;
 }
-body[data-dashboard="genie"] .chart-section button.slideshow-launch:hover { background:#d9ecff; }
-body[data-dashboard="genie"] .chart-section button.slideshow-launch:active { transform:scale(.98); }
+body[data-dashboard="genie"] .chart-section button.slideshow-launch,
+#briefing-heading:has([data-show="waterfall"]) #briefing-exit {
+  width:auto; min-height:40px; padding:0 4px; color:#175a91; border:0; background:transparent; font:inherit; font-size:14px;
+}
+body[data-dashboard="genie"] .chart-section button.slideshow-launch:hover,
+#briefing-heading:has([data-show="waterfall"]) #briefing-exit:hover { color:#064472; text-decoration:underline; }
 body[data-dashboard="genie"] .chart-section button.slideshow-launch[aria-busy="true"] { cursor:progress; }
 #briefing-subtitle .slideshow-launch { vertical-align:middle; margin:8px 0 0 10px; }
 @media (max-width:660px) {
-  body[data-dashboard="genie"] .chart-section button.slideshow-launch { width:100%; margin:0; }
+  #briefing-subtitle .slideshow-launch { margin:0; }
 }
 #timing-key { grid-column:1/-1; margin:0; padding-bottom:8px; }
 #inflation-controls, #labor-outcomes:not([hidden]), .flow-options.interactive-controls {
@@ -3343,10 +3344,7 @@ body[data-dashboard="genie"] :is(#path-dates,#oil-months) :is(select,input) {
 #briefing-heading:has([data-show="waterfall"]) {
   grid-template-columns:minmax(0,1fr) auto auto; gap:4px 16px; padding:0; border:0;
 }
-#briefing-heading button.slideshow-launch[data-show="waterfall"], #briefing-heading:has([data-show="waterfall"]) #briefing-exit {
-  grid-column:auto; width:auto; height:40px; padding:0 4px; color:#175a91; border:0; background:transparent; font:inherit; font-size:14px;
-}
-#briefing-heading:has([data-show="waterfall"]) button:hover { color:#064472; text-decoration:underline; }
+#briefing-heading > button.slideshow-launch { grid-column:auto; }
 #briefing-heading:has([data-show="waterfall"]) #briefing-exit::before {
   content:""; display:inline-block; width:6px; height:6px; margin-right:6px;
   border:solid currentColor; border-width:0 0 1.5px 1.5px; transform:rotate(45deg);
@@ -3357,7 +3355,7 @@ body[data-dashboard="genie"] :is(#path-dates,#oil-months) :is(select,input) {
 }
 #inflation-controls button:disabled { opacity:.4; cursor:default; }
 #inflation-controls .waterfall-recent button[aria-disabled="true"] { color:#526b79; border-style:dashed; cursor:help; }
-#inflation-controls button:enabled:hover, #inflation-controls button[aria-expanded="true"] { background:#e5f1fd; border-color:#3975a5; }
+#inflation-controls button:enabled:hover:where(:not(.slideshow-launch)), #inflation-controls button[aria-expanded="true"] { background:#e5f1fd; border-color:#3975a5; }
 #inflation-controls button[aria-pressed="true"]:enabled { background:#174f7c; color:white; }
 @media(max-width:640px) {
   #inflation-controls .waterfall-recent button { min-height:44px; padding:0 2px; }

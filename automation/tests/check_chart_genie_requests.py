@@ -366,12 +366,20 @@ def check_view_resume(page, kind):
     return None
 
 
-def check_slideshow(page, count):
+def check_slideshow(page, count, compact=False):
     launch = page.locator(".slideshow-launch:visible")
     if launch.count() != int(count > 0):
         return "Wrong number of slideshow buttons"
     if not count:
         return
+    if compact and not launch.evaluate("""button=>{
+        const style=getComputedStyle(button), box=button.getBoundingClientRect();
+        const icon=document.querySelector('#slideshow-launch').content.querySelector('svg');
+        return button.querySelector('svg')?.isEqualNode(icon) && button.innerText.trim()==='Slideshow' &&
+            style.backgroundColor==='rgba(0, 0, 0, 0)' && style.borderTopWidth==='0px' &&
+            box.height>=40 && box.width<=150 && box.left>=0 && box.right<=innerWidth;
+    }"""):
+        return "Expected the compact, unboxed Slideshow icon and label"
     state = "()=>JSON.stringify(chartHistoryState())"
     before = page.evaluate(state)
     launch.click()
@@ -5609,7 +5617,7 @@ def run_case(page, case, url, *, live=False):
         if not widths or any(value != width for value in widths):
             return "miss", "Unexpected default contribution bar width", widths
     if "slideshow" in case:
-        if issue := check_slideshow(page,case["slideshow"]):
+        if issue := check_slideshow(page,case["slideshow"],case.get("compactSlideshow")):
             return "miss",issue,case["request"]
     if palette := case.get("checkStackPalette"):
         fills = page.evaluate("stackedChartDatasets().map(d=>d.backgroundColor)")
