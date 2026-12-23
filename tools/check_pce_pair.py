@@ -6,6 +6,10 @@ import sys
 from pathlib import Path
 
 
+HORIZONS = {"monthly": (1, 1), "annualized": (1, 12), "three": (3, 4),
+            "six": (6, 2), "year": (12, 1)}
+
+
 def check(data, detail, manifest):
     month = data["bea_through"]
     if not month or detail["bea_through"] != month or manifest["bea_through"] != month:
@@ -14,19 +18,46 @@ def check(data, detail, manifest):
     if not data["bea_release_date"] or data["bea_release_date"] != detail["bea_release_date"]:
         raise ValueError(f"PCE release dates disagree: {data['bea_release_date']} "
                          f"vs {detail['bea_release_date']}")
+    # Releases can revise older months without changing the latest date.
+    # Check every shared price series, including the four contribution baskets.
     end = data["dates"].index(month)
-    for code in ("DPCERG", "DPCCRG"):
-        rates = next(s for s in data["series"] if s.get("code") == code)["rates"]["monthly"]
-        levels = next(s for s in detail["series"] if s.get("code") == code)["levels"]
-        for i in range(max(1, end - 11), end + 1):
-            date = data["dates"][i]
-            j = detail["dates"].index(date)
-            if j == 0 or detail["dates"][j - 1] != data["dates"][i - 1]:
-                raise ValueError(f"Missing preceding PCE month for {date}")
-            actual = 100 * (levels[j] / levels[j - 1] - 1)
-            if not math.isclose(actual, rates[i], abs_tol=0.000001, rel_tol=0):
-                raise ValueError(f"{code} {date} monthly: detail {actual:.6f}, "
-                                 f"aggregate {rates[i]:.6f}")
+    dates = data["dates"][:end + 1]
+    if detail["dates"] != dates or dates != sorted(set(dates)):
+        raise ValueError("PCE aggregate and detail calendars disagree")
+    for previous, current in zip(dates, dates[1:]):
+        year, number = map(int, previous.split("-"))
+        if current != f"{year + number//12}-{number%12+1:02}":
+            raise ValueError(f"Missing PCE month before {current}")
+
+    indexes = {}
+    for row in detail["series"]:
+        indexes.setdefault(row["code"], row["levels"])
+    required = {"DPCERG", "DPCCRG", "DGDSRG", "DSERRG"}
+    shared = {row["code"]: row for row in data["series"]
+              if row.get("code") in indexes and
+              (row.get("source") == "BEA" or row.get("code") in required)}
+    if missing := required - shared.keys():
+        raise ValueError(f"Missing PCE price series: {sorted(missing)}")
+    for code, series in shared.items():
+        levels = indexes[code]
+        if len(levels) != len(dates) or series.get("through", month) != month:
+            raise ValueError(f"{code} does not cover {month}")
+        for key, (lag, power) in HORIZONS.items():
+            if end < lag:
+                continue
+            rates = series["rates"].get(key)
+            if not rates or len(rates) != len(data["dates"]) or rates[end] is None:
+                raise ValueError(f"{code} {month} missing {key}")
+            for i, date in enumerate(dates):
+                target = rates[i]
+                if target is None and (i < lag or levels[i] is None or levels[i-lag] is None):
+                    continue
+                if i < lag or target is None or not levels[i] or not levels[i-lag]:
+                    raise ValueError(f"{code} {date} missing {key} input")
+                actual = 100 * ((levels[i] / levels[i-lag]) ** power - 1)
+                if not math.isclose(actual, target, abs_tol=0.000001, rel_tol=0):
+                    raise ValueError(f"{code} {date} {key}: detail {actual:.6f}, "
+                                     f"aggregate {target:.6f}")
 
 
 if __name__ == "__main__":

@@ -43,6 +43,7 @@
     return detailsFile;
   }
   const publicationDay=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",month:"short",day:"numeric"});
+  const publicationTime=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",hour:"numeric",minute:"2-digit"});
   const releaseDay=date=>new Date(date+"T12:00:00Z");
   function changeDigits(a,b,digits) {
     if (a===b) return digits;
@@ -79,8 +80,14 @@
       ? (value-values[0]).toFixed(digits).replace("-","−")+" pp"
       : rate(value,levelDigits ?? digits);
     const duration=dates[last]-dates[0];
-    const x=t=>left+(286-left)*(t-dates[0])/duration;
     const y=v=>hi===lo?56:96-80*(v-lo)/(hi-lo);
+    // Closely timed releases can share a screen pixel. In that case use
+    // update order for the whole axis, with labels at actual observations.
+    const width=286-left;
+    const crowded=duration===0 || dates.some((t,i)=>i>0 &&
+      Math.hypot(width*(t-dates[i-1])/duration,y(values[i])-y(values[i-1]))<10);
+    const x=i=>left+width*(crowded?i/last:(dates[i]-dates[0])/duration);
+    const days=dates.map(t=>publicationDay.format(t));
     const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
     svg.setAttribute("viewBox","0 0 300 124");
     svg.setAttribute("tabindex","0");
@@ -104,17 +111,21 @@
       draw("line",{x1:left,x2:286,y1:y(value),y2:y(value),stroke:"#d7e1e7"});
       draw("text",{x:left-7,y:y(value)+4,"text-anchor":"end"},label);
     }
-    const firstDay=publicationDay.format(dates[0]), lastDay=publicationDay.format(dates[last]);
+    const firstDay=days[0], lastDay=days[last];
     if (firstDay===lastDay) draw("text",{x:170,y:118,"text-anchor":"middle"},firstDay);
     else {
       draw("text",{x:left,y:118,"text-anchor":"start"},firstDay);
       draw("text",{x:286,y:118,"text-anchor":"end"},lastDay);
-      if (points.length>2 && duration>4*86400000)
-        draw("text",{x:170,y:118,"text-anchor":"middle"},publicationDay.format(dates[0]+duration/2));
+      if (points.length>2 && duration>4*86400000) {
+        const mid=Math.round(last/2);
+        const label=crowded?days[mid]:publicationDay.format(dates[0]+duration/2);
+        if (label!==firstDay && label!==lastDay)
+          draw("text",{x:crowded?x(mid):170,y:118,"text-anchor":"middle"},label);
+      }
     }
     const replays=row.dataComparison?.points?.length || (row.dataComparison?.drivers?1:0);
     const plotLine=(start,end,estimate=false)=>draw("polyline",{
-      points:dates.slice(start,end).map((t,i)=>x(t)+","+y(values[start+i])).join(" "),
+      points:values.slice(start,end).map((v,i)=>x(start+i)+","+y(v)).join(" "),
       fill:"none",stroke:"currentColor","stroke-width":2.2,"stroke-linejoin":"round","stroke-linecap":"round",
       ...(estimate?{"stroke-dasharray":"4 3"}:{})
     });
@@ -122,8 +133,8 @@
       plotLine(0,replays+1,true);
       if (last>replays) plotLine(replays,points.length);
     } else plotLine(0,points.length);
-    for (const [i,t] of dates.entries()) draw("circle",{
-      cx:x(t),cy:y(values[i]),r:2.8,"data-update-index":i,
+    for (const i of dates.keys()) draw("circle",{
+      cx:x(i),cy:y(values[i]),r:2.8,"data-update-index":i,
       ...(recalculated[i]?{fill:"white",stroke:"currentColor","stroke-width":1.5}:{fill:"currentColor"})
     });
     const marker=draw("circle",{r:4.6,fill:"currentColor",stroke:"white","stroke-width":1.6});
@@ -139,11 +150,12 @@
       active=Math.max(0,Math.min(last,i));
       const t=dates[active];
       const status=active<replays?"estimate":recalculated[active]?"Recalculated":row.dataComparison?"":"Published";
-      date.textContent=publicationDay.format(t)+(status?" · "+status:"");
+      const intraday=days[active]===days[active-1] || days[active]===days[active+1];
+      date.textContent=days[active]+(intraday?" "+publicationTime.format(t)+" PT":"")+(status?" · "+status:"");
       marker.setAttribute("fill",recalculated[active]?"white":"currentColor");
       marker.setAttribute("stroke",recalculated[active]?"currentColor":"white");
       value.textContent=tenth(values[active]).replace("-","−")+suffix+(monthly?" m/m":row.unit==="V/U"?" V/U":"");
-      marker.setAttribute("cx",x(t));
+      marker.setAttribute("cx",x(active));
       marker.setAttribute("cy",y(values[active]));
       svg.setAttribute("aria-valuenow",active);
       svg.setAttribute("aria-valuetext",date.textContent+", "+value.textContent);
@@ -156,11 +168,10 @@
     }
     function inspect(event) {
       const {x:px,y:py}=new DOMPoint(event.clientX,event.clientY).matrixTransform(svg.getScreenCTM().inverse());
-      // Intraday releases may be less than a pixel apart on the time axis.
-      // Favor a nearby dot, then fall back to the closest date.
+      // Use the same horizontal positions for drawing and hit testing.
       let nearest=0,distance=Infinity,dot=-1,radius=12;
-      dates.forEach((t,i)=>{
-        const dx=Math.abs(x(t)-px),d=Math.hypot(dx,y(values[i])-py);
+      values.forEach((v,i)=>{
+        const dx=Math.abs(x(i)-px),d=Math.hypot(dx,y(v)-py);
         if (dx<distance) {nearest=i;distance=dx;}
         if (d<radius) {dot=i;radius=d;}
       });

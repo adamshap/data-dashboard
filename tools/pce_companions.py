@@ -1,5 +1,6 @@
 """Trigger a normal source refresh when companion releases outrun the heat map."""
 import json
+import math
 import re
 import time
 from pathlib import Path
@@ -24,13 +25,23 @@ def published(repo):
         return json.load(response)["data_through"]
 
 
+def complete(row, i):
+    fields = ("reported",) if row["id"] == "ismi" else ("monthly", "year")
+    for field in fields:
+        values = row.get("rates", {}).get(field, [])
+        if i >= len(values) or values[i] is None or not math.isfinite(values[i]):
+            return False
+    return True
+
+
 def should_refresh(data, read=published):
     month = data["bea_through"]
     series = {s["id"]: s for s in data["series"]}
+    i = data["dates"].index(month)
     refresh = False
     for repo, ids in GROUPS.items():
-        oldest = min(series[key].get("through") or "" for key in ids)
-        if oldest >= month:
+        oldest = min(series.get(key, {}).get("through") or "" for key in ids)
+        if oldest >= month and all(complete(series[key], i) for key in ids):
             continue
         try:
             available = read(repo)

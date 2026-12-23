@@ -4,8 +4,10 @@ from pce_companions import GROUPS, should_refresh
 
 class CompanionTiming(unittest.TestCase):
     def setUp(self):
-        self.data = {"bea_through": "2026-11", "series": [
-            {"id": key, "through": "2026-10"} for ids in GROUPS.values() for key in ids
+        self.data = {"bea_through": "2026-11", "dates": ["2026-10", "2026-11"], "series": [
+            {"id": key, "through": "2026-10",
+             "rates": {field: [1, 0] for field in ("reported", "monthly", "year")}}
+            for ids in GROUPS.values() for key in ids
         ]}
 
     def test_either_can_publish_first(self):
@@ -19,6 +21,14 @@ class CompanionTiming(unittest.TestCase):
         for row in self.data["series"]:
             row["through"] = "2026-11"
         self.assertFalse(should_refresh(self.data, lambda repo: self.fail(repo)))
+
+    def test_current_label_with_empty_or_missing_series(self):
+        for row in self.data["series"]:
+            row["through"] = "2026-11"
+        self.data["series"][-1]["rates"]["year"][1] = None
+        self.assertTrue(should_refresh(self.data, lambda repo: "2026-11"))
+        self.data["series"].pop()
+        self.assertTrue(should_refresh(self.data, lambda repo: "2026-11"))
 
     def test_one_source_offline(self):
         def release(repo):

@@ -45,17 +45,17 @@ jobs:
       - name: Check for newly published PCE companion charts
         id: companions
         run: python tools/pce_companions.py
-      - name: Check official calendar before installing dependencies
-        id: calendar
-        env:
-          FORCE: ${{ inputs.force || steps.companions.outputs.refresh == 'true' || github.event_name == 'push' }}
-        run: python automation/check_release.py
       - name: Detect unfinished PCE refresh even outside the release window
         id: pair
         run: |
           if ! python tools/check_pce_pair.py; then
             echo 'retry=true' >> "$GITHUB_OUTPUT"
           fi
+      - name: Check official calendar before installing dependencies
+        id: calendar
+        env:
+          FORCE: ${{ inputs.force || steps.companions.outputs.refresh == 'true' || github.event_name == 'push' || steps.pair.outputs.retry == 'true' }}
+        run: python automation/check_release.py
       - uses: actions/setup-python@v7
         if: steps.pair.outputs.retry == 'true' || steps.calendar.outputs.fetch_sources == 'true' || steps.calendar.outputs.fetch_cpi_detail == 'true' || steps.calendar.outputs.check_wti == 'true' || steps.calendar.outputs.check_heatmap_oil == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
         with:
@@ -84,7 +84,7 @@ jobs:
         if: steps.calendar.outputs.fetch_sources == 'true'
         continue-on-error: true
         env:
-          FORCE: ${{ inputs.force || steps.companions.outputs.refresh == 'true' || github.event_name == 'push' }}
+          FORCE: ${{ inputs.force || steps.companions.outputs.refresh == 'true' || github.event_name == 'push' || steps.pair.outputs.retry == 'true' }}
           CPI_EXPECTED: ${{ steps.calendar.outputs.cpi_expected }}
           BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
           PPI_EXPECTED: ${{ steps.calendar.outputs.ppi_expected }}

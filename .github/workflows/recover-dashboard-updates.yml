@@ -43,6 +43,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python tools/monitor_release.py
+      - name: Check all series and cross-dashboard release dates
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: python tools/check_series_freshness.py
       - name: Recover missing Chart Genie public data once per release
         if: always() && github.event_name == 'schedule'
         env:

@@ -41,6 +41,15 @@ function plot(updates,through) {
   ui.renderUpdates(host,{unit:"pp",recalculatedThrough:through},updates,true,null,()=>{});
   return host;
 }
+// Successive releases a few minutes apart previously shared one click target.
+const crowded=plot([["2026-12-10T15:00:00Z",3.55],["2026-12-23T16:03:00Z",3.354794],
+  ["2026-12-23T16:15:00Z",3.354274]]);
+const crowdedSlider=crowded.children[0];
+const dots=crowdedSlider.children.filter(n=>"data-update-index" in n.attrs);
+assert.ok(+dots[2].attrs.cx-Number(dots[1].attrs.cx)>=8);
+const latest=crowded.children[1].children[0].textContent;
+crowdedSlider.onkeydown({key:"ArrowLeft",preventDefault(){}});
+assert.notEqual(crowded.children[1].children[0].textContent,latest);
 const mixed=plot(points,points[1][0]);
 const [slider,caption]=mixed.children;
 for (const [key,status] of [["Home","Recalculated"],["ArrowRight","Recalculated"],["End","Published"]]) {
