@@ -4,9 +4,10 @@ const root=path.join(__dirname,'../..'),source=fs.readFileSync(path.join(root,'a
 for(const [file,laborView,spendingView] of [['data.json',false,false],['spending-data.json',false,true],['labor-data.json',true,false]]){
  const data=JSON.parse(fs.readFileSync(path.join(root,file),'utf8'));
  const ctx=vm.createContext({data,laborView,spendingView,selected:[],chartRates:{},chartAxes:{},$:()=>({value:'series'})});
- const display=source.slice(source.indexOf('const tenthDisplay ='),source.indexOf('\n',source.indexOf('const format = v =>')));
+ const display=source.slice(source.indexOf('const tenthDisplay ='),source.indexOf('function stockCloseDates('));
  vm.runInContext(display+'\nthis.showValue=format;',ctx);
  assert.deepEqual([59.30,60.27,0.56,-0.01,-1.25,null].map(ctx.showValue),['59.3','60.3','0.6','0.0','-1.3','—']);
+ assert.deepEqual([.175,-.025,-.001,0,.2,null].map(v=>ctx.showValue(v,"monthly")),['0.18','-0.03','0.00','0.00','0.20','—']);
  vm.runInContext(source.slice(source.indexOf('function hasReportedMeasures()'),source.indexOf('function latest()'))+source.slice(source.indexOf('function tooltipSeriesName('),source.indexOf('function draw(')),ctx);
  for(const s of data.series){
   ctx.selected=[s.id];const rate=ctx.selectedSeriesRate(s,'series'),raw=ctx.valuesFor(s,rate)?.findLast(Number.isFinite);

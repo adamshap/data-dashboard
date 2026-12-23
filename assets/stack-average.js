@@ -5,7 +5,8 @@ const StackAverage=(()=>{
   const months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
   const dateLabel=d=>months[Number(d.slice(5))-1]+" "+d.slice(0,4);
   const shortDate=d=>months[Number(d.slice(5))-1]+" ’"+d.slice(2,4);
-  const number=value=>Math.abs(value).toFixed(1)==="0.0" ? "0.0" : value.toFixed(1).replace("-","−");
+  const number=(value,row)=>row.monthlyGrowth ? format(value,"monthly").replace("-","−") :
+    Math.abs(value).toFixed(1)==="0.0" ? "0.0" : value.toFixed(1).replace("-","−");
   const get=id=>document.getElementById("stack-"+id);
   function valid(state) {
     const month=/^\d{4}-(0[1-9]|1[0-2])$/;
@@ -36,7 +37,7 @@ const StackAverage=(()=>{
       // Label the bar with the actual endpoints of the common sample.
       from:dates[indices[0]],to:dates[indices.at(-1)],date:visible[recent],count,axis:parts[0].yAxisID,
       rows:parts.map(p=>({
-        id:p.seriesId,name:p.directLabel,color:p.color,ink:p.labelInk,
+        id:p.seriesId,name:p.directLabel,color:p.color,ink:p.labelInk,monthlyGrowth:p.monthlyGrowth,
         latest:p.data[recent],
         average:indices.reduce((sum,i)=>sum+p.history[i],0)/count
       }))
@@ -134,7 +135,7 @@ const StackAverage=(()=>{
   }
   const rowHeight=44, totalHeight=28;
   const labelFont='500 14px "Source Sans", sans-serif';
-  const reading=row=>row.name+" "+number(row.latest);
+  const reading=row=>row.name+" "+number(row.latest,row);
   function dimensions(chart,model) {
     const k=chart.options.responsive===false?2.15:1;
     const w=chart.width/k,small=k===1 && w<640;
@@ -149,7 +150,7 @@ const StackAverage=(()=>{
     // numeric column so even the longest label has room before the value.
     const bands=model.rows.every(r=>r.id.startsWith("bands_"));
     const widest=label=>Math.max(...model.rows.map(r=>ctx.measureText(label(r)).width));
-    const names=Math.ceil(bands?widest(r=>r.name)+12+widest(r=>number(r.latest)):widest(reading));
+    const names=Math.ceil(bands?widest(r=>r.name)+12+widest(r=>number(r.latest,r)):widest(reading));
     ctx.restore();
     // Only the average is an extra bar. Reserve its value labels on the far right.
     const bw=32,edge=52+bw/2;
@@ -225,7 +226,7 @@ const StackAverage=(()=>{
       // totals in the same columns as their dates and component readings.
       const firstY=chart.height-rowHeight*(latest.length-.5);
       const totalY=firstY-(rowHeight+totalHeight)/2;
-      const total=key=>number(model.rows.reduce((sum,r)=>sum+r[key],0))+(model.subtotal?" pp":"%");
+      const total=key=>number(model.rows.reduce((sum,r)=>sum+r[key],0),model.rows[0])+(model.subtotal?" pp":"%");
       text(model.subtotal?"Subtotal":"Total",22,totalY,14,color,"left");
       text(total("latest"),current,totalY,14,color,"center",44);
       text(total("average"),avg,totalY,14,color,"center",44);
@@ -235,8 +236,8 @@ const StackAverage=(()=>{
         ctx.fillStyle=p.color;
         ctx.fillRect(5,y-5,10,10);
         text(p.row.name,22,y,14,color,"left",Math.max(30,current-49));
-        text(number(p.row.latest),current,y,14,color);
-        text(number(p.row.average),avg,y,14,color);
+        text(number(p.row.latest,p.row),current,y,14,color);
+        text(number(p.row.average,p.row),avg,y,14,color);
         boxes.push({i:p.i,y,height:rowHeight,left:0,width:w});
       });
     } else {
@@ -246,7 +247,7 @@ const StackAverage=(()=>{
         line(p.x,p.y,labelX-4,p.labelY,p.color);
         if (bands) {
           text(p.row.name,labelX,p.labelY,14,p.ink,"left");
-          text(number(p.row.latest),labelX+names,p.labelY,14,p.ink,"right");
+          text(number(p.row.latest,p.row),labelX+names,p.labelY,14,p.ink,"right");
         } else {
           text(reading(p.row),labelX,p.labelY,14,p.ink,"left",avg-bw/2-labelX-10);
         }
@@ -254,7 +255,7 @@ const StackAverage=(()=>{
       }
       for (const p of spread(average,gap,top+gap/2,bottom-gap/2)) {
         emphasis(p.i);
-        const label=number(p.row.average);
+        const label=number(p.row.average,p.row);
         ctx.font=labelFont;
         line(avg+bw/2,p.y,w-9-Math.min(38,ctx.measureText(label).width),p.labelY,p.color);
         text(label,w-4,p.labelY,14,p.ink,"right",38);
@@ -278,8 +279,8 @@ const StackAverage=(()=>{
       if(!button) {
         button=document.createElement("button");
         button.type="button";
-        button.title=row.name+" · "+dateLabel(model.date)+" "+number(row.latest)+
-          " pp · "+dateLabel(model.from)+" – "+dateLabel(model.to)+" average "+number(row.average)+" pp";
+        button.title=row.name+" · "+dateLabel(model.date)+" "+number(row.latest,row)+
+          " pp · "+dateLabel(model.from)+" – "+dateLabel(model.to)+" average "+number(row.average,row)+" pp";
         button.setAttribute("aria-label",button.title);
         button.onclick=()=>{
           chart.$stackFocus=chart.$stackFocus===box.i?null:box.i;

@@ -91,7 +91,9 @@ export function calculate(period,assumptions,{target=null,annualized=true,lastOn
   return {rates,quarterly:100*(ratio-1),annualized:100*(ratio**4-1)};
 }
 
-const format=(value,dp=2)=>Number(value.toFixed(dp)).toFixed(dp);
+const hundredth=new Intl.NumberFormat("en-US",{minimumFractionDigits:2,maximumFractionDigits:2,
+  signDisplay:"negative",useGrouping:false}).format;
+const format=(value,dp=2)=>dp===2 ? hundredth(value) : Number(value.toFixed(dp)).toFixed(dp);
 function inputValue(value) {
   if (!Number.isFinite(value)) return "";
   return value===Number(value.toFixed(2))?value.toFixed(2):String(value);
@@ -103,7 +105,7 @@ const referenceDate=estimate=>new Date(estimate?.period+"-01T00:00:00Z");
 export function monthlyReferenceRate(value,editable) {
   const rate=format(value);
   const canApply=Boolean(editable) && Number(rate)>-100;
-  return {rate:canApply?rate:format(value,1),canApply};
+  return {rate,canApply};
 }
 
 export function impliedMonthlyRates(nowcast,forecast) {
@@ -251,7 +253,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     get("results").innerHTML=(reverse && !annualized?"":metric("quarterly","Q/Q"))+
       (reverse && annualized?"":metric("annualized","Q/Q annualized"));
     get("rows").querySelectorAll("output").forEach(out=>{
-      out.value=result?format(result.rates[Number(out.dataset.index)],3)+"%":"—";
+      out.value=result?format(result.rates[Number(out.dataset.index)])+"%":"—";
     });
     get("validation").hidden=Boolean(result);
     get("validation").textContent=result?"":"Enter a valid rate above −100% for each field and check that the target is attainable.";

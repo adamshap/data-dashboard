@@ -133,6 +133,20 @@ class ForecastChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_breakdown(stats + missing, row)
 
+    def test_monthly_needle_precision_and_small_movements(self):
+        row = self.current["core/now"]
+        for delta, text in [(.002, "↑ <0.01 pp"), (-.003, "↓ <0.01 pp")]:
+            row["updates"][-1][1] = 2 + delta
+            row["drivers"] = [["Oil prices", delta]]
+            stats = [["Published", "Dec"], ["Dec 14", "2.00%"], ["Dec 15", "2.00%"],
+                     ["Change", text], ["Oil prices", text]]
+            check_breakdown(stats, row, monthly=True)
+            for i, invalid in [(2, "2.0%"), (3, "0.00 pp"), (4, "↓ <0.01 pp" if delta > 0 else "↑ <0.01 pp")]:
+                bad = copy.deepcopy(stats)
+                bad[i][1] = invalid
+                with self.assertRaises(ValueError):
+                    check_breakdown(bad, row, monthly=True)
+
 
 if __name__ == "__main__":
     unittest.main()

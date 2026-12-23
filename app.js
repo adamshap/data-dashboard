@@ -512,7 +512,8 @@ function laborNormalized(rate = $("rate").value, axis = null) {
   const mixed=side=>new Set(items.filter(s=>seriesAxis(s) === side).map(s=>laborUnit(s,rate))).size > 1;
   return axis ? mixed(axis) : Array.from(new Set(items.map(seriesAxis))).some(mixed);
 }
-function heatmapNumber(s, value) {
+function heatmapNumber(s, value, rate) {
+  if (rate==="monthly" && !isBreadthRate(s)) return format(value,rate);
   const text=format(value);
   return s.measure_type==="labor_level" && (s.unit==="persons" || s.unit==="thousands")
     ? text.replace(/\.0$/, "") : text;
@@ -522,7 +523,7 @@ function laborDisplay(s, value, rate) {
   rate=selectedSeriesRate(s,rate);
   if (rate === "level" && s.measure_type !== "labor_level") return format(value) + " " + s.level_unit;
   const suffix = {percent:"%",pp:" pp",thousands:" thousand",persons:" persons",weeks:" weeks",hours:" hours",ratio:"",per_1000:" per 1,000",index_level:" index"};
-  return heatmapNumber(s,value) + (suffix[s.unit] ?? "");
+  return heatmapNumber(s,value,rate) + (suffix[s.unit] ?? "");
 }
 function isIndexMeasure(s) {
   return ["sentiment", "index"].includes(s.measure_type);
@@ -1153,8 +1154,8 @@ function manufacturingBasisSelect(context) {
   });
   return select;
 }
-function displayValue(s, value) {
-  if (isLaborView() || s.dashboardOrigin==="Labor Market") return laborDisplay(s,value,$("rate").value);
+function displayValue(s, value, rate) {
+  if (isLaborView() || s.dashboardOrigin==="Labor Market") return laborDisplay(s,value,rate ?? $("rate").value);
   if (value === null || value === undefined) return "—";
   if (s.unit === "billions") return format(value)+" bn";
   if (s.unit === "usd_billions") return format(value)+" $bn";
@@ -1168,7 +1169,7 @@ function displayValue(s, value) {
   if (s.unit === "index") return format(value);
   return s.unit === "share"
     ? format(value) + " share"
-    : format(value) + (s.unit === "pp" ? " pp" : "%");
+    : heatmapNumber(s,value,rate) + (s.unit === "pp" ? " pp" : "%");
 }
 function barAxisBounds(datasets) {
   const grouped=new Map();
@@ -1941,7 +1942,10 @@ function axisLabel(axis = "y") {
 const tenthDisplay = new Intl.NumberFormat("en-US", {
   minimumFractionDigits:1, maximumFractionDigits:1, useGrouping:false, signDisplay:"negative"
 });
-const format = v => Number.isFinite(v) ? tenthDisplay.format(v) : "—";
+const hundredthDisplay = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits:2, maximumFractionDigits:2, useGrouping:false, signDisplay:"negative"
+});
+const format = (v,rate) => Number.isFinite(v) ? (rate==="monthly" ? hundredthDisplay : tenthDisplay).format(v) : "—";
 function stockCloseDates(items,start,end) {
   const days=new Map();
   for (const s of items) for (const [day,value] of s.stock_closes) {
@@ -2884,12 +2888,13 @@ function chartDataset(s,dates,rate,chartType,j) {
   const color=seriesColor(s,j,Boolean(scope && !s.timing_scope && s.measure_type!=="inflation_band"));
   const spanGaps = s.frequency === "Quarterly" || s.frequency === "Annual" || s.frequency==="Semiannual" || !!s.stock_closes || s.observation_schedule === "beige_book";
   const pointRadius = type==="line" ? linePointRadii(visibleValues, spanGaps) : 0;
+  const economicRate=chartGenie ? selectedSeriesRate(s,rate) : undefined;
   return {
     label: [stacked ? contributionLabel(s) : legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
     yAxisID: seriesAxis(s),
     isBls: s.source === "BLS via FRED" || Boolean(s.timing_scope && s.family==="CPI"),
     unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : (isActivityLevel(s) || (supportsSeriesLevels(s) && selectedSeriesRate(s,rate) === "level")) ? s.level_unit || "Index" : isIndexMeasure(s) ? "zscore" : s.measure_type==="cpi_detail" && hasSeriesRates(s) ? "percent" : s.unit || "percent",
-    seriesId:s.id,economicRate:chartGenie ? selectedSeriesRate(s,rate) : undefined,
+    seriesId:s.id,economicRate,monthlyGrowth:economicRate==="monthly" && !isBreadthRate(s),
     chartLabel:typeof chartStyles==="undefined" ? undefined : chartStyles[s.id]?.chartLabel,
     type,
     ...(stacked ? {stack:"contributions"} : {}),
@@ -2949,10 +2954,12 @@ function tooltipRateName(s,rate) {
 function chartTooltipEntry(c,rate,separatePeriod=false) {
   if (c.dataset.isAnalysis) {
     const suffix=c.dataset.unit==="percent" ? "%" : c.dataset.unit==="pp" ? " pp" : "";
-    return {name:c.dataset.basketLabel || c.dataset.label,reading:c.raw==null?"—":formatAnalysisValue(c.raw)+suffix};
+    const value=c.dataset.monthlyGrowth ? format(c.raw,"monthly") : formatAnalysisValue(c.raw);
+    return {name:c.dataset.basketLabel || c.dataset.label,reading:c.raw==null?"—":value+suffix};
   }
   const s=data.series.find(s=>s.id===c.dataset.seriesId);
   const raw=c.dataset.rawValues?.[c.dataIndex] ?? c.raw;
+  const growthRate=isBreadthRate(s) ? "reported" : selectedSeriesRate(s,rate);
   let value=isLaborView() ? (laborNormalized(rate,c.dataset.yAxisID) ? format(c.raw)+" SD · " : "")+laborDisplay(s,raw,rate)
     : s.dashboardOrigin==="Labor Market" ? laborDisplay(s,raw,rate)
     : s.measure_type==="published_finance" || s.measure_type==="pce_detail" && !hasSeriesRates(s) ? displayValue(s,raw)
@@ -2963,10 +2970,10 @@ function chartTooltipEntry(c,rate,separatePeriod=false) {
         : s.level_unit.replace(/^Millions of /,"mn ").replace(/^Billions of /,"bn ").replace(/dollars/,"$"))
     : s.measure_type === "activity_level" ? displayValue(s,raw)
     : c.dataset.unit === "billions" ? raw==null ? "—" : format(raw)+" bn"
-    : c.raw==null ? "—" : format(c.raw)+(c.dataset.unit === "pp" ? " pp" : "%");
+    : c.raw==null ? "—" : format(c.raw,growthRate)+(c.dataset.unit === "pp" ? " pp" : "%");
   value=value.replace(/ thousand/g,"k").replace(/ persons/g,"").replace(/ weeks/g," wk").replace(/ hours/g," h");
   const monthlyNowcast=s.id==="headline_pce_nowcast" && Number.isFinite(raw)
-    ? " ("+format(100*Math.expm1(Math.log1p(raw/100)/12))+"% m/m)" : "";
+    ? " ("+format(100*Math.expm1(Math.log1p(raw/100)/12),"monthly")+"% m/m)" : "";
   const part=c.dataset.contributionTooltip;
   const period=part ? part.period : hasSeriesRates(s) && tooltipRateName(s,selectedSeriesRate(s,rate));
   const reading=value+monthlyNowcast+(period && !separatePeriod ? " · "+period : "");
@@ -5889,8 +5896,8 @@ function renderHeatmap() {
           date = data.dates[index],
           period = heatmapPeriod(series,date,current,value),
           cell = document.createElement("td"), button = document.createElement("button"),
-          score = heatmapScore(value, stats.mean, stats.sd), shown = isLaborView() ? laborDisplay(s,value,rate) : displayValue(s, value),
-          reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${isLaborView() ? laborDisplay(s,stats.mean,rate) : displayValue(s, stats.mean)} (${stats.n} observations)`,
+          score = heatmapScore(value, stats.mean, stats.sd), shown = displayValue(s,value,rate),
+          reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${displayValue(s,stats.mean,rate)} (${stats.n} observations)`,
           direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above pre-pandemic average" : value < stats.mean ? "; below pre-pandemic average" : "; at pre-pandemic average",
           deviation = (ranked || spendingView) && Number.isFinite(score) ? `; ${score > 0 ? "+" : ""}${score.toFixed(1)} standard deviations` : "",
           rateLabel = monthlyBreadth ? "Share (%) based on annualized one-month inflation" :
@@ -5905,7 +5912,7 @@ function renderHeatmap() {
         button.className = "heatmap-cell";
         button.style.backgroundColor = heatmapColor(score);
         button.style.color = heatmapTextColor(heatmapColor(score));
-        button.textContent = heatmapNumber(s,value);
+        button.textContent = heatmapNumber(s,value,rate);
         button.dataset.row = rowIndex;
         button.dataset.column = column;
         button.dataset.description = description;
@@ -9375,8 +9382,12 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const label=name+(relativePercent?" (pp)":"");
     const spanGaps=command.kind==="periodGrowth" && command.window!==undefined && (primary.frequency==="Annual" || command.sourceQuarterly && !quarterlyChart());
     const pointRadius=type==="line" ? linePointRadii(values,spanGaps) : 0;
+    const basket=command.kind==="exclusionEffect" ? command.basketInput : command;
+    const monthlyGrowth=command.kind==="periodGrowth" ? command.growth==="month" && !command.annualize :
+      isBasketLine(basket) || basket.kind==="inflationOriginal" ? !basket.quickQuarterly && basket.exclusionRate==="monthly" :
+      sameUnits && (command.sourceRates?.[0] ? command.sourceRates[0]==="monthly" : original.monthlyGrowth);
     return [{
-      ...original,label,type,
+      ...original,label,type,monthlyGrowth,
       ...(command.stackComparison ? {economicRate:command.sourceRates[0],directLabel:label,contributionTooltip:undefined} : {}),
       ...(command.kind==="subtract" && unit==="billions" ? {economicRate:"level"} : {}),
       sfAverage:["rolling","centered","ema","rollingMedian"].includes(command.kind),
@@ -16319,7 +16330,8 @@ function latestChartReadings() {
     const unit={percent:"%",pp:" pp",thousands:" thousand",ratio:"",normalized_index:""}[line.unit];
     if (unit===undefined) return {error:"I can't verify the units for this chart."};
     const date=dates[last].d;
-    readings.push(line.label+" ("+(date.length===7 ? month(date) : date)+") "+Number(line.data[last].toFixed(1))+unit);
+    const reading=line.monthlyGrowth ? format(line.data[last],"monthly") : Number(line.data[last].toFixed(1));
+    readings.push(line.label+" ("+(date.length===7 ? month(date) : date)+") "+reading+unit);
   }
   return readings.length ? {message:"Latest shown · "+readings.join(" · "),keepChart:true} : {error:"Choose a time series first."};
 }
@@ -17197,7 +17209,8 @@ function plottedReading({date,extreme}) {
         if (Number.isFinite(values[j]) && (i<0 || (extreme==="min" ? values[j]<values[i] : values[j]>values[i]))) i=j;
     }
     if (i<0 || !Number.isFinite(values[i])) continue;
-    readings.push(line.label+" · "+chartDateLabel(dates[i].d)+" · "+Number(values[i].toFixed(1))+unit);
+    const reading=line.monthlyGrowth ? format(values[i],"monthly") : Number(values[i].toFixed(1));
+    readings.push(line.label+" · "+chartDateLabel(dates[i].d)+" · "+reading+unit);
   }
   if (!readings.length) return;
   const label=date ? "" : (extreme==="min" ? "Lowest shown" : "Highest shown")+" · ";

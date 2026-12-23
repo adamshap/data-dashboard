@@ -541,9 +541,11 @@ def check_mobile_hover(page, spec):
         return "miss", "Keep full desktop hover labels", card
 
 
-def check_contribution_hover(page, names=None, period="y/y", palette=None):
+def check_contribution_hover(page, names=None, period="y/y", palette=None, monthly_decimals=2):
     # Activate a real Chart.js tooltip at a date with every category present.
-    card = page.evaluate("""() => {
+    card = page.evaluate("""digits => {
+        const display=new Intl.NumberFormat("en-US",{minimumFractionDigits:digits,maximumFractionDigits:digits,
+            useGrouping:false,signDisplay:"negative"});
         const ds=chart.data.datasets;
         const index=ds[0].data.findLastIndex((_,i)=>ds.every(d=>Number.isFinite(d.data[i])));
         if (index<0) return null;
@@ -556,12 +558,12 @@ def check_contribution_hover(page, names=None, period="y/y", palette=None):
             swatches:rows.map(r=>r.firstChild.style.backgroundColor),
             names:rows.map(r=>r.children[1].textContent),
             values:rows.map(r=>r.lastChild.textContent),
-            expected:ds.map(d=>format(d.data[index])+(d.unit==="pp"?" pp":"%")),
+            expected:ds.map(d=>display.format(d.data[index])+(d.unit==="pp"?" pp":"%")),
             fits:!tip.hidden && tip.scrollWidth<=tip.clientWidth && rows.every(r=>
                 r.offsetHeight<=Math.ceil(parseFloat(getComputedStyle(r).lineHeight)))};
         chart.tooltip.setActiveElements([],pos);
         return result;
-    }""")
+    }""", monthly_decimals if period=="m/m" else 1)
     if (not card or not card["fits"] or not card["title"].endswith(" · "+period)
             or card["values"] != card["expected"]
             or any(not n or len(n)>18 or "contribution" in n.lower() for n in card["names"])
@@ -1829,7 +1831,7 @@ def check_average_tap(page,spec):
         page.wait_for_function("hide=>$('chart-tooltip').hidden===hide",arg=bool(i),timeout=3500)
 
 
-def check_png_rate(page,spec):
+def check_png_rate(page,spec,monthly_decimals=None):
     if spec=="three":
         page.select_option("#contribution-index","CPI")
         page.wait_for_function("!$('contribution-index').disabled")
@@ -1846,6 +1848,13 @@ def check_png_rate(page,spec):
         page.wait_for_function("!$('inflation-builder').busy && chart.data.datasets.length===2")
         page.select_option("#basket-rate",spec)
         page.wait_for_function("!$('inflation-builder').busy")
+        if monthly_decimals and not page.evaluate("""digits=>chart.data.datasets.every(d=>{
+            const raw=d.data.findLast(Number.isFinite);
+            const expected=raw?.toLocaleString("en-US",{minimumFractionDigits:digits,maximumFractionDigits:digits,
+                signDisplay:"negative",useGrouping:false})+"%";
+            return Number.isFinite(raw) && chartTooltipEntry({dataset:d,raw},"series").reading.startsWith(expected);
+        })""",monthly_decimals):
+            return "Incorrect monthly custom inflation tooltip"
     page.locator("#series-label-toggle").click()
     return page.evaluate(r"""async rate=>{
         const proto=CanvasRenderingContext2D.prototype,draw=proto.fillText,labels=[];
@@ -5905,7 +5914,7 @@ def run_case(page, case, url, *, live=False):
         if problem := check_average_tap(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkPngRate"):
-        if problem := check_png_rate(page, spec):
+        if problem := check_png_rate(page, spec, case.get("monthlyDecimals")):
             return "miss", problem, case["request"]
     if spec := case.get("checkAvailableHistory"):
         if problem := check_available_history(page, spec):
@@ -6314,7 +6323,8 @@ def run_case(page, case, url, *, live=False):
                 d.data.some(Number.isFinite)) && stackedChartDatasets().length>=4 &&
                 document.documentElement.scrollWidth<=innerWidth""",rate):
                 return "miss", "Contribution rate mismatch", [family,rate]
-            if issue := check_contribution_hover(page, period={"monthly":"m/m","three":"3m ann.","year":"y/y"}[rate]):
+            if issue := check_contribution_hover(page, period={"monthly":"m/m","three":"3m ann.","year":"y/y"}[rate],
+                                                 monthly_decimals=case["monthlyDecimals"]):
                 return issue
         scopes[-1:-1] = case["serviceScopes"]
         labels = ["Core", "Supercore", "Goods", "Core goods", "Services", "Core services", "Headline"]
@@ -6962,9 +6972,8 @@ def run_case(page, case, url, *, live=False):
         references=json.loads(page.locator("#inflation-references").text_content())
         inputs=calculator.locator("#qi-rows input")
         assumptions=inputs.evaluate_all("(fields) => fields.map(field => field.value)")
-        def reference_rate(month, value):
-            field=calculator.locator(f'#qi-rows input[data-month="{month:%Y-%m}"]')
-            digits=2 if field.count() and round(value,2)>-100 else 1
+        def reference_rate(value):
+            digits=case["monthlyDecimals"]
             return f'{round(value,digits) or 0:.{digits}f}'
         for measure in ("headline", "core", "cpi", "core_cpi", "headline"):
             calculator.locator("#qi-measure").select_option(measure)
@@ -6979,7 +6988,7 @@ def run_case(page, case, url, *, live=False):
                     continue
                 dates[key]=datetime.strptime(estimate["period"], "%Y-%m")
                 month=dates[key].strftime("%b %Y")
-                rate=(reference_rate(dates[key], estimate["value"]) if key=="nowcast"
+                rate=(reference_rate(estimate["value"]) if key=="nowcast"
                       else f'{round(estimate["value"], 1) or 0:.1f}')
                 expected=f'{prefix}{month} · {rate}% {unit}'
                 if not row.is_visible() or row.locator("dd").inner_text()!=expected:
@@ -6996,7 +7005,7 @@ def run_case(page, case, url, *, live=False):
             else:
                 second=first+timedelta(days=32)
                 monthly=100*(((1+forecast/100)**0.25/(1+nowcast/100))**0.5-1)
-                expected=[f'{month:%b %Y} · {reference_rate(month,monthly)}%' for month in (second, third)]
+                expected=[f'{month:%b %Y} · {reference_rate(monthly)}%' for month in (second, third)]
                 entries=implied.locator("dd > *")
                 if not implied.is_visible() or entries.all_inner_texts()!=expected:
                     return "miss", "Implied monthly rates should compound to the three-month forecast", (measure, expected)

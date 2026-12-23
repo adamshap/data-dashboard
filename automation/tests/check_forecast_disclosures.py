@@ -169,7 +169,19 @@ def number(text, expected):
     return precision
 
 
-def check_breakdown(stats, row, index=-1):
+def displayed_number(text, expected, monthly=False, movement=False):
+    if monthly and movement and 0 < abs(expected) < .005 - 1e-12:
+        direction = "↑" if expected > 0 else "↓"
+        require(text == direction + " <0.01 pp", f"Incorrect small revision: {text}")
+        return 2
+    precision = number(text, expected)
+    if monthly:
+        require(precision == 2, f"Monthly values need two decimal places: {text}")
+        require(text.endswith(" pp" if movement else ("%", "% m/m")), f"Unexpected monthly unit: {text}")
+    return precision
+
+
+def check_breakdown(stats, row, index=-1, monthly=False):
     points = visible(row)
     if index == -1:
         index = len(points)-1
@@ -184,12 +196,12 @@ def check_breakdown(stats, row, index=-1):
         number(stats[0][1], delta)
         return
     require(len(stats) >= 4 and stats[3][0] == "Change", "missing change table")
-    number(stats[1][1], a[1])
-    number(stats[2][1], b[1])
+    displayed_number(stats[1][1], a[1], monthly)
+    displayed_number(stats[2][1], b[1], monthly)
     if not delta:
         require(stats[3][1] == "No change", "unexpected movement on flat reading")
         return
-    digits = number(stats[3][1], delta)
+    digits = displayed_number(stats[3][1], delta, monthly, movement=True)
     # Some effects round to zero. Every effect visible at this precision must
     # be rendered and every displayed amount must correspond to a real driver.
     remaining = list(source["drivers"])
@@ -197,16 +209,21 @@ def check_breakdown(stats, row, index=-1):
     for label, amount in stats[4:]:
         for i, (name, effect, *_) in enumerate(remaining):
             if label == name or label.startswith(name + " · "):
-                number(amount, effect)
+                displayed_number(amount, effect, monthly, movement=True)
                 remaining.pop(i)
                 break
         else:
             raise ValueError(f"unexpected driver {label}")
-    require(all(abs(d[1]) <= .5 * 10**-digits for d in remaining), "missing visible driver")
+    threshold = 0 if monthly else .5 * 10**-digits
+    require(all(abs(d[1]) <= threshold for d in remaining), "missing visible driver")
 
 
-def exercise(card, row, expect, mobile):
-    number(card.locator(".barometer-reading").inner_text(), row["value"])
+def exercise(card, row, expect, mobile, monthly=False):
+    display = card.locator(".barometer-reading").inner_text()
+    displayed_number(display, row["value"], monthly)
+    if monthly:
+        expect(card.locator(".barometer-dial")).to_have_attribute(
+            "aria-label", re.compile(re.escape(display) + " month over month"))
     points = visible(row)
     plot = card.locator(".dial-updates")
     detail = card.locator(".dial-detail")
@@ -222,7 +239,7 @@ def exercise(card, row, expect, mobile):
         for key, index in [("Home", 0), ("End", len(points)-1)]:
             slider.press(key)
             expect(slider).to_have_attribute("aria-valuenow", str(index))
-            number(plot.locator("strong").inner_text(), points[index][1])
+            displayed_number(plot.locator("strong").inner_text(), points[index][1], monthly)
     title = card.locator(".dial-movement > summary")
     expect(title).to_have_text("What moved the needle?")
     title.click()
@@ -233,7 +250,7 @@ def exercise(card, row, expect, mobile):
         expect(detail).to_contain_text(re.compile("GDPNow update|Change"))
         stats = detail.locator(".dial-stat").evaluate_all(
             "rows => rows.map(r => [r.querySelector('span').textContent, r.querySelector('strong').textContent])")
-        check_breakdown(stats, row)
+        check_breakdown(stats, row, monthly=monthly)
         # Select every actual dot, including the oldest, in nondefault order.
         # A selection must survive pointer exit and reopen a closed disclosure.
         title.click()
@@ -251,11 +268,11 @@ def exercise(card, row, expect, mobile):
                 card.page.mouse.click(x, y)
                 card.page.mouse.move(1, 1)
             expect(slider).to_have_attribute("aria-valuenow", str(index), timeout=3000)
-            number(plot.locator("strong").inner_text(), points[index][1])
+            displayed_number(plot.locator("strong").inner_text(), points[index][1], monthly)
             expect(detail).to_be_visible()
             stats = detail.locator(".dial-stat").evaluate_all(
                 "rows => rows.map(r => [r.querySelector('span').textContent, r.querySelector('strong').textContent])")
-            check_breakdown(stats, row, index)
+            check_breakdown(stats, row, index, monthly)
         slider.press("Home")
         expect(detail).to_contain_text("Starting estimate")
         slider.press("End")
@@ -304,7 +321,7 @@ def check_group(context, page_name, measure, keys, release, digest, mobile):
                 rows = json.loads(raw)
             else:
                 history.click()
-            exercise(card, rows[key], expect, mobile)
+            exercise(card, rows[key], expect, mobile, key.endswith("/now"))
             print(f"PASS {key} ({len(visible(rows[key]))} readings)", flush=True)
     except Exception as exc:
         raise RuntimeError(f"{key}: {str(exc)[:320]}") from exc
@@ -326,7 +343,8 @@ def check_live(args):
                 context = browser.new_context(viewport={"width": 390 if mobile else 1366, "height": 900},
                                               is_mobile=mobile, has_touch=mobile)
                 context.add_init_script("localStorage.setItem('skipgc','t')")
-                context.route("**/*goatcounter*", lambda route: route.abort())
+                context.route(re.compile(r"^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)(?:[:/]|$)", re.I),
+                              lambda route: route.abort())
                 try:
                     check_group(context, page, measure, keys, args.release, args.digest, mobile)
                     break

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import {calculate,quarter,parse,diagram,impliedMonthlyRates,monthlyReferenceRate} from "../../assets/quarterly-inflation.mjs";
 
-for (const [value,applied,reference] of [[-.051,"-0.05","-0.1"],[.021,"0.02","0.0"],[.4,"0.40","0.4"]]) {
-  assert.deepEqual(monthlyReferenceRate(value,true),{rate:applied,canApply:true});
-  assert.deepEqual(monthlyReferenceRate(value,false),{rate:reference,canApply:false});
+for (const [value,rate] of [[-.051,"-0.05"],[.021,"0.02"],[.4,"0.40"],[.175,"0.18"],[-.002,"0.00"]]) {
+  assert.deepEqual(monthlyReferenceRate(value,true),{rate,canApply:true});
+  assert.deepEqual(monthlyReferenceRate(value,false),{rate,canApply:false});
 }
 assert.equal(monthlyReferenceRate(-99.999,true).canApply,false);
 const dates=["2026-07","2026-08","2026-09","2026-10","2026-11","2026-12"];

@@ -10,6 +10,12 @@ from urllib.parse import unquote, urlsplit
 from playwright.sync_api import expect, sync_playwright
 from check_chart_genie_requests import SITE, route_site, wait_for_release
 
+
+def protect_visits(context):
+    context.add_init_script("try { localStorage.setItem('skipgc','t'); } catch {}")
+    context.route(re.compile(r"^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)(?:[:/]|$)", re.I),
+                  lambda route: route.abort())
+
 TRACE = """localStorage.setItem('skipgc','t');window.layoutShifts=[];
 window.emptyHeatmapFrames=0;
 window.pageFade=false;
@@ -50,7 +56,7 @@ def first_rows(page):
 def check_needle_motion(browser, root):
     """Use a paused browser clock to check real navigation without timing races."""
     context = browser.new_context(viewport={'width': 1080, 'height': 820}, reduced_motion='no-preference')
-    context.add_init_script("localStorage.setItem('skipgc','t')")
+    protect_visits(context)
     route_site(context, root)
     page = context.new_page()
     errors = []
@@ -104,7 +110,7 @@ def check_needle_motion(browser, root):
 def check_first_chart(browser, root, width):
     """Delay one catalog and exercise the chart before and after it arrives."""
     context = browser.new_context(viewport={'width': width, 'height': 850})
-    context.add_init_script("localStorage.setItem('skipgc','t')")
+    protect_visits(context)
     route_site(context, root)
     context.route('https://*.workers.dev/**', lambda route: route.abort())
     page = context.new_page()
@@ -190,7 +196,7 @@ def check_measure_motion(browser, root):
     """Measure changes reuse the dashboard sweep, including interrupted motion."""
     for width in (1280, 390):
         context = browser.new_context(viewport={'width': width, 'height': 850}, reduced_motion='no-preference')
-        context.add_init_script("localStorage.setItem('skipgc','t')")
+        protect_visits(context)
         route_site(context, root)
         page = context.new_page()
         errors = []
@@ -590,12 +596,19 @@ def check_heatmap_options(page, label):
         check_breadth(True)
     example = {'Inflation':'headline', 'Real activity':'real_pce', 'Labor market':'ces0500000003'}[label]
     expect(current(example)).to_have_attribute('title', re.compile('Month-over-month change'))
+    assert current(example).evaluate("""cell=>{
+        const cells=cell.closest('tr').querySelectorAll('.heatmap-cell');
+        return [...cells].every(c=>{
+            const n=c.firstChild.nodeValue;
+            return n==='—' || (/^-?[0-9]+[.][0-9]{2}$/.test(n) && n!=='-0.00' && c.title.includes(n));
+        });
+    }"""), (example, 'monthly precision in latest, average, history and tooltip')
     if label == 'Inflation':
         for key in ('commodity_wti', 'commodity_brent'):
             expect(current(key)).to_have_attribute('title', re.compile(r'Month-over-month change in average price through'))
             assert current(key).evaluate("""(cell,id) => {
                 const value=data.series.find(row=>row.id===id).heatmap_monthly.currentValue;
-                return cell.firstChild.nodeValue===(Number.isFinite(value) ? format(value) : '—');
+                return cell.firstChild.nodeValue===(Number.isFinite(value) ? format(value,'monthly') : '—');
             }""",key)
     expect(rows).to_have_count(original)
     page.select_option('#heatmap-sort', 'category')
@@ -620,7 +633,7 @@ def main():
             if args.viewport not in ['both',view]:continue
             context=browser.new_context(viewport={'width':width,'height':900})
             context.add_init_script(TRACE)
-            context.route('**/*goatcounter*',lambda route:route.abort())
+            protect_visits(context)
             if args.site:
                 root=args.site.resolve()
                 def serve(route):
@@ -631,6 +644,7 @@ def main():
                     else:route.fulfill(status=404)
                 context.route(SITE+'**',serve)
             static_context=browser.new_context(java_script_enabled=False,viewport={'width':width,'height':900})
+            protect_visits(static_context)
             if args.site:static_context.route(SITE+'**',serve)
             static_page=static_context.new_page()
             static_readings={}
@@ -646,8 +660,10 @@ def main():
                 assert len(previews[label]) == 12 and all(len(row) == columns for row in previews[label]), (
                     label, view, 'missing first-screen heat map or incorrect responsive columns')
                 static_readings[label]=static_page.locator('.barometer-reading').all_inner_texts()
-                for reading in static_readings[label]:
-                    if reading.endswith(("%", " V/U")):
+                for i,reading in enumerate(static_readings[label]):
+                    if label=='Inflation' and i==0:
+                        assert re.fullmatch(r'-?\d+\.\d{2}%',reading), (label, reading)
+                    elif reading.endswith(("%", " V/U")):
                         assert re.fullmatch(r"[−+-]?\d+\.\d(?:%| V/U)", reading), (label, reading)
                 assert static_page.locator('.barometer-instrument:visible').count()==3, label+' must show all dials without JavaScript'
             static_context.close()

@@ -4,6 +4,9 @@
   const tenth = new Intl.NumberFormat("en-US", {
     minimumFractionDigits:1, maximumFractionDigits:1, useGrouping:false, signDisplay:"negative"
   }).format;
+  const hundredth = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits:2, maximumFractionDigits:2, useGrouping:false, signDisplay:"negative"
+  }).format;
   const selector = document.getElementById?.("inflation-measure");
   function publishImportance(root, scores) {
     root.indicatorWeights = scores;
@@ -69,14 +72,14 @@
     // When the rates round to the same tenth, show the revision in percentage points.
     const relative=levelDigits!==undefined && lo!==hi && lo.toFixed(levelDigits)===hi.toFixed(levelDigits);
     const middle=(lo+hi)/2;
-    let digits=row.unit==="k"?1:row.unit==="V/U"||monthly||(hi!==lo && hi-lo<.01)?3:2;
+    let digits=row.unit==="k"?1:row.unit==="V/U"||(hi!==lo && hi-lo<.01)?3:2;
     if (row.unit==="V/U" || relative)
       digits=Math.max(changeDigits(lo,middle,digits),changeDigits(middle,hi,digits));
     if (relative && hi-lo<.01) digits=Math.max(4,digits);
     const left=relative?70:54;
     const suffix=row.unit==="pp"?"%":row.unit==="k"?"k":"";
     const rate=(n,precision=digits)=>Number(n.toFixed(precision)).toFixed(precision).replace("-","−")+suffix;
-    const axis=value=>relative
+    const axis=value=>monthly ? hundredth(value).replace("-","−")+suffix : relative
       ? (value-values[0]).toFixed(digits).replace("-","−")+" pp"
       : rate(value,levelDigits ?? digits);
     const duration=dates[last]-dates[0];
@@ -154,7 +157,7 @@
       date.textContent=days[active]+(intraday?" "+publicationTime.format(t)+" PT":"")+(status?" · "+status:"");
       marker.setAttribute("fill",recalculated[active]?"white":"currentColor");
       marker.setAttribute("stroke",recalculated[active]?"currentColor":"white");
-      value.textContent=tenth(values[active]).replace("-","−")+suffix+(monthly?" m/m":row.unit==="V/U"?" V/U":"");
+      value.textContent=(monthly?hundredth:tenth)(values[active]).replace("-","−")+suffix+(monthly?" m/m":row.unit==="V/U"?" V/U":"");
       marker.setAttribute("cx",x(active));
       marker.setAttribute("cy",y(values[active]));
       svg.setAttribute("aria-valuenow",active);
@@ -324,14 +327,18 @@
       const fallback=latest && !entry && !(replay && archive.points?.length>1);
       const drivers=interval?.drivers ?? (fallback ? releaseComparison || row.drivers : []);
       const delta=pair[1][1]-pair[0][1];
-      let digits=unit==="k"?1:unit==="V/U" || monthly || (delta!==0 && Math.abs(delta)<.01)?3:2;
+      let digits=unit==="k"?1:unit==="V/U" || (delta!==0 && Math.abs(delta)<.01)?3:2;
       if (levelDigits!==undefined && Math.abs(delta)<.01) digits=4;
       digits=changeDigits(pair[0][1],pair[1][1],digits);
       if (unit==="pp" && drivers.some(([,v])=>Math.abs(v)>=.0005 && Math.abs(v)<.005))
         digits=Math.max(3,digits);
       while (digits<6 && delta && drivers.length && !drivers.some(([,v])=>Number(v.toFixed(digits)))) digits++;
       const amount=(n,signed=false,level=false,precision=digits)=>{
-        const abs=level ? tenth(Math.abs(n)) : Math.abs(n).toFixed(precision);
+        // A small revision can move the dial while both rounded levels look identical.
+        // Update levels are stored to six places. Remove subtraction noise at half-hundredths.
+        const magnitude=monthly && !level ? Number(Math.abs(n).toFixed(6)) : Math.abs(n);
+        const abs=monthly ? hundredth(magnitude) : level ? tenth(magnitude) : magnitude.toFixed(precision);
+        if (monthly && !level && n && abs==="0.00") return (n<0?"↓":"↑")+" <0.01 pp";
         const sign=Number(abs)===0?"":n<0?"−":signed?"+":"";
         return sign+abs+(unit==="k"?"k":unit==="pp" && level?"%":" "+unit);
       };
@@ -361,7 +368,7 @@
         const released=interval ? releaseDate : releaseComparison ? releaseDate || archive.date : row.driverReleaseDates?.[label] || row.driverReleaseDate;
         const date=released ? " · "+publicationDay.format(releaseDay(released)) : "";
         const precision=(unit==="V/U" || levelDigits!==undefined) && released ? changeDigits(0,change,digits) : digits;
-        if (Number(change.toFixed(precision))) line(body,label+date,amount(change,true,false,precision));
+        if (monthly ? change!==0 : Number(change.toFixed(precision))) line(body,label+date,amount(change,true,false,precision));
       }
       if (!drivers.length) body.append(make("p","Breakdown unavailable for this update."));
     }
@@ -743,11 +750,12 @@
       root.querySelector(".barometer-history .note").textContent=available ?
         period.textContent+" · "+instrument.title : "Annualized monthly nowcasts";
       if (available) {
-        root.querySelector(".barometer-reading").textContent=displayValue(estimate.monthly);
+        const monthlyReading=hundredth(estimate.monthly)+"%";
+        root.querySelector(".barometer-reading").textContent=monthlyReading;
         setNeedle(root, estimate.position);
         instrument.setAttribute("data-reading-ready","");
         root.querySelector(".barometer-dial").setAttribute("aria-label",
-          measureName() + " monthly nowcast, " + period.textContent + ", " + displayValue(estimate.monthly) +
+          measureName() + " monthly nowcast, " + period.textContent + ", " + monthlyReading +
           " month over month, " + displayValue(estimate.value) + " annualized, relative to the " + reference + ".");
       } else instrument.removeAttribute("data-reading-ready");
       root.querySelector(".barometer-history-tooltip span:last-child").textContent =
