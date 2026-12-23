@@ -3324,23 +3324,46 @@ body[data-dashboard="genie"] :is(#path-dates,#oil-months) :is(select,input) {
   border-radius:8px; height:40px; padding:6px 8px; font:inherit; font-size:16px; margin:0;
 }
 .interactive-controls > label select { width:100%; min-width:0; }
-.waterfall-date { display:grid; gap:5px; color:#234a6a; font-size:14px; min-width:0; }
+.waterfall-date { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:8px; color:#506477; }
 #inflation-controls button:not(.slideshow-launch) { font:inherit; color:#174f7c; cursor:pointer; border:1px solid #cbd9e5; background:white; border-radius:8px; }
 #inflation-controls .waterfall-date button {
   display:flex; align-items:center; justify-content:space-between; gap:12px;
   background:#f5f8fb; color:#113657; height:40px; font-size:16px; padding:0 12px;
 }
 .waterfall-date button::after { content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg); }
-.waterfall-recent { display:flex; align-items:center; gap:6px; flex-wrap:wrap; flex-basis:100%; grid-column:1/-1; color:#506477; font-size:13px; }
-#inflation-controls .waterfall-recent button { padding:6px 10px; border-radius:16px; }
+.waterfall-recent { display:grid; gap:4px; color:#506477; font-size:13px; }
+.waterfall-recent [role="group"] { display:flex; font-size:14px; background:#f0f4f8; padding:3px; border-radius:9px; }
+#inflation-controls .waterfall-recent button {
+  flex:1; min-width:42px; min-height:34px; padding:0 6px; border:1px solid transparent;
+  background:transparent; border-radius:6px; font-weight:600;
+}
+.chart-section:has(.waterfall-control:not([hidden])) .chart-commands { padding-bottom:0; margin-bottom:12px; }
+.chart-section:has(.waterfall-control:not([hidden])) .command-result { font-size:14px; }
+#inflation-controls:has(.waterfall-control:not([hidden])) { gap:8px 10px; margin-bottom:20px; }
+#briefing-heading:has([data-show="waterfall"]) {
+  grid-template-columns:minmax(0,1fr) auto auto; gap:4px 16px; padding:0; border:0;
+}
+#briefing-heading button.slideshow-launch[data-show="waterfall"], #briefing-heading:has([data-show="waterfall"]) #briefing-exit {
+  grid-column:auto; width:auto; height:40px; padding:0 4px; color:#175a91; border:0; background:transparent; font:inherit; font-size:14px;
+}
+#briefing-heading:has([data-show="waterfall"]) button:hover { color:#064472; text-decoration:underline; }
+#briefing-heading:has([data-show="waterfall"]) #briefing-exit::before {
+  content:""; display:inline-block; width:6px; height:6px; margin-right:6px;
+  border:solid currentColor; border-width:0 0 1.5px 1.5px; transform:rotate(45deg);
+}
+@media(max-width:700px) {
+  #inflation-controls .waterfall-date button { padding:0 8px; gap:4px; }
+  #briefing-heading:has([data-show="waterfall"]) .scatter-info p { font-size:13px; }
+}
 #inflation-controls button:disabled { opacity:.4; cursor:default; }
 #inflation-controls .waterfall-recent button[aria-disabled="true"] { color:#526b79; border-style:dashed; cursor:help; }
 #inflation-controls button:enabled:hover, #inflation-controls button[aria-expanded="true"] { background:#e5f1fd; border-color:#3975a5; }
 #inflation-controls button[aria-pressed="true"]:enabled { background:#174f7c; color:white; }
 @media(max-width:640px) {
-  .waterfall-recent span { flex-basis:100%; }
-  #inflation-controls .waterfall-recent button { flex:1 1 28%; min-height:44px; padding:8px 2px; font-size:13px; }
-  #inflation-controls .waterfall-date button { padding:0 8px; gap:4px; }
+  #inflation-controls .waterfall-recent button { min-height:44px; padding:0 2px; }
+  #briefing-heading:has([data-show="waterfall"]) { grid-template-columns:1fr auto; }
+  #briefing-heading:has([data-show="waterfall"]) .scatter-info { grid-column:1/-1; }
+  #briefing-heading:has([data-show="waterfall"]) button { justify-self:start; }
 }
 #flow-count, #flow-latest { align-self:center; }
 #inflation-bands .flow-options label[hidden] { display:none !important; }
@@ -3366,8 +3389,8 @@ body[data-dashboard="genie"] :is(#path-dates,#oil-months) :is(select,input) {
   #inflation-bands .flow-options { grid-template-columns:minmax(0,2fr) minmax(0,3fr); }
   #inflation-bands .flow-options:has(#band-cut-control[hidden]) label:last-child { grid-column:1/-1; }
   #inflation-controls:has(#contribution-rate-control:not([hidden])) { grid-template-columns:24% minmax(0,1fr) 29%; }
-  #inflation-controls:has(.waterfall-control:not([hidden])) { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  #trend-control, #inflation-controls > label.waterfall-control { grid-column:1/-1; }
+  #inflation-controls:has(.waterfall-control:not([hidden])) { grid-template-columns:minmax(0,1fr); }
+  #trend-control { grid-column:1/-1; }
   body[data-dashboard="genie"] .interactive-controls > label select { padding-inline:4px; }
   #job-flows #flow-measure { max-width:100%; }
 }

@@ -3865,8 +3865,11 @@ function drawBriefing() {
   const {model,engine}=briefingView;
   if (outlook) model.showRecessions=$("recessions").checked;
   $("briefing-title").style.color=chartText.sfFed?SFFedFormat.heading:"";
-  $("briefing-title").textContent=chartText.sfFed ? chartTitle() : chartText.title || model.title;
-  $("briefing-subtitle").textContent=model.subtitle;
+  // The month controls already show the range. Keep full dates in exports and slides.
+  const comparison=model.kind==="waterfall";
+  const title=comparison ? "Inflation change by category · "+model.measure : model.title;
+  $("briefing-title").textContent=chartText.sfFed ? chartTitle() : chartText.title || title;
+  $("briefing-subtitle").textContent=comparison ? "12-month inflation (%) · Changes in percentage points" : model.subtitle;
   if (model.kind==="oilCurve") {
     const link=document.createElement("a");
     const c=model.curves[0],latest=model.curves.length===1 && c.asOf===model.available[0];
@@ -4319,6 +4322,10 @@ function enableStackLegend(legend,datasets,items) {
 function updateWaterfallControls() {
   const active=briefingView?.model.kind==="waterfall";
   for (const el of document.querySelectorAll(".waterfall-control")) el.hidden=!active;
+  // Keep bar styling help below the comparison, and restore its usual position on exit.
+  const hint=$("chart-style-hint"), canvas=$("chart").parentElement;
+  if (active && canvas.nextElementSibling!==hint) canvas.after(hint);
+  if (!active && canvas.nextElementSibling===hint) ($("chart-analysis-legend") || canvas).before(hint);
   const picker=$("waterfall-picker");
   if (activePicker?.panel===picker) closeDateRange();
   if (!active) return;
@@ -4362,7 +4369,10 @@ function updateWaterfallControls() {
     };
   }
   const latest=model.dates.at(-1);
-  document.querySelector(".waterfall-recent span").textContent="Compare "+model.dateLabels[latest]+" with";
+  // Shortcuts always end at the latest release, even after a historical comparison.
+  const period=$("comparison-period");
+  period.textContent="Ranges ending "+model.dateLabels[latest];
+  period.classList.toggle("sr-only",model.to===latest);
   for (const button of shortcuts) {
     const date=new Date(latest+"-01T00:00:00Z");
     date.setUTCMonth(date.getUTCMonth()-Number(button.dataset.lag));
@@ -4581,7 +4591,8 @@ function syncSlideshowLaunchers() {
   const kind=!$("trend-control").hidden?"trend":
     !$("waterfall-measure").parentElement.hidden?"waterfall":
     !$("basket-control").hidden?($("timing-key").hidden?"contributions":"timing"):null;
-  const before=kind==="waterfall"?inflation.querySelector(".waterfall-recent"):inflation.querySelector("#stack-average");
+  const comparison=kind==="waterfall";
+  slideshowButton($("briefing-heading"),comparison?kind:null,$("briefing-exit"));
   // Slides always use complete decompositions so the components reconcile.
   // Tell users before opening one if they have removed parts of the chart.
   let partial=false;
@@ -4595,7 +4606,7 @@ function syncSlideshowLaunchers() {
         (!def.barsOnly && scope!=="supercore" && !selected.includes(def.total || scope));
     }
   }
-  slideshowButton(inflation,kind,before,partial);
+  slideshowButton(inflation,comparison?null:kind,inflation.querySelector("#stack-average"),partial);
   const active=!briefingView && !scatterView;
   const bands=$("inflation-bands").querySelector(".flow-options");
   slideshowButton(bands,active && !$("inflation-bands").hidden?"breadth":null,bands.querySelector("#stack-average"));

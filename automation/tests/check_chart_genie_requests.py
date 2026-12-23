@@ -5925,6 +5925,23 @@ def run_case(page, case, url, *, live=False):
                 (innerWidth<=640 ? m.bottom<a.top && Math.abs(m.width-(b.right-a.left))<2 : m.right<a.left);
         }"""):
             return "miss", "The waterfall measure and comparison dates should fit together", None
+        if labels := case.get("comparisonShortcuts"):
+            shortcuts=page.locator(".waterfall-recent button")
+            if not shortcuts.evaluate_all("""(buttons,labels)=>{
+                const row=buttons[0]?.getBoundingClientRect().top;
+                const end=document.querySelector('#waterfall-to').getBoundingClientRect();
+                return buttons.length===labels.length && buttons.every((b,i)=>{
+                    const box=b.getBoundingClientRect();
+                    return b.innerText===labels[i] && b.getAttribute("aria-label")?.includes("ago") &&
+                        box.top===row && box.width>0 && box.right<=innerWidth &&
+                        (innerWidth<1000 || (box.top<end.bottom && box.bottom>end.top));
+                });
+            }""", labels):
+                return "miss", "Expected a single accessible row of quick comparisons beside the dates on desktop", None
+            if not page.get_by_role("button", name="Back to time series", exact=True).is_visible():
+                return "miss", "Keep the comparison exit accessible by name", None
+            if page.locator("#waterfall-from").inner_text() in page.locator("#briefing-title").inner_text():
+                return "miss", "Comparison dates should not be repeated in the on-screen chart title", None
         def select_waterfall(total):
             menu.select_option(label=measures[total], timeout=5000)
             page.wait_for_function("!document.querySelector('#waterfall-measure').disabled")
@@ -6021,6 +6038,12 @@ def run_case(page, case, url, *, live=False):
             pick_waterfall_month(page,"from",case["independentWaterfallStart"])
             if not page.evaluate("briefingView.model.from==='2025-06' && briefingView.model.to==='2025-09'"):
                 return "miss", "Changing the start should preserve the selected end", None
+            if case.get("comparisonShortcuts") and not page.evaluate("""()=>{
+                const {dates,dateLabels}=briefingView.model;
+                const caption=document.querySelector('#comparison-period');
+                return caption.offsetWidth>1 && caption.textContent.includes(dateLabels[dates.at(-1)]);
+            }"""):
+                return "miss", "Quick ranges must identify the latest month when viewing historical dates", None
             for lag in case["waterfallLags"]:
                 shortcut=page.locator(f'.waterfall-recent button[data-lag="{lag}"]')
                 shortcut.click()

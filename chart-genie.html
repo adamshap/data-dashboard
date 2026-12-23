@@ -287,7 +287,7 @@
           <small hidden id="labor-adjustment">Not seasonally adjusted</small>
         </div>
         <div class="interactive-controls" id="inflation-controls">
-            <label class="waterfall-control" hidden>Inflation measure
+            <label class="waterfall-control" hidden><span class="sr-only">Inflation measure</span>
               <select id="waterfall-measure">
                 <option value="pce-headline">Headline PCE</option>
                 <option value="pce-core">Core PCE</option>
@@ -296,11 +296,8 @@
               </select>
             </label>
             <div class="waterfall-control waterfall-date" hidden>
-              <span>Start month</span>
               <button type="button" id="waterfall-from" aria-expanded="false" aria-haspopup="dialog" aria-controls="waterfall-picker"></button>
-            </div>
-            <div class="waterfall-control waterfall-date" hidden>
-              <span>End month</span>
+              <span aria-hidden="true">→</span>
               <button type="button" id="waterfall-to" aria-expanded="false" aria-haspopup="dialog" aria-controls="waterfall-picker"></button>
             </div>
             <div id="waterfall-picker" class="date-range-panel" role="dialog" hidden>
@@ -312,12 +309,14 @@
               <div id="waterfall-months" class="range-month-grid"></div>
             </div>
             <div class="waterfall-control waterfall-recent" hidden>
-              <span>Compare latest with</span>
-              <button type="button" data-lag="1">1 month ago</button>
-              <button type="button" data-lag="6">6 months ago</button>
-              <button type="button" data-lag="12">1 year ago</button>
-              <button type="button" data-lag="24">2 years ago</button>
-              <button type="button" data-lag="36">3 years ago</button>
+              <span id="comparison-period" class="sr-only"></span>
+              <div role="group" aria-labelledby="comparison-period">
+                <button type="button" data-lag="1" aria-label="1 month ago">1M</button>
+                <button type="button" data-lag="6" aria-label="6 months ago">6M</button>
+                <button type="button" data-lag="12" aria-label="1 year ago">1Y</button>
+                <button type="button" data-lag="24" aria-label="2 years ago">2Y</button>
+                <button type="button" data-lag="36" aria-label="3 years ago">3Y</button>
+              </div>
             </div>
             <label id="trend-control" hidden>Measure
               <select id="trend-category">
