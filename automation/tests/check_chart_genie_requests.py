@@ -366,7 +366,7 @@ def check_view_resume(page, kind):
     return None
 
 
-def check_slideshow(page, count, compact=False):
+def check_slideshow(page, count, compact=False, default_speed=None):
     launch = page.locator(".slideshow-launch:visible")
     if launch.count() != int(count > 0):
         return "Wrong number of slideshow buttons"
@@ -386,6 +386,9 @@ def check_slideshow(page, count, compact=False):
     dialog = page.locator("#chart-slideshow[open]")
     dialog.locator("#ic-count").filter(has_text=f"of {count}").wait_for(timeout=15000)
     picker = dialog.locator("#ic-picker")
+    if default_speed and (dialog.locator("#ic-speed").input_value()!=default_speed or
+                          dialog.locator("#ic-pace").inner_text()!=default_speed+"×"):
+        return "Wrong initial slideshow speed"
     if picker.locator("option").count()!=count:
         return "Missing slideshow measures"
     if dialog.evaluate("(el)=>el.scrollWidth>el.clientWidth+1 || el.getBoundingClientRect().right>innerWidth+1"):
@@ -5763,7 +5766,7 @@ def run_case(page, case, url, *, live=False):
         if not widths or any(value != width for value in widths):
             return "miss", "Unexpected default contribution bar width", widths
     if "slideshow" in case:
-        if issue := check_slideshow(page,case["slideshow"],case.get("compactSlideshow")):
+        if issue := check_slideshow(page,case["slideshow"],case.get("compactSlideshow"),case.get("defaultSpeed")):
             return "miss",issue,case["request"]
     if palette := case.get("checkStackPalette"):
         fills = page.evaluate("stackedChartDatasets().map(d=>d.backgroundColor)")
@@ -5862,6 +5865,24 @@ def run_case(page, case, url, *, live=False):
     if spec := case.get("checkHistoryKeys"):
         if problem := check_history_keys(page, spec):
             return "miss", problem, case["request"]
+    if case.get("checkPrimeAge"):
+        def select_labor(field, value):
+            page.select_option("#labor-"+field,value)
+            page.wait_for_function("!$('labor-measure').disabled")
+        for group,suffixes in (("sex",["00061","00062"]),("age",["00060","00089","00091","00093"]),
+                               ("race",["00063","00066","32249","00069"])):
+            select_labor("compare",group)
+            if page.locator('#labor-within option[value="25-54"]').all_text_contents()!=["Prime age (25–54)"]:
+                return "miss","Missing or duplicate prime-age filter",group
+            if group=="sex":
+                select_labor("within","25-54")
+            for measure,rate in (("lfp","13"),("unemployment","40"),("employment","23")):
+                select_labor("measure",measure)
+                ids=[("lnu0" if group=="race" else "lns1")+rate+suffix for suffix in suffixes]
+                if not page.evaluate("""ids=>$("labor-within").value==="25-54" &&
+                        chart.data.datasets.map(d=>d.seriesId).join()===ids.join() &&
+                        chart.data.datasets.every(d=>d.data.some(Number.isFinite))""",ids):
+                    return "miss","Incorrect prime-age comparison",[group,measure,page.evaluate("selected")]
     if spec := case.get("checkLaborLayout"):
         if problem := check_labor_layout(page, spec):
             return "miss", problem, case["request"]

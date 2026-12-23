@@ -189,10 +189,10 @@ button:focus-visible,select:focus-visible {outline:2px solid var(--fill);outline
     <div class="ic-trailing">
       <span id="ic-count"></span>
       <label class="cg-menu ic-speed">
-        <span id="ic-pace">1×</span>
+        <span id="ic-pace"></span>
         <svg viewBox="0 0 14 14" width="12" height="12" aria-hidden="true"><path d="m2.8 5.4 4.2 4 4.2-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
         <select id="ic-speed" aria-label="Playback speed">
-          <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+          <option value="0.5">0.5×</option><option value="1">1×</option><option value="1.25" selected>1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option>
         </select>
       </label>
     </div>
@@ -315,7 +315,7 @@ function playDeck(root,$,deck) {
   });
   const button=$("play"),icon=$("playicon"),playPath=icon.getAttribute("d");
   let index=Math.max(0,frames.findIndex(f=>f.key===deck.active)),prior=index;
-  let progress=1,playing=true,speed=1,elapsed=0,stamp=0,raf=0,inspect=-1,holding=false;
+  let progress=1,playing=true,speed=Number($("speed").value),elapsed=0,stamp=0,raf=0,inspect=-1,holding=false;
   let width,height,left,right,bottom,small,compactValues,top=15;
   const side=!columns&&!curve&&frames.some(f=>f.series.length>1);
   const y=value=>top+(max-value)*(bottom-top)/(max-min);

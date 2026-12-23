@@ -15213,25 +15213,27 @@ const laborAgeRace={
   "65+":{white:"00121",black:"00148",asian:"32262",hispanic:"00109"},
 };
 const laborRaceAgeBands=["16-19","20-24","25-54","55-64","65+"];
+const primeAgeLabel="Prime age (25–54)";
 function laborWithinOptions(compare,within,choice) {
   within.replaceChildren(new Option("Everyone","all"));
   if (compare==="sex") {
     for (const [group,title] of [["age","Age"],["race","Race and ethnicity"],["education","Education (ages 25+)"]]) {
       const section=document.createElement("optgroup");
       section.label=title;
+      if (group==="age") section.append(new Option(primeAgeLabel,"25-54"));
       for (const [value,label] of laborComparisons[group])
         section.append(new Option(group==="age"?"Ages "+label:label,value));
-      if (group==="age") section.append(new Option("Ages 25–54","25-54"));
       within.append(section);
     }
   } else {
+    if (compare==="age") within.append(new Option(primeAgeLabel,"25-54"));
     within.append(new Option("Men","men"),new Option("Women","women"));
     if (compare==="race" || compare==="age") {
       const section=document.createElement("optgroup");
       section.label=compare==="race"?"Age":"Race and ethnicity";
       if (compare==="race") {
         for (const age of Object.keys(laborAgeRace))
-          section.append(new Option("Ages "+age.replace("-","–"),age));
+          section.append(new Option(age==="25-54"?primeAgeLabel:"Ages "+age.replace("-","–"),age));
       } else {
         for (const [key,label] of laborComparisons.race) section.append(new Option(label,key));
       }
@@ -15257,6 +15259,11 @@ function laborComparisonLines(measure,compare,within) {
       return "cps_"+education+"_"+sex+"_"+row[0];
     return (group==="race"?"lnu0":"lns1")+rate+row[sex==="men"?3:4];
   };
+  if (compare==="age" && within==="25-54") {
+    // Use the published aggregate alongside the three narrower age groups.
+    const groups=laborComparisons.age.filter(([id])=>["25-34","35-44","45-54"].includes(id));
+    return [["lns1"+rate+"00060","25–54"],...groups.map(row=>[series("age",row),row[1]])];
+  }
   if (compare==="sex") {
     let group="age", row=["all","",null,"00001","00002"];
     if (within==="25-54") row=[within,"",null,"00061","00062"];
