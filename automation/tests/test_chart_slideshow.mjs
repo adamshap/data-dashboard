@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {fixedScale,stackReading} from "../../assets/chart-slideshow.mjs";
+import {fixedScale,stackReading,transitionScale} from "../../assets/chart-slideshow.mjs";
 import * as engine from "../../assets/briefing-charts.mjs";
 import {slides} from "../../assets/slideshow-data.mjs";
 
@@ -27,6 +27,21 @@ assert.equal(fitted("waterfall",{bars:[{low:2,high:3},{low:3,high:2.5}]}).min,0)
 const diverging=fitted("stack",{series:[{values:[1,1]},{values:[2,-2]}],values:[3,4]});
 assert(diverging.min<=-2 && diverging.max>=4);
 assert.deepEqual(fitted("curve",{series:[{values:[2.5,3,2.7]}]}),curve);
+
+// The scale and plotted values use the same easing, even when moving
+// between job flows of very different sizes or disjoint rate ranges.
+for(const [a,b] of [[{min:80000,max:160000,tick:10000},{min:1000,max:6000,tick:500}],
+                    [{min:-2,max:8,tick:1},{min:-.4,max:.6,tick:.1}]]){
+  assert.equal(transitionScale(a,b,0),a);
+  assert.equal(transitionScale(a,b,1),b);
+  assert.equal(transitionScale(a,a,.5),a);
+  for(let i=1;i<100;i++){
+    const t=i/100,axis=transitionScale(a,b,t);
+    assert(axis.tick>0 && axis.max>axis.min);
+    assert(Math.abs(axis.max-(a.max*(1-t)+b.max*t))<1e-8);
+    assert(Math.abs(axis.min-(a.min*(1-t)+b.min*t))<1e-8);
+  }
+}
 
 const options=[{value:"pce",text:"PCE"},{value:"cpi",text:"CPI"}];
 const controls={"band-index":{value:"cpi",options},"band-weight":{value:"equal"},

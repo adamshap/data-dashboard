@@ -26,8 +26,21 @@ h2,#ic-total {color:var(--text);margin:0;font:600 clamp(22px,4.25cqw,30px)/1.2 -
 .cg-menu:has(:focus-visible) {outline:2px solid var(--fill);outline-offset:3px;border-radius:8px}
 .cg-key {margin:18px 0 4px;gap:18px;color:var(--sub);font-size:12px}
 .cg-key span {gap:6px}
-.ic-fit {display:flex;align-items:center;gap:6px;cursor:pointer;justify-self:end;font-size:13px;white-space:nowrap}
+.ic-fit {position:relative;display:flex;align-items:center;gap:6px;cursor:pointer;justify-self:end;font-size:13px;white-space:nowrap}
 .ic-fit input {margin:0;accent-color:var(--active);cursor:pointer}
+#ic-scale {position:absolute;right:calc(100% + 16px);font-size:12px;font-weight:600;color:var(--fill);pointer-events:none;opacity:0}
+#ic-grid {color:var(--sub)}
+#ic-scale,#ic-grid {transition:opacity .22s,color .25s}
+.ic-rescaling #ic-grid {color:var(--fill)}
+.ic-rescaling #ic-scale {opacity:1}
+#ic-line path {vector-effect:non-scaling-stroke}
+@container (max-width:340px) {
+  #ic-scale {font-size:10.5px;right:calc(100% + 9px)}
+  #ic-exit span span {display:none}
+}
+@container (max-width:270px) {
+  #ic-scale {display:none}
+}
 #ic-plot {position:relative;height:clamp(260px,48cqw,345px);width:100%}
 #ic-view {display:block;width:100%;height:100%;overflow:visible;font:inherit;font-variant-numeric:tabular-nums}
 #ic-view text {font-family:inherit;letter-spacing:-.01em}
@@ -158,6 +171,7 @@ button:focus-visible,select:focus-visible {outline:2px solid var(--fill);outline
 @media(max-height:540px) and (min-width:480px) {
   header {grid-template-columns:auto minmax(0,1fr) auto auto;column-gap:12px}
   .ic-fit {order:1;font-size:12px}
+  #ic-scale {display:none}
   #ic-exit {margin-bottom:0}
   #ic-total:empty {display:none}
 }
@@ -176,8 +190,8 @@ button:focus-visible,select:focus-visible {outline:2px solid var(--fill);outline
 <div id="ic-message" role="status">Preparing slideshow…<button id="ic-cancel" type="button">Cancel</button></div>
 <section id="ic-player" hidden>
   <header>
-    <button type="button" id="ic-exit"><svg width="12" height="15" viewBox="0 0 12 16" aria-hidden="true"><path d="M8.5 2.6 3 8l5.5 5.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>Exit slideshow</button>
-    <label class="ic-fit" title="Pause and fit this slide. Resume to restore the shared scale."><input id="ic-fit" type="checkbox">Fit slide</label>
+    <button type="button" id="ic-exit" aria-label="Exit slideshow"><svg width="12" height="15" viewBox="0 0 12 16" aria-hidden="true"><path d="M8.5 2.6 3 8l5.5 5.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Exit<span> slideshow</span></span></button>
+    <label class="ic-fit" title="Fit the y-axis to each slide. Uncheck to use the same scale throughout."><span id="ic-scale" aria-hidden="true"></span><input id="ic-fit" type="checkbox" checked>Fit slide</label>
     <div class="cg-heading">
       <h2 class="cg-menu">
         <span id="ic-title"></span>
@@ -194,6 +208,7 @@ button:focus-visible,select:focus-visible {outline:2px solid var(--fill);outline
   <div id="ic-compare" hidden></div>
   <div id="ic-plot">
     <svg id="ic-view" role="img" aria-label="Chart">
+      <defs><clipPath id="ic-bounds"><rect id="ic-window"/></clipPath></defs>
       <g id="ic-grid"></g><g id="ic-columns"></g><g id="ic-line"></g><g id="ic-readout"></g>
     </svg>
     <div id="ic-hit" role="slider" tabindex="0" aria-label="Inspect readings" aria-valuemin="1"></div>
@@ -249,7 +264,16 @@ const bar=(x,w,a,b)=>"M"+fmt(x)+" "+fmt(a)+"h"+fmt(w)+"V"+fmt(b)+"h-"+fmt(w)+"Z"
 const fill=(d,c)=>'<path d="'+d+'" fill="'+c+'"/>';
 const dot=(x,y,c)=>'<circle cx="'+x+'" cy="'+y+'" r="3.1" fill="'+c+'"/>';
 
-// Resolve a single axis before playback. Extents include both sides of a
+function tickSize(span){
+  const raw=span/10,power=10**Math.floor(Math.log10(raw));
+  return [1,2,2.5,5,10].find(n=>n*power>=raw)*power;
+}
+function tickDigits(tick){
+  let digits=0;
+  while(digits<5 && Math.abs(tick*10**digits-Math.round(tick*10**digits))>1e-8)digits++;
+  return digits;
+}
+// Resolve each slide and the optional shared axis before playback. Include both sides of a
 // diverging stack, floating waterfall bars and any independent total line.
 export function fixedScale({kind,frames},fit=false) {
   // Fitting may crop a line's unused range. Bars need their zero baseline.
@@ -273,9 +297,16 @@ export function fixedScale({kind,frames},fit=false) {
   }
   if(!finite(low)||!finite(high))throw Error("No observations");
   if(low===high){low-=1;high+=1}
-  const raw=(high-low)/10,power=10**Math.floor(Math.log10(raw));
-  const tick=[1,2,2.5,5,10].find(n=>n*power>=raw)*power;
+  const tick=tickSize(high-low);
   return {min:Math.floor(low/tick)*tick,max:Math.ceil(high/tick)*tick,tick};
+}
+
+const changed=(a,b)=>a.min!==b.min || a.max!==b.max;
+export function transitionScale(a,b,t){
+  if(t===1 || !changed(a,b))return b;
+  if(t===0)return a;
+  const min=mix(a.min,b.min,t),max=mix(a.max,b.max,t);
+  return {min,max,tick:tickSize(max-min)};
 }
 
 // Describe the same month as the visible stack, including a published rate
@@ -340,8 +371,15 @@ function playDeck(root,$,deck) {
   const maxGroups=horizons?Math.max(...frames.map(m=>m.groups.length)):0;
   const partialBenchmark=horizons && frames.some(m=>m.benchmark);
   const shared=fixedScale(deck);
-  let {min,max,tick}=shared;
+  const scales=frames.map(frame=>fixedScale({kind,frames:[frame]},true));
   const fit=$("fit");
+  fit.checked=true;
+  const scaleAt=i=>fit.checked?scales[i]:shared;
+  // Reserve the same gutter while labels, precision and ranges change.
+  const gutter=Math.max(26,...[shared,...scales].map(s=>{
+    const digits=tickDigits(s.tick);
+    return 10+7*Math.max(number(s.min,digits).length,number(s.max,digits).length);
+  }));
   const count=frames.length;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   const rail=root.querySelector(".ic-strip");
@@ -357,19 +395,29 @@ function playDeck(root,$,deck) {
   let progress=1,playing=true,speed=Number($("speed").value),elapsed=0,stamp=0,raf=0,inspect=-1,holding=false;
   let width,height,left,right,bottom,small,compactValues,top=15;
   const side=!columns&&!compare&&!curve&&frames.some(f=>f.series.length>1);
-  const y=value=>top+(max-value)*(bottom-top)/(max-min);
+  let axis=scaleAt(index),cueTimer;
+  const y=(value,s=axis)=>top+(s.max-value)*(bottom-top)/(s.max-s.min);
+  const range=s=>"Y-axis "+[s.min,s.max].map(v=>number(v,tickDigits(s.tick))).join(" to ");
+  function cueScale(from,to){
+    clearTimeout(cueTimer);
+    $("player").classList.toggle("ic-rescaling",changed(from,to));
+    if(!changed(from,to))return;
+    $("scale").textContent=range(to);
+    cueTimer=setTimeout(()=>$("player").classList.remove("ic-rescaling"),1500);
+  }
   const display=v=>!finite(v)?"—":format==="usd"?"$"+number(v):format==="count"?number(v,0):number(v)+"%";
   const interval=4600;
   function grid(){
     let svg="";
-    let digits=0;
-    while(digits<5 && Math.abs(tick*10**digits-Math.round(tick*10**digits))>1e-8)digits++;
+    const {min,max,tick}=axis,digits=tickDigits(tick);
     const stride=Math.max(1,Math.ceil(17*(max-min)/((bottom-top)*tick)));
-    for(let i=0;i<=Math.round((max-min)/tick);i++){
-      const v=min+tick*i,py=fmt(y(v));
-      if(Math.round(v/tick)%stride)continue;
-      svg+=path("M"+left+" "+py+"H"+right,Math.abs(v)<1e-8?"var(--zero)":"var(--rule)")+
-        text(left-7,py,number(v,digits),"var(--sub)",small?11:12,"end");
+    // Anchor ticks to real values. A label follows its gridline as the
+    // scale expands or contracts, including the zero line on bar charts.
+    for(let i=Math.ceil(min/tick-1e-8);i<=Math.floor(max/tick+1e-8);i++){
+      if(i%stride)continue;
+      const v=i*tick,py=fmt(y(v));
+      svg+=path("M"+left+" "+py+"H"+right,i?"var(--rule)":"var(--zero)")+
+        text(left-7,py,number(v,digits),"currentColor",small?11:12,"end");
     }
     $("grid").innerHTML=svg;
   }
@@ -377,7 +425,7 @@ function playDeck(root,$,deck) {
     width=$("plot").clientWidth;height=$("plot").clientHeight;
     if(!width)return;
     small=width<=525 && !(side && width>=435 && innerHeight<=540);
-    left=Math.max(26,Math.max(String(Math.round(max)).length,String(Math.round(min)).length)*8+13,tick<1?46:0);
+    left=gutter;
     // Center month labels on the corresponding points, including the
     // last one. Leave space for half a month label at the right edge.
     const dated=!columns&&!curve&&frames[0].labels.length<=36;
@@ -386,6 +434,8 @@ function playDeck(root,$,deck) {
     compactValues=horizons && (right-left)*.75/frames[0].labels.length/maxGroups<31;
     bottom=height-(horizons&&compactValues&&!small?31:columns?47:31);
     $("view").setAttribute("viewBox","0 0 "+width+" "+height);
+    for(const [key,v] of Object.entries({x:left-2,y:top-2,width:right-left+4,height:bottom-top+4}))
+      $("window").setAttribute(key,v);
     Object.assign($("hit").style,{left:left+"px",width:(right-left)+"px",top:top+"px",height:(bottom-top)+"px"});
     $("hit").hidden=columns;
     $("mobile").hidden=!compactValues && (!side||!small);
@@ -401,7 +451,7 @@ function playDeck(root,$,deck) {
   function details(m){
     $("title").textContent=m.name;
     const context=[m.name,m.unit,m.note,m.benchmark].filter(Boolean).join(" · ");
-    $("view").setAttribute("aria-label",context);
+    $("view").setAttribute("aria-label",context+" · "+range(scaleAt(m===frames[index]?index:prior)));
     const key=$("labels");
     key.replaceChildren();
     const label=(name,color)=>{
@@ -483,11 +533,20 @@ function playDeck(root,$,deck) {
   const slot=s=>s.slot??s.color;
   const slots=stack?[...new Map(frames.flatMap(f=>f.series.map(s=>[slot(s),s]))).values()]:[];
   if(stack)for(const m of frames)m.layers=slots.map(layer=>m.series.find(s=>slot(s)===slot(layer)));
-  function stackPlot(a,b,n,x,step){
+  // A point with no counterpart stays at its own height as it fades.
+  function movingY(va,vb,t){
+    if(!finite(va))return y(vb,scaleAt(index));
+    if(!finite(vb))return y(va,scaleAt(prior));
+    return y(mix(va,vb,t));
+  }
+  function stackPlot(a,b,n,x,step,t){
     const paths=slots.map(()=>""),w=step*(step<2?1:.84);
+    const rescaling=changed(scaleAt(prior),scaleAt(index));
     let line="",gap=true;
     for(let j=0;j<n;j++){
-      const r=progress===1?1:smooth((progress-.14*j/n)/.86);
+      // Stagger only on equal axes. Otherwise the bar and its scale must
+      // advance together, or a shrinking range can cut off the last bars.
+      const r=rescaling||progress===1?t:smooth((progress-.14*j/n)/.86);
       let pos=0,neg=0;
       for(let k=0;k<slots.length;k++){
         const v=mix(a.layers[k]?.values[j]||0,b.layers[k]?.values[j]||0,r);
@@ -498,7 +557,7 @@ function playDeck(root,$,deck) {
       }
       const va=a.values[j],vb=b.values[j];
       if(!finite(r<.5?va:vb)){gap=true;continue}
-      line+=(gap?"M":"L")+fmt(x(j))+" "+fmt(y(mix(va??vb,vb??va,r)));
+      line+=(gap?"M":"L")+fmt(x(j))+" "+fmt(movingY(va,vb,r));
       gap=false;
     }
     $("columns").innerHTML=paths.map((d,i)=>d?fill(d,slots[i].color):"").join("");
@@ -506,7 +565,7 @@ function playDeck(root,$,deck) {
     $("line").innerHTML=path(line,"var(--trace)",small?1.7:2.1)+
       (progress===1&&finite(m.values[m.end])?dot(x(m.end),y(m.values[m.end]),"var(--trace)"):"");
   }
-  function linePaths(a,b,n,x,t){
+  function linePaths(a,b,n,x,t,domain){
     let svg="";
     for(let k=0;k<Math.max(a.series.length,b.series.length);k++){
       const before=a.series[k],after=b.series[k],series=after||before;
@@ -517,7 +576,7 @@ function playDeck(root,$,deck) {
           if(b.step&&!gap)d+="H"+fmt(x(j-.5));
           gap=true;continue;
         }
-        const v=mix(va??vb,vb??va,t),px=fmt(x(j)),py=fmt(y(v));
+        const px=fmt(x(j)),py=fmt(domain?y(vb,domain):movingY(va,vb,t));
         if(b.step)d+=gap?"M"+fmt(x(j-.5))+" "+py+"H"+px:"H"+fmt(x(j-.5))+"V"+py+"H"+px;
         else d+=(gap?"M":"L")+px+" "+py;
         if(b.step&&j===n-1)d+="H"+fmt(x(j+.5));
@@ -534,18 +593,25 @@ function playDeck(root,$,deck) {
     if(curve && progress<1){
       // Keep actual observations intact while switching date groups,
       // even if the two groups have the same number of maturities.
-      const layer=(frame,opacity)=>{
+      const layer=(frame,opacity,domain)=>{
         const size=frame.labels.length;
         const at=j=>left+(right-left)/size*(j+.5);
-        return '<g opacity="'+opacity+'">'+linePaths(frame,frame,size,at,1)+'</g>';
+        // Reproject the entire curve into the moving axis without
+        // interpolating prices between maturities or inventing readings.
+        const scale=(domain.max-domain.min)/(axis.max-axis.min);
+        const transform="translate(0 "+(y(domain.max)-top*scale)+") scale(1 "+scale+")";
+        return '<g opacity="'+opacity+'" transform="'+transform+'">'+linePaths(frame,frame,size,at,1,domain)+'</g>';
       };
-      $("line").innerHTML=layer(a,1-t)+layer(b,t);
+      $("line").innerHTML='<g clip-path="url(#ic-bounds)">'+layer(a,1-t,scaleAt(prior))+layer(b,t,scaleAt(index))+'</g>';
     }else $("line").innerHTML=linePaths(a,b,n,x,t);
   }
 
   let announcedFrame,announcedIndex;
   function readout(m,i,x,step,alpha){
     const rows=[];
+    // The fading labels report actual readings from one slide, never a
+    // transient value. Keep their anchors within that slide's own bounds.
+    const domain=scaleAt(m===frames[index]?index:prior);
     let pos=0,neg=0,out="";
     const value=m.values[i];
     $("month").textContent=m.labels[i];
@@ -583,7 +649,7 @@ function playDeck(root,$,deck) {
       if(!part)continue;
       const v=part.values[i],base=v>=0?pos:neg;
       if(v>=0)pos+=v||0;else neg+=v||0;
-      const anchor=finite(v)?y(stack?base+v/2:v):bottom;
+      const anchor=finite(v)?y(stack?base+v/2:v,domain):bottom;
       if(inspect>=0&&!curve&&!stack&&finite(v))out+=dot(x(i),anchor,part.color);
       rows.push({name:part.label,value:format==="count"?number(v,0):number(v),anchor,cy:anchor,color:ink(part.color)});
     }
@@ -627,8 +693,9 @@ function playDeck(root,$,deck) {
       $("total").textContent=display(last.high);
       m.bars.forEach((item,i)=>{
         const base=left+w*i;
-        const old=a.bars.length===b.bars.length?a.bars[i]:item;
-        const next=a.bars.length===b.bars.length?b.bars[i]:item;
+        const same=a.bars.length===b.bars.length;
+        const old=same||m===a?a.bars[i]:{low:0,high:0};
+        const next=same||m===b?b.bars[i]:{low:0,high:0};
         const v0=mix(old.low,next.low,t),v1=mix(old.high,next.high,t);
         const y0=y(v0),y1=y(v1);
         const h=Math.max(.85,Math.abs(y1-y0));
@@ -674,12 +741,14 @@ function playDeck(root,$,deck) {
     if(!width)return;
     const a=frames[prior],b=frames[index],m=progress<.5?a:b;
     const t=smooth(progress),alpha=smooth(Math.abs(progress*2-1));
+    const next=transitionScale(scaleAt(prior),scaleAt(index),t);
+    if(axis!==next){axis=next;grid()}
     if($("title").textContent!==m.name || !$("key").childElementCount)details(m);
     for(const id of ["title","month","total","readout","key","compare"])$(id).style.opacity=alpha;
     if(columns){columnsPlot(a,b,m,t);return}
     const n=m.labels.length,step=(right-left)/n;
     const x=i=>left+step*(i+.5);
-    if(stack)stackPlot(a,b,n,x,step);else linePlot(a,b,n,x,t);
+    if(stack)stackPlot(a,b,n,x,step,t);else linePlot(a,b,n,x,t);
     const i=inspect<0?(m.reference??m.end):Math.min(inspect,m.end);
     $("readout").innerHTML=readout(m,i,x,step,alpha);
     const ticks=captions(m,x,n);
@@ -698,21 +767,18 @@ function playDeck(root,$,deck) {
       fill.style.opacity=i<index?".38":"1";
     });
   }
-  // Fitting is a paused inspection mode. Playback always shares one axis.
-  function scaleFrame(){
-    ({min,max,tick}=fit.checked?fixedScale({kind,frames:[frames[index]]},true):shared);
-    progress=1;
-    layout();
-  }
+  // Keep the chosen mode during playback and when stepping through slides.
   fit.onchange=()=>{
-    playing=false;
-    scaleFrame();controls();
+    cueScale(axis,scaleAt(index));
+    progress=1;
+    details(frames[index]);draw();
   };
   function move(next,manual=false){
     if(manual)playing=false;
     prior=index;index=(next+count)%count;elapsed=0;inspect=-1;holding=false;
     progress=reduced.matches||prior===index?1:0;
-    if(fit.checked)scaleFrame();else draw();
+    cueScale(scaleAt(prior),scaleAt(index));
+    draw();
     controls();schedule();
   }
   function schedule(){
@@ -737,9 +803,7 @@ function playDeck(root,$,deck) {
   button.onclick=()=>{
     playing=!playing;inspect=-1;stamp=0;
     if(!playing)progress=1;
-    if(playing && fit.checked){fit.checked=false;scaleFrame()}
-    else draw();
-    controls();schedule();
+    draw();controls();schedule();
   };
   $("prev").onclick=()=>move(index-1,true);
   $("next").onclick=()=>move(index+1,true);
@@ -772,11 +836,11 @@ function playDeck(root,$,deck) {
   hit.onpointercancel=()=>{holding=false;inspect=-1;draw()};
   const visible=()=>{stamp=0;schedule()};
   const resize=new ResizeObserver(layout);
-  controls();scaleFrame();schedule();
+  controls();layout();schedule();
   resize.observe($("plot"));
   document.addEventListener("visibilitychange",visible);
   return ()=>{
-    cancelAnimationFrame(raf);resize.disconnect();
+    cancelAnimationFrame(raf);clearTimeout(cueTimer);resize.disconnect();
     document.removeEventListener("visibilitychange",visible);
   };
 }

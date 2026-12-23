@@ -2923,18 +2923,28 @@ function chartDataset(s,dates,rate,chartType,j) {
     spanGaps,
   };
 }
+// Bottom to top, shared by the interactive bars and slideshow. CPI goods
+// use BLS group codes for food (saf1) and energy commodities (sace).
+function inflationStackOrder(scope) {
+  if (["headline","market","cpiHeadline"].includes(scope))
+    return ["supercore","housing","core_goods","food","energy"];
+  if (scope==="goods") return ["core_nondurables","durables","food","energy"];
+  if (scope==="cpiGoods") return ["core_nondurables","durables","saf1","sace"];
+  if (scope==="services" || scope==="cpiServices") return ["supercore","housing","energy"];
+}
 function chartDatasets(items,dates,rate,chartType) {
   const datasets=items.map((series,index)=>chartDataset(series,dates,rate,chartType,index));
-  // Preserve manual order and overlay positions. Headline and goods stacks keep the
-  // same reading order when dates change, even if contributions change rank.
+  // Preserve manual order and overlay positions when the date range changes.
   const parts=items.filter((_,i)=>datasets[i].stack==="contributions");
   if (!inflationCategoryStack(parts) || (contributionStack?.manualOrder && contributionStack.key===contributionStackKey(parts)))
     return datasets;
   const stack=contributionScope(parts[0]);
-  const order=["goods","cpiGoods"].includes(stack) ? [...contributionBreakdowns[stack].groups].reverse() :
-    ["headline","market","cpiHeadline"].includes(stack) ? ["supercore","housing","core_goods","food","energy","food_energy"] : null;
+  const order=inflationStackOrder(stack);
   const ranked=datasets.filter(d=>d.stack==="contributions").map((dataset,i)=>{
-    if (order) return {dataset,rank:order.indexOf(contributionGroup(parts[i]))};
+    if (order) {
+      const group=contributionGroup(parts[i]);
+      return {dataset,rank:group==="food_energy"?order.length:order.indexOf(group)};
+    }
     const values=dataset.data.filter(Number.isFinite);
     const mean=values.length ? values.reduce((sum,v)=>sum+v,0)/values.length : -Infinity;
     return {dataset,rank:-mean};
@@ -4562,7 +4572,7 @@ function slideshowButton(host,kind,before=null,partial=false) {
   existing?.remove();
   const button=template.content.firstElementChild.cloneNode(true);
   button.dataset.show=kind;
-  button.title="Play on a fixed scale. Choose Fit slide to pause and zoom in.";
+  button.title="Each slide fits its data. Uncheck Fit slide to share one scale.";
   if (partial) {
     button.dataset.partial="";
     button.append(" · full breakdown");
@@ -4582,7 +4592,7 @@ function slideshowButton(host,kind,before=null,partial=false) {
         $,snapshot,range,view,selected:selected.slice(),presetFile,partial,
         ensure:ids=>DashboardData.ensure(snapshot,ids),
         find:id=>seriesWithIds([id])[0],
-        scopes:inflationBaskets,definitions:contributionBreakdowns,contributionGroup,
+        scopes:inflationBaskets,definitions:contributionBreakdowns,contributionGroup,inflationStackOrder,
         contributionDirectLabel,timingSeriesIds,timingColors,inflationBandColors,
         palette:SFFedFormat.palette,defaultColor:(item,i)=>seriesColor(item,i,true,true),quarterGrowthValues,isQuarterGrowthRate,
         flowId,laborComparisonLines,laborStateLines,laborEducationGroup,compactGroupLabel,

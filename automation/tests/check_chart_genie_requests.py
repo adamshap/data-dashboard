@@ -397,17 +397,21 @@ def check_slideshow(page, count, compact=False, default_speed=None):
     if not grid or not dialog.locator("#ic-columns path[d], #ic-line path[d]").count():
         return "Missing plotted series"
     fit = dialog.get_by_role("checkbox", name="Fit slide", exact=True)
-    if not fit.is_visible() or fit.is_checked():
-        return "Every slideshow should open on a shared scale with Fit slide available"
+    if not fit.is_visible() or not fit.is_checked():
+        return "Every slideshow should open with Fit slide checked"
+    dialog.locator("#ic-play").click()
+    fit.uncheck()
+    shared = dialog.locator("#ic-grid").inner_html()
     fit.check()
     if dialog.locator("#ic-play").inner_text().strip()!="Resume":
-        return "Fit slide did not pause playback"
+        return "Changing the scale restarted a paused slideshow"
     dialog.locator("#ic-play").click()
-    if fit.is_checked() or dialog.locator("#ic-grid").inner_html()!=grid:
-        return "Resuming playback did not restore the original scale"
+    if not fit.is_checked() or dialog.locator("#ic-grid").inner_html()!=grid:
+        return "Resuming playback lost the fitted scale"
     dialog.locator("#ic-play").click()
     if dialog.locator("#ic-play").inner_text().strip()!="Resume":
         return "Pause control failed"
+    fit.uncheck()
     current = int(picker.input_value())
     dialog.locator("#ic-next").click()
     if int(picker.input_value())!=(current+1)%count:
@@ -418,8 +422,8 @@ def check_slideshow(page, count, compact=False, default_speed=None):
       const d=document.querySelector('#slideshow-host')?.shadowRoot;
       return d?.querySelector('#ic-title')?.textContent===d?.querySelector('#ic-picker')?.selectedOptions[0].text;
     }""", timeout=5000)
-    if dialog.locator("#ic-grid").inner_html()!=grid:
-        return "Slideshow axis moved"
+    if fit.is_checked() or dialog.locator("#ic-grid").inner_html()!=shared:
+        return "Shared scale moved with Fit slide turned off"
     dialog.locator("#ic-exit").click()
     dialog.wait_for(state="detached")
     if before!=page.evaluate(state):
@@ -871,7 +875,7 @@ def check_goods_stack(page, family, labels):
     dialog.locator("#ic-play").click()
     names = dialog.locator("#ic-mobile .ic-pair span, svg text").all_text_contents()
     fills = dialog.locator("#ic-columns path").evaluate_all("els=>els.map(e=>e.getAttribute('fill'))")
-    if any(label not in names for label in labels) or fills != ["#ffc428", "#2d5c86", "#505050", "#79c8e3"]:
+    if any(label not in names for label in labels) or fills != ["#ffc428", "#2d5c86", "#79c8e3", "#505050"]:
         return "miss", "Incorrect goods slideshow", [family, names, fills]
     dialog.locator("#ic-exit").click()
     dialog.wait_for(state="detached")
@@ -2270,6 +2274,7 @@ def check_slide_comparison(page, spec):
                                            "Equal weights" not in view.locator("#ic-key").inner_text()):
                 return "Breadth lost the selected family or weighting"
             dates = set()
+            view.locator("#ic-fit").uncheck()
             grid = view.locator("#ic-grid").inner_html()
             for i in range(count):
                 picker.select_option(index=i)
@@ -2390,7 +2395,7 @@ def check_slide_readability(page, spec):
         page.locator('#labor-states input[value="tx"]').uncheck()
         page.locator("#labor-states button").click()
         page.wait_for_function("$('labor-states').codes.length===1 && !$('labor-compare').disabled")
-    elif spec.get("fixedCounts"):
+    elif spec.get("autoCounts"):
         choose("flow-measure","count")
     view=page.locator("#chart-slideshow[open]")
     page.emulate_media(reduced_motion="reduce")
@@ -2433,23 +2438,26 @@ def check_slide_readability(page, spec):
                 for key in ("single","state","qualifier"):
                     if key in spec and spec[key] not in view.locator("#ic-key").inner_text():
                         return "Missing demographic context "+spec[key]
-        elif "fixedCounts" in spec:
-            picker.select_option(index=0)  # EE and NN both use the shared scale.
+        elif "autoCounts" in spec:
+            picker.select_option(index=0)
             ticks=view.locator("#ic-grid")
-            shared=ticks.text_content()
             fit=view.locator("#ic-fit")
-            if fit.is_checked():
-                return "Large counts should keep the shared scale"
+            if not fit.is_checked():
+                return "Large counts should be fitted too"
+            fit.uncheck()
+            shared=ticks.text_content()
+            fit.check()
             for i in (1,2,3):
                 picker.select_option(index=i)
-                if fit.is_checked() or ticks.text_content()!=shared:
-                    return "Small job counts changed scale without a request"
-                fit.check()
-                if ticks.text_content()==shared:
-                    return "Fit slide did not expand the small job counts"
+                if not fit.is_checked() or ticks.text_content()==shared:
+                    return "Small job counts did not expand automatically"
+                fitted=ticks.text_content()
                 fit.uncheck()
                 if ticks.text_content()!=shared:
                     return "Unchecking Fit slide did not restore the shared scale"
+                fit.check()
+                if ticks.text_content()!=fitted:
+                    return "Fit slide did not restore the per-slide scale"
         elif "cpiGaps" in spec:
             picker.select_option(label="Headline CPI")
             readings=view.evaluate("""el=>{
@@ -2551,9 +2559,9 @@ def check_slide_detail(page, spec):
     elif spec=="Shelter":
         choose("contribution-index","CPI")
         choose("contribution-rate","monthly")
-    if spec=="monthlyFit":
+    if spec=="monthlyAutoScale":
         choose("contribution-rate","monthly")
-    if spec=="fixedCounts":
+    if spec=="autoCounts":
         choose("flow-measure","count")
         page.locator('[data-years="1"]').first.click()
     if spec=="unemployment":
@@ -2577,17 +2585,42 @@ def check_slide_detail(page, spec):
             }""")
             if not ok or play.inner_text().strip()!="Pause":
                 return "Slideshow controls unavailable after rotating a small phone"
-        elif spec in ("fixedCounts","unemployment","monthlyFit"):
-            ticks=view.locator("#ic-grid")
-            if view.locator("#ic-fit").is_checked():
-                return "Expected the initial shared scale"
-            before=ticks.text_content()
-            view.locator("#ic-fit").check(timeout=2500)
-            if play.inner_text().strip()!="Resume" or before==ticks.text_content():
-                return "Chart did not pause and fit the selected series"
+        elif spec=="axisMotion":
             play.click()
-            if before!=ticks.text_content() or view.locator("#ic-fit").is_checked():
-                return "Slideshow did not restore the shared scale"
+            page.emulate_media(reduced_motion="no-preference")
+            try:
+                result=view.evaluate("""async el=>{
+                  const get=id=>el.querySelector('#ic-'+id);
+                  const picker=get('picker'), grid=get('grid'), before=grid.innerHTML;
+                  picker.value=Array.from(picker.options).find(o=>o.text==='PCE goods').value;
+                  picker.dispatchEvent(new Event('change'));
+                  const frames=new Set(),start=performance.now();
+                  let cue=false;
+                  while(performance.now()-start<3500){
+                    await new Promise(requestAnimationFrame);
+                    frames.add(grid.innerHTML);
+                    cue ||= get('player').classList.contains('ic-rescaling') && get('scale').textContent.startsWith('Y-axis ');
+                    if(get('line').querySelector('circle') && get('title').textContent==='PCE goods')break;
+                  }
+                  return [cue,frames.size>2,before!==grid.innerHTML,get('view').getAttribute('aria-label').includes(get('scale').textContent)];
+                }""")
+                if not all(result):
+                    return "Missing y-axis animation or new range announcement "+str(result)
+            finally:
+                page.emulate_media(reduced_motion=None)
+        elif spec in ("autoCounts","unemployment","monthlyAutoScale"):
+            ticks=view.locator("#ic-grid")
+            if not view.locator("#ic-fit").is_checked():
+                return "Expected the initial fitted scale"
+            before=ticks.text_content()
+            play.click()
+            view.locator("#ic-fit").uncheck(timeout=2500)
+            if play.inner_text().strip()!="Resume" or before==ticks.text_content():
+                return "Shared and fitted axes should differ for this slide"
+            view.locator("#ic-fit").check(timeout=2500)
+            play.click()
+            if before!=ticks.text_content() or not view.locator("#ic-fit").is_checked():
+                return "Slideshow did not keep the fitted scale during playback"
         else:
             play.click()
             labels=view.locator("#ic-key, #ic-readout, #ic-mobile").all_text_contents()
@@ -6649,6 +6682,9 @@ def run_case(page, case, url, *, live=False):
             if label == "Goods" and case.get("goodsStack"):
                 if issue := check_goods_stack(page, family, case["goodsStack"]):
                     return issue
+            if label == "Services" and not page.evaluate("""()=>
+                chart.data.datasets.filter(d=>d.stack==='contributions').at(-1).seriesId.endsWith('_energy')"""):
+                return "miss", "Energy services should top the stack", family
             if label == "Core services":
                 for choice in ("PCE" if family == "CPI" else "CPI", family):
                     index.select_option(label=choice, timeout=4000)

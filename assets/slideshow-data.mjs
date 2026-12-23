@@ -38,8 +38,7 @@ function contributions(c,timing) {
     }
     const total=def.barsOnly || key==="supercore"?null:def.total||key;
     const goods=key==="goods" || key==="cpiGoods";
-    const groups=goods?[...def.groups].reverse():["headline","market","cpiHeadline"].includes(key)?
-      ["supercore","housing","core_goods","food","energy"]:def.groups;
+    const groups=c.inflationStackOrder(key) || def.groups;
     const parts=groups.map((group,i)=>{
       const item=list.find(s=>c.contributionGroup(s)===group);
       if (!item) throw Error("Missing contribution: "+key+" "+group);
