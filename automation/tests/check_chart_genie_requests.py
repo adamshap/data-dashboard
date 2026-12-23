@@ -2683,12 +2683,13 @@ def check_stack_average(page, spec):
         return "Expected an optional, inline stack comparison"
     toggle.check()
 
-    def correct(start, end):
+    def correct(start, end, expected_rate=None):
         # The mobile summary changes the canvas height. Wait for Chart.js to
         # lay out the plot after toggling or restoring the comparison.
         page.wait_for_function("!!chart.data.stackAverage && chart.chartArea.height>100",timeout=4000)
-        return page.evaluate("""([start,end,size,inline,minGap])=>{
+        return page.evaluate("""([start,end,size,inline,minGap,expectedRate])=>{
             const model=chart.data.stackAverage, bars=stackedChartDatasets();
+            if (expectedRate && bars.some(d=>d.economicRate!==expectedRate)) return false;
             const names=[...document.querySelectorAll("#stack-readings button")];
             if (model?.from!==start || model?.to!==end || model.rows.length!==size ||
                 names.length!==size || bars.length!==size || chart.chartArea.width<38) return false;
@@ -2712,7 +2713,10 @@ def check_stack_average(page, spec):
                 // Only one additional stack, even if the latest month has negative components.
                 if(slices.length!==size || slices.some(s=>s.x!==slices[0].x)) return false;
                 const avg=slices[0].x+slices[0].w/2;
-                const fmt=v=>(Math.abs(v).toFixed(1)==="0.0"?"0.0":v.toFixed(1).replace("-","−"));
+                const monthly=new Intl.NumberFormat("en-US",{minimumFractionDigits:2,maximumFractionDigits:2,
+                    useGrouping:false,signDisplay:"negative"});
+                const fmt=v=>expectedRate==="monthly" ? monthly.format(v).replace("-","−") :
+                    (Math.abs(v).toFixed(1)==="0.0"?"0.0":v.toFixed(1).replace("-","−"));
                 if (chart.width<640) {
                     const current=chart.scales.x.getPixelForValue(recent);
                     const gap=slices[0].x-area.right;
@@ -2754,7 +2758,7 @@ def check_stack_average(page, spec):
                 return Math.abs(row.average-mean)<1e-9 && row.latest===bars[j].data[recent] &&
                     row.color===bars[j].backgroundColor && names[i].title.includes(row.name);
               });
-        }""", [start, end, spec["parts"], spec.get("inlineValues", False), spec.get("minLabelGap")])
+        }""", [start, end, spec["parts"], spec.get("inlineValues", False), spec.get("minLabelGap"), expected_rate])
 
     if not correct(spec["start"], spec["end"]):
         return "Stack labels or common-sample averages do not match the underlying series"
@@ -2828,7 +2832,7 @@ def check_stack_average(page, spec):
     else:
         for rate in ("monthly", "three", "year"):
             page.select_option("#contribution-rate", rate)
-            if not correct(spec["customStart"], spec["customEnd"]):
+            if not correct(spec["customStart"], spec["customEnd"], rate):
                 return "Average did not follow the contribution rate " + rate
         page.select_option("#contribution-index", "CPI")
         page.wait_for_function("!$('contribution-index').disabled")

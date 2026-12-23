@@ -513,7 +513,7 @@ function laborNormalized(rate = $("rate").value, axis = null) {
   return axis ? mixed(axis) : Array.from(new Set(items.map(seriesAxis))).some(mixed);
 }
 function heatmapNumber(s, value, rate) {
-  if (s.measure_type==="momentum" && Number.isFinite(value)) return value.toFixed(3);
+  if (s.measure_type==="momentum" && Number.isFinite(value)) return value.toFixed(3).replace(/^-0\.000$/, "0.000");
   if (rate==="monthly" && !isBreadthRate(s)) return format(value,rate);
   const text=format(value);
   return s.measure_type==="labor_level" && (s.unit==="persons" || s.unit==="thousands")

@@ -516,12 +516,23 @@ def check_heatmap_options(page, label):
             const key=cell.closest("tr").querySelector('[aria-controls^="definition-heatmap-"]')
                 .getAttribute("aria-controls").slice("definition-heatmap-".length);
             const row=data.series.find(s=>s.id===key);
+            if (row?.measure_type==="momentum") return /^-?\d+\.\d{3}$/.test(text) && text!=="-0.000";
             const count=row?.measure_type==="labor_level" && ["thousands","persons"].includes(row.unit);
             return count ? /^-?\d+(?:\.[1-9])?$/.test(text) && text!=="-0" :
                 /^-?\d+\.\d$/.test(text) && text!=="-0.0";
         })"""), (label, "heat map precision")
     def current(series):
         return page.locator(f'tr:has([aria-controls="definition-heatmap-{series}"]) .heatmap-cell').first
+
+    def check_ismi():
+        for key in ('ismi', 'ismi_core_pce', 'ismi_cpi', 'ismi_core_cpi'):
+            assert current(key).evaluate("""(cell, key) => {
+                const row=data.series.find(s=>s.id===key);
+                const preview=row.heatmap_preview;
+                const value=preview.points.find(([i])=>i===preview.latestIndex)?.[1];
+                return row.measure_type==="momentum" && row.unit==="share" && Number.isFinite(value) &&
+                    cell.firstChild.nodeValue===(Math.abs(value)<0.0005 ? "0.000" : value.toFixed(3));
+            }""", key), (key, 'ISMI share changed with the heat map rate')
 
     def check_breadth(monthly):
         assert page.evaluate("""monthly => {
@@ -541,6 +552,7 @@ def check_heatmap_options(page, label):
     if label == 'Inflation':
         expect(page.locator('#heatmap-rate')).to_be_visible()
         check_breadth(False)
+        check_ismi()
         for key in ('commodity_wti', 'commodity_brent'):
             expect(current(key)).to_have_attribute('title', re.compile('Daily spot price .*USD per barrel'))
             expect(current(key).locator('.heatmap-asof')).to_have_text(re.compile(r'[A-Z][a-z]{2} [0-9]{1,2}, [0-9]{4}'))
@@ -594,6 +606,7 @@ def check_heatmap_options(page, label):
     page.select_option('#heatmap-rate', 'monthly')
     if label == 'Inflation':
         check_breadth(True)
+        check_ismi()
     example = {'Inflation':'headline', 'Real activity':'real_pce', 'Labor market':'ces0500000003'}[label]
     expect(current(example)).to_have_attribute('title', re.compile('Month-over-month change'))
     assert current(example).evaluate("""cell=>{

@@ -43,6 +43,7 @@ for (const [file,spendingView,laborView] of [["data.json",false,false],["spendin
     assert.equal(ctx.hasSeriesRates(row),false,id);
     assert.deepEqual(ctx.valuesFor(row,"year"),row.rates.reported,id);
     assert.equal(ctx.heatmapNumber(row,-.114),"-0.114");
+    assert.equal(ctx.heatmapNumber(row,-.000499),"0.000");
     assert.equal(ctx.displaySeriesName(row,true),row.name);
    }
   }
