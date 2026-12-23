@@ -56,7 +56,7 @@ def check(page, data, detail, spending, labor):
     columns = [(key, field) for key in ["headline", "core", "goods", "services", "cpi", "core_cpi"]
                for field in ["monthly", "year"] if series[key]["rates"][field][
                    data["dates"].index(series[key]["through"])] is not None]
-    columns += [("ismi", "reported"), ("exp_bie", "reported")]
+    columns += [(key, "reported") for key in ("ismi", "ismi_core_pce", "ismi_cpi", "ismi_core_cpi", "exp_bie")]
     columns += [(key, field) for key in GROUPS["supply-demand-webapp"] for field in ("monthly", "year")]
     columns += [(key, "year") for key in ("sticky_cpi", "flexible_cpi", "core_sticky_cpi", "core_flexible_cpi")]
     columns += [(key, "year") for key in ("cyclical_pce", "acyclical_pce",

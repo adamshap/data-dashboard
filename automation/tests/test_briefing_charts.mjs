@@ -2,6 +2,13 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel} from "../../assets/briefing-charts.mjs";
 
+// A named index belongs to the series picker, even after a horizon chart.
+for (const name of ["ISMI", "Inflation Shock Momentum Index", "inflation momentum"]) {
+  for (const basket of ["core CPI", "headline CPI", "core PCE", "headline PCE"]) {
+    assert.equal(parse(basket+" "+name),null);
+    assert.equal(parse(name+" for "+basket),null);
+  }
+}
 {
   const request={kind:"waterfall",family:"pce",only:"core",from:"2023-06",to:"2024-06"};
   const ids=seriesIds(request);

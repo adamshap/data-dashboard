@@ -47,6 +47,8 @@ function benchmarkMatch(q) {
 
 export function parse(text, previous) {
   const q=normalizedRequest(text);
+  // Let the series parser handle ISMI. Bare "CPI momentum" still opens the horizon chart.
+  if (/\b(?:ismi|inflation (?:shock )?momentum(?: index)?)\b/.test(q)) return null;
   const oil=q.replace(/^(?:please |(?:can|could) you |(?:show|plot|graph|chart)(?: me)? |the |a |latest )+/,"");
   if (/^(?:wti(?: (?:crude )?oil)?|(?:crude )?oil) (?:futures?(?: prices?)?(?: (?:yield )?curve| chart)?|forward curve)$/.test(oil))
     return {kind:"oilCurve"};

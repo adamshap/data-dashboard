@@ -513,6 +513,7 @@ function laborNormalized(rate = $("rate").value, axis = null) {
   return axis ? mixed(axis) : Array.from(new Set(items.map(seriesAxis))).some(mixed);
 }
 function heatmapNumber(s, value, rate) {
+  if (s.measure_type==="momentum" && Number.isFinite(value)) return value.toFixed(3);
   if (rate==="monthly" && !isBreadthRate(s)) return format(value,rate);
   const text=format(value);
   return s.measure_type==="labor_level" && (s.unit==="persons" || s.unit==="thousands")
@@ -834,6 +835,7 @@ function laborSeriesName(s, grouped = false) {
   return name;
 }
 function displaySeriesName(s, grouped = false) {
+  if (s.measure_type==="momentum") return s.name;
   // The component at exactly 4% belongs to the preceding band.
   if (s.measure_type==="inflation_band") return s.name.replace(/^4–6%/,">4–6%");
   if (s.contribution_group==="supercore")
@@ -965,11 +967,11 @@ function briefSeriesDefinition(s, rate) {
     cyclical_pce:"Core PCE inflation in categories more sensitive to economic conditions.",
     acyclical_pce:"Core PCE inflation in categories less sensitive to economic conditions.",
     mct:"NY Fed model estimate of persistent core PCE inflation.",
-    ismi:"Inflation shock momentum, expressed as a share; not an inflation rate.",
     zillow_zori:"Zillow’s index of asking rents, adjusted for changes in the mix of listings.",
     gdp_prices:"Prices of goods and services produced in the United States.",
     domestic_purchases_prices:"Prices paid by U.S. purchasers, including imports and excluding exports."
   };
+  if (s.measure_type==="momentum") return "Spending share with persistent positive inflation shocks minus the share with persistent negative shocks.";
   if (exact[id]) return exact[id];
   if (code.startsWith("JTS") && s.unit === "percent") return code.endsWith("JOR") ? "Job openings divided by filled jobs plus openings, times 100." : "Monthly hires or separations of the named type, divided by employment, times 100.";
   if (code.startsWith("LNS140")) return "Unemployed people as a share of the civilian labor force within the named group.";
@@ -1168,7 +1170,7 @@ function displayValue(s, value, rate) {
   if (s.measure_type === "activity_level") return new Intl.NumberFormat("en-US",{maximumFractionDigits:s.unit === "thousands" ? 0 : 1}).format(value)+(s.unit === "thousands" ? " thousand" : " mn");
   if (s.unit === "index") return format(value);
   return s.unit === "share"
-    ? format(value) + " share"
+    ? heatmapNumber(s,value) + " share"
     : heatmapNumber(s,value,rate) + (s.unit === "pp" ? " pp" : "%");
 }
 function barAxisBounds(datasets) {
@@ -1570,6 +1572,7 @@ const providerWebsites = new Map([
   ["Michigan Surveys of Consumers", "https://www.sca.isr.umich.edu/"],
   ["Supply & demand dashboard", "https://adamshap.github.io/supply-demand-webapp/"],
   ["Lansing and Shapiro / SF Fed", "https://adamshap.github.io/ismi-webapp/"],
+  ["ISMI dashboard · CPI", "https://econheatmap.org/ismi/"],
   ["Zillow", "https://www.zillow.com/research/data/"],
   ["NBER recession dates / FRED", "https://fred.stlouisfed.org/series/USREC"],
   ["U.S. Treasury · Breakeven inflation curve", "https://home.treasury.gov/data/treasury-coupon-issues-and-corporate-bond-yield-curves/treasury-coupon-issues/"],
@@ -1631,7 +1634,7 @@ function sourceDisplayName(key) {
     "Philadelphia Fed SPF": "Philadelphia Fed · SPF",
     "Atlanta Fed BIE": "Atlanta Fed · Business expectations",
     "New York Fed MCT": "NY Fed · Core trend",
-    "Lansing and Shapiro / SF Fed": "ISMI dashboard",
+    "Lansing and Shapiro / SF Fed": "ISMI dashboard · PCE",
     "BLS · Producer prices": "Producer prices · PPI",
     "BLS · Import prices": "Import prices",
   })[key] || key;
@@ -1840,7 +1843,7 @@ let seriesGroups = [
   ],
   ["PCE · Supply & demand · Headline (SF Fed)", ["supply_headline_pce", "demand_headline_pce", "ambiguous_headline_pce"]],
   ["PCE · Supply & demand · Core (SF Fed)", ["supply_core_pce", "demand_core_pce", "ambiguous_core_pce"]],
-  ["PCE · Inflation momentum", ["ismi"]],
+  ["PCE · Inflation momentum", ["ismi", "ismi_core_pce"]],
   ["PCE · Inflation pressure", ["stl_price_pressures"]],
   ["PCE · Breadth — equal weight", ["pce_breadth_raw_ge3","pce_breadth_raw_ge4","pce_breadth_raw_lt0"]],
   ["PCE · Breadth — expenditure weight", ["pce_breadth_weighted_ge3","pce_breadth_weighted_ge4","pce_breadth_weighted_lt0"]],
@@ -1849,6 +1852,7 @@ let seriesGroups = [
   ["CPI · Components", ["cpi_core_goods", "cpi_services_ex_energy", "cpi_food", "cpi_energy"]],
   ["CPI · Housing", ["cpi_shelter", "cpi_rent", "cpi_oer"]],
   ["CPI · Underlying measures", ["median_cpi", "trimmed_cpi"]],
+  ["CPI · Inflation momentum", ["ismi_cpi", "ismi_core_cpi"]],
   ["CPI · Sticky & flexible (Atlanta Fed)", ["sticky_cpi", "flexible_cpi", "core_sticky_cpi", "core_flexible_cpi"]],
   ["CPI · Breadth — equal weight", ["cpi_breadth_raw_ge3","cpi_breadth_raw_ge4","cpi_breadth_raw_lt0"]],
   ["CPI · Breadth — expenditure weight", ["cpi_breadth_weighted_ge3","cpi_breadth_weighted_ge4","cpi_breadth_weighted_lt0"]],
@@ -2437,6 +2441,7 @@ function showPickerPage(terms) {
         const {group,row}=value;
         if (terms.length) {
           const text=pickerSearchText(group,row);
+          if (terms.includes("ismi") && row.series.measure_type!=="momentum") continue;
           if (!terms.every(term=>text.includes(term))) continue;
         }
         // Do not offer another page unless there is a real match to show.
@@ -2964,7 +2969,7 @@ function chartTooltipEntry(c,rate,separatePeriod=false) {
     : s.dashboardOrigin==="Labor Market" ? laborDisplay(s,raw,rate)
     : s.measure_type==="published_finance" || s.measure_type==="pce_detail" && !hasSeriesRates(s) ? displayValue(s,raw)
     : c.dataset.unit === "zscore" ? format(c.raw)+" SD · index "+format(raw)
-    : c.dataset.unit === "share" ? raw==null ? "—" : format(raw)+" share"
+    : c.dataset.unit === "share" ? raw==null ? "—" : heatmapNumber(s,raw)+" share"
     : isActivityLevel(s) ? raw==null ? "—" : format(raw)+" "+
       (activityLevelUnits(s)==="housing units" ? /SAAR$/.test(s.level_unit) ? "k units (SAAR)" : "k units (SA)"
         : s.level_unit.replace(/^Millions of /,"mn ").replace(/^Billions of /,"bn ").replace(/dollars/,"$"))
@@ -5051,7 +5056,7 @@ function draw() {
       " Business survey: expected own-firm unit-cost growth.";
   if (selected.includes("mct"))
     $("chart-note").textContent += " NY Fed core trend: model estimate.";
-  if (selected.includes("ismi"))
+  if (items.some(s => s.measure_type==="momentum"))
     $("chart-note").textContent +=
       " ISMI uses the right axis (share); it is not an inflation rate.";
   if (items.some(s=>s.id.startsWith("import_"))) $("chart-note").textContent += " Import prices: not seasonally adjusted (NSA); exclude import duties.";
@@ -5901,7 +5906,7 @@ function renderHeatmap() {
           direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above pre-pandemic average" : value < stats.mean ? "; below pre-pandemic average" : "; at pre-pandemic average",
           deviation = (ranked || spendingView) && Number.isFinite(score) ? `; ${score > 0 ? "+" : ""}${score.toFixed(1)} standard deviations` : "",
           rateLabel = monthlyBreadth ? "Share (%) based on annualized one-month inflation" :
-            s.id==="ismi" ? "Momentum index · share" :
+            s.measure_type==="momentum" ? "Momentum index · share" :
             s.id.startsWith("exp_market_") ? heatmapMarketRateLabel(s,date) :
             oil ? oilRateLabel(s,rate,current,average,date) :
             rate==="monthly" ? "Month-over-month change" : seriesRateLabel(s,rate),
@@ -8063,7 +8068,10 @@ const commonIndicatorNames={
   "epu":["EPU","economic policy uncertainty","policy uncertainty index"],
   "news_sentiment":["SF Fed news sentiment","news sentiment index"],
   "domestic_purchases_prices":["domestic purchases deflator"],
-  "ismi":["inflation shock momentum index","inflation momentum"],
+  "ismi":["inflation shock momentum index","inflation momentum","PCE ISMI","ISMI PCE","ISMI for PCE","ISMI for headline PCE","headline PCE ISMI"],
+  "ismi_core_pce":["core PCE ISMI","ISMI for core PCE","PCE core ISMI","core PCE inflation momentum"],
+  "ismi_cpi":["CPI ISMI","ISMI CPI","ISMI for CPI","ISMI for headline CPI","headline CPI ISMI","CPI inflation momentum"],
+  "ismi_core_cpi":["core CPI ISMI","ISMI for core CPI","CPI core ISMI","core CPI inflation momentum"],
   "stl_price_pressures":["STLPPM","St Louis Fed inflation pressure probability"],
   "real_gdp_per_capita":["GDP per person","per capita GDP"],
   "real_gdp_gdi_average":["GDP GDI average"],

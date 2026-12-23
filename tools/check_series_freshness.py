@@ -228,7 +228,7 @@ def main(now):
     try:
         expected = expected_prices(cutoff, include_imports=True)
         bls = expected
-        for release, keys in [("cpi", ["cpi", "core_cpi"]), ("ppi", ["ppi", "ppi_core"])]:
+        for release, keys in [("cpi", ["cpi", "core_cpi", "ismi_cpi", "ismi_core_cpi"]), ("ppi", ["ppi", "ppi_core"])]:
             issues += check_period(series, keys, expected.get(release))
         for k, s in series.items():
             source = s["source"]

@@ -34,8 +34,18 @@ for (const [file,spendingView,laborView] of [["data.json",false,false],["spendin
    assert.equal(ctx.seriesAxis(index),"sentimentLeft");assert.equal(ctx.valueScales(12).sentimentLeft.position,"left");
    assert.deepEqual(ctx.chartValuesFor(index,"series"),values,"Moving an index keeps its standardized scale");
   }
-  const ismi=data.series.find(s=>s.id==="ismi");
-  if (ismi) {ctx.chartAxes.ismi="left";assert.equal(ctx.seriesAxis(ismi),"ismi","ISMI always retains its independent share axis");}
+  if (data.series.some(s=>s.id==="ismi")) {
+   for (const id of ["ismi","ismi_core_pce","ismi_cpi","ismi_core_cpi"]) {
+    const row=data.series.find(s=>s.id===id);
+    assert.ok(row && row.measure_type==="momentum" && row.unit==="share",id);
+    ctx.chartAxes[id]="left";
+    assert.equal(ctx.seriesAxis(row),"ismi","ISMI always retains its independent share axis");
+    assert.equal(ctx.hasSeriesRates(row),false,id);
+    assert.deepEqual(ctx.valuesFor(row,"year"),row.rates.reported,id);
+    assert.equal(ctx.heatmapNumber(row,-.114),"-0.114");
+    assert.equal(ctx.displaySeriesName(row,true),row.name);
+   }
+  }
  }
  if (laborView) {
   for (const item of data.series.filter(s=>ctx.hasSeriesRates(s) && !ctx.isEmploymentCount(s))) {

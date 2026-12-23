@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 GROUPS = {
-    "ismi-webapp": ["ismi"],
+    "ismi-webapp": ["ismi", "ismi_core_pce"],
     "supply-demand-webapp": [
         f"{component}_{scope}_pce" for scope in ("headline", "core")
         for component in ("supply", "demand", "ambiguous")
@@ -26,7 +26,7 @@ def published(repo):
 
 
 def complete(row, i):
-    fields = ("reported",) if row["id"] == "ismi" else ("monthly", "year")
+    fields = ("reported",) if row["id"] in GROUPS["ismi-webapp"] else ("monthly", "year")
     for field in fields:
         values = row.get("rates", {}).get(field, [])
         if i >= len(values) or values[i] is None or not math.isfinite(values[i]):

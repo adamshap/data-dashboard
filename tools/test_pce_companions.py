@@ -30,6 +30,12 @@ class CompanionTiming(unittest.TestCase):
         self.data["series"].pop()
         self.assertTrue(should_refresh(self.data, lambda repo: "2026-11"))
 
+    def test_core_pce_ismi_alone_can_trigger_a_retry(self):
+        for row in self.data["series"]:
+            if row["id"] != "ismi_core_pce":
+                row["through"] = "2026-11"
+        self.assertTrue(should_refresh(self.data, lambda repo: "2026-11" if repo == "ismi-webapp" else self.fail(repo)))
+
     def test_one_source_offline(self):
         def release(repo):
             if repo == "ismi-webapp":
