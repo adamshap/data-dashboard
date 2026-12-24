@@ -1765,7 +1765,7 @@
   {"group":"Compact toolbar","request":"headline PCE vs core PCE","checkCompactToolbar":true,"checkMobileSeriesTargets":true,"result":{"series":["headline","core"],"rates":{"headline":"year","core":"year"}}},
   {"group":"Compact toolbar","request":"show unemployment rate","checkCompactSingle":true,"result":{"series":["unrate"]}},
   {"group": "Direct series labels", "request": "put the variable names next to the lines", "result": {"directLabels": true}},
-  {"group": "Direct series labels", "setup": ["compare CPI and core PCE"], "request": "put label on chart", "checkPlotSize": true, "checkDirectLabelEdit": true, "result": {"directLabels": true}},
+  {"group": "Direct series labels", "setup": ["compare CPI and core PCE"], "request": "put label on chart", "checkPlotSize": true, "checkDirectLabelEdit": true, "checkLabelNames": ["CPI", "Core PCE"], "result": {"directLabels": true}},
   {"group": "Direct series labels", "request": "pls put serise lables on the chrat", "result": {"directLabels": true}},
   {"group": "Direct series labels", "setup": ["label each series directly", "make this a bar chart"], "request": "restore the legend", "result": {"directLabels": false}},
   {"group": "Newspaper data requests", "request": "history of consumer prices for 2025", "result": {"series": ["cpi"], "start": "2025-01", "end": "2025-12"}},

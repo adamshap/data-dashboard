@@ -1692,40 +1692,6 @@ const recessionPlugin = {
     ctx.restore();
   },
 };
-const chartReferencePlugin = {
-  id:"chartReferenceLabels",
-  afterDatasetsDraw(instance, _args, options) {
-    const {ctx,chartArea}=instance;
-    if (!chartArea) return;
-    ctx.save();
-    const size=options.fontSize || 13;
-    ctx.font="600 "+size+"px Source Sans, sans-serif";
-    ctx.textBaseline="bottom";
-    for (const [index,dataset] of instance.data.datasets.entries()) {
-      const label=dataset.referenceLabel || dataset.chartLabel;
-      if (!label || !instance.isDatasetVisible(index)) continue;
-      const last=dataset.data.findLastIndex(Number.isFinite);
-      if (last<0) continue;
-      const point=instance.getDatasetMeta(index).data[last];
-      if (!point || !Number.isFinite(point.y) || point.y<chartArea.top || point.y>chartArea.bottom) continue;
-      const baseline=point.y-size-4>=chartArea.top ? point.y-4 : Math.min(chartArea.bottom,point.y+size+4);
-      const padding=7;
-      const right=chartArea.right-padding;
-      const start=Math.max(chartArea.left+padding,point.x+padding);
-      const roomOnRight=right-start;
-      const labelOnRight=!dataset.referenceLabel && ctx.measureText(label).width<=roomOnRight;
-      ctx.textAlign=labelOnRight ? "left" : "right";
-      const x=labelOnRight ? start : Math.min(right,Math.max(chartArea.left+2*padding,point.x));
-      ctx.lineWidth=3;
-      ctx.strokeStyle="#fff";
-      ctx.fillStyle=dataset.labelInk || dataset.sfTextColor || dataset.borderColor;
-      const maxWidth=Math.max(1,labelOnRight ? roomOnRight : x-chartArea.left-padding);
-      ctx.strokeText(label,x,baseline,maxWidth);
-      ctx.fillText(label,x,baseline,maxWidth);
-    }
-    ctx.restore();
-  },
-};
 const chartEventPlugin = {
   id: "chartEvents",
   afterDatasetsDraw(instance, _args, options) {
@@ -3006,8 +2972,8 @@ function chartTooltipLines(c,rate,width=window.innerWidth) {
   }
   return [name,reading];
 }
-// Keep the chart, exports and parser names intact. Only shorten the hover copy.
-function mobileHoverName(name) {
+// Only hover text gets an ellipsis. Direct labels wrap the abbreviated name.
+function mobileHoverName(name,truncate=true) {
   const short=name
     .replace(/^Share of (.+?) categories with inflation (>=|<)(\d+%), (expenditure weighted|equally weighted)$/i,
       (_,family,op,n,weight)=>family+" "+(op===">="?"≥":op)+n+" · "+(weight.startsWith("exp")?"weighted":"equal"))
@@ -3023,7 +2989,7 @@ function mobileHoverName(name) {
     .replace(/Transportation/gi,"Transport").replace(/Manufacturing/gi,"Mfg.")
     .replace(/ · (Atlanta|SF|St\. Louis) Fed$/,"")
     .replace(/^(.+? ex )health care & housing$/i,"$1health & housing");
-  if (short.length<=24) return short;
+  if (!truncate || short.length<=24) return short;
   // Keep both the measure and the distinguishing detail at the end.
   return short.slice(0,13).trimEnd()+"…"+short.slice(-10).trimStart();
 }
@@ -4039,8 +4005,14 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
   } catch(error) {return {error:error.message,keepChart:true};}
 }
 const seriesLabelInteractions=new WeakMap();
-function seriesLabelHit(boxes,x,y) {
-  return boxes.findLast(box=>x>=box.x-3 && x<=box.right+3 && y>=box.y-3 && y<=box.bottom+3);
+function seriesLabelHit(boxes,x,y,touch=false) {
+  // Prefer the nearest label when finger-sized tap targets overlap.
+  let hit, distance=touch ? 12 : 4.5;
+  for (const box of boxes) {
+    const d=Math.hypot(Math.max(0,box.x-x,x-box.right),Math.max(0,box.y-y,y-box.bottom));
+    if (d<=distance) { hit=box;distance=d; }
+  }
+  return hit;
 }
 
 function enableSeriesLabelDragging(instance) {
@@ -4053,10 +4025,9 @@ function enableSeriesLabelDragging(instance) {
     return [(event.clientX-bounds.left)*instance.width/bounds.width,(event.clientY-bounds.top)*instance.height/bounds.height];
   };
   listen("pointerdown",event=>{
+    if (!event.isPrimary || event.button!==0) return;
     cancelDrag();
-    state.suppressClick=false;
-    if (event.pointerType==="touch" || event.button!==0 || !desktopChartStyling()) return;
-    const [x,y]=point(event), label=seriesLabelHit(state.boxes,x,y);
+    const [x,y]=point(event), label=seriesLabelHit(state.boxes,x,y,event.pointerType==="touch");
     if (!label) return;
     state.drag={key:label.key,label,offsetX:x-label.x,offsetY:y-label.y,startX:x,startY:y,pointer:event.pointerId};
     state.suppressClick=true;
@@ -4065,17 +4036,21 @@ function enableSeriesLabelDragging(instance) {
     if (chartGenie) $("chart-tooltip").hidden=true;
     event.preventDefault();
   });
+  // Cancel native panning only for touches that started on a label.
+  canvas.addEventListener("touchstart",event=>{
+    if (state.drag && event.cancelable) event.preventDefault();
+  },{passive:false,signal:events.signal});
   listen("pointermove",event=>{
-    if (event.pointerType==="touch") return;
+    if (event.pointerType==="touch" && !state.drag) return;
     if (state.drag?.pointer===event.pointerId && !(event.buttons & 1)) cancelDrag();
     const [x,y]=point(event), drag=state.drag;
     if (!drag) {
-      const label=desktopChartStyling() && seriesLabelHit(state.boxes,x,y);
+      const label=seriesLabelHit(state.boxes,x,y);
       canvas.style.cursor=label ? "grab" : "";
       if (label && chartGenie) $("chart-tooltip").hidden=true;
       return;
     }
-    if (drag.pointer!==event.pointerId || (!drag.position && Math.hypot(x-drag.startX,y-drag.startY)<3)) return;
+    if (drag.pointer!==event.pointerId || (!drag.position && Math.hypot(x-drag.startX,y-drag.startY)<(event.pointerType==="touch"?7:3))) return;
     const {top,bottom,left,right}=instance.chartArea;
     drag.position=[(x-drag.offsetX-left)/(right-left),(y-drag.offsetY-top)/(bottom-top)]
       .map(value=>Math.min(1,Math.max(0,value)));
@@ -4086,7 +4061,8 @@ function enableSeriesLabelDragging(instance) {
     if (!drag || drag.pointer!==event.pointerId) return;
     state.drag=null;
     canvas.style.cursor="";
-    if (commit && drag.position && chartText.seriesLabels==="direct") {
+    commit=commit && state.boxes.some(box=>box.key===drag.key);
+    if (commit && drag.position) {
       const before=captureChartEdit();
       (chartText.seriesLabelPositions ||= {})[drag.key]=drag.position;
       rememberChartEdit(before);
@@ -4094,7 +4070,7 @@ function enableSeriesLabelDragging(instance) {
     }
     instance.draw();
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
-    if (commit && !drag.position && chartText.seriesLabels==="direct") {
+    if (commit && !drag.position) {
       const bounds=canvas.getBoundingClientRect();
       const {key,text,x,bottom}=drag.label;
       openChartEditMenu({kind:"seriesLabel",key,text},{
@@ -4129,6 +4105,87 @@ function compactGroupLabel(label) {
     "District of Columbia":"D.C."
   })[label] || label;
 }
+function compactSeriesLabel(name) {
+  return mobileHoverName(name,false)
+    .replace(/^Headline (CPI|PCE)\b/,"$1")
+    .replace(/\b(CPI|PCE) inflation\b/gi,"$1")
+    .replace(/^Supercore \(core services ex\.? (?:shelter|housing)\)/i,"Supercore")
+    .replace(/ categories (≥3%|≥4%|<0%) inflation · (expenditure weighted|equal weight)$/,(_,threshold,weight)=>
+      " "+threshold+" · "+(weight==="equal weight"?"equal":"weighted"))
+    .replace(/\bOwners’ equivalent rent\b/gi,"OER")
+    .replace(/\bTreasury (?:constant maturity )?yield\b/gi,"Treasury")
+    .replace(/ \((?:Atlanta|SF|St\. Louis) Fed\)$/,"")
+    .replace(/^Real disposable income$/,"Real DPI")
+    .replace(/^Real personal income$/,"Real PI")
+    .replace(/^Personal saving rate$/,"Saving rate")
+    .replace(/^Industrial production$/,"IP")
+    .replace(/^30y mortgage rate \(Freddie Mac\)$/,"30y mortgage")
+    .replace(/^Job openings \/ unemployed$/,"Vacancies/U")
+    .replace(/^Census index of economic activity \(IDEA\)$/,"IDEA")
+    .replace(/^Supply chain pressure \(GSCPI\)$/,"GSCPI");
+}
+
+// Chart Genie draws straight segments. Clip each segment to the label's
+// horizontal span, including its white outline and half the stroke width.
+// The resulting vertical intervals forbid entire label tops, even for
+// steep segments whose endpoints both lie outside the text box.
+function clearSeriesLabelSpot(lines,area,placed,x,y,width,height,inset) {
+  const min=area.left+inset,max=area.right-width-inset;
+  let best, distance=Infinity;
+  function tryColumn(left) {
+    const blocked=[];
+    for (const box of placed) {
+      if (box.right+3>left && box.x-3<left+width) blocked.push([box.y-height-3,box.bottom+3]);
+    }
+    for (const meta of lines) {
+      const line=meta.dataset;
+      const pad=inset+line.options.borderWidth/2;
+      const lo=left-pad,hi=left+width+pad;
+      let prev;
+      for (const point of meta.data) {
+        if (point.skip) {
+          if (!line.options.spanGaps) prev=null;
+          continue;
+        }
+        if (point.stop) prev=null;
+        const {x:px,y:py}=point;
+        const radius=point.options.radius || 0;
+        if (radius && px+radius>=lo && px-radius<=hi)
+          blocked.push([py-radius-pad-height,py+radius+pad]);
+        if (prev && px>=lo && prev.x<=hi) {
+          const slope=px===prev.x ? 0 : (py-prev.y)/(px-prev.x);
+          const a=prev.y+Math.max(0,lo-prev.x)*slope;
+          const b=py-Math.max(0,px-hi)*slope;
+          blocked.push([Math.min(a,b)-height-pad,Math.max(a,b)+pad]);
+        }
+        if (px>hi+inset) break;
+        prev=point;
+      }
+    }
+    blocked.sort((a,b)=>a[0]-b[0]);
+    let start=area.top;
+    function consider(end) {
+      if (end<start) return;
+      const top=Math.max(start,Math.min(end,y));
+      const d=Math.hypot(left-x,top-y);
+      if (d<distance) { best={x:left,y:top};distance=d; }
+    }
+    for (const [a,b] of blocked) {
+      consider(Math.min(a,area.bottom-height));
+      start=Math.max(start,b);
+      if (start>area.bottom-height) return;
+    }
+    consider(area.bottom-height);
+  }
+  tryColumn(x);
+  // Once the horizontal offset alone is farther than our best spot, stop.
+  for (let dx=0; dx<distance && (x-dx>min || x+dx<max); dx+=inset) {
+    if (x-dx>min) tryColumn(Math.max(min,x-dx-inset));
+    if (x+dx<max) tryColumn(Math.min(max,x+dx+inset));
+  }
+  return best;
+}
+
 function directLabelSpace(ctx,datasets,size) {
   const basket=datasets.some(d=>d.basketLabel || d.laborLabel || d.seriesId?.startsWith("above_"));
   if (chartText.seriesLabels!=="direct" || datasets.some(d=>d.yAxisID==="right") ||
@@ -4155,14 +4212,14 @@ const directSeriesLabelsPlugin={
   beforeEvent(instance,{event}) {
     const state=seriesLabelInteractions.get(instance);
     if (state && (state.drag || (event.type==="click" && state.suppressClick) ||
-        (event.native?.pointerType!=="touch" && desktopChartStyling() && seriesLabelHit(state.boxes,event.x,event.y)))) return false;
+        seriesLabelHit(state.boxes,event.x,event.y))) return false;
   },
   afterDatasetsDraw(instance,_,options) {
     const state=seriesLabelInteractions.get(instance);
     if (state) state.boxes=[];
-    if (!options.enabled) return;
+    if (!options.enabled && !instance.data.datasets.some(d=>d.chartLabel || d.referenceLabel)) return;
     const {ctx,chartArea:{top,bottom,right,left}}=instance;
-    const usePositions=options.fontSize || (state && desktopChartStyling());
+    const usePositions=options.fontSize || state;
     // A shared axis title cannot disambiguate a monthly line from a yearly one.
     // Keep the suffix out of the editable name so it follows subsequent rate changes.
     const horizons=instance.data.datasets.map((d,i)=>{
@@ -4174,7 +4231,9 @@ const directSeriesLabelsPlugin={
     const mixed=new Set(horizons.filter(Boolean)).size>1;
     const labels=instance.data.datasets.flatMap((dataset,index)=>{
       if (!instance.isDatasetVisible(index)) return [];
-      const points=instance.getDatasetMeta(index).data;
+      const individual=dataset.referenceLabel || dataset.chartLabel;
+      if (!options.enabled && !individual) return [];
+      const meta=instance.getDatasetMeta(index), points=meta.data;
       const i=dataset.data.findLastIndex((v,i)=>Number.isFinite(v) && points[i] && points[i].x>=left && points[i].x<=right);
       if (i<0) return [];
       const key=dataset.isAnalysis ? "analysis:"+(chartAnalysis[dataset.analysisIndex]?.label || dataset.label) :
@@ -4182,9 +4241,17 @@ const directSeriesLabelsPlugin={
       if(chartText.hiddenSeriesLabels?.[key])return [];
       const position=usePositions && (state?.drag?.key===key && state.drag.position || chartText.seriesLabelPositions?.[key]);
       const y=dataset.stack==="contributions" ? (points[i].base+points[i].y)/2 : points[i].y;
-      return [{key,position,horizon:mixed && horizons[index],swatch:dataset.labelSwatch,x:points[i].x,y:Math.min(bottom,Math.max(top,y)),text:chartText.seriesLabelText?.[key] || dataset.directLabel || dataset.label,color:dataset.labelInk || dataset.sfTextColor || dataset.borderColor}];
+      const custom=chartText.seriesLabelText?.[key];
+      const name=individual || dataset.directLabel || dataset.label;
+      return [{key,meta,name,custom,position,horizon:mixed && horizons[index],swatch:dataset.labelSwatch,
+        x:points[i].x,y:Math.min(bottom,Math.max(top,y)),text:custom || compactSeriesLabel(name),
+        color:dataset.labelInk || dataset.sfTextColor || dataset.borderColor}];
     }).sort((a,b)=>a.y-b.y);
     if (!labels.length) return;
+    // Restore qualifiers if abbreviating would make different measures look identical.
+    const names=labels.map(label=>label.text);
+    for (const label of labels)
+      if (!label.custom && names.indexOf(label.text)!==names.lastIndexOf(label.text)) label.text=label.name;
     let size=options.fontSize || 12;
     const inset=options.fontSize ? 8 : 4;
     const gutter=options.gutter || 0;
@@ -4215,22 +4282,43 @@ const directSeriesLabelsPlugin={
       next=label.top;
     }
     ctx.textBaseline="middle";
+    ctx.textAlign="left";
+    const placed=[];
+    const lines=instance.getSortedVisibleDatasetMetas().filter(meta=>meta.type==="line");
     for (const label of [...labels.filter(label=>!label.position),...labels.filter(label=>label.position)]) {
-      const textWidth=Math.min(width,Math.max(...label.lines.map(line=>ctx.measureText(line).width)));
+      let textWidth=Math.min(width,Math.max(...label.lines.map(line=>ctx.measureText(line).width)));
       const labelHeight=label.lines.length*step;
       const gap=options.fontSize ? 16 : 8;
       const preferredX=label.position ? left+label.position[0]*(right-left) :
         label.x+textWidth+gap+inset<=right ? label.x+gap : label.x-textWidth-gap;
-      const labelX=gutter && !label.position ? right+size+marker :
+      const preferredLeft=gutter && !label.position ? right+size+marker :
         Math.max(left+inset,Math.min(right-textWidth-inset,preferredX));
       const preferredTop=label.position ? top+label.position[1]*(bottom-top) : label.top;
-      const labelTop=Math.max(top,Math.min(bottom-labelHeight,preferredTop));
+      const preferredY=Math.max(top,Math.min(bottom-labelHeight,preferredTop));
+      // Prefer open space across all traces. In a crowded chart the label
+      // must still clear its own line, even when other lines fill the plot.
+      const own=label.meta.type==="line" ? [label.meta] : [];
+      const findSpot=(traces,boxes)=>clearSeriesLabelSpot(traces,instance.chartArea,boxes,
+        preferredLeft,preferredY,textWidth,labelHeight,inset);
+      let spot=gutter && !label.position ? {x:preferredLeft,y:preferredY} : findSpot(lines,placed);
+      if (!spot && lines.length>own.length) spot=findSpot(own,placed);
+      if (!spot && gutter) spot={x:right+size+marker,y:preferredY};
+      // A wide custom name may span every peak. Try fitting the same
+      // text into a narrower space before giving up label separation.
+      while (!spot && textWidth>size*4) {
+        textWidth*=.8;
+        spot=findSpot(own,placed);
+      }
+      if (!spot && placed.length) spot=findSpot(own,[]);
+      if (!spot) continue;
+      const {x:labelX,y:labelTop}=spot;
       const y=labelTop+step/2;
       ctx.strokeStyle=ctx.fillStyle=label.color;
       ctx.lineWidth=options.fontSize ? 2 : 1;
       if (!label.position) {
         const edge=Math.max(labelX,Math.min(labelX+textWidth,label.x));
-        ctx.beginPath();ctx.moveTo(label.x,label.y);ctx.lineTo(edge-(label.swatch?marker:0),y);ctx.stroke();
+        const edgeY=Math.max(labelTop,Math.min(labelTop+labelHeight,label.y));
+        ctx.beginPath();ctx.moveTo(label.x,label.y);ctx.lineTo(edge-(label.swatch?marker:0),marker ? y : edgeY);ctx.stroke();
         if (marker && label.swatch) {
           ctx.fillStyle=label.swatch;
           ctx.fillRect(labelX-marker,y-size*.35,size*.7,size*.7);
@@ -4240,11 +4328,12 @@ const directSeriesLabelsPlugin={
       label.lines.forEach((line,i)=>{
         ctx.strokeStyle="#fff";
         ctx.lineWidth=options.fontSize ? 5 : 3;
-        ctx.strokeText(line,labelX,y+i*step,width);
-        ctx.fillText(line,labelX,y+i*step,width);
+        ctx.strokeText(line,labelX,y+i*step,textWidth);
+        ctx.fillText(line,labelX,y+i*step,textWidth);
       });
-      state?.boxes.push({key:label.key,text:label.text,x:labelX,y:labelTop,right:labelX+textWidth,bottom:labelTop+labelHeight});
+      placed.push({key:label.key,text:label.text,x:labelX,y:labelTop,right:labelX+textWidth,bottom:labelTop+labelHeight});
     }
+    if (state) state.boxes=placed;
     ctx.restore();
   }
 };
@@ -4967,8 +5056,8 @@ function draw() {
   if (chartGenie) enableStackLegend($("legend"),datasets,items);
   const styleHint=$("chart-style-hint");
   $("legend").hidden=directLabels;
-  styleHint.textContent=directLabels && chartGenie ? "Click a label to edit it or drag it to move it." : "Click a series to change its style.";
-  styleHint.hidden = (chartGenie ? !directLabels : directLabels) || !desktopChartStyling() || !hasDatasets;
+  styleHint.textContent=directLabels && chartGenie ? "Tap or click a label to edit it. Drag to move it." : "Click a series to change its style.";
+  styleHint.hidden = (chartGenie ? !directLabels : directLabels || !desktopChartStyling()) || !hasDatasets;
   $("empty-chart").hidden = hasDatasets;
   $("chart-note").textContent =
     selected.includes("trimmed") && selectedSeriesRate(data.series.find(s=>s.id==="trimmed"),rate) === "three"
@@ -5133,7 +5222,7 @@ function draw() {
     return;
   }
   const plotConfig = {
-    plugins: [recessionPlugin,chartEventPlugin,chartReferencePlugin,directSeriesLabelsPlugin,chartAxisEditPlugin,...(chartGenie ? [genieTooltipInteraction] : []),
+    plugins: [recessionPlugin,chartEventPlugin,directSeriesLabelsPlugin,chartAxisEditPlugin,...(chartGenie ? [genieTooltipInteraction] : []),
       ...(stackControls ? [StackAverage.plugin] : [])],
     type: chartType,
     data: cfg,
@@ -6982,7 +7071,7 @@ async function createChartPNG(title = currentExportTitle()) {
     ctx,chartArea:{width:plot.width},data:{datasets,stackAverage:chart.data.stackAverage}
   },true) || 0;
   const plotConfig = {
-    plugins: [recessionPlugin,...(chartText.seriesLabels==="direct" ? [directSeriesLabelsPlugin] : [exportInsetLegend]),chartEventPlugin,chartReferencePlugin,
+    plugins: [recessionPlugin,...(chartText.seriesLabels==="direct" ? [] : [exportInsetLegend]),chartEventPlugin,directSeriesLabelsPlugin,
       ...(chart.data.stackAverage ? [StackAverage.plugin] : [])],
     type: selectedChartType(),
     data: {
@@ -6998,7 +7087,6 @@ async function createChartPNG(title = currentExportTitle()) {
       plugins: {
         recessionBands: recessionOptions(),
         chartEvents: chartEventOptions(30),
-        chartReferenceLabels: {fontSize:30},
         directSeriesLabels: {enabled:chartText.seriesLabels==="direct",fontSize:30,gutter},
         legend: { display: false },
         tooltip: { enabled: false },

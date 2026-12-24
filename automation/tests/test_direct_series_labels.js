@@ -108,3 +108,29 @@ assert.equal(chartGridlineRequest("restore the grid again")?.hidden,false);
 for (const request of ["remove the zero line","show a reference line","remove gridline labels","remove this series"])
   assert.equal(chartGridlineRequest(request),null,request);
 console.log("Passed 20,000 hide and 20,000 restore gridline requests.");
+
+// Use the renderer's geometry in chart units, including the space between samples.
+const {clearSeriesLabelSpot,compactSeriesLabel,seriesLabelHit}=vm.runInNewContext(
+  app.slice(app.indexOf("function mobileHoverName("),app.indexOf("function mobileHoverRows("))+
+  app.slice(app.indexOf("function seriesLabelHit("),app.indexOf("function enableSeriesLabelDragging("))+
+  app.slice(app.indexOf("function compactSeriesLabel("),app.indexOf("function directLabelSpace("))+
+  "({clearSeriesLabelSpot,compactSeriesLabel,seriesLabelHit})"
+);
+const area={left:0,right:300,top:0,bottom:200};
+const point=(x,y)=>({x,y,options:{radius:0}});
+const line={type:"line",dataset:{options:{borderWidth:4}},data:[point(0,100),point(300,100)]};
+const place=()=>clearSeriesLabelSpot([line],area,[],120,90,60,20,4);
+assert.ok(Math.abs(place().y-90)>=16);
+line.data=[point(149,0),point(151,200)];
+assert.ok(place().x+60<149 || place().x>151);
+line.data=[point(0,100),{skip:true},point(300,100)];
+assert.equal(place().y,90);
+line.dataset.options.spanGaps=true;
+assert.ok(Math.abs(place().y-90)>=16);
+const boxes=[{x:50,right:90,y:0,bottom:14},{x:50,right:90,y:17,bottom:31}];
+assert.equal(seriesLabelHit(boxes,48,13,true),boxes[0]);
+assert.equal(seriesLabelHit(boxes,40,25,true),boxes[1]);
+assert.equal(seriesLabelHit(boxes,30,25,true),undefined);
+assert.equal(compactSeriesLabel("Headline CPI"),"CPI");
+assert.equal(compactSeriesLabel("Labor force participation rate"),"LFPR");
+assert.equal(compactSeriesLabel("Core PCE"),"Core PCE");

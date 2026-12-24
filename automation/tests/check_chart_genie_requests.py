@@ -7922,13 +7922,36 @@ def run_case(page, case, url, *, live=False):
         page.wait_for_function('() => !$("chart-command").value && !$("chart-command").readOnly', timeout=10000)
         if history_state()[4] == styled[4]:
             return "miss", "Typed redo shading", history_state()
-    if not problem and case.get("checkDirectLabelEdit") and page.evaluate("desktopChartStyling()"):
+    if not problem and case.get("checkLabelNames"):
+        names = page.evaluate("seriesLabelInteractions.get(chart).boxes.map(b=>b.text)")
+        if sorted(names) != sorted(case["checkLabelNames"]):
+            return "miss", "Expected compact series labels", names
+    if not problem and case.get("checkDirectLabelEdit"):
+        touch = page.viewport_size["width"] <= 640
+        def gesture(x, y, end=None):
+            if touch:
+                session = page.context.new_cdp_session(page)
+                try:
+                    session.send("Input.dispatchTouchEvent", {"type":"touchStart", "touchPoints":[{"x":x,"y":y}]})
+                    if end:
+                        session.send("Input.dispatchTouchEvent", {"type":"touchMove", "touchPoints":[{"x":end[0],"y":end[1]}]})
+                    session.send("Input.dispatchTouchEvent", {"type":"touchEnd", "touchPoints":[]})
+                finally:
+                    session.detach()
+            else:
+                page.mouse.move(x, y)
+                page.mouse.down()
+                if end:
+                    page.mouse.move(*end, steps=5)
+                page.mouse.up()
+
+        page.locator("#chart").scroll_into_view_if_needed()
         label = page.evaluate("""() => {
             const {x, y, right, bottom, key, text} = seriesLabelInteractions.get(chart).boxes.at(-1);
             const bounds = chart.canvas.getBoundingClientRect();
             return {x: bounds.left+(x+right)/2, y: bounds.top+(y+bottom)/2, key, text};
         }""")
-        page.mouse.click(label["x"], label["y"])
+        gesture(label["x"], label["y"])
         editor = page.get_by_role("dialog", name="Edit series label")
         field = editor.get_by_role("textbox")
         field.wait_for(timeout=5000)
@@ -7943,17 +7966,43 @@ def run_case(page, case, url, *, live=False):
         page.wait_for_function(
             f"key => ({query})(key) === 'Inflation benchmark'", arg=label["key"], timeout=15_000
         )
+        page.locator("#chart").scroll_into_view_if_needed()
         point = page.evaluate("""key => {
             const {x, y, right, bottom} = seriesLabelInteractions.get(chart).boxes.find(box => box.key === key);
             const bounds = chart.canvas.getBoundingClientRect();
             return [bounds.left+(x+right)/2, bounds.top+(y+bottom)/2];
         }""", label["key"])
-        page.mouse.move(*point)
-        page.mouse.down()
-        page.mouse.move(point[0]-35, point[1]+25, steps=5)
-        page.mouse.up()
+        # Drop the middle of the label right on a data point.
+        target = page.evaluate("""key => {
+            const r=chart.canvas.getBoundingClientRect();
+            const i=chart.data.datasets.findIndex(d=>"series:"+d.seriesId===key);
+            const points=chart.getDatasetMeta(i).data.filter(p=>!p.skip);
+            const p=points[Math.floor(points.length/2)];
+            return [r.left+p.x,r.top+p.y];
+        }""", label["key"])
+        gesture(*point, target)
         if editor.is_visible() or not page.evaluate("key => Boolean(chartText.seriesLabelPositions?.[key])", label["key"]):
             return "miss", "series label editor", "Dragging did not move the label independently."
+        if not page.evaluate("""([key,x,y]) => {
+            const r=chart.canvas.getBoundingClientRect();
+            const b=seriesLabelInteractions.get(chart).boxes.find(b=>b.key===key);
+            return b && Math.hypot(r.left+(b.x+b.right)/2-x,r.top+(b.y+b.bottom)/2-y)>5 &&
+                seriesLabelInteractions.get(chart).boxes.every(box=>{
+                    const i=chart.data.datasets.findIndex(d=>"series:"+d.seriesId===box.key);
+                    const points=chart.getDatasetMeta(i).data;
+                    return points.every((p,j)=>{
+                        const q=points[j-1];
+                        if (!q || p.skip || q.skip) return true;
+                        const steps=Math.ceil(Math.hypot(p.x-q.x,p.y-q.y));
+                        for (let k=0;k<=steps;k++) {
+                            const t=k/(steps || 1), px=q.x+(p.x-q.x)*t,py=q.y+(p.y-q.y)*t;
+                            if (px>=box.x-1 && px<=box.right+1 && py>=box.y-1 && py<=box.bottom+1) return false;
+                        }
+                        return true;
+                    });
+                });
+        }""", [label["key"],*point]):
+            return "miss", "series label placement", "Label did not move clear of its line."
     if not problem and case.get("checkColorSpectrum") and page.evaluate("desktopChartStyling()"):
         page.locator("#legend .series-style-trigger").first.click()
         spectrum = page.locator(".style-color-plane")

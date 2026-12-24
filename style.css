@@ -1740,6 +1740,10 @@ dialog.event-editor { width:min(340px,calc(100vw - 24px)); max-height:90dvh; box
 .chart-gridline-menu { width:170px; padding:6px; }
 .chart-gridline-menu > button { width:100%; margin:0; color:#243640; text-align:left; }
 .chart-axis-edit-menu { width:224px; padding:10px; }
+@media (pointer:coarse), (max-width:640px) {
+  .chart-axis-edit-menu:has(form) { width:300px; }
+  .chart-axis-edit-menu form :is(input,button) { min-height:44px; font-size:16px; }
+}
 .chart-axis-edit-menu form { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:7px; }
 .chart-axis-edit-menu label { display:grid; gap:4px; font-size:13px; }
 .chart-axis-edit-menu input { width:100%; box-sizing:border-box; min-width:0; font:inherit; }
