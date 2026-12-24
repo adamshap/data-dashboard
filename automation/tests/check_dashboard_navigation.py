@@ -742,11 +742,21 @@ def main():
                 assert len(final['navigation']) == 8
                 for a, b in zip(baseline['navigation'], final['navigation'], strict=True):
                     assert all(abs(x-y)<0.5 for x,y in zip(a,b)), (label, view, 'navigation', a, b)
+                # The Inflation baseline includes a dedicated selector row above
+                # its dials. Keep panel tops identical and check the exact vertical
+                # difference on all downstream controls across navigation.
+                picker = page.locator('.barometer-grid > .forecast-picker')
+                if label == 'Inflation':
+                    expect(picker.get_by_label('Forecast measure', exact=True)).to_be_visible()
+                    assert abs(picker.bounding_box()['height'] - 54) < .5
+                else:
+                    expect(picker).to_have_count(0)
+                offset = 0 if label == 'Inflation' else 54
                 for a, b in zip(baseline['controls'], final['controls'], strict=True):
-                    assert all(abs(x-y)<0.5 for x,y in zip(a,b)), (label, view, 'controls', a, b)
+                    assert abs(a[0]-b[0])<.5 and abs(a[1]-b[1]-offset)<.5, (label, view, 'controls', a, b)
                 for i in range(2):
                     a, b = baseline['bounds'][i]['top'], final['bounds'][i]['top']
-                    assert abs(a-b)<0.5, (label, view, 'panel moved', i, a, b)
+                    assert abs(a-b-(offset if i==1 else 0))<0.5, (label, view, 'panel moved', i, a, b)
                 titles=page.locator('.barometer-copy').evaluate_all(copy_positions)
                 assert all(abs(a-b)<1 for a,b in zip(title_positions[label],titles,strict=True)), (
                     label, view, 'barometer title moved during loading', title_positions[label], titles)

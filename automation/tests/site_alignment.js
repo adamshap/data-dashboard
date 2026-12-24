@@ -75,15 +75,30 @@ async () => {
           errors.push('unemployment dial is misaligned with employment');
       }
     }
+    // All dashboards share the panel origin. Inflation alone has an extra
+    // 54px measure row inside that panel, ahead of the three dials.
+    const inflation = !!document.querySelector('#inflation-barometer');
+    const rowHeight = inflation ? 54 : 0;
+    if (inflation) {
+      const picker = document.querySelector('#inflation-barometer .barometer-grid > .forecast-picker');
+      const menu = picker?.querySelector('#inflation-measure');
+      if (!menu || !near(rect(picker).height,rowHeight) ||
+          !near(rect(picker).width,rect(panel).width) ||
+          rect(menu).bottom > rect(document.querySelector('.barometer-dial')).top ||
+          rect(menu).height < (matchMedia('(pointer: coarse)').matches ? 44 : 38)) {
+        errors.push('forecast selector missing, misaligned or too small');
+      }
+    }
     for (const key of ['.barometer-grid','.barometer-dial','.barometer-reading','#heatmap-heading','.heatmap-toolbar','#heatmap-sort','#heatmap-rate','.heatmap-key','.heatmap-scroll']) {
       const elements = visible(key);
       const count = ['.barometer-dial','.barometer-reading'].includes(key) ? 3 : 1;
       if (elements.length !== count) errors.push(key+' expected '+count+', found '+elements.length);
       anchors[key] = elements.flatMap(el => {
         const r = rect(el);
-        if (key==='.barometer-reading') return [r.x+r.width/2,r.y];
-        if (el.tagName==='SELECT' || key==='#heatmap-heading') return [r.x,r.y];
-        return [r.x,r.y,r.width];
+        const y = key==='.barometer-grid' ? r.y : r.y-rowHeight;
+        if (key==='.barometer-reading') return [r.x+r.width/2,y];
+        if (el.tagName==='SELECT' || key==='#heatmap-heading') return [r.x,y];
+        return [r.x,y,r.width];
       });
     }
     const ctx = document.createElement('canvas').getContext('2d');
@@ -92,7 +107,8 @@ async () => {
       ctx.font = css.fontWeight+' '+css.fontSize+' '+css.fontFamily;
       const text = el.selectedOptions[0]?.label || '';
       // Allow room for the native arrow in Chrome.
-      const space = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - 16;
+      const arrow = css.appearance==='none' ? 0 : 16;
+      const space = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - arrow;
       if (ctx.measureText(text).width > space+1) errors.push('clipped menu: '+text);
     }
   }
