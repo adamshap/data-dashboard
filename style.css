@@ -3586,31 +3586,51 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   .release-head .release-links svg { display: none; }
 }
 
-/* One control for the nowcast and both forward horizons. */
-.forecast-picker {
-  grid-column: 1 / -1;
+/* The native measure menu shares the heading row, outside the dial grid. */
+.outlook-heading {
   display: flex;
-  justify-content: center;
   align-items: center;
-  gap: 11px;
-  padding-bottom: 16px;
-  color: #394f62;
-  font: 500 16px 'Source Sans', sans-serif;
+  gap: 15px;
+}
+.outlook-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+}
+.outlook-heading h2::after {
+  content: "";
+  height: 18px;
+  border-right: 1px solid #c6d2dd;
 }
 #inflation-measure {
   appearance: none;
-  width: 144px;
-  height: 38px;
-  padding: 4px 35px 4px 12px;
-  color: #16466b;
-  font: 600 16px 'Source Sans', sans-serif;
-  border: 1px solid #b4c7d6;
-  border-radius: 9px;
-  background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9'%3E%3Cpath d='M1 1l6 6 6-6' stroke='%23085fae' fill='none' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 12px center;
+  field-sizing: content;
+  padding: 0 21px 0 0;
+  color: #085fae;
+  font: 600 17px 'Source Sans', sans-serif;
+  letter-spacing: normal;
+  border: 0;
+  border-radius: 4px;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='8'%3E%3Cpath d='M1.5 1.5l5 5 5-5' stroke='%23085fae' fill='none' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right center;
 }
-#inflation-measure:hover:enabled { border-color: #5684ae; }
 #inflation-measure:focus-visible { outline: 2px solid #085fae; outline-offset: 2px; }
-@media (max-width: 760px), (pointer: coarse) {
-  .forecast-picker { gap: 8px; font-size: 15px; padding-block: 6px 4px; }
-  #inflation-measure { height: 44px; width: 138px; padding-inline: 9px 30px; }
+@media (max-width: 760px) {
+  .outlook-heading { gap: 10px; }
+  #inflation-measure { font-size: 16px; padding-right: 18px; }
+}
+@media (max-width: 640px) {
+  .outlook-heading {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+  .outlook-heading h2::after { display: none; }
+  #inflation-measure { height: 44px; }
+  .outlook-heading + .release-links { justify-self: start; }
+  .outlook-heading + .release-links a { font-size: 13px; }
+}
+@media (max-width: 356px) {
+  #inflation-measure { font-size: 14px; }
+  .outlook-heading + .release-links { gap: 7px; }
+  .outlook-heading + .release-links a { font-size: 12px; gap: 1px; }
+  .outlook-heading + .release-links svg { display: none; }
 }

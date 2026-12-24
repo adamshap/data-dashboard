@@ -75,18 +75,15 @@ async () => {
           errors.push('unemployment dial is misaligned with employment');
       }
     }
-    // All dashboards share the panel origin. Inflation alone has an extra
-    // 54px measure row inside that panel, ahead of the three dials.
-    const inflation = !!document.querySelector('#inflation-barometer');
-    const rowHeight = inflation ? 54 : 0;
-    if (inflation) {
-      const picker = document.querySelector('#inflation-barometer .barometer-grid > .forecast-picker');
-      const menu = picker?.querySelector('#inflation-measure');
-      if (!menu || !near(rect(picker).height,rowHeight) ||
-          !near(rect(picker).width,rect(panel).width) ||
-          rect(menu).bottom > rect(document.querySelector('.barometer-dial')).top ||
-          rect(menu).height < (matchMedia('(pointer: coarse)').matches ? 44 : 38)) {
-        errors.push('forecast selector missing, misaligned or too small');
+    if (document.querySelector('#inflation-barometer')) {
+      const menu = document.querySelector('.outlook-heading > #inflation-measure');
+      const title = document.querySelector('#inflation-pressure-heading');
+      const links = document.querySelector('.release-links');
+      if (!menu || !title || !links || rect(menu).left <= rect(title).right ||
+          rect(menu).bottom > rect(panel).top ||
+          (innerWidth <= 640 ? rect(menu).height < 44 || rect(menu).left <= rect(links).right
+                             : rect(menu).right >= rect(links).left)) {
+        errors.push('inflation measure menu missing, too small or overlapping');
       }
     }
     for (const key of ['.barometer-grid','.barometer-dial','.barometer-reading','#heatmap-heading','.heatmap-toolbar','#heatmap-sort','#heatmap-rate','.heatmap-key','.heatmap-scroll']) {
@@ -95,10 +92,9 @@ async () => {
       if (elements.length !== count) errors.push(key+' expected '+count+', found '+elements.length);
       anchors[key] = elements.flatMap(el => {
         const r = rect(el);
-        const y = key==='.barometer-grid' ? r.y : r.y-rowHeight;
-        if (key==='.barometer-reading') return [r.x+r.width/2,y];
-        if (el.tagName==='SELECT' || key==='#heatmap-heading') return [r.x,y];
-        return [r.x,y,r.width];
+        if (key==='.barometer-reading') return [r.x+r.width/2,r.y];
+        if (el.tagName==='SELECT' || key==='#heatmap-heading') return [r.x,r.y];
+        return [r.x,r.y,r.width];
       });
     }
     const ctx = document.createElement('canvas').getContext('2d');

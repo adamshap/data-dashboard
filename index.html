@@ -57,20 +57,19 @@
       <h1 class="sr-only">Inflation</h1>
       <section class="heatmap-section inflation-pressure" aria-labelledby="inflation-pressure-heading">
         <div class="inflation-barometer-header release-head">
-          <h2 id="inflation-pressure-heading">Current Inflation Pressure</h2>
+          <div class="outlook-heading">
+            <h2 id="inflation-pressure-heading">Inflation outlook</h2>
+            <select class="dashboard-select" id="inflation-measure" aria-label="Forecast measure" disabled>
+              <option value="headline">Headline PCE</option>
+              <option value="core">Core PCE</option>
+              <option value="cpi">Headline CPI</option>
+              <option value="core_cpi">Core CPI</option>
+            </select>
+          </div>
           <div class="release-links"><a href="release-day.html#pce">PCE release<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 10L10 2M3 2H10V9"/></svg><span hidden>New</span></a><a href="release-day.html#cpi">CPI release<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 10L10 2M3 2H10V9"/></svg><span hidden>New</span></a></div>
         </div>
         <div id="inflation-barometer">
           <div class="barometer-grid">
-            <div class="forecast-picker">
-              <label for="inflation-measure">Forecast measure</label>
-              <select class="dashboard-select" id="inflation-measure" disabled>
-                <option value="headline">Headline PCE</option>
-                <option value="core">Core PCE</option>
-                <option value="cpi">Headline CPI</option>
-                <option value="core_cpi">Core CPI</option>
-              </select>
-            </div>
           <section id="pce-nowcast-barometer" class="inflation-barometer" aria-labelledby="pce-nowcast-heading">
             <div class="barometer-copy">
               <div class="barometer-title"><h3 id="pce-nowcast-heading">Monthly nowcast</h3><span class="barometer-period">NOWCAST_PERIOD</span></div>
