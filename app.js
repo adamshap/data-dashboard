@@ -1141,8 +1141,9 @@ function manufacturingBasisSelect(context) {
     const nextBasis=select.value;
     if (overviewPage) {
       manufacturingBasis=nextBasis;
-      renderHeatmap();
-      document.querySelector(`select[aria-label="${context}"]`)?.focus();
+      if ($("heatmap-sort")?.value==="category") renderHeatmap();
+      else showHeatmapRanking();
+      document.querySelector(`select[aria-label="${context}"]`)?.focus({preventScroll:true});
       return;
     }
     for (const s of data.series) {
@@ -5467,7 +5468,7 @@ function positionDateRange() {
   const x=side==="start"?box.left:box.right-panel.offsetWidth;
   panel.style.left=Math.max(12,Math.min(x,innerWidth-12-panel.offsetWidth))+"px";
 }
-function openMonthPicker(button,side,dates,current,choose,panel=rangePanel,quarterly=false) {
+function openMonthPicker(button,side,dates,current,choose,panel=rangePanel,quarterly=false,allowReselect=false) {
   const toggle=activePicker?.button===button;
   closeDateRange();
   if (toggle || !dates.length) return;
@@ -5496,7 +5497,7 @@ function openMonthPicker(button,side,dates,current,choose,panel=rangePanel,quart
       item.disabled=!dates.includes(date);
       item.onclick=()=>{
         closeDateRange(true);
-        if (date!==current) choose(date);
+        if (date!==current || allowReselect) choose(date);
       };
       return item;
     }));
@@ -6052,19 +6053,31 @@ function renderHeatmap() {
   }
   syncHeatmapView();
 }
+function showHeatmapRanking() {
+  renderHeatmap();
+  // A new ranking starts at the first result. Keep the months in view.
+  heatmapScroller.scrollTop=0;
+}
 $("heatmap-sort")?.addEventListener("change",()=>{
   const choice=$("heatmap-importance");
   if (choice) {
     choice.value="average";
     choice.parentElement.hidden=$("heatmap-sort").value!=="importance";
   }
-  renderHeatmap();
+  showHeatmapRanking();
 });
-$("heatmap-importance")?.addEventListener("change",renderHeatmap);
+$("heatmap-importance")?.addEventListener("change",showHeatmapRanking);
+$("inflation-measure")?.addEventListener("change",()=>{
+  // Reset once for the new measure. Background weight updates keep the reader's place.
+  if ($("heatmap-sort")?.value==="importance") heatmapScroller.scrollTop=0;
+});
 document.addEventListener("barometer-importance",()=>{
   if (data && $("heatmap-sort")?.value==="importance") renderHeatmap();
 });
-$("heatmap-rate")?.addEventListener("change",renderHeatmap);
+$("heatmap-rate")?.addEventListener("change",()=>{
+  if ($("heatmap-sort").value==="distance") showHeatmapRanking();
+  else renderHeatmap();
+});
 let heatmapMobileView = "current";
 function syncHeatmapView() {
   if (!$("heatmap-table")) return;
@@ -6174,7 +6187,7 @@ function laborHeatmapVisible(s) {
   if (s.id === "sf_fed_weather_payrolls") return true;
   return new Set(["unrate","u6rate","lns14000060","emratio","lns12300060","civpart","lns11300060","payems_change","ce16ov_change","uspriv_change","usgovt_change","manemp_change","uscons_change","usehs_change","temphelps_change","ces0500000003","ahetpi","eciwag","ecicom","cis1020000000000i","ecigvtwag","ulcnfb","compnfb","comprnfb","real_ces0500000003","wgt_data_overall_overall","wgt_data_overall_job_stayer","wgt_data_overall_job_switcher","adp_worker_type_job_stayers_gross","adp_worker_type_job_changers_gross","indeed_overall_3ma","jtsjor","vacancy_unemployment","jtshir","jtsqur","jtsldr","jtstsr","longterm_share","awhi","initial_claims_per_1000","unemployment_gap","census_labor_shortage","shortage_labor"]).has(s.id);
 }
-if (isLaborView()) $("labor-heatmap-family").addEventListener("change",()=>{renderHeatmap();syncHeatmapView();});
+if (isLaborView()) $("labor-heatmap-family").addEventListener("change",showHeatmapRanking);
 // Keep native momentum scrolling inside the table. The edge guard backs up
 // overscroll containment on browsers that otherwise hand the gesture to the page.
 const heatmapScroller = $("heatmap-table")?.closest(".heatmap-scroll");
@@ -7324,6 +7337,11 @@ async function loadOverview(initial) {
   $("history-message").textContent="";
   data=next;
   overviewAsset=manifest.browser_data;
+  for (const link of document.querySelectorAll(".dashboard-downloads a")) {
+    const url=new URL(link.href);
+    url.searchParams.set("v",manifest.version);
+    link.href=url.href;
+  }
   if (spendingView || laborView) seriesGroups=data.groups;
   version=manifest.version;
   const period=month(data.bea_through);

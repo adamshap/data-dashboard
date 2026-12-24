@@ -1,6 +1,7 @@
 """Report stalled feeds independently of site publication. Use source calendars when available."""
 from datetime import date, datetime, timedelta, timezone
 import gzip
+from http.client import HTTPException
 import json
 from pathlib import Path
 import re
@@ -10,10 +11,13 @@ from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "automation"))
+sys.path.insert(0, str(ROOT / ".github"))
+from release_clock import pmms_day
 from release_inputs import DATASETS, COMPRESSED, check_dataset
 from release_calendar import decide, download_calendar, parse_calendar
 from source_releases import period_in
 from bls_price_calendar import expected_prices
+from bls_labor_calendar import HEADLINES, labor_schedule
 from check_pce_pair import check
 from check_published_series import live
 from pce_companions import GROUPS, published
@@ -170,18 +174,81 @@ def supplemental_issues(root, today):
     return issues
 
 
+def live_catalog(prefix, read):
+    path = json.loads(read(prefix + "manifest.json"))["browser_data"]
+    if not re.fullmatch(r"assets/data/[0-9a-f]+\.json", path):
+        raise ValueError("Invalid live catalog")
+    return {row["id"]: row for row in json.loads(read(path))["series"]}
+
+
 def primary_release_issues(bea, bls, read=live):
     # Check the data actually served to visitors, even if the scheduled source
     # job never ran or committed successfully without deploying.
-    path = json.loads(read("manifest.json"))["browser_data"]
-    if not re.fullmatch(r"assets/data/[0-9a-f]+\.json", path):
-        raise ValueError("Invalid live inflation catalog")
-    panel = json.loads(read(path))
-    rows = {s["id"]: s for s in panel["series"]}
+    rows = live_catalog("", read)
     issues = check_period(rows, ("headline", "core"), bea)
     issues += check_period(rows, ("cpi", "core_cpi"), bls.get("cpi"))
     issues += check_period(rows, ("ppi", "ppi_core"), bls.get("ppi"))
     return ["Live release late: " + issue for issue in issues]
+
+
+PROVIDER_ERRORS = (OSError, HTTPException, ValueError, KeyError)
+CALENDAR_ERRORS = PROVIDER_ERRORS + (RuntimeError,)
+
+
+def mortgage_release_issues(cutoff, read=live):
+    # A monthly average can be in the right month and still miss a weekly release.
+    local = cutoff.astimezone(ZoneInfo("America/New_York"))
+    day = local.date()
+    if (local.hour, local.minute) < (12, 5):
+        day -= timedelta(days=1)
+    while not pmms_day(day):
+        day -= timedelta(days=1)
+    rows = live_catalog("financial-", read)
+    issues = []
+    for key in ("mortgage_rate_30y", "mortgage_rate_15y"):
+        observed = rows.get(key, {}).get("source_as_of")
+        if not observed or observed < day.isoformat():
+            issues.append(f"Live release late: {key} through {observed or 'missing'}, expected {day}")
+    return issues
+
+
+def labor_release_issues(panel, now, cutoff, read=live):
+    """Check the live site even if a fetch succeeded but publication failed."""
+    expected = {}
+    try:
+        stamp = datetime.fromisoformat(panel.get("updated_at", ""))
+    except (TypeError, ValueError):
+        stamp = None
+    if stamp and stamp.tzinfo and stamp <= cutoff:
+        for row in panel["series"]:
+            if any(row["id"] in keys for keys in HEADLINES.values()):
+                expected[row["id"]] = row["through"]
+    try:
+        for report, event in labor_schedule(now):
+            if event.at <= cutoff:
+                for key in HEADLINES[report]:
+                    expected[key] = max(event.month, expected.get(key, ""))
+    except CALENDAR_ERRORS as exc:
+        print(f"::warning::BLS labor calendar unavailable: {exc}")
+    if not expected:
+        return []
+    rows = live_catalog("labor-", read)
+    return ["Live release late: " + issue for key, month in expected.items()
+            for issue in check_period(rows, [key], month)]
+
+
+def saved_periods(prices, series, cutoff):
+    # A validated snapshot already present before the grace period is evidence
+    # of publication, even when today's release calendars cannot be retrieved.
+    try:
+        stamp = datetime.fromisoformat(prices.get("updated_at", ""))
+    except (TypeError, ValueError):
+        return "", {}
+    if stamp.tzinfo is None or stamp > cutoff:
+        return "", {}
+    keys = {"cpi": "cpi", "ppi": "ppi", "imports": "import_prices"}
+    return prices["bea_through"], {code: series[key]["through"]
+                                   for code, key in keys.items() if key in series}
 
 
 def main(now):
@@ -205,10 +272,16 @@ def main(now):
     # Do not declare a failed release while the independent jobs are in flight.
     cutoff = now - timedelta(hours=3)
     month = prices["bea_through"]
-    releases, bls = [], {}
+    deadline = now - timedelta(minutes=25)
+    expected, bls = saved_periods(prices, series, cutoff)
+    due, saved_bls = saved_periods(prices, series, deadline)
     try:
         releases = parse_calendar(download_calendar())
         expected = decide(releases, month, cutoff)["expected_month"]
+        due = decide(releases, month, deadline)["expected_month"]
+    except CALENDAR_ERRORS as exc:
+        print(f"::warning::BEA calendar unavailable: {exc}")
+    if expected:
         keys = {"headline", "core", "goods", "services"} | {
             k for k, s in series.items() if s["source"] == "BEA"}
         issues += check_period(series, keys, expected)
@@ -223,34 +296,45 @@ def main(now):
         extra = json.loads((ROOT / "assets/coverage/manifest.json").read_bytes())
         issues += check_period({r["id"]: r for r in extra["series"]},
                                ("a229rx0", "total_population", "population_growth"), expected)
-    except (OSError, ValueError) as exc:
-        issues.append(f"BEA calendar unavailable: {exc}")
     try:
-        expected = expected_prices(cutoff, include_imports=True)
-        bls = expected
-        for release, keys in [("cpi", ["cpi", "core_cpi", "ismi_cpi", "ismi_core_cpi"]), ("ppi", ["ppi", "ppi_core"])]:
-            issues += check_period(series, keys, expected.get(release))
-        for k, s in series.items():
-            source = s["source"]
-            if source in ("BLS via FRED", "BLS · CPI breadth", "BLS · CPI contributions"):
-                issues += check_period(series, [k], expected["cpi"])
-            elif source in ("BLS · Producer prices", "BLS · Import prices"):
-                issues += check_period(series, [k], expected["ppi" if "Producer" in source else "imports"])
-    except (OSError, ValueError) as exc:
-        issues.append(f"BLS calendar unavailable: {exc}")
+        bls = expected_prices(cutoff, include_imports=True)
+    except CALENDAR_ERRORS as exc:
+        print(f"::warning::BLS calendar unavailable: {exc}")
+        # Missing import dates must not disable the independent CPI/PPI checks.
+        try:
+            bls.update(expected_prices(cutoff))
+        except CALENDAR_ERRORS as exc:
+            print(f"::warning::BLS CPI/PPI calendar unavailable: {exc}")
+    for release, keys in [("cpi", ["cpi", "core_cpi", "ismi_cpi", "ismi_core_cpi"]), ("ppi", ["ppi", "ppi_core"])]:
+        issues += check_period(series, keys, bls.get(release))
+    for k, s in series.items():
+        source = s["source"]
+        if source in ("BLS via FRED", "BLS · CPI breadth", "BLS · CPI contributions"):
+            issues += check_period(series, [k], bls.get("cpi"))
+        elif source in ("BLS · Producer prices", "BLS · Import prices"):
+            issues += check_period(series, [k], bls.get("ppi" if "Producer" in source else "imports"))
+    # Only the morning live check uses the shorter BLS grace period.
+    live_bls = bls
+    if 8 <= now.astimezone(ZoneInfo("America/New_York")).hour < 12:
+        try:
+            live_bls = expected_prices(deadline)
+        except CALENDAR_ERRORS as exc:
+            print(f"::warning::BLS release deadline unavailable: {exc}")
+            live_bls = {code: max(bls.get(code, ""), saved_bls.get(code, "")) for code in ("cpi", "ppi")}
     try:
-        deadline = now - timedelta(minutes=25)
-        due = decide(releases, month, deadline)["expected_month"] if releases else ""
-        # BLS price releases have their own calendars. During the morning
-        # use the earlier alert deadline only for the two main price reports.
-        if 8 <= now.astimezone(ZoneInfo("America/New_York")).hour < 12:
-            try:
-                bls = expected_prices(deadline)
-            except (ValueError, OSError) as exc:
-                issues.append(f"BLS release deadline unavailable: {exc}")
-        issues += primary_release_issues(due, bls)
-    except (OSError, ValueError, KeyError) as exc:
+        # Keep live misses visible even when many dependent series are also late.
+        issues[:0] = primary_release_issues(due, live_bls)
+    except PROVIDER_ERRORS as exc:
         issues.append(f"Live price check unavailable: {exc}")
+    try:
+        issues[:0] = labor_release_issues(panels["labor-"], now, deadline)
+    except PROVIDER_ERRORS as exc:
+        issues.append(f"Live labor check unavailable: {exc}")
+    if "financial-" in DATASETS:
+        try:
+            issues[:0] = mortgage_release_issues(deadline)
+        except PROVIDER_ERRORS as exc:
+            issues.append(f"Live mortgage check unavailable: {exc}")
     try:
         with urlopen("https://www.atlantafed.org/data/research-data", timeout=15) as response:
             records = json.load(response)["ResearchData"]
@@ -259,13 +343,13 @@ def main(now):
         issues += check_period(series, ["exp_bie"], atlanta["BIE"])
         issues += check_period(series, ["sticky_cpi", "flexible_cpi", "core_sticky_cpi",
                                         "core_flexible_cpi"], atlanta["CPI"])
-    except (OSError, ValueError, KeyError) as exc:
+    except PROVIDER_ERRORS as exc:
         issues.append(f"Atlanta Fed release check unavailable: {exc}")
     for repo, keys in GROUPS.items():
         if check_period(series, keys, month):
             try:
                 issues += check_period(series, keys, min(published(repo), month))
-            except (OSError, ValueError, KeyError) as exc:
+            except PROVIDER_ERRORS as exc:
                 issues.append(f"{repo} release unavailable: {exc}")
     stocks = json.loads(gzip.decompress((ROOT / "stock-closes.json.gz").read_bytes()))
     for code, *_, points in stocks:

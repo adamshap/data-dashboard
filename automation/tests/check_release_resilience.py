@@ -1,11 +1,20 @@
 """Verify startup and chart recovery during a partial Pages rollout."""
 import argparse
+import re
 import json
 from pathlib import Path
 
 from playwright.sync_api import Error, sync_playwright
 
 from check_chart_genie_requests import SITE, SNAPSHOT, check_result, open_chart, route_site
+
+
+def dashboard_context(browser):
+    context = browser.new_context()
+    context.add_init_script("localStorage.setItem('skipgc','t')")
+    context.route(re.compile(r"^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)(?:[:/]|$)"),
+                  lambda route: route.abort())
+    return context
 
 
 def interrupt(page, url, count, status=404):
@@ -23,15 +32,18 @@ def interrupt(page, url, count, status=404):
 
 
 def check(browser, root, mode, url, failures):
-    context = browser.new_context()
+    context = dashboard_context(browser)
     try:
         context.route("https://*.workers.dev/**", lambda route: route.abort())
-        context.add_init_script("localStorage.setItem('skipgc','t')")
         route_site(context, root)
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         attempts = interrupt(page, url, failures, 503 if mode == "dial" else 404)
+        if mode in ("primary", "secondary", "outage"):
+            # Exercise the ordinary retry and total-outage paths even when
+            # an independent copy of the starting catalog is available.
+            interrupt(page, "assets/" + ("labor-" if mode == "secondary" else "") + "catalog.json", 100)
         if mode == "dial":
             page.goto(SITE + "index.html")
             page.locator('[data-reading-ready] .barometer-reading:visible:text-matches("[0-9]")').nth(2).wait_for(timeout=25_000)
@@ -69,6 +81,39 @@ def check(browser, root, mode, url, failures):
         context.close()
 
 
+def check_snapshot_copy(browser, root):
+    """A second path may recover the same bytes, never a different release."""
+    context = dashboard_context(browser)
+    try:
+        route_site(context, root)
+        page = context.new_page()
+        seen = []
+        catalogs = {}
+        for prefix in ("", "labor-", "spending-"):
+            name = json.loads((root / (prefix + "manifest.json")).read_bytes())["browser_data"]
+            copy = "assets/" + prefix + "catalog.json"
+            assert (root / copy).read_bytes() == (root / name).read_bytes()
+            catalogs[copy] = interrupt(page, name, 100)
+        page.on("request", lambda request: seen.append(request.url.split("?")[0]))
+        open_chart(page, SITE + "chart-genie.html")
+        for name, requests in catalogs.items():
+            assert len(requests) >= 3 and SITE + name in seen, name
+        # Even an otherwise valid catalog with the right version must be rejected
+        # if an edge serves a different payload under that alias.
+        changed = json.loads((root / "assets/catalog.json").read_bytes())
+        changed["series"][0]["name"] += " changed"
+        page.route(SITE + "assets/catalog.json*", lambda route: route.fulfill(json=changed))
+        result = page.evaluate("""async () => {
+            const manifest = await (await fetch("manifest.json")).json();
+            try { await DashboardData.load(manifest, "", []); return "accepted"; }
+            catch (error) { return error.message; }
+        }""")
+        assert "differs from the requested release" in result, result
+        print("Recovered three missing catalogs and rejected a changed copy", flush=True)
+    finally:
+        context.close()
+
+
 def check_catalog_recovery(browser, root):
     """An edge serves a cached 404 for every ordinary copy of the current spending catalog."""
     catalog = json.loads((root / "spending-manifest.json").read_bytes())["browser_data"]
@@ -84,7 +129,7 @@ def check_catalog_recovery(browser, root):
         route.fulfill(status=206, body=payload, content_type="application/json",
                       headers={"Content-Range": f"bytes 0-{len(payload)-1}/{len(payload)}"})
 
-    context = browser.new_context()
+    context = dashboard_context(browser)
     try:
         route_site(context, root)
         page = context.new_page()
@@ -101,10 +146,9 @@ def check_catalog_recovery(browser, root):
 
 def check_auxiliary(browser, root, resource, request, expected, status, failures, attempts_expected):
     """One user command. Only the failed GET can retry. Permanent errors must stay visible."""
-    context = browser.new_context()
+    context = dashboard_context(browser)
     try:
         context.route("https://*.workers.dev/**", lambda route: route.abort())
-        context.add_init_script("localStorage.setItem('skipgc','t')")
         route_site(context, root)
         page = context.new_page()
         errors = []
@@ -145,6 +189,7 @@ def main():
             check(browser, root, "primary", primary, 4)
             check(browser, root, "secondary", labor, 4)
             check_catalog_recovery(browser, root)
+            check_snapshot_copy(browser, root)
             check(browser, root, "history", history, 2)
             check(browser, root, "dial", "barometer-quarter.json", 2)
             check(browser, root, "details", "assets/dial-details.json", 2)

@@ -3,7 +3,8 @@
 const StackAverage=(()=>{
   const defaults={from:"2016-01",to:"2019-12",enabled:false};
   const months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
-  const dateLabel=d=>months[Number(d.slice(5))-1]+" "+d.slice(0,4);
+  const dateLabel=(d,quarterly=false)=>(quarterly?"Q"+Math.ceil(Number(d.slice(5))/3):months[Number(d.slice(5))-1])+" "+d.slice(0,4);
+  const quarterStart=d=>d.slice(0,5)+String(Number(d.slice(5))-2).padStart(2,"0");
   const shortDate=d=>months[Number(d.slice(5))-1]+" ’"+d.slice(2,4);
   const number=(value,row)=>row.monthlyGrowth ? format(value,"monthly").replace("-","−") :
     Math.abs(value).toFixed(1)==="0.0" ? "0.0" : value.toFixed(1).replace("-","−");
@@ -35,7 +36,7 @@ const StackAverage=(()=>{
     result.comparison={
       // The picker can carry an earlier start over from a longer series.
       // Label the bar with the actual endpoints of the common sample.
-      from:dates[indices[0]],to:dates[indices.at(-1)],date:visible[recent],count,axis:parts[0].yAxisID,
+      from:dates[indices[0]],to:dates[indices.at(-1)],date:visible[recent],count,quarterly,axis:parts[0].yAxisID,
       rows:parts.map(p=>({
         id:p.seriesId,name:p.directLabel,color:p.color,ink:p.labelInk,monthlyGrowth:p.monthlyGrowth,
         latest:p.data[recent],
@@ -45,21 +46,40 @@ const StackAverage=(()=>{
     return result;
   }
 
-  function controls(state,first,last,change,dates) {
+  function controls(state,first,last,change,dates,quarterly) {
     const panel=get("picker");
+    // Only quarter ends enter the average. Keep the underlying range in months
+    // so a switch back to monthly data covers the whole selected quarter.
+    if (quarterly) dates=dates.filter(date=>Number(date.slice(5))%3===0);
+    // A monthly selection can end before its first quarter end. Show the
+    // actual months until the user chooses a quarter, without changing the sample.
+    const partial=quarterly && !dates.some(d=>d>=state.from && d<=state.to);
     get("reset").onclick=()=>{
       closeDateRange(true);
       change({...defaults,enabled:true});
     };
     for (const side of ["from","to"]) {
       const b=get(side),start=side==="from";
-      b.textContent=dateLabel(state[side]);
+      const current=quarterly && !partial ? (start ? dates.find(d=>d>=state.from) : dates.findLast(d=>d<=state.to)) : state[side];
+      b.textContent=dateLabel(current,quarterly && !partial);
       b.setAttribute("aria-label",(start?"Average from ":"Average through ")+b.textContent);
       // Switching indexes can leave the other endpoint outside this history.
-      b.disabled=!first || (start ? state.to<first : state.from>last);
+      const available=dates.filter(date=>date>=first && date<=last &&
+        (start ? (partial ? quarterStart(date) : date)<=state.to : date>=state.from));
+      b.disabled=!available.length;
       b.onclick=()=>{
-        const available=dates.filter(date=>date>=first && date<=last && (start?date<=state.to:date>=state.from));
-        openMonthPicker(b,start?"start":"end",available,state[side],date=>change({...state,[side]:date}),panel);
+        // Allow either picker to complete a partial quarter explicitly. A
+        // clipped history should open at the nearest available year.
+        const focus=current<available[0] ? available[0].slice(0,4) :
+          current>available.at(-1) ? available.at(-1).slice(0,4) : current;
+        // A highlighted quarter can hide an exact monthly bound. Only an
+        // explicit selection should move that bound to the quarter boundary.
+        const allowReselect=quarterly && !partial && (start ? quarterStart(current) : current)!==state[side];
+        openMonthPicker(b,start?"start":"end",available,focus,date=>{
+          if (quarterly && start)
+            change({...state,from:quarterStart(date),to:date>state.to ? date : state.to});
+          else change({...state,[side]:date});
+        },panel,quarterly,allowReselect);
         panel.setAttribute("aria-label",start?"Start of average":"End of average");
       };
     }
@@ -81,7 +101,7 @@ const StackAverage=(()=>{
     if (!state.enabled) return;
     const {dates:all,parts,labels,quarterly,bounds,coverageNotice,subtotal}=input();
     const {first,last,count,expected,comparison}=compare(all,parts,state,labels,quarterly);
-    controls(state,first,last,change,all);
+    controls(state,first,last,change,all,quarterly);
     // A fixed chart scale is a deliberate zoom. Keep both sets of readings in range.
     if (comparison && bounds && ["latest","average"].some(key=>{
       const {min,max}=limits(comparison,key);
@@ -92,8 +112,8 @@ const StackAverage=(()=>{
       return;
     }
     const unit=quarterly?"quarters":"months";
-    notice.textContent=state.to<first ? "Average data start in "+dateLabel(first)+". Choose a later end date." :
-      state.from>last ? "Average data end in "+dateLabel(last)+". Choose an earlier start date." :
+    notice.textContent=state.to<first ? "Average data start in "+dateLabel(first,quarterly)+". Choose a later end date." :
+      state.from>last ? "Average data end in "+dateLabel(last,quarterly)+". Choose an earlier start date." :
       !count ? "No complete "+unit+" in this period. Choose different dates." :
       !comparison && !coverageNotice ? "No complete stack in the displayed range." :
       count<expected ? "Average uses "+count+" of "+expected+" "+unit+" with complete data." : "";
@@ -134,43 +154,47 @@ const StackAverage=(()=>{
     return {min,max};
   }
   const rowHeight=44, totalHeight=28;
-  const labelFont='500 14px "Source Sans", sans-serif';
+  const labelFont=size=>'500 '+size+'px "Source Sans", sans-serif';
   const reading=row=>row.name+" "+number(row.latest,row);
   function dimensions(chart,model) {
     const k=chart.options.responsive===false?2.15:1;
     const w=chart.width/k,small=k===1 && w<640;
+    const size=chartText.seriesLabelSize || 14;
     if(small) {
       // Leave 32px of space after the plot and use the rest for history.
-      return {k,small,bw:30,edge:30,width:77};
+      return {k,small,size,bw:30,edge:30,width:77};
     }
     const {ctx}=chart;
     ctx.save();
-    ctx.font=labelFont;
+    ctx.font=labelFont(size);
     // Breadth labels end in a percentage. Give their readings a separate
     // numeric column so even the longest label has room before the value.
     const bands=model.rows.every(r=>r.id.startsWith("bands_"));
     const widest=label=>Math.max(...model.rows.map(r=>ctx.measureText(label(r)).width));
-    const names=Math.ceil(bands?widest(r=>r.name)+12+widest(r=>number(r.latest,r)):widest(reading));
+    const values=bands ? Math.ceil(widest(r=>number(r.latest,r))) : 0;
+    const names=Math.min(Math.floor(w/2),Math.ceil(bands?widest(r=>r.name)+12+values:widest(reading)));
+    const valueWidth=Math.max(38,Math.ceil(widest(r=>number(r.average,r))));
     ctx.restore();
     // Only the average is an extra bar. Reserve its value labels on the far right.
-    const bw=32,edge=52+bw/2;
-    return {k,small,bw,edge,bands,names,width:Math.ceil((edge+bw/2+names+40)*k)};
+    const bw=32,edge=valueWidth+14+bw/2;
+    return {k,small,size,bw,edge,bands,names,values,valueWidth,width:Math.ceil((edge+bw/2+names+40)*k)};
   }
 
   function periodLabel(model,small) {
-    const full=model.from.endsWith("-01") && model.to.endsWith("-12");
+    const full=model.from.endsWith(model.quarterly?"-03":"-01") && model.to.endsWith("-12");
+    const compact=d=>model.quarterly ? "Q"+Number(d.slice(5))/3+" ’"+d.slice(2,4) : shortDate(d);
     const start=model.from.slice(0,4),end=model.to.slice(0,4);
     if(full || model.from===model.to) {
-      const period=full?start+(start===end?"":"–"+end.slice(2)):shortDate(model.from);
+      const period=full?start+(start===end?"":"–"+end.slice(2)):compact(model.from);
       return small?[period,"avg."]:[period+" avg."];
     }
-    return small?[shortDate(model.from)+"–",shortDate(model.to)+" avg."]:
-      [shortDate(model.from)+"–"+shortDate(model.to),"avg."];
+    return small?[compact(model.from)+"–",compact(model.to)+" avg."]:
+      [compact(model.from)+"–"+compact(model.to),"avg."];
   }
 
   function drawComparison(chart,model) {
     const {ctx,chartArea}=chart,scale=chart.scales[model.axis];
-    const {k,small,bw,edge,bands,names}=dimensions(chart,model);
+    const {k,small,size,bw,edge,bands,names,values,valueWidth}=dimensions(chart,model);
     const w=chart.width/k,top=chartArea.top/k,bottom=chartArea.bottom/k;
     const right=chartArea.right/k,avg=w-edge;
     const pixel=v=>scale.getPixelForValue(v)/k;
@@ -201,7 +225,7 @@ const StackAverage=(()=>{
     ctx.scale(k,k);
     ctx.textBaseline="middle";
     const text=(label,x,y,size,color,align="center",max=200)=>{
-      ctx.font=size===14?labelFont:"500 "+size+'px "Source Sans", sans-serif';
+      ctx.font=labelFont(size);
       ctx.textAlign=align;
       ctx.fillStyle=color;
       ctx.fillText(label,x,y,max);
@@ -218,7 +242,7 @@ const StackAverage=(()=>{
       ctx.fillRect(avg-bw/2,p.y-p.height/2,bw,p.height);
     }
     const color="#173952";
-    const gap=Math.min(20,(bottom-top)/model.rows.length);
+    const gap=Math.min(Math.max(20,size+6),(bottom-top)/model.rows.length);
     if (small) {
       ctx.globalAlpha=1;
       const current=chart.scales.x.getPixelForValue(recent);
@@ -235,9 +259,9 @@ const StackAverage=(()=>{
         emphasis(p.i);
         ctx.fillStyle=p.color;
         ctx.fillRect(5,y-5,10,10);
-        text(p.row.name,22,y,14,color,"left",Math.max(30,current-49));
-        text(number(p.row.latest,p.row),current,y,14,color);
-        text(number(p.row.average,p.row),avg,y,14,color);
+        text(p.row.name,22,y,size,color,"left",Math.max(30,current-49));
+        text(number(p.row.latest,p.row),current,y,size,color,"center",44);
+        text(number(p.row.average,p.row),avg,y,size,color,"center",44);
         boxes.push({i:p.i,y,height:rowHeight,left:0,width:w});
       });
     } else {
@@ -246,19 +270,19 @@ const StackAverage=(()=>{
         emphasis(p.i);
         line(p.x,p.y,labelX-4,p.labelY,p.color);
         if (bands) {
-          text(p.row.name,labelX,p.labelY,14,p.ink,"left");
-          text(number(p.row.latest,p.row),labelX+names,p.labelY,14,p.ink,"right");
+          text(p.row.name,labelX,p.labelY,size,p.ink,"left",names-values-12);
+          text(number(p.row.latest,p.row),labelX+names,p.labelY,size,p.ink,"right");
         } else {
-          text(reading(p.row),labelX,p.labelY,14,p.ink,"left",avg-bw/2-labelX-10);
+          text(reading(p.row),labelX,p.labelY,size,p.ink,"left",avg-bw/2-labelX-10);
         }
         boxes.push({i:p.i,y:p.labelY,height:gap,left:right,width:avg-bw/2-right});
       }
       for (const p of spread(average,gap,top+gap/2,bottom-gap/2)) {
         emphasis(p.i);
         const label=number(p.row.average,p.row);
-        ctx.font=labelFont;
-        line(avg+bw/2,p.y,w-9-Math.min(38,ctx.measureText(label).width),p.labelY,p.color);
-        text(label,w-4,p.labelY,14,p.ink,"right",38);
+        ctx.font=labelFont(size);
+        line(avg+bw/2,p.y,w-9-ctx.measureText(label).width,p.labelY,p.color);
+        text(label,w-4,p.labelY,size,p.ink,"right",valueWidth);
       }
     }
     ctx.globalAlpha=1;
@@ -279,8 +303,8 @@ const StackAverage=(()=>{
       if(!button) {
         button=document.createElement("button");
         button.type="button";
-        button.title=row.name+" · "+dateLabel(model.date)+" "+number(row.latest,row)+
-          " pp · "+dateLabel(model.from)+" – "+dateLabel(model.to)+" average "+number(row.average,row)+" pp";
+        button.title=row.name+" · "+dateLabel(model.date,model.quarterly)+" "+number(row.latest,row)+
+          " pp · "+dateLabel(model.from,model.quarterly)+" – "+dateLabel(model.to,model.quarterly)+" average "+number(row.average,row)+" pp";
         button.setAttribute("aria-label",button.title);
         button.onclick=()=>{
           chart.$stackFocus=chart.$stackFocus===box.i?null:box.i;

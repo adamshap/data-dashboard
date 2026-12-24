@@ -945,7 +945,7 @@
         const label = employment || unemployment || tightness
           ? new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(period+"-01T00:00:00Z"))
           : period.replace("Q"," Q")+(yearForecast ? " · 4-quarter growth" : " · annualized");
-        root.querySelector(".barometer-dial").setAttribute("aria-label",labor ? barometerName+": "+displayValue(latestValue)+". "+referenceText(result.benchmark)+"." : barometerName+" for "+period.replace("Q"," Q")+": "+tenth(latestValue)+"%, relative to CBO potential growth of "+tenth(result.benchmark)+"%.");
+        root.querySelector(".barometer-dial").setAttribute("aria-label",labor ? barometerName+" for "+label+": "+displayValue(latestValue)+". "+referenceText(result.benchmark)+"." : barometerName+" for "+period.replace("Q"," Q")+": "+tenth(latestValue)+"%, relative to CBO potential growth of "+tenth(result.benchmark)+"%.");
         const headingPeriod = root.querySelector(".barometer-period");
         headingPeriod.textContent = label;
         headingPeriod.title = "As of "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of+"T00:00:00Z"));

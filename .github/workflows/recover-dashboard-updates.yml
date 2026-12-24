@@ -20,12 +20,18 @@ permissions:
   contents: read
   actions: write
 concurrency:
-  group: recover-dashboard-updates
+  # Coalesce bursts of completion hooks before they reach the shared job.
+  # Each full audit keeps its place even when more completions arrive.
+  group: recover-dashboard-updates-${{ github.event_name == 'workflow_run' && 'completion' || github.run_id }}
   cancel-in-progress: false
 jobs:
   recover:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
+    concurrency:
+      group: recover-dashboard-updates-serial
+      queue: max
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,20 +46,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python automation/recover_dashboard_updates.py
       - name: Check live revision, publication lag and both browser checks
-        if: always() && github.event_name == 'schedule'
+        if: always() && !cancelled() && github.event_name != 'workflow_run'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python tools/monitor_release.py
       - name: Check all series and cross-dashboard release dates
-        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: always() && !cancelled() && github.event_name != 'workflow_run'
         run: python tools/check_series_freshness.py
       - name: Check that the latest scheduled GDP packet reached Pages
-        if: always() && github.event_name == 'schedule'
+        if: always() && !cancelled() && github.event_name != 'workflow_run'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python tools/recover_gdp.py
       - name: Recover missing Chart Genie public data once per release
-        if: always() && github.event_name == 'schedule'
+        if: always() && !cancelled() && github.event_name != 'workflow_run'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python tools/recover_genie_data.py

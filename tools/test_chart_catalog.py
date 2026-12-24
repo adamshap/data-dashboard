@@ -100,6 +100,85 @@ class PublicCatalogTests(unittest.TestCase):
             catalog.sep_read(read,'FEDTARMD')
         self.assertEqual(read.call_count, 2)
 
+    def sep_api(self, release='2026-12-09'):
+        def interval(year, start, end, value):
+            return dict(date=f'{year}-01-01', realtime_start=start, realtime_end=end, value=value)
+        rows = [interval(2025,'2025-01-01','2025-06-15','4.2'),
+                interval(2025,'2025-06-16','2026-03-17','3.9'),
+                interval(2026,'2026-03-18','2026-09-15','3.8'),
+                interval(2026,'2026-09-16','9999-12-31','4.1'),
+                interval(2027,'2026-09-16','2026-12-08' if release else '9999-12-31','4.5')]
+        if release:
+            rows.append(interval(2027,release,'9999-12-31','4.6'))
+        return Mock(return_value=dict(count=len(rows), observations=rows))
+
+    def test_sep_one_request_rechecks_revisions_and_future_dots(self):
+        api = self.sep_api()
+        old = {'2024-10-01':4.4, '2025-04-01':4.2, '2026-10-01':4.1}
+        csv = Mock(side_effect=AssertionError('unexpected graph download'))
+        points, dots = catalog.sep_points(date(2026,12,24), old, '2026-12-09', csv, csv, api)
+        api.assert_called_once_with('series/observations','FEDTARMD',20,output_type=1,
+            observation_start='2025-01-01',realtime_start='2025-01-01',realtime_end='2026-12-24')
+        self.assertEqual(list(points[k] for k in sorted(points)),[4.4,4.2,3.9,3.9,3.9,3.8,3.8,4.1,4.1])
+        self.assertEqual(dots, [(2026,4.1),(2027,4.6)])
+        self.assertEqual(old['2025-04-01'],4.2)
+        self.assertEqual(catalog.sep_points(date(2026,12,24), points, '2026-12-09', csv, csv, api),
+                         (points, dots))
+
+    def test_sep_waits_for_release_and_rejects_stale_provider(self):
+        api = self.sep_api(None)
+        points, _ = catalog.sep_points(date(2026,12,2), {}, '2026-09-16', None, None, api)
+        self.assertNotIn('2026-10-01', points)
+        for today, published, old in [(date(2026,12,24),'2026-12-09',points),
+                                      (date(2026,12,31),'',points),
+                                      (date(2026,12,24),'',{'2026-10-01':4.1})]:
+            with self.assertRaisesRegex(ValueError, 'SEP behind'):
+                catalog.sep_points(today,old,published,None,None,api)
+        fresh, _ = catalog.sep_points(date(2026,12,10), points, '2026-09-16', None, None, self.sep_api())
+        self.assertEqual(fresh['2026-10-01'],4.1)
+
+    def test_sep_rejects_partial_data_and_propagates_failure(self):
+        for kind in ('truncated','gap','overlap','nonfinite'):
+            api = self.sep_api()
+            rows = api.return_value['observations']
+            if kind == 'truncated':
+                rows.pop()
+            elif kind == 'gap':
+                rows[0]['value'] = '.'
+            elif kind == 'overlap':
+                rows[0]['realtime_end'] = '2025-12-31'
+            else:
+                rows[0]['value'] = 'nan'
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                catalog.sep_points(date(2026,12,24),{'2025-01-01':4.2},'',None,None,api)
+        with self.assertRaises(TimeoutError):
+            catalog.sep_points(date(2026,12,24),{},'',None,None,Mock(side_effect=TimeoutError()))
+
+    def test_sep_january_keeps_december_survey_until_march(self):
+        api = self.sep_api()
+        records = api.return_value['observations']
+        records[:] = [r for r in records if r['date'] >= '2026-01-01']
+        records.append(dict(date='2028-01-01',realtime_start='2026-09-16',
+                            realtime_end='9999-12-31',value='4.1'))
+        api.return_value['count'] = len(records)
+        points, dots = catalog.sep_points(date(2027,1,2), {'2025-10-01':3.9}, '2026-12-09',
+                                          None, None, api)
+        self.assertEqual(max(points),'2026-10-01')
+        self.assertEqual(points['2025-10-01'],3.9)
+        self.assertEqual(dots,[(2026,4.1),(2027,4.6),(2028,4.1)])
+        self.assertEqual(api.call_args.kwargs['realtime_start'],'2026-01-01')
+
+    def test_sep_csv_checks_each_closed_vintage_and_missing_median(self):
+        data = Mock(return_value={'2026-01-01':4.1,'2027-01-01':4.6})
+        csv = Mock(return_value=b'date,median\n2025-01-01,3.9\n2026-01-01,3.8\n')
+        points, _ = catalog.sep_points(date(2026,12,24),{},'2026-12-09',data,csv)
+        self.assertEqual(csv.call_count,7)
+        self.assertEqual(points['2026-07-01'],3.8)
+        self.assertEqual(points['2026-10-01'],4.1)
+        csv.return_value = b'date,median\n2025-01-01,.\n'
+        with self.assertRaisesRegex(ValueError,'Missing SEP median'):
+            catalog.sep_points(date(2026,12,24),points,'2026-12-09',data,csv)
+
     def test_permanent_errors_do_not_trigger_other_requests(self):
         for fn in (catalog.bis_prices, catalog.sep_read):
             for error in (self.http_error(404), ValueError('invalid CSV')):

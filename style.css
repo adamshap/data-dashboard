@@ -105,6 +105,21 @@ h1 {
   flex-basis: 100%;
   gap: 2px 12px;
 }
+.dashboard-downloads {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+  color: #60727d;
+}
+.dashboard-downloads a {
+  color: #254f6a;
+  text-underline-offset: 3px;
+  padding-block: 4px;
+}
+@media (pointer: coarse) {
+  .dashboard-downloads a { padding: 11px 4px; }
+}
 .source-dates {
   position: static;
   font-size: 13px;

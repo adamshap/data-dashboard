@@ -1,9 +1,16 @@
 name: Update Chart Genie public series
+run-name: ${{ inputs.origin == 'clock' && 'Public series from release clock' || inputs.origin == 'recovery' && 'Public series recovery' || 'Update Chart Genie public series' }}
 on:
   schedule:
     - cron: '17 17 * * 1-5'
       timezone: America/New_York
   workflow_dispatch:
+    inputs:
+      origin:
+        description: Refresh trigger
+        type: choice
+        options: [manual, clock, recovery]
+        default: manual
 permissions:
   contents: write
   pages: write

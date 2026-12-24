@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
+import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 import release_clock as clock
 
 
@@ -15,6 +16,69 @@ class ClockTest(unittest.TestCase):
             self.assertEqual(clock.parse_target(repo, "2027-06-23 08:30").hour, 12)
             self.assertIn("2026-12-23 08:45", clock.targets(repo, t+timedelta(minutes=1)))
         self.assertIn("2026-12-23 10:00", clock.targets("data-dashboard", seed))
+
+    def test_pmms_noon_thursday_and_holiday_wednesday(self):
+        repo = "data-dashboard"
+        for day, utc_hour in [("2026-12-24", 17), ("2027-06-24", 16),
+                              ("2026-11-25", 17), ("2025-12-31", 17),
+                              ("2027-11-10", 17), ("2025-06-18", 16),
+                              ("2024-07-03", 16), ("2025-12-24", 17)]:
+            label = day + " 12:05"
+            target = clock.parse_target(repo, label)
+            self.assertEqual((target.hour, target.minute), (utc_hour, 5))
+            self.assertIn(label, clock.targets(repo, target - timedelta(hours=23)))
+            with patch.object(clock.time, "time", return_value=target.timestamp()), \
+                    patch.object(clock, "runs", return_value=[]), \
+                    patch.object(clock, "dispatch") as start:
+                clock.fire(repo, label)
+                self.assertEqual(start.call_args_list, [call(clock.MARKETS), call(clock.ACTIVITY)])
+        for day in ["2026-12-23", "2026-11-26", "2027-01-08", "2026-01-01"]:
+            label = day + " 12:05"
+            self.assertNotIn(label, clock.targets(repo, datetime.fromisoformat(day+"T08:00:00Z")))
+            with self.assertRaises(ValueError):
+                clock.parse_target(repo, label)
+        for companion in clock.COMPANIONS:
+            with self.assertRaises(ValueError):
+                clock.parse_target(companion, "2026-12-24 12:05")
+
+    def test_completion_hook_does_not_replace_live_audit(self):
+        repo, label = "data-dashboard", "2026-12-23 08:56"
+        t = clock.parse_target(repo, label)
+        row = dict(created_at=t.isoformat(), status="completed", conclusion="success")
+        with patch.object(clock.time, "time", return_value=t.timestamp()+30), \
+                patch.object(clock, "runs", return_value=[dict(row, event="workflow_run")]*3), \
+                patch.object(clock, "dispatch") as start:
+            clock.fire(repo, label)
+            start.assert_called_once_with(clock.RECOVERY)
+        for event in ("schedule", "workflow_dispatch"):
+            full = dict(row, event=event)
+            self.assertTrue(clock.covered([full], t, clock.RECOVERY))
+            self.assertTrue(clock.covered([dict(full, status="pending", conclusion=None)],
+                                          t, clock.RECOVERY))
+            self.assertFalse(clock.covered([dict(full, conclusion="failure")], t, clock.RECOVERY))
+
+    def test_partial_refresh_is_not_source_coverage(self):
+        t = datetime.fromisoformat("2026-12-23T13:30:00Z")
+        row = dict(id=123, created_at=t.isoformat(), event="workflow_dispatch",
+                   status="completed", conclusion="success")
+        for workflow, (mode, source) in clock.SOURCE_STEPS.items():
+            self.assertFalse(clock.covered([dict(row, inputs={mode: True})], t, workflow))
+            self.assertTrue(clock.covered([dict(row, inputs={mode: "false"})], t, workflow))
+            self.assertFalse(clock.covered([dict(row, status="queued", conclusion=None)], t, workflow))
+            with patch.object(clock.subprocess, "check_output") as api:
+                self.assertTrue(clock.covered([row, dict(row, event="schedule")], t, workflow))
+                api.assert_not_called()
+                for result, expected in [("skipped", False), ("failure", False), ("success", True)]:
+                    step = dict(name=source, status="completed", conclusion=result)
+                    api.return_value = json.dumps(dict(jobs=[dict(name="update", steps=[step])]))
+                    self.assertEqual(clock.covered([row], t, workflow), expected)
+
+    def test_public_clock_leaves_retry_to_recovery(self):
+        t = datetime.fromisoformat("2026-12-23T19:00:00Z")
+        row = dict(created_at=t.isoformat(), status="completed", conclusion="failure")
+        self.assertTrue(clock.covered([dict(row, event="workflow_dispatch")], t, clock.PUBLIC))
+        self.assertTrue(clock.covered([dict(row, conclusion="cancelled")], t, clock.PUBLIC))
+        self.assertFalse(clock.covered([dict(row, event="schedule")], t, clock.PUBLIC))
 
     def test_timers_never_cross_a_release(self):
         t = datetime(2027,1,28,13,30,tzinfo=timezone.utc)
@@ -45,6 +109,23 @@ class ClockTest(unittest.TestCase):
                 with patch.object(clock.time,"time",return_value=clock.parse_target(repo,label).timestamp()):
                     clock.fire(repo,label)
                 start.assert_called_with(workflow, mode="update",follow_calendar="true")
+
+    def test_catchup_slots_leave_room_for_a_failed_refresh(self):
+        for initial, audit, following in (("10:12", "11:30", "14:00"), ("12:05", "13:17", "14:00"),
+                                          ("14:00", "16:47", "17:17"), ("17:17", "21:47", "23:59")):
+            self.assertIn(clock.RECOVERY, clock.SLOTS[audit])
+            start, check, end = [datetime.fromisoformat("2026-12-24T" + stamp)
+                                 for stamp in (initial, audit, following)]
+            # A stale successful result is eligible for recovery only after cooldown.
+            self.assertGreater(check - start, timedelta(minutes=55))
+            self.assertLess(check, end)
+
+    def test_public_clock_dispatch_is_identifiable(self):
+        target = clock.parse_target("data-dashboard", "2026-12-18 10:12")
+        with patch.object(clock, "runs", return_value=[]), patch.object(clock, "dispatch") as start, \
+                patch.object(clock.time, "time", return_value=target.timestamp()):
+            clock.fire("data-dashboard", "2026-12-18 10:12")
+            start.assert_called_once_with(clock.PUBLIC, origin="clock")
 
     def test_failed_dispatch_does_not_block_others(self):
         t = datetime(2026,12,23,13,30,tzinfo=timezone.utc)

@@ -91,12 +91,59 @@ console.log(seen.size + " chart-title and axis-label phrasings passed.");
   assert.equal(stack.compare(dates,parts,{...period,from:"2019-02",to:"2019-02"},visible,false).comparison,undefined);
   const quarter=stack.compare(dates,parts,period,visible,true);
   assert.equal(quarter.count,1);
+  const partial=stack.compare(dates,parts,{...period,to:"2019-02"},visible,true);
+  assert.equal(partial.expected,0);
+  assert.equal(partial.count,0);
+  assert.equal(partial.comparison,undefined);
   const trimmed=stack.compare(dates,parts,{...period,from:"2019-02",to:"2019-05"},visible,false);
   assert.equal(trimmed.expected,4);
   assert.equal(trimmed.count,1);
   assert.equal(trimmed.comparison.from,"2019-03");
   assert.equal(trimmed.comparison.to,"2019-03");
   assert.equal(quarter.comparison.rows[0].average,-2);
+}
+// The monthly window has no quarter end. Opening a picker must preserve
+// both dates, and choosing Q1 from either side must complete the quarter.
+{
+  const elements={};
+  let picker,selection;
+  const stack=vm.runInNewContext(contents("assets/stack-average.js")+"\nStackAverage;",{
+    document:{getElementById:id=>elements[id]??={hidden:true,setAttribute(){},replaceChildren(){}}},
+    openMonthPicker:(button,side,dates,current,choose,panel,quarterly,allowReselect)=>{
+      picker={dates,current,choose,allowReselect};
+    }
+  });
+  const dates=["1999-03","2017-12","2018-01","2018-02","2018-03","2018-06"];
+  const parts=[{history:dates.map(()=>1),data:[1]}];
+  const state={from:"2018-01",to:"2018-02",enabled:true};
+  const sync=range=>stack.sync({append(){}},range,value=>{selection=value;},
+    ()=>({dates,parts,quarterly:true,labels:["2018-06"]}));
+  sync(state);
+  for (const side of ["from","to"]) {
+    selection=null;
+    elements["stack-"+side].onclick();
+    assert.equal(selection,null);
+    assert.equal(picker.current.slice(0,4),"2018");
+    assert.ok(picker.dates.includes("2018-03"));
+    assert.notEqual(picker.current,"2018-03");
+    picker.choose("2018-03");
+    assert.deepEqual({...selection},{...state,to:"2018-03"});
+  }
+  // Q1 is highlighted at both ends, but neither stored month is a quarter boundary.
+  const exact={...state,from:"2018-02",to:"2018-05"};
+  for (const side of ["from","to"]) {
+    selection=null;
+    sync(exact);
+    elements["stack-"+side].onclick();
+    assert.equal(selection,null);
+    assert.equal(picker.current,"2018-03");
+    assert.equal(picker.allowReselect,true);
+    picker.choose(picker.current);
+    assert.deepEqual({...selection},{...exact,[side]:side==="from"?"2018-01":"2018-03"});
+    sync(selection);
+    elements["stack-"+side].onclick();
+    assert.equal(picker.allowReselect,false);
+  }
 }
 const app = contents("app.js");
 {

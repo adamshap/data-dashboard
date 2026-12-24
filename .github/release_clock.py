@@ -30,11 +30,12 @@ SLOTS = {
     "10:00": (PRICES, LABOR, ACTIVITY),
     "10:12": (PUBLIC,),
     "10:30": (RECOVERY,),
-    "11:30": (ACTIVITY,),
-    "12:45": (ACTIVITY,),
-    "13:17": (PRICES, "update-pce-detail.yml"),
+    "11:30": (ACTIVITY, RECOVERY),
+    "12:05": (MARKETS, ACTIVITY),
+    "12:45": (ACTIVITY, RECOVERY),
+    "13:17": (PRICES, "update-pce-detail.yml", RECOVERY),
     "14:00": (ACTIVITY, PUBLIC),
-    "16:47": (MARKETS,),
+    "16:47": (MARKETS, RECOVERY),
     "17:17": (PUBLIC,),
     "18:33": (CURVES,),
     "20:33": (CURVES,),
@@ -52,11 +53,24 @@ def slots(repo):
     return SLOTS
 
 
+def pmms_day(day):
+    # PMMS moves to Wednesday for Thursday US holidays. The other federal
+    # holidays always fall on Monday, or are observed on Monday/Friday.
+    thursday = day + timedelta(days=3 - day.weekday())
+    holiday = ((thursday.month, thursday.day) in {
+        (1, 1), (6, 19), (7, 4), (11, 11), (12, 25)
+    } or (thursday.month == 11 and 22 <= thursday.day <= 28))
+    return day.weekday() == (2 if holiday else 3)
+
+
+def daily_slots(repo, day):
+    return {slot: workflows for slot, workflows in slots(repo).items()
+            if day.weekday() < 5 and (slot != "12:05" or pmms_day(day))}
+
+
 def targets(repo, now):
     for day in (now.astimezone(EASTERN).date(), now.astimezone(EASTERN).date() + timedelta(days=1)):
-        if day.weekday() >= 5:
-            continue
-        for slot in slots(repo):
+        for slot in daily_slots(repo, day):
             target = datetime.fromisoformat(f"{day}T{slot}").replace(tzinfo=EASTERN)
             delta = target.astimezone(timezone.utc) - now
             if -timedelta(minutes=8) <= delta <= HORIZON:
@@ -65,8 +79,8 @@ def targets(repo, now):
 
 def parse_target(repo, label):
     target = datetime.strptime(label, "%Y-%m-%d %H:%M").replace(tzinfo=EASTERN)
-    if (target.strftime("%Y-%m-%d %H:%M") != label or target.weekday() >= 5
-            or label[-5:] not in slots(repo)):
+    if (target.strftime("%Y-%m-%d %H:%M") != label
+            or label[-5:] not in daily_slots(repo, target.date())):
         raise ValueError("Invalid release slot")
     return target.astimezone(timezone.utc)
 
@@ -91,11 +105,46 @@ def runs(workflow):
     return json.loads(result)["workflow_runs"]
 
 
-def covered(history, target):
-    # A job launched before the release or a failed attempt cannot cover it.
-    return any(datetime.fromisoformat(run["created_at"]) >= target
-               and (run["status"] in ("queued", "in_progress", "waiting", "pending", "requested")
-                    or run["conclusion"] == "success") for run in history)
+SOURCE_STEPS = {
+    LABOR: ("employment_only", "Refresh labor market sources"),
+    ACTIVITY: ("rebuild_barometer", "Refresh official spending and sentiment sources"),
+}
+
+
+def equivalent(workflow, run):
+    if workflow == RECOVERY:
+        # Completion hooks only check for missed refreshes and publication.
+        return run.get("event") in ("schedule", "workflow_dispatch")
+    if workflow not in SOURCE_STEPS or run.get("event") == "schedule":
+        return True
+    mode, source = SOURCE_STEPS[workflow]
+    if mode in (run.get("inputs") or {}):
+        return str(run["inputs"][mode]).lower() == "false"
+    # Dispatch inputs aren't generally in the runs API. A queued manual
+    # rebuild cannot establish coverage until the source step actually runs.
+    if not run.get("id") or run["status"] not in ("completed", "in_progress"):
+        return False
+    path = f"repos/{{owner}}/{{repo}}/actions/runs/{int(run['id'])}/jobs?per_page=100"
+    jobs = json.loads(subprocess.check_output(["gh", "api", path], timeout=10))["jobs"]
+    return any(step["name"] == source and
+               (step["status"] == "in_progress" or step["conclusion"] == "success")
+               for job in jobs if job["name"] == "update" for step in job["steps"])
+
+
+def covered(history, target, workflow=None):
+    # A public dispatch is the primary or its single recovery. Let the
+    # retry policy handle failures, and never undo a deliberate stop.
+    if workflow == PUBLIC and any(
+            datetime.fromisoformat(r["created_at"]) >= target and
+            (r.get("event") == "workflow_dispatch" or r["conclusion"] == "cancelled")
+            for r in history):
+        return True
+    # Check scheduled fetches before spending an API call on manual modes.
+    candidates = [r for r in history if datetime.fromisoformat(r["created_at"]) >= target
+                  and (r["status"] in ("queued", "in_progress", "waiting", "pending", "requested")
+                       or r["conclusion"] == "success")]
+    return any(equivalent(workflow, r) for r in
+               sorted(candidates, key=lambda r: r.get("event") != "schedule"))
 
 
 def dispatch(workflow, **inputs):
@@ -136,14 +185,16 @@ def fire(repo, label):
     failed = []
     for workflow in slots(repo)[label[-5:]]:
         try:
-            if covered(runs(workflow), target):
+            if covered(runs(workflow), target, workflow):
                 print("Already started after release:", workflow)
                 continue
         except (OSError, ValueError, subprocess.SubprocessError):
-            print("Unable to verify coverage. Requesting a refresh.")
+            print(f"::warning::Cannot verify {workflow} coverage. Requesting a refresh.")
         try:
             if repo in COMPANIONS:
                 dispatch(workflow, mode="update", follow_calendar="true")
+            elif workflow == PUBLIC:
+                dispatch(workflow, origin="clock")
             else:
                 dispatch(workflow)
         except (OSError, subprocess.SubprocessError):

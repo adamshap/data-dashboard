@@ -35,6 +35,7 @@
         if (response.ok) return await decode(response);
         const error=Error("Data unavailable (HTTP "+response.status+")");
         missing=(versioned || projection || url==="assets/dial-details.json") && response.status===404;
+        error.status=response.status;
         error.retry=missing || (fullRange && response.status===416) || [408,429,500,502,503,504].includes(response.status);
         throw error;
       } catch (error) {
@@ -147,7 +148,23 @@
   async function load(manifest,prefix,ids) {
     if (prefix==="assets/coverage/" && manifest.extensions && manifest.series?.length) return manifest;
     if (manifest.browser_schema!==1) return read(prefix+"data.json?v="+manifest.version);
-    const snapshot=await read(manifest.browser_data);
+    let snapshot;
+    try {
+      snapshot=await read(manifest.browser_data);
+    } catch (error) {
+      // During a Pages rollout the new hash path can be missing at one edge.
+      // Only use a second path if its bytes match this exact release.
+      const hash=/^assets\/data\/([a-f0-9]{24})\.json$/.exec(manifest.browser_data)?.[1];
+      if (error.status!==404 || !hash || !["","labor-","spending-"].includes(prefix) ||
+          !globalThis.crypto?.subtle) throw error;
+      snapshot=await download("assets/"+prefix+"catalog.json?v="+hash,"no-store",async response=>{
+        const bytes=await response.arrayBuffer();
+        const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+        const actual=Array.from(digest.slice(0,12),b=>b.toString(16).padStart(2,"0")).join("");
+        if (actual!==hash) throw Error("Recovery catalog differs from the requested release");
+        return JSON.parse(new TextDecoder().decode(bytes));
+      });
+    }
     if (snapshot.browser_schema!==1 || snapshot.version!==manifest.version || !snapshot.series?.length) throw Error("Snapshot version mismatch");
     for (const series of snapshot.series) if (series.history) hydrate(series,series.history,snapshot.dates.length);
     await ensure(snapshot,ids);

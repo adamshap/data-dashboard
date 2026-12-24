@@ -1,0 +1,140 @@
+"""Run with python automation/tests/check_release_ui.py https://econheatmap.org/
+
+The URL can also point to a local staged site. The badge check always exercises
+the working tree script with an isolated clock and a synthetic release time.
+"""
+import argparse
+import calendar
+from datetime import datetime, timezone
+from pathlib import Path
+import re
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+ANALYTICS = re.compile(r"^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)\.?(?:[:/]|$)", re.I)
+
+
+def isolated(browser, mobile):
+    context = browser.new_context(
+        viewport={"width": 375 if mobile else 1280, "height": 850},
+        has_touch=mobile, is_mobile=mobile, service_workers="block",
+    )
+    context.add_init_script("try { localStorage.setItem('skipgc','t') } catch {}")
+    context.route(ANALYTICS, lambda route: route.abort())
+    return context
+
+
+def check_badges(context):
+    page = context.new_page()
+    page.clock.install(time=datetime(2026, 12, 23, 13, 29, tzinfo=timezone.utc))
+    page.clock.pause_at(datetime(2026, 12, 23, 13, 29, 59, tzinfo=timezone.utc))
+    url = "https://release.invalid/"
+    page.route(url, lambda route: route.fulfill(content_type="text/html", body="""
+        <div class="release-links">
+          <a data-released="2026-12-23T08:30:00-05:00">GDP<span hidden>New</span></a>
+          <a data-released="2026-12-04T13:30:00+00:00">Jobs<span hidden>New</span></a>
+        </div>"""))
+    page.goto(url)
+    page.add_script_tag(path=ROOT / "assets/release-links.js")
+    badges = page.locator(".release-links span:visible")
+    expect(badges).to_have_count(0)
+    page.clock.fast_forward(1000)
+    expect(badges).to_have_count(1)
+    expect(page.locator("a").first.locator("span")).to_be_visible()
+    page.clock.fast_forward(86_399_999)
+    expect(badges).to_have_count(1)
+    page.clock.fast_forward(1)
+    expect(badges).to_have_count(0)
+    page.close()
+
+
+def check_view(page, tab, packet, mobile):
+    slug = packet.get("slug", tab)
+    if tab == "gdp":
+        button = page.locator("#estimate button").nth(packet["stage"] - 1)
+        button.click()
+        expect(button).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("#estimate")).to_have_attribute("data-slug", slug)
+        stamp = datetime.fromisoformat(packet["released"])
+        date = f"{calendar.month_abbr[stamp.month]} {stamp.day}, {stamp.year}"
+        latest = packet["period"][4:] + " " + packet["period"][:4]
+        expect(page.locator("#estimate .quarter")).to_have_text(latest)
+        expect(page.locator(".comparison")).to_have_count(2)
+    else:
+        year, month = map(int, packet["period"].split("-"))
+        date = f"{calendar.month_name[month]} {year}"
+        latest = f"{calendar.month_abbr[month]} {year}"
+        expect(page.locator("#estimate")).to_be_hidden()
+    expect(page.locator(".date")).to_have_text(date)
+    charts = page.locator("#charts")
+    count = {"pce": 20, "cpi": 12, "jobs": 16, "gdp": 12}[tab]
+    expect(charts.locator(".plot")).to_have_count(count)
+    expect(charts.locator(".share-chart")).to_have_count(count)
+    for years in (5, 3, 1):
+        button = page.locator(f'.ranges button[data-months="{years * 12}"]')
+        button.click()
+        expect(button).to_have_attribute("aria-pressed", "true")
+        for base in ("1990", "", "2015"):
+            page.select_option("#average", base)
+            suffix = f"-avg-{base}-2019" if base else ""
+            path = f"release-pdfs/{slug}-{years}y{suffix}.pdf"
+            version = page.locator("#pdf").get_attribute("data-version")
+            expect(page.locator("#download")).to_have_attribute("href", f"{path}?v={version}")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (slug, years, base)
+            assert charts.evaluate(r"""(root, count) =>
+                root.querySelectorAll('.plot').length === count &&
+                !/NaN|Infinity|undefined/.test(root.innerHTML) &&
+                [...root.querySelectorAll('.plot')].every(svg =>
+                    svg.clientWidth && svg.querySelector('path:not(.hair), rect, circle')) &&
+                (!!root.querySelector('.baseline') === !!document.querySelector('#average').value)
+            """, count), (slug, years, base)
+    article = page.locator("article:has(.plot)").first
+    plot = article.locator(".plot")
+    plot.evaluate("svg => svg.scrollIntoView({block:'center'})")
+    point = {"x": plot.bounding_box()["width"] - 5, "y": 60}
+    (plot.tap if mobile else plot.hover)(position=point)
+    tip = article.locator(".tip")
+    expect(tip).to_be_visible()
+    expect(tip).to_contain_text(latest)
+    page.keyboard.press("Escape")
+    expect(tip).to_be_hidden()
+    article.locator(".share-chart").click()
+    page.wait_for_function("document.querySelector('#chart-preview img').naturalWidth > 0", timeout=5000)
+    expect(page.locator("#save-chart")).to_have_attribute("download", re.compile(f"^EconHeatmap-{slug}-.*[.]png$"))
+    page.locator("#chart-preview form button").click()
+    expect(page.locator("#chart-preview")).to_be_hidden()
+
+
+def run(browser, url, mobile):
+    context = isolated(browser, mobile)
+    if not mobile:
+        check_badges(context)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(url.rstrip("/") + "/release-day.html#gdp")
+    page.set_default_timeout(5000)
+    page.evaluate("document.fonts.ready")
+    packets = page.locator("#release-data").evaluate("node => JSON.parse(node.textContent)")
+    expect(page.locator("#estimate")).to_have_attribute("data-slug", packets["gdp"][-1]["slug"])
+    for tab in ("gdp", "jobs", "pce", "cpi"):
+        label = "Jobs" if tab == "jobs" else tab.upper()
+        page.locator("nav").get_by_role("button", name=label, exact=True).click()
+        expect(page.locator("#charts")).to_have_attribute("data-report", tab)
+        for packet in packets[tab] if tab == "gdp" else [packets[tab]]:
+            check_view(page, tab, packet, mobile)
+        print(tab, "mobile" if mobile else "desktop", "passed", flush=True)
+    assert not errors, errors
+    context.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("url", help="Root URL of a staged or live site")
+    args = parser.parse_args()
+    with sync_playwright() as pw:
+        for mobile in (False, True):
+            browser = pw.webkit.launch() if mobile else pw.chromium.launch(channel="chrome")
+            run(browser, args.url, mobile)
+            browser.close()

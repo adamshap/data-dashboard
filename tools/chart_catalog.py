@@ -328,6 +328,85 @@ def sep_read(read, *args):
         return read(*args)
 
 
+def sep_vintages(api, today, published):
+    """Read the revision window and current dots in one FRED real-time query."""
+    first = f'{today.year-1}-01-01'
+    now = today.isoformat()
+    result = api('series/observations', 'FEDTARMD', 20, output_type=1,
+                 observation_start=first, realtime_start=first, realtime_end=now)
+    records = result['observations']
+    if not records or len(records) != result['count']:
+        raise ValueError('Incomplete SEP vintage response')
+    intervals = []
+    for row in records:
+        if row['value'] in ('', '.'):
+            continue
+        start, end = row['realtime_start'], row['realtime_end']
+        day, value = row['date'], float(row['value'])
+        if (not re.fullmatch(r'\d{4}-01-01', day) or not math.isfinite(value) or
+                start > end or start > now or end < first):
+            raise ValueError('Invalid SEP vintage')
+        intervals.append((start, end, day, value))
+
+    def snapshot(as_of):
+        points = {}
+        for start, end, day, value in intervals:
+            if start <= as_of <= end:
+                if day in points:
+                    raise ValueError('Overlapping SEP vintages')
+                points[day] = value
+        return points
+
+    # The year-end median can stay fixed while a future dot changes.
+    latest = max(start for start, _, _, _ in intervals)
+    if latest < published:
+        raise ValueError('SEP behind published release')
+    return snapshot, latest
+
+
+def sep_points(today, previous, published, data, special, api=None):
+    """Quarter-end medians, plus the live quarter only after its SEP arrives."""
+    now = today.isoformat()
+    points = previous.copy() if previous is not None else {}
+    if api:
+        snapshot, latest = sep_vintages(api, today, published)
+        current = snapshot(now)
+    else:
+        current = sep_read(data, 'FEDTARMD')
+        latest = published
+    dots = sorted((int(t[:4]), v) for t, v in current.items())
+    if (f'{today.year}-01-01' not in current or dots[-1][0] <= today.year
+            or not all(math.isfinite(v) for _, v in dots)
+            or any(b != a+1 for (a,_), (b,_) in zip(dots, dots[1:]))):
+        raise ValueError('Incomplete SEP dots')
+
+    for year in range(2015 if previous is None else today.year-1, today.year+1):
+        for q, end in enumerate(('03-31','06-30','09-30','12-31')):
+            vintage = f'{year}-{end}'
+            if vintage < '2015-12' or vintage == '2020-03-31':
+                continue
+            day = f'{year}-{1+q*3:02}-01'
+            if vintage > now:
+                if vintage[:7] != now[:7]:
+                    continue
+                if latest[:7] != now[:7] and day not in points:
+                    continue
+            if api:
+                if latest[:7] < vintage[:7]:
+                    raise ValueError('SEP behind expected quarter')
+                table = snapshot(min(vintage, now))
+            elif vintage > now:
+                table = current
+            else:
+                raw = sep_read(special, 'sep'+vintage,
+                               'https://alfred.stlouisfed.org/graph/alfredgraph.csv?id=FEDTARMD&vintage_date='+vintage)
+                table = {t:float(v) for t,v in rows(raw)[1:] if v not in ('.','')}
+            if f'{year}-01-01' not in table:
+                raise ValueError('Missing SEP median for '+vintage)
+            points[day] = table[f'{year}-01-01']
+    return points, dots
+
+
 BIS_TITLE = 'United States - Commercial property price index, all properties'
 
 
@@ -593,30 +672,23 @@ def build(cache):
             ['BIS commercial real estate prices'],pts,'https://data.bis.org/topics/CPP')
     run('BIS CPP',bis)
     def sep():
-        current=sep_read(data,'FEDTARMD')
-        dots=sorted((int(t[:4]),v) for t,v in current.items())
-        if dots and dots[-1][0]>=date.today().year:
-            (OUT.parent/'sep-dots.json').write_bytes(encode(dots))
-        # Each point is the contemporaneous median for the end of the survey year.
-        pts={}
+        previous = api = None
+        published = ''
         if not cache:
             old=json.loads((OUT/'fedtarmd.json').read_bytes())['rates']['reported']
-            pts={label(FIRST+old['start']+i-2)+'-01':v for i,v in enumerate(old['values']) if v is not None}
-        for y in range(2015 if cache else date.today().year-1,date.today().year+1):
-            for q,end in enumerate(('03-31','06-30','09-30','12-31')):
-                vintage=f'{y}-{end}'
-                if vintage<'2015-12' or vintage=='2020-03-31':continue
-                if vintage>date.today().isoformat():
-                    if end[:2]!=date.today().strftime('%m'):continue
-                    table=current
-                else:
-                    raw=sep_read(special,'sep'+vintage,'https://alfred.stlouisfed.org/graph/alfredgraph.csv?id=FEDTARMD&vintage_date='+vintage)
-                    table={t:float(v) for t,v in rows(raw)[1:] if v not in ('.','')}
-                if f'{y}-01-01' in table:
-                    pts[f'{y}-{1+q*3:02}-01']=table[f'{y}-01-01']
+            previous={label(FIRST+old['start']+i-2)+'-01':v for i,v in enumerate(old['values']) if v is not None}
+            # The Board release used by the Okun calculator can precede FRED.
+            release = ROOT/'automation/okun-sep.json'
+            if release.exists():
+                published = date.fromisoformat(json.loads(release.read_bytes())['date']).isoformat()
+            if os.environ.get('FRED_API_KEY','').strip():
+                from fred_download import api_result
+                api = api_result
+        pts, dots = sep_points(date.today(), previous, published, data, special, api)
         add('fedtarmd','FOMC median year-end fed funds projection','FEDTARMD','Federal Reserve Board via ALFRED','percent',
             'Percent','Quarterly','Median projection of the federal funds rate at the end of each survey year, from quarter-end SEP vintages. No March 2020 SEP was released.',
             ['SEP median fed funds projection'],pts,'https://alfred.stlouisfed.org/series?seid=FEDTARMD')
+        (OUT.parent/'sep-dots.json').write_bytes(encode(dots))
     run('SEP',sep)
     industries=json.loads((ROOT/'tools/jolts_industries.json').read_bytes())
     def jolts(kind,file,url):

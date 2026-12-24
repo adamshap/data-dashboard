@@ -1,6 +1,7 @@
 """Compare the deployed data catalogs with the exact files staged for Pages."""
 import concurrent.futures
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -49,7 +50,7 @@ def verify(expected):
             for key, future in checks.items():
                 try:
                     future.result()
-                except (ValueError, KeyError, OSError) as exc:
+                except (ValueError, KeyError, OSError, HTTPException) as exc:
                     print(key or "inflation", exc, flush=True)
                     pending.append(key)
         if not pending:

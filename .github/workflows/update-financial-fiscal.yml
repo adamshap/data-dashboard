@@ -1,6 +1,9 @@
 name: Update financial and fiscal data
 on:
   schedule:
+    # Freddie Mac publishes at noon Eastern on Thursdays, or Wednesday in holiday weeks.
+    - cron: '5 12 * * 3,4'
+      timezone: America/New_York
     - cron: '47 16,21 * * 1-5'
       timezone: America/New_York
   workflow_dispatch:

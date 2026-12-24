@@ -79,6 +79,11 @@ jobs:
           python tools/test_series_freshness.py
           python tools/test_chart_catalog.py
           python .github/test_release_clock.py
+          # Confirm these private suites were restored. Full discovery below runs them together.
+          for suite in test_source_release_windows test_response_truncation test_release_outages test_price_outage \
+                       test_oil_pending test_pmms_recovery test_labor_recovery test_dashboard_recovery; do
+            test -s "automation/tests/$suite.py"
+          done
           python -m unittest discover -s automation/tests -p 'test_release_inputs.py'
           python -m unittest discover -s automation/tests -p 'test_atlanta_downloads.py'
           node automation/tests/test_data_loader.js
@@ -307,6 +312,7 @@ jobs:
         if: matrix.suite == 'navigation'
         run: |
           python automation/tests/check_dashboard_navigation.py --channel chrome --site _site --output dashboard-navigation.json
+          python automation/tests/check_dashboard_filters_downloads.py --channel chrome --site _site
           python automation/tests/check_companion_dashboards.py --channel chrome --site _site
       - name: Check contextual Chart Genie edits
         if: matrix.suite == 'navigation'

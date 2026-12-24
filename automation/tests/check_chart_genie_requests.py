@@ -2897,6 +2897,44 @@ def check_return_chart(page, spec):
         return "Undo after returning dropped the change to CPI"
 
 
+def pick_stack_month(page, side, month):
+    page.click("#stack-" + side)
+    page.select_option("#stack-picker select", month[:4])
+    page.click(f'#stack-picker [data-month="{month}"]')
+
+
+def check_quarter_reselection(page, spec, request):
+    month, end = spec["month"], spec["end"]
+    page.click("#stack-from")
+    page.keyboard.press("Escape")
+    page.select_option("#contribution-rate", "year")
+    if not page.evaluate("""month=>{const m=chart.data.stackAverage;
+            return m?.count===1 && m.from===month && m.to===month;
+        }""", month):
+        return "Cancelling a quarter selection changed the original monthly average"
+
+    for starts in ([spec["firstQuarter"]], [end, spec["firstQuarter"]]):
+        pick_stack_month(page, "from", month)
+        pick_stack_month(page, "to", month)
+        page.evaluate(SNAPSHOT, request)
+        pick_stack_month(page, "to", end)
+        for start in starts:
+            pick_stack_month(page, "from", start)
+        if not page.evaluate("""s=>{const m=chart.data.stackAverage;
+                return m?.quarterly && m.count===2 && m.from===s.firstQuarter && m.to===s.end;
+            }""", spec):
+            return "Expected both selected quarters in the average"
+        page.select_option("#contribution-rate", "year")
+        if not page.evaluate("""s=>{
+            const m=chart.data.stackAverage, values=data.series.find(r=>r.id===s.series).rates.year;
+            const months=values.slice(data.dates.indexOf(s.start),data.dates.indexOf(s.end)+1);
+            return m?.from===s.start && m.to===s.end && m.count===s.months &&
+                months.length===s.months && months.every(Number.isFinite) &&
+                Math.abs(m.rows.find(r=>r.id===s.series).average-months.reduce((a,b)=>a+b,0)/s.months)<1e-9;
+        }""", spec):
+            return "Quarter selections must include every month in the year-over-year average"
+
+
 def check_stack_average(page, spec):
     toggle = page.locator("#stack-show")
     if not toggle.is_visible() or toggle.is_checked():
@@ -5454,10 +5492,13 @@ def run_case(page, case, url, *, live=False):
             if (typeof saveHiddenChartView === "function")
                 document.removeEventListener("visibilitychange", saveHiddenChartView);
             sessionStorage.clear();
+            // A previous scenario can save an edited output gap, including via
+            // a menu or another calculator. Preserve drafts only within a case.
+            for (const key of Object.keys(localStorage)) {
+                if (key.startsWith("eh.okun.")) localStorage.removeItem(key);
+            }
         }""")
     open_chart(page, url, live=live)
-    if case.get("group")=="Okun calibrator" or case.get("checkEquivalentAnnual") or case.get("checkTabRestore")=="okun":
-        page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('eh.okun.')).forEach(k=>localStorage.removeItem(k))")
     steps = case.get("setup", [])
     checks = case.get("verifySteps")
     if checks is not None and len(checks) != len(steps):
@@ -5473,6 +5514,20 @@ def run_case(page, case, url, *, live=False):
             if problem:
                 return "miss", f"step {index + 1}: {problem}", request
 
+    if case.get("checkPartialQuarter") or case.get("checkQuarterReselection") or case.get("checkStackFont"):
+        page.locator("#stack-show").check()
+        page.wait_for_function("!!chart.data.stackAverage")
+    if spec := case.get("checkQuarterReselection"):
+        page.select_option("#contribution-rate", "year")
+        pick_stack_month(page, "to", spec["end"])
+        pick_stack_month(page, "from", spec["month"])
+        pick_stack_month(page, "to", spec["month"])
+    if spec := case.get("checkPartialQuarter"):
+        page.select_option("#contribution-rate", "year")
+        for side in ("from", "to"):
+            pick_stack_month(page, side, spec[side])
+        if page.evaluate("chart.data.stackAverage?.count") != 2:
+            return "miss", "Expected two monthly observations before switching rates", case["request"]
     if case.get("checkQuarterStack"):
         page.locator('[data-years="10"]').click()
         page.locator('#stack-show').check()
@@ -6312,6 +6367,65 @@ def run_case(page, case, url, *, live=False):
     if spec := case.get("checkRangeWhileLoading"):
         if problem := check_range_while_loading(page, spec):
             return "miss", problem, case["request"]
+    if size := case.get("checkStackFont"):
+        if not page.evaluate("""size=>{
+            const {ctx,chartArea,data}=chart, model=data.stackAverage, labels=[], draw=ctx.fillText;
+            if (!model || chartArea.width<38) return false;
+            ctx.fillText=function(text,x,y,...args) {
+                if (chart.width<640 ? y>chartArea.bottom : x>chartArea.right && y<=chartArea.bottom)
+                    labels.push({text,y,font:this.font});
+                return draw.call(this,text,x,y,...args);
+            };
+            try {chart.draw();} finally {ctx.fillText=draw;}
+            const rows=model.rows.map(r=>labels.find(t=>t.text===r.name || t.text.startsWith(r.name+" ")));
+            return rows.every(t=>t?.font.includes(size+"px")) &&
+                rows.every((t,i)=>rows.slice(0,i).every(u=>Math.abs(t.y-u.y)>=size-0.1));
+        }""", size):
+            return "miss", f"Expected distinct {size}px category labels on the stack comparison", case["request"]
+    if spec := case.get("checkPartialQuarter"):
+        if not page.evaluate("""s=>!chart.data.stackAverage && !$("stack-notice").hidden &&
+                $("stack-notice").innerText.includes("No complete quarters") &&
+                $("stack-from").innerText===s.labels[0] && $("stack-to").innerText===s.labels[1] &&
+                chartText.stackAverage.from===s.from && chartText.stackAverage.to===s.to""", spec):
+            return "miss", "Partial quarter must keep the monthly bounds and explain the empty comparison", case["request"]
+        for side in ("from", "to"):
+            page.click("#stack-" + side)
+            if page.locator("#stack-picker select").input_value() != spec["quarter"][:4]:
+                return "miss", "Quarter picker jumped away from the selected year", side
+            if side == "from":
+                page.keyboard.press("Escape")
+        page.click(f'#stack-picker [data-month="{spec["quarter"]}"]')
+        if not page.evaluate("""end=>chart.data.stackAverage?.count===1 &&
+                chart.data.stackAverage.from===end && chart.data.stackAverage.to===end &&
+                $("stack-notice").hidden""", spec["quarter"]):
+            return "miss", "Selecting the quarter end should restore the comparison", case["request"]
+    if spec := case.get("checkQuarterReselection"):
+        if problem := check_quarter_reselection(page, spec, case["request"]):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkQuarterPicker"):
+        page.locator('[data-years="15"]').click()
+        page.locator("#stack-show").check()
+        page.wait_for_function("!!chart.data.stackAverage")
+        label = spec["quarter"] + " " + spec["year"]
+        if page.inner_text("#stack-from") != label or page.evaluate("chart.data.stackAverage.count") != 16:
+            return "miss", "Quarterly benchmark must begin at " + label + " and include 16 quarters", case["request"]
+        page.click("#stack-to")
+        picker = page.locator("#stack-picker")
+        picker.locator("select").select_option(spec["year"])
+        if picker.locator("[data-month]").all_text_contents() != ["Q1", "Q2", "Q3", "Q4"]:
+            return "miss", "Quarterly average offered non-quarter endpoints", case["request"]
+        picker.get_by_role("button", name=label, exact=True).click()
+        if not page.evaluate("""([date,label])=>{
+            const m=chart.data.stackAverage;
+            return m?.count===1 && m.from===date && m.to===date && $("stack-to").innerText===label &&
+                m.rows.every(row=>row.average===chart.data.datasets.find(d=>d.seriesId===row.id).data[chart.data.labels.indexOf(date)]);
+        }""", [spec["end"],label]):
+            return "miss", "One-quarter average differs from its plotted contributions", case["request"]
+        page.select_option("#contribution-rate", "year")
+        if not page.evaluate("""([from,end])=>{const m=chart.data.stackAverage;
+            return m?.count===3 && m.from===from && m.to===end;
+        }""", [spec["from"],spec["end"]]):
+            return "miss", "Monthly comparison lost part of the selected quarter", case["request"]
     if quarter_rate := case.get("checkQuarterStack"):
         if not page.evaluate("""rate=>{
             const range=chartRangeSnapshot(), labels=chart.data.labels;
