@@ -118,6 +118,59 @@ def check_latest_release_bar(page, title):
         "(bars, red) => bars.some(bar => getComputedStyle(bar).fill === red)", release_red)
 
 
+def check_chart_share(page, card):
+    """Share the tapped chart only, using the current release and range."""
+    expect(page.locator('article .share-chart')).to_have_count(page.locator('article .plot').count())
+    button = card.locator('.share-chart')
+    expect(button).to_have_css('opacity', '1')
+    title = card.locator('h3').text_content()
+    page.evaluate('window.testFile = null')
+    button.tap()
+    expect(page.locator('#chart-preview img')).to_be_visible()
+    expect(page.locator('#chart-preview img')).to_have_attribute('alt', re.compile('^' + re.escape(title)))
+    expect(page.locator('.tip:visible')).to_have_count(0)
+    name = page.locator('#save-chart').get_attribute('download')
+    assert name.startswith(page.locator('#download').get_attribute('download')[:-4] + '-')
+    assert name.endswith('.png')
+    page.locator('#send-chart').tap()
+    expect(page.locator('#chart-preview')).to_be_hidden()
+    assert page.evaluate("""async () => [
+      testFile.name, testFile.type, Array.from(new Uint8Array(await testFile.slice(0, 8).arrayBuffer()))
+    ]""") == [name, 'image/png', [137, 80, 78, 71, 13, 10, 26, 10]]
+
+
+def check_release_desktop(browser, root):
+    """Keep icons quiet until hover or keyboard focus. Downloads need no native share support."""
+    context = browser.new_context(viewport={'width': 1200, 'height': 840})
+    protect_visits(context)
+    route_site(context, root)
+    context.add_init_script("Object.defineProperty(navigator, 'share', {value: undefined})")
+    page = context.new_page()
+    page.goto(SITE + 'release-day.html#pce')
+    page.evaluate('document.fonts.ready')
+    first, second = page.locator('.share-chart').nth(0), page.locator('.share-chart').nth(1)
+    expect(first).to_have_css('opacity', '0')
+    page.locator('article .plot').first.hover()
+    expect(first).to_have_css('opacity', '1')
+    expect(second).to_have_css('opacity', '0')
+    first.focus()
+    page.keyboard.press('Tab')
+    expect(second).to_be_focused()
+    expect(second).to_have_css('opacity', '1')
+    page.keyboard.press('Enter')
+    expect(page.locator('#chart-preview img')).to_be_visible()
+    expect(page.locator('#send-chart')).to_be_hidden()
+    with page.expect_download() as saved:
+        page.locator('#save-chart').click()
+    assert saved.value.suggested_filename.endswith('Core-PCE-Monthly-change.png')
+    assert saved.value.path().read_bytes()[:8] == bytes.fromhex('89504e470d0a1a0a')
+    page.keyboard.press('Escape')
+    expect(second).to_be_focused()
+    page.emulate_media(media='print')
+    expect(page.locator('.share-chart')).to_have_count(0)
+    context.close()
+
+
 def check_release_touch(browser, root):
     """A phone sends pointerleave immediately after a tap, even on an SVG bar."""
     context = browser.new_context(viewport={'width': 390, 'height': 810},
@@ -127,6 +180,11 @@ def check_release_touch(browser, root):
     page = context.new_page()
     page.goto(SITE + 'release-day.html#pce')
     page.evaluate('document.fonts.ready')
+    # Intercept the native share sheet for PNG and PDF checks.
+    page.evaluate("""() => {
+      Object.defineProperty(navigator, 'canShare', {value: data => data.files?.length === 1});
+      Object.defineProperty(navigator, 'share', {value: async data => {window.testFile = data.files[0]}});
+    }""")
     for tab, selector in [('PCE', 'article'), ('CPI', 'article:has(.key)'),
                           ('Jobs', 'article:has(rect[data-series])')]:
         page.get_by_role('button', name=tab, exact=True).tap()
@@ -169,11 +227,7 @@ def check_release_touch(browser, root):
         expect(tip).to_be_visible()
         page.evaluate('window.scrollBy(0, 40)')
         expect(tip).to_be_hidden()
-    # Intercept the native share sheet. It must receive this view's PDF bytes.
-    page.evaluate("""() => {
-      Object.defineProperty(navigator, 'canShare', {value: data => !!data.files});
-      Object.defineProperty(navigator, 'share', {value: async data => {window.testFile = data.files[0]}});
-    }""")
+        check_chart_share(page, card)
     page.get_by_role('button', name='3Y', exact=True).tap()
     page.locator('#average').select_option('1990')
     page.locator('.export').tap()
@@ -216,6 +270,7 @@ def check_release_touch(browser, root):
             assert readings == [prior, values[-1], round(values[-1] - prior, 2)], (slug, readings)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert (root / 'release-pdfs' / f'{slug}-3y-avg-1990-2019.pdf').is_file()
+        check_chart_share(page, page.locator('article:has(.plot)').first)
     history = page.locator('article').filter(has=page.get_by_role('heading', name='Real GDP', exact=True))
     check_latest_release_bar(page, 'Real GDP')
     history.locator('svg').tap()
@@ -898,6 +953,7 @@ def main():
                 print(view,label,'passed' if good else 'FAILED','CLS',round(final['cls'],5),flush=True)
             context.close()
         if args.site:
+            check_release_desktop(browser, args.site.resolve())
             check_release_touch(browser, args.site.resolve())
             check_needle_motion(browser, args.site.resolve())
             for width in (1280, 390):

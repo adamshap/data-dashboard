@@ -207,6 +207,8 @@ def build(site):
     css = (ROOT / "tools/release-print.css").read_text(encoding="utf8")
     html = template.replace("/* RELEASE_PRINT */", css).replace(
         "// GDP_CHARTS", (ROOT / "tools/release-gdp.js").read_text(encoding="utf8")
+    ).replace(
+        "// RELEASE_SHARE", (ROOT / "tools/release-share.js").read_text(encoding="utf8")
     ).replace("RELEASE_DATA", payload)
     version = hashlib.sha256(html.encode("utf8")).hexdigest()[:16]
     (site / "release-day.html").write_text(html.replace("PDF_VERSION", version), encoding="utf8")

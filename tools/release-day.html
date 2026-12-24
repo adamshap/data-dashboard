@@ -656,7 +656,67 @@
         strong img { display: none; }
         nav { gap: 7px; }
       }
+      .share-end { white-space: nowrap; }
+      .share-chart {
+        position: relative;
+        vertical-align: middle;
+        width: 30px;
+        height: 24px;
+        margin: -4px 0 -2px;
+        color: #527b9c;
+        touch-action: manipulation;
+      }
+      .share-chart::before {
+        content: "";
+        position: absolute;
+        inset: -10px -7px;
+        background: currentColor;
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 9H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-2M12 14V2M8 6l4-4 4 4'/%3E%3C/svg%3E") center / 15px 15px no-repeat;
+      }
+      @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+        .share-chart { opacity: 0; transition: opacity .11s; }
+        article:hover .share-chart, .share-chart:focus-visible { opacity: 1; }
+        .share-chart:is(:hover, :focus-visible)::after {
+          content: "Share chart";
+          position: absolute;
+          bottom: calc(100% + 4px);
+          left: 50%;
+          transform: translateX(-50%);
+          padding: 4px 8px;
+          border-radius: 5px;
+          color: white;
+          background: #162b3d;
+          font: 500 12px/1.4 S, Arial, sans-serif;
+          letter-spacing: 0;
+          pointer-events: none;
+        }
+      }
+      #chart-preview {
+        width: min(94vw, 580px);
+        padding: 0;
+        color: inherit;
+        border: 0;
+        border-radius: 12px;
+        box-shadow: 0 6px 28px #152c4233;
+      }
+      #chart-preview::backdrop { background: #0b2c5142; }
+      #chart-preview form, .chart-actions {
+        display: flex;
+        align-items: center;
+        margin: 0 16px;
+        font-size: 15px;
+      }
+      #chart-preview form { justify-content: space-between; color: #587083; border-bottom: 1px solid #dce5ec; }
+      #chart-preview form button { margin-right: -12px; width: 44px; height: 44px; font-size: 23px; }
+      #chart-preview img { display: block; width: 100%; }
+      #chart-preview img:not([src]), .chart-actions[hidden] { display: none; }
+      #chart-message:not(:empty) { display: block; padding: 10px 16px; }
+      .chart-actions { justify-content: flex-end; gap: 16px; border-top: 1px solid #dce5ec; }
+      .chart-actions :is(button, a) { color: #085fae; min-height: 46px; line-height: 46px; text-decoration: none; }
+      .chart-actions :is(button, a):hover { text-decoration: underline; }
+      #send-chart { font-weight: 600; }
       @media print {
+        .share-chart, #chart-preview, #chart-preview::backdrop { display: none; }
         /* RELEASE_PRINT */
       }
     </style>
@@ -710,6 +770,19 @@
       <div id="charts"></div>
       <footer></footer>
     </main>
+    <dialog id="chart-preview" aria-labelledby="chart-preview-title">
+      <form method="dialog">
+        <span id="chart-preview-title">Chart preview</span>
+        <button type="submit" aria-label="Close preview" autofocus>×</button>
+      </form>
+      <img alt="" />
+      <small id="chart-message" role="status"></small>
+      <div class="chart-actions" hidden>
+        <a id="save-chart" download>Download PNG</a>
+        <button id="copy-chart" type="button">Copy image</button>
+        <button id="send-chart" type="button">Share</button>
+      </div>
+    </dialog>
     <script type="application/json" id="release-data">
       RELEASE_DATA
     </script>
@@ -1248,9 +1321,8 @@
         }
         return markers;
       }
-      function changes(o) {
-        const W = plotWidth(),
-          mobile = W < 440,
+      function changes(o, W) {
+        const mobile = W < 440,
           split = mobile || n === 60 || o.id[0] == "uspbs_change",
           H = paper.matches ? (split ? 233 : 207) : (split ? 213 : 170),
           L = 46,
@@ -1408,8 +1480,8 @@
         );
         return art;
       }
-      function draw(o, fullRow) {
-        if (o.type == "jobs") return changes(o);
+      function draw(o, width) {
+        if (o.type == "jobs") return changes(o, width);
         let data = series(o),
           [a, b] = data,
           stack = o.type == "stack",
@@ -1474,7 +1546,7 @@
           "</div>";
         // The number of chart rows per printed page varies by report.
         const printHeight = { pce: 158, cpi: 238, jobs: 219, gdp: 160 };
-        let W = plotWidth(fullRow),
+        let W = width,
           H = paper.matches ? (o.printHeight ?? printHeight[tabs[page]]) : 162,
           L = o.unit.includes("thousands") ? 48 : 39,
           R = W - (page === 3 ? 18 : 12),
@@ -1777,6 +1849,7 @@
         );
         return art;
       }
+      // RELEASE_SHARE
       function render() {
         clearReading();
         const slug = location.hash.slice(1).toLowerCase();
@@ -1815,7 +1888,7 @@
         $("#charts").dataset.report = tabs[page];
         if (gdp) gdpHighlights(current, !packet && slug !== "gdp");
         else monthlyHighlights(groups);
-        drawGroups(groups);
+        drawGroups(groups, gdp ? gdpLabel(current) : $(".date").textContent);
         if (gdp) {
           $("footer").innerHTML =
             "BEA · " + gdpLabel(current) + " · " + $(".date").textContent +
@@ -1919,20 +1992,21 @@
         }
         $("p").textContent = summary.join(" ");
       }
-      function drawGroups(groups) {
+      function drawGroups(groups, releaseDate) {
         Object.entries(groups).forEach(([t, group]) => {
           let g = document.createElement("section");
           g.className = "group";
           g.innerHTML = "<h2>" + t + "</h2><div class=grid></div>";
           for (const o of group) {
             const fullRow = group.length % 2 === 1 && o === group.at(-1);
-            const chart = draw(o, fullRow);
+            const chart = draw(o, plotWidth(fullRow && o.type !== "jobs"));
             if (fullRow) chart.style.gridColumn = "1 / -1";
             if (series(o).some((row) => row.at(-1) === null))
               chart.insertAdjacentHTML(
                 "beforeend",
                 "<small>Latest observation unavailable for one or more series.</small>",
               );
+            if (!paper.matches) addChartShare(chart, o, releaseDate);
             g.lastChild.append(chart);
           }
           $("#charts").append(g);
