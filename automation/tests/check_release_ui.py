@@ -61,11 +61,24 @@ def check_view(page, tab, packet, mobile):
         latest = packet["period"][4:] + " " + packet["period"][:4]
         expect(page.locator("#estimate .quarter")).to_have_text(latest)
         expect(page.locator(".comparison")).to_have_count(2)
+        steps = page.locator(".revision-path .step strong")
+        expect(steps).to_have_count(packet["stage"] if packet["stage"] > 1 else 0)
+        if packet["stage"] > 1:
+            vintages = page.locator("#release-data").evaluate("e=>JSON.parse(e.textContent).gdp")
+            values = [v["series"]["A191RL"]["q"][-1] for v in vintages[:packet["stage"]]]
+            expect(steps).to_have_text([f"{value:.1f}%" for value in values])
+            change = round(values[-1]-values[0], 1)
+            expect(page.locator(".revision-path .change")).to_have_text(
+                ("+" if change > 0 else "") + f"{change:.1f} pp since advance")
     else:
         year, month = map(int, packet["period"].split("-"))
         date = f"{calendar.month_name[month]} {year}"
         latest = f"{calendar.month_abbr[month]} {year}"
         expect(page.locator("#estimate")).to_be_hidden()
+        expect(page.locator(".revision-path")).to_have_count(0)
+        if packet.get("released"):
+            expect(page.locator("#publication time")).to_have_attribute("datetime", packet["released"])
+            expect(page.locator("#publication a")).to_have_attribute("href", packet["source"])
     expect(page.locator(".date")).to_have_text(date)
     charts = page.locator("#charts")
     count = {"pce": 20, "cpi": 12, "jobs": 16, "gdp": 12}[tab]

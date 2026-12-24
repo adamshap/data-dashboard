@@ -125,7 +125,9 @@ async function previewChart(article, measure, releaseDate) {
   const request = ++previewRequest;
   const report = tabs[page];
   const label = report === "jobs" ? "Jobs" : report.toUpperCase();
-  const caption = label + " · " + releaseDate;
+  const source = $("#publication a")?.textContent.replace(" ↗", "");
+  const issued = $("#publication time")?.textContent || (report === "gdp" ? "Released " + $(".date").textContent : "");
+  const caption = [label, releaseDate, issued, source].filter(Boolean).join(" · ");
   const title = article.querySelector("h3").textContent;
   const filename = download.download.slice(0, -4) + "-" +
     (title + "-" + measure.unit).replace(/[^a-z0-9]+/gi, "-").replace(/-$/, "") + ".png";

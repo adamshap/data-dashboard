@@ -1068,6 +1068,7 @@ function definitionButton(s, text, row, columns, context, rate) {
   const detailId="definition-"+context+"-"+s.id;button.setAttribute("aria-controls",detailId);
   button.onclick=()=>{
     const existing=row.nextElementSibling;
+    if (context==="heatmap") clearMobileReading();
     if (existing?.classList.contains("definition-row")) {closeDefinitions();return;}
     closeDefinitions();
     const detail=document.createElement("tr"),cell=document.createElement("td");detail.className="definition-row";detail.id=detailId;
@@ -1605,6 +1606,12 @@ function fredSeriesUrl(code) {
   return /^[A-Z0-9]+$/.test(code || "") ? "https://fred.stlouisfed.org/series/"+code : null;
 }
 function seriesSourceWebsite(series,snapshot,rate="year") {
+  const momentum = {ismi:"headline_pce",ismi_core_pce:"core_pce",ismi_cpi:"headline_cpi",ismi_core_cpi:"core_cpi"};
+  if (Object.hasOwn(momentum,series.id))
+    return "https://econheatmap.org/ismi/?series="+momentum[series.id];
+  const match=/^(?:supply|demand|ambiguous)_(core|headline)_pce$/.exec(series.id);
+  if (match)
+    return "https://econheatmap.org/supply-demand/?series="+match[1]+"&frequency="+(rate==="monthly"?"monthly":"yearly");
   const key=sourceReleaseKey(series);
   // A release covers multiple sectors or measures. Link to the row's exact series.
   if (series.nominal_code || key==="Census · Manufacturing" || key==="Census · Durable goods" || key==="BLS · Labor productivity") {
@@ -2549,6 +2556,24 @@ function renderSources() {
   }
   document.querySelectorAll("[data-source-series]").forEach(entry => {
     entry.hidden = !selectedSourceVisible(entry.dataset.sourceSeries, staticCredits);
+    if (entry.hidden) return;
+    const host=entry.querySelector(".companion-links");
+    if (!host) return;
+    const links=new Map();
+    for (const s of seriesWithIds(entry.dataset.sourceSeries.split(/\s+/).filter(id=>staticCredits.includes(id)))) {
+      const rate=selectedSeriesRate(s,"series");
+      const name=s.id.startsWith("ismi") ? s.name :
+        "Supply and demand · "+(s.id.includes("_core_")?"Core":"Headline")+" PCE "+(rate==="monthly"?"m/m":"y/y");
+      links.set(seriesSourceWebsite(s,data,rate),name);
+    }
+    host.replaceChildren();
+    for (const [url,name] of links) {
+      const a=document.createElement("a");
+      a.href=url;
+      a.textContent=name;
+      if (host.childElementCount) host.append(", ");
+      host.append(a);
+    }
   });
   if (isLaborView()) {
     const host=$("labor-source-summary");host.replaceChildren();
@@ -3081,6 +3106,26 @@ function showGenieTooltip({chart,tooltip}) {
     return row;
   });
   card.replaceChildren(title,...rows);
+  const bars=chart.data.datasets.filter((d,i)=>d.stack==="contributions" && chart.isDatasetVisible(i));
+  const index=tooltip.dataPoints[0].dataIndex;
+  // Sum only the component bars. Total lines, reference lines and other overlays
+  // may also be in the tooltip. Nulls are not zero contributions.
+  if (bars.length>=2 && bars.every(d=>d.unit==="pp" && Number.isFinite(d.data[index]))) {
+    const parts=bars.map(d=>data.series.find(s=>s.id===d.seriesId));
+    const first=parts[0];
+    const complete=first.timing_scope ? bars.length===timingMonths.length :
+      first.measure_type==="inflation_band" ? bars.length===inflationBandColors.length :
+      completeContributionBreakdown(parts);
+    const total=bars.reduce((sum,d)=>sum+d.data[index],0);
+    const footer=document.createElement("div"), value=document.createElement("span");
+    footer.className="chart-tooltip-total";
+    value.textContent=total.toFixed(2).replace(/^-0\.00$/,"0.00")+" pp";
+    footer.append(complete?"Total contribution":"Visible subtotal",value);
+    card.append(footer);
+  }
+  placeGenieTooltip(chart,card,tooltip);
+}
+function placeGenieTooltip(chart,card,tooltip) {
   card.hidden=false;
   card.classList.toggle("chart-tooltip-scrollable",card.scrollHeight>card.clientHeight);
   const canvas=chart.canvas.getBoundingClientRect();
@@ -3102,6 +3147,30 @@ const genieTooltipInteraction={
   id:"genieTooltipInteraction",
   beforeEvent(instance,{event}) {
     if (event.type==="mouseout" && $("chart-tooltip").contains(event.native?.relatedTarget)) return false;
+    const card=$("chart-tooltip");
+    if (card.dataset.missing) {
+      delete card.dataset.missing;
+      card.hidden=true;
+    }
+    // Index mode snaps across nulls. Use the actual time slot when every
+    // visible series has a gap, leaving normal mixed-series readouts alone.
+    const scale=instance.scales.x;
+    if (scale.type==="category" && event.type!=="mouseout" && instance.isPointInArea(event)) {
+      const index=scale.getValueForPixel(event.x), date=instance.data.labels[index];
+      const visible=instance.getSortedVisibleDatasetMetas();
+      if (/^\d{4}-\d\d(?:-\d\d)?$/.test(date) && visible.length &&
+          visible.every(meta=>meta.data[index]?.skip || !Number.isFinite(meta.controller.getParsed(index)?.y))) {
+        instance.setActiveElements([]);
+        instance.tooltip.setActiveElements([],{x:event.x,y:event.y});
+        const title=document.createElement("strong");
+        title.className="chart-tooltip-date";
+        title.textContent=chartDateLabel(date);
+        card.replaceChildren(title,"Data unavailable");
+        card.dataset.missing=date;
+        placeGenieTooltip(instance,card,{caretX:scale.getPixelForValue(index),caretY:event.y});
+        return false;
+      }
+    }
     // The average is drawn in the margin. A tap there has no monthly observation.
     if (instance.data.stackAverage && event.x>instance.chartArea.right) {
       instance.setActiveElements([]);
@@ -5553,6 +5622,13 @@ document.addEventListener("scroll",positionDateRange,true);
 
 function updateDateRangeLabel() {
   const start = $("start").value, end = $("end").value;
+  if (typeof chartGenie!=="undefined" && chartGenie) {
+    const reply=document.querySelector(".chart-commands .command-result");
+    // Keep warnings, clarifications and unrelated confirmations intact.
+    if (reply && !reply.childElementCount && /^Showing \d{4}-\d\d to \d{4}-\d\d\.$/.test(reply.textContent))
+      reply.textContent=start && end ? "Showing "+start+" to "+end+"." : "";
+    if ($("chart-tooltip")?.dataset.missing) $("chart-tooltip").hidden=true;
+  }
   $("mobile-start").textContent = start ? month(start) : "Choose month";
   $("mobile-end").textContent = end ? month(end) : "Choose month";
 }
@@ -5931,12 +6007,14 @@ function renderHeatmap() {
     if (head.children.length >= 3) th.className = "heatmap-history-column";
     head.append(th);
   }
+  // WebKit resets the horizontal offset while the table body is empty.
+  const historyLeft=heatmapScroller.scrollLeft;
   $("heatmap-head").replaceChildren(head);
   $("heatmap-body").replaceChildren();
   $("heatmap-period").textContent = month(months[0]) + " – " + month(months.at(-1));
   $("heat-pages").querySelector("span").textContent=$("heatmap-period").textContent;
   $("heatmap-detail").textContent = "";
-  let rowIndex = 0, previousFamily = "";
+  let rowIndex = 0, previousFamily = "", lastReported = 1;
   const grouped = spendingView || isLaborView();
   $("heatmap-table").classList.toggle("heatmap-grouped",!ranked && grouped);
   const sections=heatmapGroups(visibleSeriesGroups());
@@ -6043,6 +6121,20 @@ function renderHeatmap() {
         button.dataset.row = rowIndex;
         button.dataset.column = column;
         button.dataset.description = description;
+        if (!average && !current && Number.isFinite(value)) lastReported=Math.max(lastReported,column);
+        // Only format the extra comparison when the user actually selects this cell.
+        button.reading=()=>{
+          const baseline="2016–19 average · "+(Number.isFinite(stats.mean) ? displayValue(s,stats.mean,rate) : "unavailable");
+          if (average) return [baseline, "", rateLabel];
+          const delta=value-stats.mean;
+          const distance=Number.isFinite(value) && Number.isFinite(stats.mean)
+            ? delta===0 ? "At average" : (shown.endsWith("%") || s.unit==="pp") && Math.abs(delta)>=.05
+              ? Math.abs(delta).toFixed(1)+" pp "+(delta>0?"above":"below")+" average"
+              : !Number.isFinite(score) ? (delta>0?"Above":"Below")+" average"
+              : Math.abs(score)>=.05 ? (score>0?"+":"")+score.toFixed(1)+" SD" : "Near average"
+            : "";
+          return [period+" · "+(Number.isFinite(value)?shown:"Data unavailable"), distance, baseline];
+        };
         button.tabIndex = rowIndex === 0 && column === 0 ? 0 : -1;
         button.title = description;
         button.setAttribute("aria-label", description);
@@ -6060,6 +6152,8 @@ function renderHeatmap() {
       rowIndex++;
     }
   }
+  $("heatmap-table").dataset.lastReported=String(lastReported);
+  if (historyLeft) heatmapScroller.scrollLeft=historyLeft;
   syncHeatmapView();
 }
 function showHeatmapRanking() {
@@ -6090,6 +6184,7 @@ $("heatmap-rate")?.addEventListener("change",()=>{
 let heatmapMobileView = "current";
 function syncHeatmapView() {
   if (!$("heatmap-table")) return;
+  clearMobileReading();
   const columns=$("heatmap-head").querySelectorAll("th").length;
   const compact = window.matchMedia("(max-width: 640px)").matches,
     fullDesktop = window.matchMedia("(min-width: 1024px)").matches,
@@ -6127,12 +6222,21 @@ function syncHeatmapView() {
   // Align the newest month on opening or changing page width. Filters retain the scroll position.
   const history = compact && !currentOnly && $("heatmap-body").childElementCount > 0;
   const months = String(columns - 3);
+  // End on the latest populated month for this group, without hiding later
+  // empty columns or overriding an explicit date range or a user's swipe.
+  const last=Number($("heatmap-table").dataset.lastReported);
+  const end=heatRange || !(last>1) ? columns-1 : last+1;
   const opening = history && (!scroller.classList.contains("heatmap-history-scroll") ||
-    scroller.style.getPropertyValue("--heatmap-months") !== months);
+    scroller.style.getPropertyValue("--heatmap-months") !== months ||
+    (scroller.dataset.historyEnd!==String(end) &&
+      Math.abs(scroller.scrollLeft-Number(scroller.dataset.historyLeft))<2));
   scroller.classList.toggle("heatmap-history-scroll", history);
   if (opening) {
     scroller.style.setProperty("--heatmap-months", months);
-    scroller.scrollLeft = scroller.scrollWidth;
+    scroller.dataset.historyEnd=String(end);
+    const cell=$("heatmap-head").querySelector("tr").cells[end];
+    scroller.scrollLeft+=cell.getBoundingClientRect().right-scroller.getBoundingClientRect().right;
+    scroller.dataset.historyLeft=String(scroller.scrollLeft);
   }
 }
 document.querySelectorAll("[data-heatmap-view]").forEach(button => button.addEventListener("click", () => {
@@ -6153,6 +6257,37 @@ function revealHeatmapCell(button) {
     else window.scrollBy(0,-dy);
   }
 }
+function clearMobileReading() {
+  $("heatmap-body")?.querySelector(".mobile-reading")?.remove();
+  $("heatmap-body")?.querySelector(".heatmap-picked")?.classList.remove("heatmap-picked");
+}
+function showMobileReading(button) {
+  if (!matchMedia("(max-width: 640px)").matches || !button.reading) return;
+  const row=button.closest("tr"), table=$("heatmap-table");
+  const existing=row.nextElementSibling;
+  if (existing?.classList.contains("mobile-reading") && button.classList.contains("heatmap-picked")) return;
+  clearMobileReading();
+  closeDefinitions();
+  button.classList.add("heatmap-picked");
+  const detail=document.createElement("tr"), cell=document.createElement("td"), box=document.createElement("div");
+  detail.className="mobile-reading";
+  cell.colSpan=table.classList.contains("heatmap-current-view") ? 3 : row.cells.length;
+  const [reading,distance,baseline]=button.reading();
+  for (const [tag,text] of [["strong",reading],["span",distance],["small",baseline]]) {
+    if (!text) continue;
+    const part=document.createElement(tag);
+    part.textContent=text;
+    box.append(part);
+  }
+  cell.append(box);detail.append(cell);row.after(detail);
+  // Keep the label and its value together, even in a horizontally scrolled table.
+  const scroller=table.closest(".heatmap-scroll");
+  const extra=detail.getBoundingClientRect().bottom-scroller.getBoundingClientRect().bottom;
+  if (extra>0) scroller.scrollTop+=Math.ceil(extra);
+  const clipped=detail.getBoundingClientRect().bottom-window.innerHeight;
+  if (clipped>0) window.scrollBy(0,Math.ceil(clipped)+4);
+  revealHeatmapCell(button);
+}
 function focusHeatmapCell(button) {
   $("heatmap-body").querySelectorAll('.heatmap-cell[tabindex="0"]').forEach(cell => cell.tabIndex = -1);
   button.tabIndex = 0;
@@ -6164,7 +6299,9 @@ $("heatmap-body")?.addEventListener("click", event => {
   const button = event.target.closest(".heatmap-cell");
   if (!button) return;
   focusHeatmapCell(button);
-  if (shortHeatmapView.matches) $("heatmap-detail").scrollIntoView({block:"nearest",inline:"nearest"});
+  showMobileReading(button);
+  if (shortHeatmapView.matches && !matchMedia("(max-width:640px)").matches)
+    $("heatmap-detail").scrollIntoView({block:"nearest",inline:"nearest"});
 });
 $("heatmap-body")?.addEventListener("focusin", event => {
   if (!event.target.matches(".heatmap-cell")) return;
@@ -6187,7 +6324,7 @@ $("heatmap-body")?.addEventListener("keydown", event => {
   else return;
   event.preventDefault();
   const next = $("heatmap-body").querySelector(`[data-row="${row}"][data-column="${column}"]`);
-  if (next) next.focus();
+  if (next) { next.focus();showMobileReading(next); }
 });
 function laborHeatmapVisible(s) {
   if (!isLaborView()) return true;
@@ -6199,8 +6336,7 @@ function laborHeatmapVisible(s) {
   return new Set(["unrate","u6rate","lns14000060","emratio","lns12300060","civpart","lns11300060","payems_change","ce16ov_change","uspriv_change","usgovt_change","manemp_change","uscons_change","usehs_change","temphelps_change","ces0500000003","ahetpi","eciwag","ecicom","cis1020000000000i","ecigvtwag","ulcnfb","compnfb","comprnfb","real_ces0500000003","wgt_data_overall_overall","wgt_data_overall_job_stayer","wgt_data_overall_job_switcher","adp_worker_type_job_stayers_gross","adp_worker_type_job_changers_gross","indeed_overall_3ma","jtsjor","vacancy_unemployment","jtshir","jtsqur","jtsldr","jtstsr","longterm_share","awhi","initial_claims_per_1000","unemployment_gap","census_labor_shortage","shortage_labor"]).has(s.id);
 }
 if (isLaborView()) $("labor-heatmap-family").addEventListener("change",showHeatmapRanking);
-// Keep native momentum scrolling inside the table. The edge guard backs up
-// overscroll containment on browsers that otherwise hand the gesture to the page.
+// Keep vertical scroll chaining native on phones. Contain horizontal history swipes.
 const heatmapScroller = $("heatmap-table")?.closest(".heatmap-scroll");
 // A landscape phone can otherwise have no visible page area outside the table.
 const shortHeatmapView = window.matchMedia("(any-pointer: coarse) and (orientation: landscape) and (max-width: 1023px) and (max-height: 560px)");
@@ -6209,27 +6345,9 @@ if (heatmapScroller) {
   shortHeatmapView.addEventListener("change",fit);
   fit();
 }
-let heatmapTouch = null;
-heatmapScroller?.addEventListener("touchstart", event => {
-  heatmapTouch = !shortHeatmapView.matches && event.touches.length === 1
-    ? {x: event.touches[0].clientX, y: event.touches[0].clientY, lastY: event.touches[0].clientY, axis: null}
-    : null;
-}, {passive: true});
-heatmapScroller?.addEventListener("touchmove", event => {
-  if (!heatmapTouch || event.touches.length !== 1) return;
-  const touch = event.touches[0], dx = touch.clientX - heatmapTouch.x, dy = touch.clientY - heatmapTouch.y,
-    delta = heatmapTouch.lastY - touch.clientY;
-  heatmapTouch.lastY = touch.clientY;
-  if (!heatmapTouch.axis && Math.max(Math.abs(dx), Math.abs(dy)) >= 3)
-    heatmapTouch.axis = Math.abs(dy) >= Math.abs(dx) ? "vertical" : "horizontal";
-  if (heatmapTouch.axis === "vertical" && event.cancelable &&
-      heatmapAtVerticalEdge(heatmapScroller.scrollTop, heatmapScroller.scrollHeight, heatmapScroller.clientHeight, delta))
-    event.preventDefault();
-}, {passive: false});
-for (const event of ["touchend", "touchcancel"])
-  heatmapScroller?.addEventListener(event, () => heatmapTouch = null, {passive: true});
 heatmapScroller?.addEventListener("wheel", event => {
-  if (!event.ctrlKey && Math.abs(event.deltaY) >= Math.abs(event.deltaX) && event.cancelable &&
+  if (!event.ctrlKey && !matchMedia("(any-pointer: coarse), (max-width:640px)").matches &&
+      Math.abs(event.deltaY) >= Math.abs(event.deltaX) && event.cancelable &&
       heatmapAtVerticalEdge(heatmapScroller.scrollTop, heatmapScroller.scrollHeight, heatmapScroller.clientHeight, event.deltaY))
     event.preventDefault();
 }, {passive: false});

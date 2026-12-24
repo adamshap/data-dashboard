@@ -12,7 +12,7 @@ import time
 from urllib.parse import unquote, urlsplit
 from urllib.request import urlopen
 
-from playwright.sync_api import Error, TimeoutError as BrowserTimeout, sync_playwright
+from playwright.sync_api import Error, TimeoutError as BrowserTimeout, expect, sync_playwright
 from chart_genie_test_plan import load_cases, partition_cases
 
 
@@ -6151,6 +6151,60 @@ def run_case(page, case, url, *, live=False):
     if case.get("checkMainChartFocus"):
         if page.locator(".recession-comparison:visible").count() or not page.locator("#chart").is_visible():
             return "miss", "The previous chart obscures the new request", case["request"]
+    if links := case.get("checkCompanionLinks"):
+        actual = page.locator("[data-source-series]:not([hidden]) .companion-links a").evaluate_all(
+            "els=>els.map(a=>a.href)")
+        if sorted(actual) != sorted("https://econheatmap.org/" + url for url in links):
+            return "miss", "Sources must match all selected companion measures", actual
+    if expected_bars := case.get("checkStackSum"):
+        info = page.evaluate("""()=>{
+            const ds=chart.data.datasets, bars=ds.filter(d=>d.stack==="contributions");
+            const i=chart.data.labels.findLastIndex((_,i)=>bars.every(d=>Number.isFinite(d.data[i])));
+            if(!bars.length || i<0)return null;
+            const pos=chart.getDatasetMeta(ds.indexOf(bars[0])).data[i].getCenterPoint();
+            chart.tooltip.setActiveElements(ds.map((_,datasetIndex)=>({datasetIndex,index:i})),pos);
+            const tip=document.querySelector("#chart-tooltip:not([hidden]) .chart-tooltip-total");
+            const info=[bars.length,tip?.textContent,bars.reduce((v,d)=>v+d.data[i],0).toFixed(2)];
+            chart.tooltip.setActiveElements([],pos);
+            return info;
+        }""")
+        if not info or info[:2] != [expected_bars, "Total contribution" + info[2].replace("-0.00","0.00") + " pp"]:
+            return "miss", "Contribution total must sum only the unrounded bars", info
+    if years := case.get("checkManualRange"):
+        # Use the visible command box too. The API-only snapshot does not write its reply.
+        reveal_command_box(page)
+        field = page.locator("#chart-command")
+        field.fill(case["request"])
+        field.press("Enter")
+        message = page.locator(".chart-commands .command-result")
+        expect(message).to_contain_text("2020-01 to ")
+        page.locator(f'[data-years="{years}"]').first.click()
+        start, end = page.evaluate("[document.getElementById('start').value,document.getElementById('end').value]")
+        if start[:4] != str(int(end[:4]) - int(years)) or message.inner_text().strip() != f"Showing {start} to {end}.":
+            return "miss", "Date reply contradicted the edited range", message.inner_text()
+    if missing := case.get("checkMissingMonth"):
+        if not page.evaluate("m=>chart.data.labels.includes(m)", missing):
+            page.locator('[data-years="all"]').first.click()
+        canvas = page.locator("#chart")
+        canvas.evaluate("e=>e.scrollIntoView({block:'center',behavior:'instant'})")
+        missing_count = case.get("missingCount", 1)
+        points = page.evaluate("""([m,count])=>{
+            const i=chart.data.labels.indexOf(m);
+            if(i<1 || !chart.data.datasets.every(d=>d.data.slice(i,i+count).every(v=>v===null))
+                || !chart.data.datasets.some(d=>Number.isFinite(d.data[i+count])))return [];
+            return Array.from({length:count+1},(_,j)=>[chart.scales.x.getPixelForValue(i+j),chartDateLabel(chart.data.labels[i+j])]);
+        }""", [missing, missing_count])
+        if not points:
+            return "miss", "Missing month was absent or filled in", missing
+        tip = page.locator("#chart-tooltip")
+        for index, (x, title) in enumerate(points):
+            canvas.click(position={"x":x,"y":110})
+            expect(tip).to_be_visible()
+            expect(tip.locator(".chart-tooltip-date")).to_contain_text(title)
+            if index < missing_count:
+                expect(tip).to_contain_text("Data unavailable")
+            else:
+                expect(tip).not_to_contain_text("Data unavailable")
     if interaction := case.get("checkChartInteraction"):
         issue = check_chart_interaction_review(page, interaction)
         if issue:

@@ -102,11 +102,27 @@
         margin: 0;
         font-weight: 680;
       }
-      .date {
-        color: #567086;
-        display: flex;
-        gap: 8px;
-        align-items: center;
+      .citation { color: var(--muted); font-size: 15px; margin: 8px 0 5px; }
+      .citation .date { color: var(--ink); font-weight: 600; }
+      .citation a { color: #155d94; text-decoration: none; white-space: nowrap; }
+      .citation a:hover { text-decoration: underline; }
+      .citation time { white-space: nowrap; }
+      .revision-path, .revision-path .steps, .revision-path .step {
+        display: flex; align-items: center; gap: 10px;
+      }
+      .revision-path {
+        color: var(--ink); font-size: 15px; border-radius: 9px; background: #f1f6fa;
+        margin-top: 12px; padding: 9px 14px; flex-wrap: wrap;
+      }
+      .revision-path .steps { flex: 1; justify-content: space-between; max-width: 600px; }
+      .revision-path .step { gap: 6px; }
+      .revision-path .change { margin-left: auto; color: #155d94; font-weight: 600; }
+      @media screen and (max-width: 680px) {
+        .citation { font-size: 14px; }
+        .revision-path { gap: 6px; font-size: 14px; }
+        .revision-path .steps { min-width: 100%; }
+        .revision-path .step { flex-direction: column; gap: 0; }
+        .revision-path .change { margin-left: 0; }
       }
       .controls {
         gap: 16px;
@@ -324,9 +340,6 @@
         #pdf { position: static; }
         nav button { min-width: 40px; }
         .controls select { min-height: 36px; }
-        .date {
-          font-size: 15px;
-        }
         p {
           font-size: 16px;
           margin-top: 12px;
@@ -631,11 +644,9 @@
         .controls { flex-wrap: wrap; }
         .controls:has(#estimate:not([hidden])) { width: 100%; }
         .controls:has(#estimate:not([hidden])) #pdf { margin-left: auto; }
-        .controls:has(#estimate:not([hidden])) .date { position: absolute; top: 12px; right: 0; }
       }
       @media screen and (max-width: 760px) {
         .bar:has(#estimate:not([hidden])) .controls { position: static; gap: 6px 4px; }
-        .controls:has(#estimate:not([hidden])) .date { top: 8px; font-size: 14px; }
         #estimate { width: 100%; max-width: 440px; }
         #estimate div, #estimate button { flex: 1 0 auto; }
         #estimate button { padding: 6px 4px; font-size: 14px; }
@@ -650,7 +661,6 @@
       @media screen and (max-width: 420px) {
         nav { gap: 10px; }
         nav button { min-width: 32px; }
-        .controls:has(#estimate:not([hidden])) .date { font-size: 14px; }
       }
       @media screen and (max-width: 350px) {
         strong img { display: none; }
@@ -737,7 +747,6 @@
       <div class="bar">
         <h1></h1>
         <div class="controls">
-          <div class="date"></div>
           <div id="estimate" hidden>
             <span class="quarter"></span>
             <div role="group" aria-label="GDP estimate">
@@ -766,6 +775,7 @@
           </details>
         </div>
       </div>
+      <div class="citation"><span class="date"></span><span id="publication"></span></div>
       <p></p>
       <div id="charts"></div>
       <footer></footer>
@@ -794,7 +804,6 @@
         teal = "#078379",
         gold = "#cb862d",
         rose = "#b54e57",
-        releaseRed = "#b14244",
         grey = "#98adbc",
         pal = [blue, teal, gold, rose],
         $ = (s) => document.querySelector(s);
@@ -1493,7 +1502,7 @@
         let colors = stack
           ? o.colors || [blue, gold, "#579887", rose]
           : combo
-            ? ["#6fabc4", "#733f77"]
+            ? [blue, "#733f77"]
             : [o.color, teal, rose];
         const year = $("#average").value,
           averageLabel = year === "1990" ? "1990–2019 avg." : "2015–19 avg.",
@@ -1510,7 +1519,6 @@
         let art = document.createElement("article"),
           latest = a.at(-1),
           prev = a.at(-2);
-        const highlight = bars && !stack;
         let singleLine = !b && (!bars || page == 2) && Number.isFinite(latest),
           pairLabel =
             b && !stack && data.every((s) => Number.isFinite(s.at(-1)));
@@ -1536,7 +1544,7 @@
           "</div>" +
           (!b && !singleLine
             ? '<div class=stat><b style="color:' +
-              (highlight ? releaseRed : o.color) +
+              o.color +
               '">' +
               fmt(latest, o, bars) +
               "</b><small>" +
@@ -1675,7 +1683,8 @@
               let acc = v >= 0 ? pos : neg,
                 z = acc[i];
               acc[i] += v;
-              const fill = highlight && i === n - 1 ? releaseRed : colors[k];
+              // The newest bar is fully opaque. Keep the series hue regardless of sign.
+              const fill = colors[k];
               svg +=
                 '<rect x="' +
                 (x(i) - w / 2) +
@@ -1728,7 +1737,7 @@
             '" y="' +
             (cy + 1) +
             '" style="fill:' +
-            (highlight ? releaseRed : colors[0]) +
+            colors[0] +
             '">' +
             fmt(latest, o, bars) +
             '</text><text x="' +
@@ -1761,7 +1770,7 @@
           marks.forEach(({ i, v, py }, j) => {
             const cy = Math.max(next, Math.min(py, bottom - gap * (marks.length - 1 - j)));
             next = cy + gap;
-            const color = combo && i === 0 ? releaseRed : colors[i];
+            const color = colors[i];
             svg +=
               '<path d="M' +
               (x(n - 1) + 4) +
@@ -1847,11 +1856,34 @@
                 fmt(s[i], o) +
                 (bench ? "  ·  avg. " + formatAverage(avgs[k]) : ""),
             )
-            .join("\n"),
+            .join("\n") + (stack && data.every(s => Number.isFinite(s[i]))
+              ? "\nTotal contribution  " + data.reduce((sum,s) => sum + s[i], 0).toFixed(2).replace(/^-0\.00$/, "0.00") + " pp"
+              : ""),
         );
         return art;
       }
       // RELEASE_SHARE
+      function publication(current, gdp) {
+        const slot = $("#publication");
+        slot.replaceChildren();
+        if (!current.released) return;
+        const source = document.createElement("a");
+        source.textContent = gdp || page === 0 ? "BEA ↗" : "BLS ↗";
+        source.href = gdp ? current.archive + "/Section1all_xls.xlsx" : current.source;
+        source.target = "_blank";
+        source.rel = "noopener noreferrer";
+        source.setAttribute("aria-label", gdp ? "BEA GDP release tables (Excel)" : "Official " + tabs[page].toUpperCase() + " release");
+        if (gdp) slot.append(" · ");
+        else {
+          const time = document.createElement("time");
+          time.dateTime = current.released;
+          time.textContent = "Released " + new Date(current.released + "T12:00:00").toLocaleDateString("en-US", {
+            month: "short", day: "numeric", year: "numeric",
+          });
+          slot.append(" · ", time, " · ");
+        }
+        slot.append(source);
+      }
       function render() {
         clearReading();
         const slug = location.hash.slice(1).toLowerCase();
@@ -1870,6 +1902,7 @@
               month: "short", day: "numeric", year: "numeric",
             })
           : month() + " " + period.slice(0, 4);
+        publication(current, gdp);
         $(".home").href = gdp ? "spending.html" : page === 2 ? "labor.html" : "./";
         document.querySelectorAll("nav button").forEach((el, i) => {
           el.classList.toggle("on", i === page);
@@ -1933,6 +1966,7 @@
             link.href = url;
             link.textContent = "EconHeatmap";
             notes.append(link, "  ·  " + release + "  ·  " + date);
+            notes.append(...Array.from($("#publication").childNodes, node => node.cloneNode(true)));
           } else {
             notes.innerHTML = $("footer").innerHTML.replace(/^Sources:/, '<span class="credit">Sources</span>');
           }
@@ -2058,7 +2092,7 @@
       document.addEventListener("visibilitychange", checkPeriods);
       // Tab clicks and browser history both render once, on hashchange.
       document.querySelectorAll("nav button").forEach((button, i) => {
-        button.onclick = () => { location.hash = i === 3 ? estimate.dataset.slug || "gdp" : tabs[i]; };
+        button.onclick = () => { location.hash = tabs[i]; };
       });
       document.querySelectorAll(".ranges button").forEach((button) => {
         button.onclick = () => {

@@ -1,5 +1,6 @@
 """Build the release-day views from the same public snapshots as the heatmaps."""
 import hashlib
+import calendar
 import json
 import re
 import sys
@@ -201,6 +202,20 @@ def build(site):
         if stamp:
             release = datetime.fromisoformat(stamp + "T08:30:00")
             timestamps[tab] = release.replace(tzinfo=ZoneInfo("America/New_York")).isoformat()
+    # Attach the publication date of this observation, never the site's build time.
+    for tab in ("cpi", "jobs", "pce"):
+        if not timestamps.get(tab):
+            continue
+        published = datetime.fromisoformat(timestamps[tab].replace("Z", "+00:00")).astimezone(EASTERN)
+        packet = reports[tab]
+        packet["released"] = published.date().isoformat()
+        if tab == "pce":
+            year, month = packet["period"].split("-")
+            slug = f"personal-income-and-outlays-{calendar.month_name[int(month)].lower()}-{year}"
+            packet["source"] = f"https://www.bea.gov/news/{published.year}/{slug}"
+        else:
+            series = "cpi" if tab == "cpi" else "empsit"
+            packet["source"] = f"https://www.bls.gov/news.release/archives/{series}_{published:%m%d%Y}.htm"
     template = (ROOT / "tools/release-day.html").read_text(encoding="utf-8-sig")
     payload = json.dumps(reports, allow_nan=False, separators=(",", ":")).replace("<", r"\u003c")
     assert template.count("RELEASE_DATA") == 1 and template.count("PDF_VERSION") == 1

@@ -112,8 +112,11 @@ def check_latest_release_bar(page, title):
     article = page.locator('article').filter(has=page.get_by_role('heading', name=title, exact=True))
     fills = article.locator('.plot rect[rx="1"]').evaluate_all(
         'bars => bars.map(bar => getComputedStyle(bar).fill)')
-    assert len(fills) > 1 and fills[-1] == release_red, (title, fills)
-    assert len(set(fills[:-1])) == 1 and fills[0] != fills[-1], (title, fills)
+    # Emphasize the newest release through opacity, preserving the series color.
+    assert len(fills) > 1 and len(set(fills)) == 1 and fills[-1] != release_red, (title, fills)
+    opacity = article.locator('.plot rect[rx="1"]').evaluate_all(
+        'bars=>bars.map(bar=>Number(getComputedStyle(bar).opacity))')
+    assert opacity[-1] == 1 and all(0 < o < opacity[-1] for o in opacity[:-1]), (title, opacity)
     assert not page.locator('article:has(.key) rect, rect[data-series]').evaluate_all(
         "(bars, red) => bars.some(bar => getComputedStyle(bar).fill === red)", release_red)
 

@@ -12,7 +12,9 @@ body {
   color: var(--ink);
 }
 main { width: 190mm; padding: 0; }
-header, .bar, main > p, footer, .tip, .hair { display: none; }
+header, .bar, .citation, main > p, footer, .tip, .hair { display: none; }
+.sheet .revision-path { font-size: 13px; margin-top: 4px; padding: 4px 8px; }
+.sheet .revision-path strong { font-size: inherit; }
 
 /* Leave 1mm for page-size rounding in the browser's PDF renderer. */
 .sheet {

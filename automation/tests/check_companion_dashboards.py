@@ -1,5 +1,6 @@
 """Smoke test the mounted dashboards and their own release data, including mobile."""
 import argparse
+import re
 import mimetypes
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -15,8 +16,9 @@ def main():
         browser = pw.chromium.launch(channel=args.channel)
         for width in (1280, 390):
             context = browser.new_context(viewport={'width': width, 'height': 850})
-            context.add_init_script("localStorage.setItem('skipgc','t')")
-            context.route('**/*goatcounter*', lambda route: route.abort())
+            context.add_init_script("try { localStorage.setItem('skipgc','t') } catch {}")
+            context.route(re.compile(r"^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)\.?(?:[:/]|$)", re.I),
+                          lambda route: route.abort())
             if args.site:
                 def serve(route):
                     name = urlsplit(route.request.url).path.lstrip('/')
@@ -49,6 +51,24 @@ def main():
                         page.wait_for_function(ready, arg=canvas)
                 assert page.locator('nav a[href="https://econheatmap.org/ismi/"]').count()
                 assert page.locator('nav a[href="https://econheatmap.org/supply-demand/"]').count()
+                if slug == 'ismi':
+                    page.goto('https://econheatmap.org/ismi/?series=core_cpi', wait_until='domcontentloaded')
+                    page.wait_for_function(ready, arg=canvas, timeout=60000)
+                    assert page.locator('#inflation-series-select').input_value() == '_cpic'
+                    assert 'Core CPI' in page.locator('#chartTitle').text_content()
+                else:
+                    page.goto('https://econheatmap.org/supply-demand/?series=core&frequency=monthly',
+                              wait_until='domcontentloaded')
+                    page.wait_for_function(ready, arg=canvas, timeout=60000)
+                    assert page.locator('#chartHeading').text_content() == 'Core PCE · Month-over-month'
+                    assert page.evaluate("""()=>{
+                        const c=Chart.getChart('mainChart'),ds=c.data.datasets;
+                        const index=ds[0].data.findLastIndex((_,i)=>ds.every(d=>Number.isFinite(d.data[i].y)));
+                        const sum=ds.reduce((total,d)=>total+d.data[index].y,0);
+                        c.tooltip.setActiveElements(ds.map((_,datasetIndex)=>({datasetIndex,index})),{x:1,y:1});
+                        c.update("none");
+                        return c.tooltip.footer[0] === 'Total contribution: '+sum.toFixed(2).replace('-0.00','0.00')+' pp';
+                    }""")
                 print(width, slug, 'charts and navigation passed', flush=True)
             assert not errors, errors
             context.close()

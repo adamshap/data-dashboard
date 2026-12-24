@@ -98,6 +98,29 @@ function gdpHighlights(current, missing) {
   const note = missing ? "That estimate is unavailable. Showing " + gdpLabel(current) + ". " : "";
   $("p").textContent = note + "Real GDP " + growth + " in " + quarterLabel(0) + ", " +
     sentence + "." + (historyChanged ? " BEA also revised GDP growth for earlier quarters." : "");
+  if (previous) {
+    // Stop at the selected vintage even if a later estimate is already available.
+    const series = releases.gdp.slice(0, current.stage).map(item => item.series.A191RL.q.at(-1));
+    const labels = ["Advance", "Second", "Third"];
+    const delta = +(h - series[0]).toFixed(1);
+    const path = document.createElement("span");
+    path.className = "revision-path";
+    const steps = document.createElement("span");
+    steps.className = "steps";
+    series.forEach((value, i) => {
+      const step = document.createElement("span"), reading = document.createElement("strong");
+      step.className = "step";
+      reading.textContent = value.toFixed(1) + "%";
+      step.append(labels[i] + " ", reading);
+      if (i) steps.append(" → ");
+      steps.append(step);
+    });
+    const net = document.createElement("span");
+    net.className = "change";
+    net.textContent = (delta > 0 ? "+" : "") + delta.toFixed(1) + " pp since advance";
+    path.append(steps, net);
+    $("p").append(path);
+  }
   const heading = previous
     ? "Revisions from the " + ordinal[previous.stage] + " estimate"
     : quarterLabel(0) + " compared with " + quarterLabel(-1);

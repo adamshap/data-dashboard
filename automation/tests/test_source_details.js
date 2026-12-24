@@ -23,6 +23,12 @@ for (const id of ['housing_starts','housing_permits','housing_under_construction
 assert.match(brief('real_residential','monthly'),/year-over-year growth/,'Residential investment stays quarterly');
 const fred='https://fred.stlouisfed.org/series/';
 const checkSource=(id,code)=>assert.equal(ctx.seriesSourceWebsite(rows.get(id),spending),fred+code,id);
+for(const [id,series] of Object.entries({ismi:'headline_pce',ismi_core_pce:'core_pce',ismi_cpi:'headline_cpi',ismi_core_cpi:'core_cpi'}))
+  assert.equal(ctx.seriesSourceWebsite({id},{}),'https://econheatmap.org/ismi/?series='+series);
+for(const category of ['supply','demand','ambiguous']) for(const basket of ['headline','core'])
+  for(const [rate,freq] of [['monthly','monthly'],['heatmap','yearly'],['year','yearly']])
+    assert.equal(ctx.seriesSourceWebsite({id:category+'_'+basket+'_pce'},{},rate),
+      'https://econheatmap.org/supply-demand/?series='+basket+'&frequency='+freq);
 checkSource('productivity_nonfarm','OPHNFB');
 checkSource('productivity_business','OPHPBS');
 checkSource('productivity_manufacturing','OPHMFG');

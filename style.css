@@ -945,6 +945,8 @@ button:disabled {
 }
 .chart-tooltip-scrollable { pointer-events: auto; overscroll-behavior: contain; }
 .chart-tooltip-date { display: block; margin-bottom: 4px; }
+.chart-tooltip-total { display:flex; justify-content:space-between; gap:12px; font-weight:600;
+  border-top:1px solid #ffffff50; margin-top:6px; padding-top:5px; font-variant-numeric:tabular-nums; }
 .chart-tooltip-row {
   display: grid;
   grid-template-columns: 8px minmax(0, 1fr) minmax(0, max-content);
@@ -1222,11 +1224,22 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
 .heatmap-ticks span:first-child { transform: none; }
 .heatmap-ticks span:last-child { transform: translateX(-100%); }
 #heatmap-detail { min-height: 39px; max-width: 960px; }
+.skip-heatmap {
+  position: absolute;
+  z-index: 10;
+  background: white;
+  padding: 8px 12px;
+  border-radius: 6px;
+}
+.skip-heatmap:not(:focus) { clip-path: inset(50%); pointer-events:none; }
 .heatmap-scroll {
   max-height: 560px;
   overflow: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+}
+@media (any-pointer: coarse), (max-width:640px) {
+  .heatmap-scroll { overscroll-behavior-y: auto; }
 }
 #heatmap-table {
   border-collapse: separate;
@@ -1316,17 +1329,26 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   #heatmap-table th:first-child { width: 158px; font-size: 11px; }
   .heatmap-scroll { max-height: 480px; container-type: inline-size; }
   .heatmap-cell { min-height: 42px; }
-  /* Share one slot so reading a value never displaces the next tap target. */
-  .heatmap-hint, #heatmap-detail {
-    height: 64px;
+  /* On phones the selected value appears directly beneath its row. */
+  .heatmap-hint {
+    height: 54px;
     min-height: 0;
     font-size: 13px;
     line-height: 16px;
     overflow-y: auto;
   }
   .heatmap-hint { display: flex; align-items: center; }
-  .heatmap-hint:has(+ #heatmap-detail:not(:empty)) { display: none; }
-  #heatmap-detail { font-size: 12px; }
+  #heatmap-detail { display:none; }
+  .heatmap-picked { outline:2px solid #075d9e; outline-offset:-2px; box-shadow:inset 0 0 0 3px white; }
+  #heatmap-table .mobile-reading td { text-align:left; }
+  .mobile-reading div {
+    position:sticky; left:0; width:calc(100cqi - 3px); padding:7px 10px;
+    display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:3px 8px;
+    background:#eaf4ff; color:#132b40; border-radius:7px; font-size:13px; line-height:1.3;
+  }
+  .mobile-reading strong { font-size:14px; }
+  .mobile-reading span { color:#075d9e; font-weight:600; }
+  .mobile-reading small { color:#456176; font-size:12px; flex-basis:100%; }
   /* Keep whole months next to the pinned name, including on small phones. */
   .heatmap-history-scroll #heatmap-table {
     --measure-width: clamp(120px, 100cqi - 200px, 158px);

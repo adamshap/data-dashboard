@@ -16,6 +16,22 @@ class DashboardFiles(SimpleHTTPRequestHandler):
         self.send_error(404)
 
 
+def check_scroll_boundary(page, session, table):
+    # A swipe starting inside the table at its upper limit should move the page.
+    table.evaluate("e=>e.scrollTop=0")
+    before = page.evaluate("scrollY")
+    y = table.bounding_box()["y"] + 25
+    for i in range(11):
+        session.send("Input.dispatchTouchEvent", {"type": "touchMove" if i else "touchStart",
+                                                  "touchPoints": [{"x": 350, "y": y + i * 18}]})
+        page.wait_for_timeout(25)
+    # Hold the finger still before releasing so inertia doesn't race the next zoom.
+    page.wait_for_timeout(180)
+    session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    page.wait_for_function("before=>scrollY<before-50", arg=before, timeout=3000)
+    assert table.evaluate("e=>e.scrollTop") == 0
+
+
 def check_mobile_heatmap(page):
     session = page.context.new_cdp_session(page)
     table = page.locator(".heatmap-scroll")
@@ -30,20 +46,17 @@ def check_mobile_heatmap(page):
     expect(detail).to_have_text(cell.get_attribute("data-description"))
     expect(detail).to_be_in_viewport(ratio=1)
     expect(cell).to_be_in_viewport(ratio=1)
-    # Start inside the table at its upper scroll limit, away from the page gutters.
-    table.evaluate("e=>e.scrollTop=0")
-    before = page.evaluate("scrollY")
-    y = table.bounding_box()["y"] + 25
-    for i in range(11):
-        session.send("Input.dispatchTouchEvent", {"type": "touchMove" if i else "touchStart",
-                                                  "touchPoints": [{"x": 350, "y": y + i * 18}]})
-        page.wait_for_timeout(25)
-    session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-    page.wait_for_function("before=>scrollY<before-50", arg=before, timeout=3000)
-    assert table.evaluate("e=>e.scrollTop") == 0
+    check_scroll_boundary(page, session, table)
 
     page.set_viewport_size(portrait)
-    page.wait_for_function("getComputedStyle(document.querySelector('.heatmap-scroll')).overscrollBehaviorY==='contain'")
+    page.wait_for_function("getComputedStyle(document.querySelector('.heatmap-scroll')).overscrollBehaviorY==='auto'")
+    table.evaluate(center)
+    cell.tap()
+    sibling = table.locator(".mobile-reading div")
+    expect(sibling).to_be_in_viewport(ratio=1)
+    expect(sibling).to_contain_text("2016–19 average")
+    expect(table.locator(".heatmap-picked")).to_have_count(1)
+    check_scroll_boundary(page, session, table)
     start = page.locator("#heat-start")
     start.evaluate(center)
     session.send("Emulation.setPageScaleFactor", {"pageScaleFactor": 2})
@@ -101,13 +114,31 @@ def check(browser, root, width, origin):
             for dial in page.locator(".inflation-barometer").all():
                 period = dial.locator(".barometer-period").inner_text()
                 assert period and period in dial.locator(".barometer-dial").get_attribute("aria-label")
+        if not touch:
+            page.locator(".heatmap-scroll").focus()
+            page.keyboard.press("Shift+Tab")
+            expect(page.locator(".skip-heatmap")).to_be_focused()
+            page.keyboard.press("Enter")
+            expect(page.locator(".heatmap-method summary")).to_be_focused()
         if touch:
             check_mobile_heatmap(page)
             activate(page.locator('[data-heatmap-view="history"]'))
+            expect(page.locator(".mobile-reading")).to_have_count(0)
+            if stem == "labor":
+                page.select_option("#labor-heatmap-family", "Unemployment")
+                table = page.locator(".heatmap-scroll")
+                assert table.evaluate("""s=>{
+                    const rows=[...s.querySelectorAll('.heatmap-row')];
+                    const head=[...s.querySelectorAll('thead .heatmap-history-column')];
+                    const last=head.findLastIndex((_,i)=>rows.some(r=>r.cells[i+3].innerText.trim()!=='—'));
+                    return last>=0 && Math.abs(head[last].getBoundingClientRect().right-s.getBoundingClientRect().right)<3;
+                }""")
+                page.select_option("#labor-heatmap-family", "Overview")
         if width < 1024:
             table = page.locator(".heatmap-scroll")
-            if not touch:
-                table.evaluate("s=>s.scrollLeft=150")
+            # A deliberate swipe away from the newest month must survive every
+            # filter change, including ones that change the latest available month.
+            table.evaluate("s=>s.scrollLeft=150")
             choices = [("#heatmap-sort", "importance"), ("#heatmap-importance", "1"),
                        ("#heatmap-sort", "release")]
             if stem == "inflation":
