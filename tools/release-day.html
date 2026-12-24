@@ -360,24 +360,6 @@
           font-size: 13px;
         }
       }
-      @media print {
-        main {
-          padding: 0;
-        }
-        header, .controls > :not(.date), .tip, .hair {
-          display: none;
-        }
-        .grid {
-          grid-template-columns: 1fr 1fr;
-          column-gap: 26px;
-        }
-        .group, article {
-          break-inside: avoid;
-        }
-        h2 {
-          break-after: avoid;
-        }
-      }
       label {
         display: flex;
         align-items: center;
@@ -583,38 +565,6 @@
           padding-inline: 12px;
         }
       }
-      @media print {
-        @page { margin: 8mm; }
-        .bar { margin: 0; flex-direction: row; align-items: center; }
-        .controls { width: auto; }
-        h1 { font-size: 26px; }
-        h1::after { content: attr(data-range); margin-left: 10px; font: 15px S; color: #506477; }
-        .date::before { content: "EconHeatmap ·"; }
-        p { font-size: 15px; margin: 3px 0; }
-        h2 { margin: 8px 0 2px; font-size: 18px; }
-        h3 { font-size: 16px; }
-        small { font-size: 12px; }
-        .grid { row-gap: 4px; }
-        article { padding: 2px 0; }
-        .head { min-height: 35px; }
-        .stat b { font-size: 20px; }
-        .plot { max-height: 142px; margin-top: 1px; }
-        #charts:not([data-report="cpi"]) .plot text:not(.end, .num) { font-size: 14.5px; }
-        #charts[data-report="pce"] .plot { max-height: 105px; }
-        #charts[data-report="cpi"] .plot { max-height: 200px; }
-        #charts[data-report="cpi"] .grid { row-gap: 14px; }
-        .key.bands { grid-template-columns: repeat(3, max-content); gap: 2px 7px; }
-        article .baseline, .key, .unavailable {
-          font-size: 12px;
-          margin: 2px 0 0;
-          padding: 2px 4px;
-          gap: 2px 8px;
-        }
-        footer { margin: 6px 0 0; padding: 4px 0 0; font-size: 11px; break-inside: avoid; }
-        .group.categories { break-inside: auto; }
-        .group:nth-child(3),
-        #charts[data-report="cpi"] .categories article:nth-child(3) { break-before: page; }
-      }
       .comparison table {
         width: 100%;
         table-layout: fixed;
@@ -706,16 +656,7 @@
         nav { gap: 7px; }
       }
       @media print {
-        #estimate { display: none; }
-        .comparison i, .key span::before { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-        .comparison table { font-size: 13px; margin-top: 4px; }
-        .comparison :is(th, td) { padding-block: 2px; }
-        .comparison td div { height: 9px; }
-        #charts[data-report="gdp"] .plot { max-height: 153px; }
-        #charts[data-report="gdp"] .grid { row-gap: 9px; }
-        #charts[data-report="gdp"] .head { min-height: 40px; }
-        #charts[data-report="gdp"] .comparison :is(th,td) { padding-block: 3px; }
-        #charts[data-report="gdp"] .key.bands { gap: 3px 5px; font-size: 11px; }
+        /* RELEASE_PRINT */
       }
     </style>
   </head>
@@ -1307,7 +1248,7 @@
         const W = plotWidth(),
           mobile = W < 440,
           split = mobile || n === 60 || o.id[0] == "uspbs_change",
-          H = split ? 213 : 170,
+          H = paper.matches ? (split ? 233 : 207) : (split ? 213 : 170),
           L = 46,
           R = W - 113,
           dx = (R - L) / n,
@@ -1319,7 +1260,7 @@
               .replace("Leisure & hospitality", "Leisure & hosp.")
               .replace("Of which, temp help", "Temp help¹"),
           ),
-          colors = [blue, "#b05c1b"];
+          colors = paper.matches ? ["#006983", "#b35f1a"] : [blue, "#b05c1b"];
         let nums = values.flat().filter(Number.isFinite),
           lo = Math.min(...nums, 0),
           hi = Math.max(...nums, 0);
@@ -1333,8 +1274,9 @@
           min = Math.floor(lo / step) * step,
           max = Math.ceil(hi / step) * step;
         if (max == min) max += step;
-        const top = (k) => 10 + (split ? 100 * k : 0),
-          height = split ? 78 : 130,
+        const rowHeight = split ? (H - 13) / 2 : H,
+          top = (k) => 10 + (split ? rowHeight * k : 0),
+          height = split ? rowHeight - 22 : H - 40,
           Y = (v, k) => top(k) + ((max - v) / (max - min)) * height;
         const art = document.createElement("article");
         art.innerHTML =
@@ -1357,7 +1299,7 @@
           svg += gapMarkers(values, X, dx, L, R, top(k), top(k) + height);
           for (let v = min; v <= max; v += step)
             svg +=
-              '<path d="M' +
+              '<path class="' + (v === 0 ? "zero" : "gridline") + '" d="M' +
               L +
               " " +
               Y(v, k) +
@@ -1418,7 +1360,7 @@
           let cy = split
             ? Math.min(top(k) + height - 14, Math.max(top(k) + 14, py))
             : i
-              ? Math.min(128, Math.max(mid + 26, py))
+              ? Math.min(H - 42, Math.max(mid + 26, py))
               : Math.max(23, Math.min(mid - 26, py));
           let t = names[k]
             .replace("Private ed. & health", "Ed. & health")
@@ -1481,10 +1423,16 @@
           avgs = o.id.map((k, i) => db[k].avg[year]?.[rate(o, i)]),
           bench = compare && avgs.every(Number.isFinite),
           formatAverage = (v) => o.id[0] === "awhaetp" ? v.toFixed(2) + " h" : fmt(v, o);
+        if (paper.matches) {
+          if (stack) colors = o.colors || ["#006983", "#efa841", "#268576", "#d33f36"];
+          else if (combo) colors = ["#5498ae", "#063b51"];
+          else if (bars) colors = ["#5498ae"];
+          else colors = ["#006983", "#d33f36", "#268576"];
+        }
         let art = document.createElement("article"),
           latest = a.at(-1),
           prev = a.at(-2);
-        const highlight = bars && !stack && !paper.matches;
+        const highlight = bars && !stack;
         let singleLine = !b && (!bars || page == 2) && Number.isFinite(latest),
           pairLabel =
             b && !stack && data.every((s) => Number.isFinite(s.at(-1)));
@@ -1520,10 +1468,10 @@
               "</small></div>"
             : "") +
           "</div>";
-        // CPI has three rows per PDF page, leaving room for taller plots.
-        const tall = page === 1 && paper.matches;
+        // The number of chart rows per printed page varies by report.
+        const printHeight = { pce: 158, cpi: 238, jobs: 219, gdp: 160 };
         let W = plotWidth(fullRow),
-          H = tall ? 210 : 162,
+          H = paper.matches ? printHeight[tabs[page]] : 162,
           L = o.unit.includes("thousands") ? 48 : 39,
           R = W - (page === 3 ? 18 : 12),
           T = 12,
@@ -1583,7 +1531,7 @@
         svg += gapMarkers(data, x, dx, L, R, T, B);
         for (let v = min; v < max + step / 2; v += step)
           svg +=
-            '<path d="M' +
+            '<path class="' + (Math.abs(v) < 1e-6 ? "zero" : "gridline") + '" d="M' +
             L +
             " " +
             Y(v) +
@@ -1610,6 +1558,8 @@
           ticks = n === 4 ? [0, 1, 2, 3] : [0, Math.floor(n/3), Math.floor(2*n/3), n - 1];
           if (W < 420 && n > 4) ticks = [0, Math.floor(n/2), n - 1];
         }
+        // Leave room between the first two dates in dense five-year PDFs.
+        const centerFirst = paper.matches && ticks.length === 6;
         for (let i of ticks)
           svg +=
             '<text x="' +
@@ -1617,11 +1567,11 @@
             '" y="' +
             (H - 4) +
             '" text-anchor="' +
-            (page === 3 ? "middle" : i == 0 ? "start" : i == n - 1 ? "end" : "middle") +
+            (page === 3 ? "middle" : i === 0 && !centerFirst ? "start" : i === n - 1 ? "end" : "middle") +
             '">' +
             date(i).replace(" 20", " ’") +
             "</text>";
-        if (bars)
+        if (bars && !paper.matches)
           svg +=
             '<rect x="' +
             (x(n - 1) - dx * 0.5) +
@@ -1647,10 +1597,7 @@
               let acc = v >= 0 ? pos : neg,
                 z = acc[i];
               acc[i] += v;
-              // On screen, reserve red for the latest bar regardless of sign.
-              let fill = colors[k];
-              if (highlight && i === n - 1) fill = releaseRed;
-              else if (!stack && paper.matches && v < 0) fill = "#b6515b";
+              const fill = highlight && i === n - 1 ? releaseRed : colors[k];
               svg +=
                 '<rect x="' +
                 (x(i) - w / 2) +
@@ -1736,9 +1683,7 @@
           marks.forEach(({ i, v, py }, j) => {
             const cy = Math.max(next, Math.min(py, bottom - gap * (marks.length - 1 - j)));
             next = cy + gap;
-            let color = colors[i];
-            if (combo && i === 0)
-              color = highlight ? releaseRed : v < 0 ? rose : "#356789";
+            const color = combo && i === 0 ? releaseRed : colors[i];
             svg +=
               '<path d="M' +
               (x(n - 1) + 4) +
@@ -1874,9 +1819,62 @@
             '<a href="' + current.archive + '/Section2all_xls.xlsx">PCE tables</a> (Excel). ' +
             'Quarterly growth rates are annualized. Contributions and revisions are in percentage points (pp). ' +
             'Rounding can affect totals.';
-          return;
+        } else {
+          monthlyFooter(sources);
         }
-        monthlyFooter(sources);
+        if (paper.matches) layoutPrintPages(gdp ? current.slug : tabs[page]);
+      }
+      // Keep the screen's charts, legends and reading order. Only move the
+      // rendered articles into print rows, without drawing a second set.
+      function layoutPrintPages(slug) {
+        const charts = $("#charts");
+        const groups = [...charts.children];
+        const release = $("h1").textContent;
+        const date = $(".date").textContent;
+        const url = "https://econheatmap.org/release-day.html#" + slug;
+        const sheets = [1, 2].map(number => {
+          const sheet = document.createElement("section");
+          sheet.className = "sheet";
+          sheet.innerHTML = `
+            <div class="mast">
+              <span class="report"></span>
+              <span class="info"><span></span><span></span></span>
+            </div>
+            <div class="rows"></div>
+            <div class="foot"><div></div><span class="folio">${number} / 2</span></div>`;
+          const logo = $(".home").cloneNode(true);
+          logo.href = url;
+          sheet.querySelector(".mast").prepend(logo);
+          sheet.querySelector(".report").textContent = release;
+          sheet.querySelector(".info span").textContent = $("h1").dataset.range;
+          sheet.querySelector(".info span:last-child").textContent = date;
+          const notes = sheet.querySelector(".foot div");
+          if (number === 1) {
+            sheet.querySelector(".rows").before($("main > p").cloneNode(true));
+            const link = document.createElement("a");
+            link.href = url;
+            link.textContent = "EconHeatmap";
+            notes.append(link, "  ·  " + release + "  ·  " + date);
+          } else {
+            notes.innerHTML = $("footer").innerHTML.replace(/^Sources:/, '<span class="credit">Sources</span>');
+          }
+          return sheet;
+        });
+        const pages = sheets.map(sheet => sheet.querySelector(".rows"));
+        groups.forEach((group, index) => {
+          const articles = [...group.querySelectorAll("article")];
+          for (let i = 0; i < articles.length; i += 2) {
+            // CPI continues its second section after the two contribution charts.
+            const next = index >= 2 || (charts.dataset.report === "cpi" && index === 1 && i >= 2);
+            const rows = pages[next ? 1 : 0];
+            const row = document.createElement("div");
+            row.className = rows.childElementCount ? "duo" : "duo lead";
+            if (i === 0) rows.append(group.querySelector("h2"));
+            row.append(...articles.slice(i, i + 2));
+            rows.append(row);
+          }
+        });
+        charts.replaceChildren(...sheets);
       }
       function monthlyHighlights(groups) {
         const items = Object.values(groups)[0],
@@ -1922,8 +1920,6 @@
         Object.entries(groups).forEach(([t, group]) => {
           let g = document.createElement("section");
           g.className = "group";
-          if (group.some((o) => o.id.includes("core_goods") || o.id.includes("cpi_core_goods")))
-            g.classList.add("categories");
           g.innerHTML = "<h2>" + t + "</h2><div class=grid></div>";
           for (const o of group) {
             const fullRow = group.length % 2 === 1 && o === group.at(-1);

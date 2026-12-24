@@ -153,17 +153,20 @@ def render_pdfs(site, reports):
                     path = site / link.split("?")[0]
                     if path.parent != directory or path.suffix != ".pdf" or path in rendered:
                         raise ValueError("Unexpected release PDF link: " + link)
-                    page.pdf(
-                        path=path, format="A4", print_background=True, display_header_footer=True,
-                        header_template="<span></span>",
-                        footer_template=(
-                            '<div style="width:100%;padding:0 8mm;color:#587083;font:10px sans-serif;'
-                            'display:flex;justify-content:space-between">'
-                            '<span class="title"></span>'
-                            '<span><span class="pageNumber"></span> / <span class="totalPages"></span></span>'
-                            '</div>'
-                        ),
-                    )
+                    # Catch page breaks or a crowded footer before publishing any variant.
+                    fits = page.evaluate("""async () => {
+                        await document.fonts.ready;
+                        const sheets = [...document.querySelectorAll('#charts .sheet')];
+                        return sheets.length === 2 && sheets.every(sheet => {
+                            const row = sheet.querySelector('.duo:last-child');
+                            const footer = sheet.querySelector('.foot');
+                            return row && row.getBoundingClientRect().bottom + 4 <= footer.getBoundingClientRect().top
+                                && sheet.querySelector('.mast img').naturalWidth > 0;
+                        });
+                    }""")
+                    if not fits:
+                        raise ValueError(f"Check the release PDF page layout: {path.name}")
+                    page.pdf(path=path, format="A4", print_background=True, prefer_css_page_size=True)
                     rendered.add(path)
         browser.close()
     if len(rendered) != len(views) * 9:
@@ -198,8 +201,10 @@ def build(site):
     template = (ROOT / "tools/release-day.html").read_text(encoding="utf-8-sig")
     payload = json.dumps(reports, allow_nan=False, separators=(",", ":")).replace("<", r"\u003c")
     assert template.count("RELEASE_DATA") == 1 and template.count("PDF_VERSION") == 1
-    html = template.replace("RELEASE_DATA", payload).replace(
-        "// GDP_CHARTS", (ROOT / "tools/release-gdp.js").read_text(encoding="utf8"))
+    css = (ROOT / "tools/release-print.css").read_text(encoding="utf8")
+    html = template.replace("/* RELEASE_PRINT */", css).replace(
+        "// GDP_CHARTS", (ROOT / "tools/release-gdp.js").read_text(encoding="utf8")
+    ).replace("RELEASE_DATA", payload)
     version = hashlib.sha256(html.encode("utf8")).hexdigest()[:16]
     (site / "release-day.html").write_text(html.replace("PDF_VERSION", version), encoding="utf8")
     render_pdfs(site, reports)

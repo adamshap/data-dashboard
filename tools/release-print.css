@@ -1,0 +1,115 @@
+/* Inlined into release-day.html's print rules and its PDF cache key. */
+@page { size: A4; margin: 10mm; }
+* { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+body {
+  --ink: #141618;
+  --muted: #465054;
+  --line: #aebbbf;
+  --accent: #e3120b;
+  color: var(--ink);
+}
+main { width: 190mm; padding: 0; }
+header, .bar, main > p, footer, .tip, .hair { display: none; }
+
+/* Leave 1mm for page-size rounding in the browser's PDF renderer. */
+.sheet {
+  height: 276mm;
+  display: flex;
+  flex-direction: column;
+  break-inside: avoid;
+}
+.sheet + .sheet { break-before: page; }
+.mast {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 7px 0 8px;
+  border-top: 1.6px solid var(--ink);
+  line-height: 1;
+}
+.mast strong { font-size: 19px; }
+.mast strong img { width: 17.88px; height: 17.88px; }
+.mast .report { font-weight: 700; font-size: 16px; letter-spacing: -.01em; }
+.mast .info { display: flex; gap: 12px; margin-left: auto; font-size: 14px; color: var(--muted); }
+.mast .info span + span { padding-left: 12px; border-left: 1px solid var(--line); }
+.sheet p { font-size: 15.5px; letter-spacing: -.004em; margin: 4px 0 8px; color: var(--ink); line-height: 1.25; }
+.foot {
+  border-top: 1px solid var(--ink);
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding-top: 7px;
+  margin-top: 12px;
+  font-size: 11.7px;
+  line-height: 1.2;
+  color: var(--muted);
+}
+.folio { margin-left: auto; flex: none; display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink); font-weight: 600; }
+.folio::after { content: ""; background: var(--accent); width: 7px; height: 7px; }
+.foot a { text-decoration: none; color: #006983; font-weight: 600; }
+.foot .credit { font-weight: 650; color: var(--ink); margin-right: 4px; }
+
+.rows { flex: 1; display: flex; flex-direction: column; min-height: 0; justify-content: space-between; }
+.rows > * { flex: none; }
+h2 { font-size: 18px; line-height: 1.19; gap: 10px; font-weight: 700; margin: 2px 0 3px; letter-spacing: -.012em; }
+h2::after { background-color: var(--ink); }
+.duo { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; position: relative; align-items: start; }
+.duo:not(.lead) + .duo > article { border-top: 1px solid var(--line); padding-top: 7px; }
+.lead { background: #e3eff3; padding: 11px 13px 9px; border-top: 1.3px solid var(--ink); }
+.lead::after { content: ""; position: absolute; top: 11px; bottom: 9px; border-right: 1px solid #adc5cb; left: 50%; }
+.lead::before { content: ""; position: absolute; top: -1.25px; width: 40px; height: 4px; background: var(--accent); left: 0; }
+article { padding: 0; }
+.head { min-height: 37px; line-height: 1.1; }
+h3 { font-size: 16.5px; line-height: 1.14; letter-spacing: -.014em; font-weight: 680; }
+small { font-size: 12.3px; color: var(--muted); line-height: 1.22; }
+.stat b { font-weight: 670; font-size: 18px; letter-spacing: -.01em; }
+article > small { margin: 3px 0 0; font-size: 11.7px; }
+
+.plot { margin-top: 0; }
+.plot text { fill: var(--muted); font-size: 15.8px; }
+.plot rect[rx] { opacity: 1; rx: 0; }
+.plot .gridline { stroke: #bdc6c9; stroke-width: 1.2; }
+.lead .gridline { stroke: white; stroke-width: 1.9; }
+.lead .gap { fill: #cad9df; }
+.plot .zero { stroke: #5e6b6d; stroke-width: 1.6; }
+.plot .avgline { filter: none !important; stroke: #171c1d; stroke-dasharray: 5 4; }
+.baseline i { border-top-color: var(--ink); }
+.key, .baseline {
+  padding: 0;
+  margin: 3px 0 0;
+  min-height: 0;
+  font-size: 12.1px;
+  color: #374346;
+  gap: 2px 10px;
+  line-height: 1.25;
+}
+.key span::before { border-radius: 0; }
+.key em, .baseline em { font-weight: 650; color: var(--ink) !important; }
+.key.bands { grid-template-columns: repeat(3, max-content); gap: 1px 12px; }
+.key.four { gap: 3px 12px; }
+
+/* Allow more space in reports with fewer charts per page. */
+[data-report="pce"] h2:not(:first-child) { margin-top: 6px; }
+:is([data-report="pce"], [data-report="jobs"]) .lead + .duo { margin-top: 6px; }
+:is([data-report="cpi"], [data-report="jobs"]) .duo:not(.lead) + .duo > article { padding-top: 12px; }
+:is([data-report="cpi"], [data-report="jobs"]) h3 { font-size: 17.5px; }
+:is([data-report="cpi"], [data-report="jobs"]) .head small { font-size: 13px; }
+:is([data-report="cpi"], [data-report="jobs"]) :is(.key, .baseline) { font-size: 12.7px; }
+[data-report="cpi"] .head { min-height: 44px; }
+[data-report="jobs"] .head { min-height: 42px; }
+[data-report="jobs"] h2:not(:first-child) { margin-top: 13px; }
+:is([data-report="cpi"], [data-report="gdp"]) .plot text:not(.num, .end) { font-size: 13px; }
+
+/* GDP revisions are comparisons, so their colors still distinguish direction. */
+.comparison table { font-size: 13px; margin-top: 5px; }
+.comparison :is(th, td) { padding-block: 3px; }
+.comparison thead th { border-bottom-color: #a8bcc3; color: var(--muted); }
+.comparison td:nth-child(2) { color: var(--muted); }
+.comparison td div { height: 9px; }
+.comparison td div::before { border-left-color: #8da3aa; }
+.comparison col:first-child { width: 120px; }
+.comparison col:nth-child(2) { width: 39px; }
+.comparison col:last-child { width: 45px; }
+[data-report="gdp"] .head { min-height: 41px; }
+[data-report="gdp"] .sheet:first-child h2 + .duo:not(.lead) .head { min-height: 55px; }
+[data-report="gdp"] .key.bands { grid-template-columns: repeat(2, max-content); gap: 2px 12px; }
