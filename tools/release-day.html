@@ -853,7 +853,7 @@
                 "Average weekly hours",
                 "awhaetp",
                 "reported",
-                "Private sector · Hours per week",
+                "Private sector · Hours per employee",
                 teal,
               ),
             ],
@@ -919,7 +919,20 @@
                 "three",
                 "Production & nonsupervisory · 3-month annualized",
               ),
-              level("Broad unemployment · U-6", "u6rate"),
+              {
+                ...pair(
+                  "Unemployment measures",
+                  "unrate u5rate u6rate",
+                  "U-3|U-5|U-6",
+                  "reported",
+                  r,
+                ),
+                tipLabels: [
+                  "U-3 (official rate)",
+                  "U-5 (+ marginally attached)",
+                  "U-6 (+ involuntary part-time)",
+                ],
+              },
               c(
                 "Long-term unemployment",
                 "uemp27ov",
@@ -1186,7 +1199,8 @@
           averageLabel = year === "1990" ? "1990–2019 avg." : "2015–19 avg.",
           compare = year && !stack && !o.unit.includes("thousands") && o.unit !== idx,
           avgs = o.id.map((k, i) => db[k].avg[year]?.[rate(o, i)]),
-          bench = compare && avgs.every(Number.isFinite);
+          bench = compare && avgs.every(Number.isFinite),
+          formatAverage = (v) => o.id[0] === "awhaetp" ? v.toFixed(2) + " h" : fmt(v, o);
         let art = document.createElement("article"),
           latest = a.at(-1),
           prev = a.at(-2);
@@ -1493,7 +1507,7 @@
                     '<em style="color:' +
                     colors[i] +
                     '">' +
-                    (o.id[0] == "awhaetp" ? v.toFixed(2) + " h" : fmt(v, o)) +
+                    formatAverage(v) +
                     "</em></span>",
                 )
                 .join(" ") +
@@ -1528,9 +1542,9 @@
             data
               .map(
                 (s, k) =>
-                  (b ? names[k] + "  " : "") +
+                  (b ? (o.tipLabels || names)[k] + "  " : "") +
                   fmt(s[i], o) +
-                  (bench ? "  ·  avg. " + fmt(avgs[k], o) : ""),
+                  (bench ? "  ·  avg. " + formatAverage(avgs[k]) : ""),
               )
               .join("\n");
           tip.style.top = "48px";
