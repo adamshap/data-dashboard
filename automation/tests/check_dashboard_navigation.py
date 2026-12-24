@@ -120,6 +120,17 @@ def check_release_touch(browser, root):
                           ('Jobs', 'article:has(rect[data-series])')]:
         page.get_by_role('button', name=tab, exact=True).tap()
         expect(page.locator('#charts')).to_have_attribute('data-report', tab.lower())
+        if tab in ('PCE', 'CPI'):
+            for label in ('Food prices', 'Energy prices'):
+                price = page.locator('article').filter(has=page.get_by_role('heading', name=label, exact=True))
+                expect(price.locator('.head small').first).to_have_text('Monthly change')
+            breadth = page.locator('article').filter(
+                has=page.get_by_role('heading', name=f'{tab} inflation breadth', exact=True))
+            expect(breadth.locator('.key.bands span')).to_have_count(6)
+        if tab == 'PCE':
+            group = page.locator('section').filter(has=page.get_by_role('heading', name='Underlying inflation'))
+            expect(group.get_by_role('heading', name='Market-based PCE', exact=True)).to_be_visible()
+            expect(group.get_by_role('heading', name='Supply and Demand Driven Core PCE')).to_be_visible()
         card = page.locator(selector).first
         plot, tip = card.locator('.plot'), card.locator('.tip')
         plot.evaluate("el => el.scrollIntoView({block: 'center'})")

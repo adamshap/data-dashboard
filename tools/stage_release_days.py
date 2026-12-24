@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 PCE = """headline core pce_contrib_core_core_goods pce_contrib_core_housing
 pce_contrib_core_supercore demand_core_pce supply_core_pce ambiguous_core_pce
-food energy core_goods housing pce_nonhousing_services trimmed median_pce
+food energy core_goods housing pce_nonhousing_services trimmed median_pce market market_core
 pce_contrib_cyclical pce_contrib_acyclical ismi ismi_core_pce
 bands_pce_weighted_0 bands_pce_weighted_1 bands_pce_weighted_2
 bands_pce_weighted_3 bands_pce_weighted_4 bands_pce_weighted_5"""
@@ -20,7 +20,8 @@ CPI = """cpi core_cpi cpi_contrib_headline_core_goods cpi_contrib_headline_housi
 cpi_contrib_headline_supercore cpi_contrib_headline_food_energy cpi_contrib_core_core_goods
 cpi_contrib_core_housing cpi_contrib_core_supercore cpi_food cpi_energy
 cpi_core_goods cpi_shelter cpi_supercore
-cpi_breadth_weighted_ge4 cpi_breadth_weighted_lt0"""
+bands_cpi_weighted_0 bands_cpi_weighted_1 bands_cpi_weighted_2
+bands_cpi_weighted_3 bands_cpi_weighted_4 bands_cpi_weighted_5"""
 JOBS = """payems_change unrate ces0500000003 awhaetp uspriv_change usgovt_change
 usehs_change uslah_change uscons_change manemp_change uspbs_change temphelps_change
 civpart emratio lns11300060 lns12300060 ce16ov_change lns12500000_change

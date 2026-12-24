@@ -611,8 +611,7 @@
         }
         footer { margin: 6px 0 0; padding: 4px 0 0; font-size: 11px; break-inside: avoid; }
         .group.categories { break-inside: auto; }
-        #charts[data-report="pce"] .categories article:last-child,
-        #charts[data-report="jobs"] .group:nth-child(3),
+        .group:nth-child(3),
         #charts[data-report="cpi"] .categories article:nth-child(3) { break-before: page; }
       }
     </style>
@@ -743,26 +742,30 @@
           "stack",
           labels.split("|"),
         );
+      function breadth(index) {
+        const colors = ["#163e67", "#247eb3", "#8fd5ed", "#ffda9c", "#ed794e", "#921b31"];
+        return {
+          ...stack(
+            index.toUpperCase() + " inflation breadth",
+            colors.map((_, i) => "bands_" + index + "_weighted_" + i).join(" "),
+            "Below 0%|0–<2%|2–<3%|3–4%|>4–6%|Above 6%",
+            "reported",
+            "12-month contributions by inflation band · pp",
+          ),
+          colors,
+        };
+      }
       const sets = [
         [
           "PCE release",
           {
             "Inflation at a glance": inflation("headline", "core", "PCE"),
-            "Inflation by category and source": [
+            "PCE contributions and prices": [
               stack(
                 "Core PCE by category",
                 "pce_contrib_core_core_goods pce_contrib_core_housing pce_contrib_core_supercore",
                 "Core goods|Housing|Other services (supercore)",
               ),
-              stack(
-                "Supply and Demand Driven Core PCE",
-                "demand_core_pce supply_core_pce ambiguous_core_pce",
-                "Demand|Supply|Ambiguous",
-              ),
-              c("Food prices", "food", "year", y, blue, "bar"),
-              c("Energy prices", "energy", "year", y, teal, "bar"),
-              mo("Core goods prices", "core_goods"),
-              mo("Housing", "housing", teal),
               c(
                 "Supercore PCE",
                 "pce_nonhousing_services",
@@ -771,6 +774,10 @@
                 teal,
                 "bar",
               ),
+              mo("Food prices", "food"),
+              mo("Energy prices", "energy", teal),
+              mo("Core goods prices", "core_goods"),
+              mo("Housing", "housing", teal),
             ],
             "Underlying inflation": [
               {
@@ -781,6 +788,12 @@
                 ),
                 averageLabels: ["Trimmed", "Median", "Core"],
               },
+              pair("Market-based PCE", "market market_core", "Headline|Core"),
+              stack(
+                "Supply and Demand Driven Core PCE",
+                "demand_core_pce supply_core_pce ambiguous_core_pce",
+                "Demand|Supply|Ambiguous",
+              ),
               stack(
                 "Cyclical and acyclical core PCE",
                 "pce_contrib_cyclical pce_contrib_acyclical",
@@ -788,17 +801,7 @@
                 "year",
                 "12-month contributions · pp · SF Fed",
               ),
-              {
-                ...stack(
-                  "PCE inflation breadth",
-                  "bands_pce_weighted_0 bands_pce_weighted_1 bands_pce_weighted_2 " +
-                    "bands_pce_weighted_3 bands_pce_weighted_4 bands_pce_weighted_5",
-                  "Below 0%|0–<2%|2–<3%|3–4%|>4–6%|Above 6%",
-                  "reported",
-                  "12-month contributions by inflation band · pp",
-                ),
-                colors: ["#163e67", "#247eb3", "#8fd5ed", "#ffda9c", "#ed794e", "#921b31"],
-              },
+              breadth("pce"),
               pair(
                 "Inflation Shock Momentum Index",
                 "ismi ismi_core_pce",
@@ -824,7 +827,7 @@
           "CPI release",
           {
             "Inflation at a glance": inflation("cpi", "core_cpi", "CPI"),
-            "Monthly CPI contributions and prices": [
+            "CPI contributions and prices": [
               stack(
                 "Headline CPI by category",
                 "cpi_contrib_headline_core_goods cpi_contrib_headline_housing cpi_contrib_headline_supercore cpi_contrib_headline_food_energy",
@@ -847,13 +850,7 @@
                 blue,
                 "bar",
               ),
-              pair(
-                "CPI inflation breadth",
-                "cpi_breadth_weighted_ge4 cpi_breadth_weighted_lt0",
-                "≥4% y/y|Below 0% y/y",
-                "reported",
-                "Expenditure-weighted share of the basket",
-              ),
+              breadth("cpi"),
             ],
           },
           "BLS and EconHeatmap",
@@ -1360,9 +1357,7 @@
           ? o.colors || [blue, gold, "#579887", rose]
           : combo
             ? ["#6fabc4", "#733f77"]
-            : o.id[0].endsWith("_breadth_weighted_ge4")
-              ? [rose, blue]
-              : [o.color, teal, rose];
+            : [o.color, teal, rose];
         const year = $("#average").value,
           averageLabel = year === "1990" ? "1990–2019 avg." : "2015–19 avg.",
           compare = year && !stack && !o.unit.includes("thousands") && o.unit !== idx,
@@ -1799,7 +1794,7 @@
           (page == 2
             ? "The employment ratio is employment divided by population. The household survey counts employed people, while the payroll survey counts jobs. Full- and part-time changes are independently seasonally adjusted. ¹ Temp help is part of professional and business services."
             : page == 1
-              ? "pp = percentage points. Supercore CPI uses prior December weights for core services and shelter."
+              ? "pp = percentage points. CPI breadth uses expenditure weights. Supercore CPI uses prior December weights for core services and shelter."
               : "pp = percentage points. PCE breadth uses expenditure weights. ISMI measures the balance of persistent positive and negative price shocks.");
       }
       // Tab clicks and browser history both render once, on hashchange.
