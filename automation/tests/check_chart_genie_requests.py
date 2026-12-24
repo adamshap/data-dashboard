@@ -118,6 +118,9 @@ SNAPSHOT = """async text => {
         title: chartTitle(),
         shownTitle: chart.options.plugins.title?.display ? chart.options.plugins.title.text : "",
         csvDisabled: $("csv").disabled,
+        seriesFont: seriesLabelInteractions.get(chart)?.boxes[0]?.size,
+        legendFont: $("legend").querySelector(".series-name") ?
+            parseFloat(getComputedStyle($("legend").querySelector(".series-name")).fontSize) : null,
         directLabels: Boolean(chart.options.plugins.directSeriesLabels?.enabled && $("legend").hidden),
         projectionVintages: selected.map(id=>data.series.find(item=>item.id===id)?.projection_vintage).filter(Boolean),
         firstPoint: chart.data.labels[chart.data.datasets[0]?.data.findIndex(v=>Number.isFinite(v))],
@@ -227,6 +230,8 @@ def check_result(result, expected):
         "title": result["title"] == expected.get("title"),
         "shownTitle": result["shownTitle"] == expected.get("shownTitle"),
         "csvDisabled": result["csvDisabled"] == expected.get("csvDisabled"),
+        "seriesFont": result.get("seriesFont") == expected.get("seriesFont"),
+        "legendFont": result.get("legendFont") == expected.get("legendFont"),
         "directLabels": result["directLabels"] == expected.get("directLabels"),
         "projectionVintages": (result["projectionVintages"] == expected.get("projectionVintages")
                                and len(result["rendered"]) == len(result["projectionVintages"])),
@@ -8012,6 +8017,28 @@ def run_case(page, case, url, *, live=False):
             "element => getComputedStyle(element).backgroundImage"
         ) != background:
             problem = "color spectrum disappears on hover"
+    if not problem and case.get("checkSeriesFontInput"):
+        field = page.locator("#chart-command")
+        for request, size in [("set the label font size to 18 px", 18), ("undo", 14), ("redo", 18)]:
+            field.fill(request)
+            field.press("Enter")
+            page.wait_for_function("""size => {
+                const boxes=seriesLabelInteractions.get(chart)?.boxes;
+                return !$("chart-command").readOnly && boxes?.length===2 &&
+                    boxes.every(b=>b.size===size && b.bottom-b.y>=size);
+            }""", arg=size, timeout=10000)
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_function("seriesLabelInteractions.get(chart)?.boxes[0]?.size===18", timeout=20000)
+        if not page.evaluate("""async () => {
+            const fill=CanvasRenderingContext2D.prototype.fillText, seen=new Set();
+            CanvasRenderingContext2D.prototype.fillText=function(text,...args) {
+                if (this.font.includes("45px")) seen.add(text);
+                return fill.call(this,text,...args);
+            };
+            try { await createChartPNG(); } finally { CanvasRenderingContext2D.prototype.fillText=fill; }
+            return seen.has("Core PCE") && seen.has("CPI");
+        }"""):
+            return "miss", "series font", "Export did not scale both labels"
     if not problem and case.get("checkFontCommandInput"):
         field = page.locator("#chart-command")
         field.fill("set y-axis label font size to 19 px")

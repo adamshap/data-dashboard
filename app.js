@@ -231,6 +231,10 @@ if(savedView) {
   if (savedView.chartText?.hideGridlines===true) chartText.hideGridlines=true;
   const presetWidth=savedView.chartText?.presetBarWidth;
   if (Number.isFinite(presetWidth) && presetWidth>=.15 && presetWidth<=1) chartText.presetBarWidth=presetWidth;
+  for (const [key,max] of [["seriesLabelSize",28],["headingSize",32]]) {
+    const size=savedView.chartText?.[key];
+    if (Number.isInteger(size) && size>=10 && size<=max) chartText[key]=size;
+  }
   const dateLabelSize=savedView.chartText?.dateLabelSize;
   if (Number.isInteger(dateLabelSize) && dateLabelSize>=10 && dateLabelSize<=28) chartText.dateLabelSize=dateLabelSize;
   const axisTitleSizes=Object.entries(savedView.chartText?.axisTitleSizes || {}).filter(([key,size])=>
@@ -1305,7 +1309,7 @@ function labeledAxes(scales,size) {
   return scales;
 }
 function chartHeading() {
-  return {display:Boolean(chartText.title),text:chartText.title || "",font:{family:"Source Sans",size:20,weight:"500"}};
+  return {display:Boolean(chartText.title),text:chartText.title || "",font:{family:"Source Sans",size:chartText.headingSize || 20,weight:"500"}};
 }
 function valueScales(size, datasets = [], preferences = {}, labelSizes = {}) {
   const font={family:"Source Sans",size},items=seriesWithIds(selected,true);
@@ -1493,12 +1497,12 @@ function desktopTableNote(items, rate, dates, singleRate) {
   if (items.some(s => horizons.some(h => !available(s, h)))) notes.push("— = unavailable.");
   return notes.join(" ");
 }
-function responsiveTickLimit(width,gutter=0) {
+function responsiveTickLimit(width,gutter=0,dateSize=12) {
   const limit=width < 380 ? 3 : width < 640 ? 4 : 7;
-  if (!gutter) return limit;
+  if (!gutter && dateSize<=12) return limit;
   // Direct labels reduce the timeline. Allow room for the axis and margins,
   // then budget at least one complete date per tick.
-  const spacing=(chartText.dateLabelSize || 12)*5.5;
+  const spacing=dateSize*5.5;
   return Math.max(2,Math.min(limit,Math.floor((width-gutter-88)/spacing)));
 }
 function observationLabel(s) {
@@ -4186,7 +4190,7 @@ function clearSeriesLabelSpot(lines,area,placed,x,y,width,height,inset) {
   return best;
 }
 
-function directLabelSpace(ctx,datasets,size) {
+function directLabelSpace(ctx,datasets,size,exporting=false) {
   const basket=datasets.some(d=>d.basketLabel || d.laborLabel || d.seriesId?.startsWith("above_"));
   if (chartText.seriesLabels!=="direct" || datasets.some(d=>d.yAxisID==="right") ||
       (!basket && !datasets.some(d=>d.stack==="contributions"))) return 0;
@@ -4195,8 +4199,10 @@ function directLabelSpace(ctx,datasets,size) {
   const width=Math.max(...datasets.map(d=>ctx.measureText(
     chartText.seriesLabelText?.["series:"+d.seriesId] || d.directLabel || d.label).width));
   ctx.restore();
-  const limit=basket ? (size===12 && window.innerWidth<=640 ? 8 : 16) : 10;
-  return Math.ceil(Math.min(width,size*limit)+size*(datasets.some(d=>d.labelSwatch) ? 3 : 2));
+  const limit=basket ? (!exporting && window.innerWidth<=640 ? 8 : 16) : 10;
+  const space=Math.ceil(Math.min(width,size*limit)+size*(datasets.some(d=>d.labelSwatch) ? 3 : 2));
+  // Keep room for the plot when a phone user enlarges a long sidebar label.
+  return !exporting && chartText.seriesLabelSize ? Math.min(space,Math.floor(window.innerWidth*.45)) : space;
 }
 const directSeriesLabelsPlugin={
   id:"directSeriesLabels",
@@ -4252,7 +4258,7 @@ const directSeriesLabelsPlugin={
     const names=labels.map(label=>label.text);
     for (const label of labels)
       if (!label.custom && names.indexOf(label.text)!==names.lastIndexOf(label.text)) label.text=label.name;
-    let size=options.fontSize || 12;
+    let size=options.fontSize || chartText.seriesLabelSize || 12;
     const inset=options.fontSize ? 8 : 4;
     const gutter=options.gutter || 0;
     const marker=gutter && labels.some(label=>label.swatch) ? size : 0;
@@ -4331,7 +4337,7 @@ const directSeriesLabelsPlugin={
         ctx.strokeText(line,labelX,y+i*step,textWidth);
         ctx.fillText(line,labelX,y+i*step,textWidth);
       });
-      placed.push({key:label.key,text:label.text,x:labelX,y:labelTop,right:labelX+textWidth,bottom:labelTop+labelHeight});
+      placed.push({key:label.key,text:label.text,size,x:labelX,y:labelTop,right:labelX+textWidth,bottom:labelTop+labelHeight});
     }
     if (state) state.boxes=placed;
     ctx.restore();
@@ -4634,6 +4640,7 @@ function syncMobileKey(legend,comparing) {
   for (const chip of chips) {
     const item=document.createElement("span");
     item.className="key-item";
+    if (chartText.seriesLabelSize) item.style.fontSize=chartText.seriesLabelSize+"px";
     item.style.setProperty("--key-color",chip.querySelector(".swatch").style.getPropertyValue("--series-color"));
     item.textContent=chip.querySelector(".series-name").textContent;
     key.append(item);
@@ -5021,6 +5028,7 @@ function draw() {
     remove.onclick = () => removeChartItem(d.seriesId,name.textContent);
     const s=items.find(s=>s.id===d.seriesId);
     const name=document.createElement("span");name.className="series-name";
+    if (chartText.seriesLabelSize) name.style.fontSize=chartText.seriesLabelSize+"px";
     name.textContent=(d.stack==="contributions" ? pickerSeriesName(s) : legendSeriesName(s))+
       (s.seasonal_adjustment === "NSA" && !(s.timing_scope && s.contribution_scope) ? " (NSA)" : "");
     const laborPanel=chartGenie && ($("job-flows") && !$("job-flows").hidden ? $("job-flows") : $("labor-outcomes"));
@@ -5195,7 +5203,7 @@ function draw() {
     // Keep overlays at their own values when the contribution scale stacks bars.
     cfg.datasets.forEach((dataset,i)=>{if (!dataset.stack) dataset.stack="overlay-"+i;});
   }
-  const gutter=directLabels ? directLabelSpace($("chart").getContext("2d"),cfg.datasets,12) : 0;
+  const gutter=directLabels ? directLabelSpace($("chart").getContext("2d"),cfg.datasets,chartText.seriesLabelSize || 12) : 0;
   if (chart && (chartText.sfFed || chart.config.plugins?.some(p=>p.id==="sfFedLayout"))) {
     chart.destroy();chart=undefined;
   }
@@ -5205,7 +5213,7 @@ function draw() {
     if (!scales.analysis && chart.options.scales.analysis) delete chart.options.scales.analysis;
     for (const id of Object.keys(chart.options.scales))
       if (/^unit\d+$/.test(id) && !scales[id]) delete chart.options.scales[id];
-    chart.options.scales.x.ticks.maxTicksLimit=responsiveTickLimit(window.innerWidth,gutter);
+    chart.options.scales.x.ticks.maxTicksLimit=responsiveTickLimit(window.innerWidth,gutter,chartText.dateLabelSize);
     chart.options.scales.x.offset = hasBars;
     chart.options.scales.x.stacked = hasContributionStack;
     chart.options.scales.x.title = {display:false};
@@ -5242,7 +5250,7 @@ function draw() {
           $("chart-tooltip").hidden=true;
         }
         resizedChart.options.scales.x.ticks.maxTicksLimit = responsiveTickLimit(
-          window.innerWidth,resizedChart.options.plugins.directSeriesLabels?.gutter,
+          window.innerWidth,resizedChart.options.plugins.directSeriesLabels?.gutter,chartText.dateLabelSize,
         );
       },
       onClick: (event, elements, instance) => {
@@ -5283,7 +5291,7 @@ function draw() {
           ticks: {
             // Measure a representative set before Chart.js skips hidden dates.
             sampleSize: chartGenie ? 24 : undefined,
-            maxTicksLimit: responsiveTickLimit(window.innerWidth,gutter),
+            maxTicksLimit: responsiveTickLimit(window.innerWidth,gutter,chartText.dateLabelSize),
             maxRotation: 0,
             font: { family: "Source Sans", size: chartText.dateLabelSize || 12 },
             callback: function (value) {
@@ -6925,8 +6933,9 @@ const exportInsetLegend = {
     const entries=instance.data.datasets.filter(d=>d.data.some(Number.isFinite) &&
       !(instance.data.stackAverage && d.stack==="contributions"));
     if (!entries.length) return;
-    ctx.save();ctx.font='26px "Source Sans"';
-    const maxWidth=Math.min(1040,area.width*.55),lineHeight=32,padding=12;
+    const size=chartText.seriesLabelSize ? chartText.seriesLabelSize*2 : 26;
+    ctx.save();ctx.font=size+'px "Source Sans"';
+    const maxWidth=Math.min(1040,area.width*.55),lineHeight=Math.ceil(size*1.2),padding=12;
     const swatch=28,textOffset=padding+swatch+12,textWidth=maxWidth-textOffset-padding;
     const base=entries[0].pngRebase?.base;
     const sharedBase=base && entries.length>1 && entries.every(d=>d.pngRebase?.base===base) ? base+" = 100" : "";
@@ -7020,10 +7029,12 @@ async function createChartPNG(title = currentExportTitle()) {
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, 2400, 1400);
   ctx.fillStyle = "#243640";
-  ctx.font = '500 44px "Source Sans"';
+  const headingSize=Math.round((chartText.headingSize || 20)*2.2);
+  const headingStep=headingSize+8;
+  ctx.font = '500 '+headingSize+'px "Source Sans"';
   if (chartText.sfFed) {ctx.fillStyle=SFFedFormat.heading;ctx.font='700 48px "Source Sans"';}
   const titleLines = canvasLines(ctx, title, 2200);
-  titleLines.forEach((line, i) => ctx.fillText(line, 90, 80 + i * 52, 2200));
+  titleLines.forEach((line, i) => ctx.fillText(line, 90, 80 + i * headingStep, 2200));
   ctx.font = '22px "Source Sans"';
   const noteLines = canvasLines(ctx, $("chart-note").textContent.trim().replace("Choose growth rates beside each series; rates and job counts keep published units.","Rates and job counts keep published units; growth rates are labeled in the legend."), 2180);
   const comparison=laborExportTitle();
@@ -7051,13 +7062,14 @@ async function createChartPNG(title = currentExportTitle()) {
   const sourceLines = canvasLines(ctx, sourceText, 2180);
   const sourceY = 1345 - (sourceLines.length - 1) * 28;
   const noteY = sourceY - 40 - Math.max(0, noteLines.length - 1) * 26;
-  const plotTop = titleLines.length ? 120 + (titleLines.length - 1) * 52 : 64;
+  const plotTop = titleLines.length ? 120 + (titleLines.length - 1) * headingStep : 64;
   const plotHeight = (noteLines.length ? noteY - 35 : sourceY - 45) - plotTop;
   const plot = document.createElement("canvas");
   plot.width = 2200;
   plot.height = plotHeight;
   const datasets=chart.data.datasets.filter(d=>d.data.some(Number.isFinite)).map(pngDataset);
-  const gutter=directLabelSpace(ctx,datasets,30);
+  const labelSize=Math.round((chartText.seriesLabelSize || 12)*2.5);
+  const gutter=directLabelSpace(ctx,datasets,labelSize,true);
   const scales=valueScales(40,datasets,chartYBounds,chartText.valueLabelSizes);
   for (const [id,scale] of Object.entries(scales)) {
     if (datasets.some(d=>d.yAxisID===id && d.basketAxis)) continue;
@@ -7087,7 +7099,7 @@ async function createChartPNG(title = currentExportTitle()) {
       plugins: {
         recessionBands: recessionOptions(),
         chartEvents: chartEventOptions(30),
-        directSeriesLabels: {enabled:chartText.seriesLabels==="direct",fontSize:30,gutter},
+        directSeriesLabels: {enabled:chartText.seriesLabels==="direct",fontSize:labelSize,gutter},
         legend: { display: false },
         tooltip: { enabled: false },
       },
@@ -9625,6 +9637,7 @@ function renderChartAnalysis(overlays) {
       }
     }
     const label=document.createElement(chartGenie && editable ? "button" : "span");
+    if (chartText.seriesLabelSize) label.style.fontSize=chartText.seriesLabelSize+"px";
     label.textContent=overlay?.basketLabel || overlay?.label || command.label+" · outside view or unavailable";
     if (overlay?.basketLabel) label.title=command.label;
     if (chartGenie && editable) {
@@ -13769,6 +13782,82 @@ function directSeriesLabelRequest(input) {
   if (/^replace (?:the )?legend with (?:direct |inline |on[- ]chart )?(?:series|variable|line|bar) (?:names|labels)$/.test(text)) return "direct";
   return null;
 }
+// Keep size edits separate from label text, axis-specific commands and requests
+// to switch between a legend and labels drawn next to the lines.
+function seriesLabelFontRequest(input) {
+  if (typeof input!=="string" || !/label|lable|font|text|legend|name|lettering/i.test(input)) return null;
+  let text=input.toLowerCase().trim().replace(/\s+/g," ").replace(/[?.!]+$/,"")
+    .replace(/^(?:(?:please|pls|plz|kindly|can (?:you|u|we)|could (?:you|u|we)|would you|will you|now|also) +)+/,"")
+    .replace(/(?:,? (?:please|pls|plz|thanks|thx|for me))+$/,"")
+    .replace(/\blables?\b/g,word=>word==="lable"?"label":"labels")
+    .replace(/\b(?:in[- ]?line|on[- ]chart)\b/g,"direct")
+    .replace(/\bfont[- ]?size\b/g,"font size")
+    .replace(/ (?:a little(?: bit)?|a bit|slightly|somewhat)(?= |$)/g,"")
+    .replace(/^(make .+) (bigger|larger|smaller) ((?:on|in|for) (?:the )?.+)$/,"$1 $3 $2")
+    .replace(/\b(?:a lot|much|way|significantly) (bigger|larger|smaller)$/, "much $1");
+  const amount=/ (?:(to|by|at|of) )?(\d{1,3}) *(?:px|pixels?|pt|points?)?(?= (?:bigger|larger|smaller)$|$)/.exec(text);
+  if (amount) text=text.replace(amount[0],"");
+  text=text.replace(/^bump (.+) up$/,"bump up $1");
+  const value=amount && Number(amount[2]);
+  const adjective=/^(?:make |get |have |use |i (?:want|need) )?(.+?) (much )?(larger|bigger|smaller|easier to (?:read|see)|more (?:readable|legible))(?: again)?$/.exec(text);
+  const prefix=/^(?:use |show |give me |i (?:want|need) |make (?:it )?)?(?:a )?(much )?(bigger|larger|smaller) (.+)$/.exec(text);
+  const verb=/^(increase|enlarge|raise|grow|expand|boost|bump up|bump|scale up|turn up|size up|decrease|reduce|shrink|lower|scale down|turn down|set|change|make|resize|reset|restore) (.+)$/.exec(text);
+  if (!adjective && !prefix && !verb && !amount) return null;
+  const action=adjective?.[3] || prefix?.[2] || verb?.[1];
+  const target=(adjective?.[1] || prefix?.[3] || verb?.[2] || text)
+    .replace(/^(?:all (?:of )?)?(?:(?:the|my|our|these|those|both|each|every|this) )?/,"")
+    .replace(/ (?:on|in|for|of) (?:the |this |my )?(?:chart|plot|graph)$/,"")
+    .replace(/^(?:font(?: size)?|text size|size|lettering) (?:of|for|on|in) (?:all )?(?:the |my )?/,"")
+    .replace(/ (?:back )?to (?:the )?default(?: size)?$/,"");
+  const all=/^(?:(?:chart|plot|graph) )?(?:fonts?(?: sizes?)?|text(?: size)?|lettering)$/.test(target);
+  const labels=/^(?:(?:chart|plot|graph|direct|data|line|bar|series|variable|trace|indicator|dataset|end|endpoint|legend) )?(?:series )?(?:labels?|names?|legend)(?: (?:fonts?(?: size)?|text(?: size)?|lettering|size))?$/;
+  if (!all && !labels.test(target) && !/^(?:labels?|names?) (?:for|of|on|in|beside|next to) (?:the |each |my )?(?:lines?|bars?|series|legend)$/.test(target)) return null;
+  if ((action==="restore" || action==="reset") && !/font|size|default/.test(text)) return null;
+  if (action==="reset" || action==="restore" || / to (?:the )?default(?: size)?$/.test(text))
+    return {action:"seriesLabelFont",all,reset:true};
+  if (value===0 || (!value && /^(?:make|set|change|resize)$/.test(action))) return null;
+  if (amount && (["to","at","of"].includes(amount[1]) || (!amount[1] && !adjective && !prefix)))
+    return {action:"seriesLabelFont",all,size:value};
+  const smaller=/^(?:decrease|reduce|shrink|lower|scale down|turn down|smaller)$/.test(action);
+  return {action:"seriesLabelFont",all,step:(smaller?-1:1)*(value || (adjective?.[2] || prefix?.[1] ? 4 : 2))};
+}
+
+function setSeriesLabelFont({all,size,step,reset}) {
+  if (calculatorView || scatterView || briefingView || treasuryCurveQuery || recessionQuery || !chart?.data.datasets.length)
+    return {error:"Open a time-series line or bar chart to resize series labels.",keepChart:true};
+  const before=captureChartEdit();
+  const resize=(object,key,base,max=28)=>{
+    if (reset) delete object[key];
+    else object[key]=Math.max(10,Math.min(max,size ?? (object[key] ?? base)+step));
+  };
+  const direct=chartText.seriesLabels==="direct" || chart.data.datasets.some(d=>d.chartLabel || d.referenceLabel);
+  const name=$("legend").querySelector(".series-name");
+  const base=direct ? 12 : name ? Math.round(parseFloat(getComputedStyle(name).fontSize)) : 14;
+  resize(chartText,"seriesLabelSize",base);
+  if (all) {
+    resize(chartText,"dateLabelSize",12);
+    if (chartText.title || reset) resize(chartText,"headingSize",20,32);
+    const titleKeys=new Set();
+    for (const axis of Object.values(chart.scales)) {
+      if (axis.options.display===false) continue;
+      if (axis.axis==="y") resize(chartText.valueLabelSizes ||= {},axis.id,12);
+      if (axis.options.title?.display) {
+        const key=axis.axis==="x" ? "x" : axis.position==="right" ? "right" : "y";
+        titleKeys.add(key);
+      }
+    }
+    for (const key of titleKeys) resize(chartText.axisTitleSizes ||= {},key,12,32);
+  }
+  draw();
+  rememberViewPreferences();
+  rememberChartEdit(before);
+  if (reset) return {message:all ? "Restored default chart text sizes." : "Restored the default series label size."};
+  const actual=seriesLabelInteractions.get(chart)?.boxes[0]?.size;
+  if (actual && actual<chartText.seriesLabelSize)
+    return {message:"Set labels to "+chartText.seriesLabelSize+" px. They fit at "+actual+" px in this view."};
+  return {message:all ? "Resized chart text." : "Series label size set to "+chartText.seriesLabelSize+" px."};
+}
+
 const axisTitleName=String.raw`(?:(?:left|right)(?:[- ]hand)?(?:[ -]y)?[ -]|(?:primary|secondary|vertical|horizontal)[ -]|[xy][ -]?)?axis(?: [xy])?`;
 const axisTitleFontTarget=String.raw`(?:${axisTitleName} (?:label|title)|(?:label|title) (?:on|of|for) (?:the )?${axisTitleName})`;
 const axisTitleFontMeasure=String.raw`(?:font(?: size)?|(?:font )?size|text size)`;
@@ -17284,6 +17373,8 @@ async function editInteractiveControl(input,prepared) {
 
 async function runChartRequest(input,prepared) {
   if (!chartGenie || typeof input!=="string") return dispatchChartRequest(input,prepared);
+  const font=prepared?.action==="seriesLabelFont" ? prepared : seriesLabelFontRequest(input);
+  if (font) return setSeriesLabelFont(font);
   // Both generations of the menu labels also work as standalone requests.
   if (/^(?:show (?:me )?)?inflation (?:rates )?by horizon[.!?]?$/i.test(input.trim()))
     return runChartPreset("trend");
@@ -19802,6 +19893,7 @@ function initChartCommands() {
       ...(chartGenie ? [helpOption("Make this a scatter","Scatter plot")] : []),
       helpOption("Change the color to green","Change color"),
       helpOption("Show series names directly on the chart","Label series on chart"),
+      ...(chartGenie ? [helpOption("Make labels larger","Larger labels")] : []),
     ]],
     ["Series analysis",[
       helpOption("Normalize Core PCE to 100 in January 2020","Normalize"),
@@ -20013,7 +20105,7 @@ function initChartCommands() {
       await parserCall("pathComparison",normalized,true).catch(()=>null);
     const states=chartGenie && !$("labor-outcomes").hidden && !briefingView && !treasuryCurveQuery &&
       await parserCall("laborStateComparison",normalized,usStateNames()).catch(()=>null);
-    const localCommand=pathEdit || states || (chartGenie && (attainmentShareRequest(normalized,selected) || ageParticipationRequest(normalized,selected) || cpsLaborRequest(normalized,selected,data?.series))) || (chartGenie && plottedSubtraction(normalized)) || economicChoice(normalized) || (chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
+    const localCommand=seriesLabelFontRequest(submitted) || pathEdit || states || (chartGenie && (attainmentShareRequest(normalized,selected) || ageParticipationRequest(normalized,selected) || cpsLaborRequest(normalized,selected,data?.series))) || (chartGenie && plottedSubtraction(normalized)) || economicChoice(normalized) || (chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
       (chartGenie && residualizationRequest(submitted)) ||
       (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);

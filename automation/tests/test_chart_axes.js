@@ -35,6 +35,8 @@ shadePlugin.beforeDraw(shadeChart,null,{enabled:true,periods});assert.deepEqual(
 for(const [width,ticks] of [[320,3],[375,3],[380,4],[390,4],[639,4],[640,7],[768,7],[1024,7],[1366,7]]) {
  assert.equal(ctx.responsiveTickLimit(width),ticks);
 }
+assert.equal(ctx.responsiveTickLimit(390,0,18),3);
+assert.equal(ctx.responsiveTickLimit(390,100,18),2);
 assert.equal(ctx.seriesAxis(ismi),"ismi");
 assert.equal(ctx.seriesAxis(pce),"y");
 for(const horizon of ["monthly","annualized","three","six","year","reported","index"]){assert.equal(ctx.valuesFor(ismi,horizon)[0],-.085);}

@@ -134,3 +134,55 @@ assert.equal(seriesLabelHit(boxes,30,25,true),undefined);
 assert.equal(compactSeriesLabel("Headline CPI"),"CPI");
 assert.equal(compactSeriesLabel("Labor force participation rate"),"LFPR");
 assert.equal(compactSeriesLabel("Core PCE"),"Core PCE");
+
+// Cross-check everyday requests independently of the parser's patterns.
+// Test relative increases with and without an explicit pixel increment.
+const fontRequest=vm.runInNewContext(recognizer+"\nseriesLabelFontRequest");
+const fontCases=new Set();
+const subjects=["labels","series labels","line labels","bar labels","data labels","chart labels",
+  "legend labels","legend text","legend","label font","label font size","label text","series names",
+  "line names","bar names","direct labels","inline labels","on-chart labels","endpoint labels",
+  "labels on the chart","labels on the lines","names of the series","labels in the legend",
+  "labels next to the lines","labels for each series","font size of the labels","font for the labels",
+  "size of the labels","font size on the legend","text size of the series labels"];
+const requestsFor=subject=>[
+  "make "+subject+" larger","make "+subject+" bigger","make "+subject+" more readable",
+  "make "+subject+" easier to read","make "+subject+" a bit larger","make "+subject+" a little bigger",
+  "make "+subject+" slightly bigger","make "+subject+" much larger","make "+subject+" more legible",
+  "increase "+subject,"enlarge "+subject,"bump up "+subject,"scale up "+subject,
+  "increase "+subject+" by 2 px","increase "+subject+" by 3 pixels","make "+subject+" 4px bigger",
+  "bump "+subject+" up","boost "+subject,"raise "+subject,"grow "+subject
+];
+for (const subject of subjects) for (const article of ["","the "]) {
+  for (const phrase of requestsFor(article+subject)) {
+    for (const opener of ["","please ","can you ","could you ","would you please ","can we "]) {
+      for (const ending of [""," for me"," thanks"]) {
+        const text=opener+phrase+ending;
+        const request=fontRequest(text);
+        assert.equal(request?.action,"seriesLabelFont",text);
+        assert.equal(request.all,false,text);
+        assert.equal(request.step,/much larger|4px/.test(text) ? 4 : text.includes("3 pixels") ? 3 : 2,text);
+        fontCases.add(text);
+      }
+    }
+  }
+}
+assert.ok(fontCases.size>=20001);
+for (const phrase of ["larger labels","use bigger labels","make lables larger","Make my labels larger!",
+  "a bigger font for the legend","make the font larger for the labels","increase label size a bit","can you make all the labels bigger?","increase the size of the series names"]) {
+  assert.equal(fontRequest(phrase)?.step,2,phrase);
+}
+for (const phrase of ["increase font size","make the chart font larger","make all text more readable",
+  "increase the font size on the chart","bigger fonts"]) {
+  assert.equal(fontRequest(phrase)?.all,true,phrase);
+}
+assert.equal(fontRequest("set the label font size to 18px").size,18);
+assert.equal(fontRequest("make labels smaller by 3 px").step,-3);
+assert.equal(fontRequest("reset label size").reset,true);
+for (const phrase of ["restore the legend","restore labels","label the y axis Larger","label series",
+  "increase font size of y-axis label","make the y axis label smaller","make the bars larger",
+  "make the line thicker","make the label red","show labels on chart","set the chart title to Big",
+  "make the dot labels larger","increase CPI by 2","make labels larger and then add oil"]) {
+  assert.equal(fontRequest(phrase),null,phrase);
+}
+console.log("Passed "+fontCases.size.toLocaleString("en-US")+" distinct label enlargement requests and font routing checks.");

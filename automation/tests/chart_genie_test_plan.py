@@ -99,7 +99,7 @@ def load_cases(path, *, quick=False, base="HEAD^", groups=()):
             r"axis|chartText|tickFont|gridline": ("Axis labels", "Axis label editing", "Conversational axis edits", "Gridlines"),
             r"contrib|stacked": ("Contribution follow-ups", "Quick chart rates"),
             r"movingAverage|centered|rolling": ("Centered moving averages",),
-            r"seriesLabel|directLabel": ("Direct series labels",),
+            r"seriesLabel|directLabel": ("Direct series labels", "Series label fonts"),
             r"pceBasket|cpiBasket|exclusion": ("inflation exclusions",),
         }
         for pattern, related in areas.items():
