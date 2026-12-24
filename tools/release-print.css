@@ -55,7 +55,8 @@ h2 { font-size: 18px; line-height: 1.19; gap: 10px; font-weight: 700; margin: 2p
 h2::after { background-color: var(--ink); }
 .duo { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; position: relative; align-items: start; }
 .duo:not(.lead) + .duo > article { border-top: 1px solid var(--line); padding-top: 7px; }
-.lead { background: #e3eff3; padding: 11px 13px 9px; border-top: 1.3px solid var(--ink); }
+.lead { padding: 11px 13px 9px; border-top: 1.3px solid var(--ink); }
+.sheet:first-child .lead { background: #e3eff3; }
 .lead::after { content: ""; position: absolute; top: 11px; bottom: 9px; border-right: 1px solid #adc5cb; left: 50%; }
 .lead::before { content: ""; position: absolute; top: -1.25px; width: 40px; height: 4px; background: var(--accent); left: 0; }
 article { padding: 0; }
@@ -69,8 +70,9 @@ article > small { margin: 3px 0 0; font-size: 11.7px; }
 .plot text { fill: var(--muted); font-size: 15.8px; }
 .plot rect[rx] { opacity: 1; rx: 0; }
 .plot .gridline { stroke: #bdc6c9; stroke-width: 1.2; }
-.lead .gridline { stroke: white; stroke-width: 1.9; }
-.lead .gap { fill: #cad9df; }
+.sheet:first-child .lead .gridline { stroke: white; stroke-width: 1.9; }
+.sheet:first-child .lead .gap { fill: #cad9df; }
+.sheet + .sheet .gap { fill: #eaeaea; }
 .plot .zero { stroke: #5e6b6d; stroke-width: 1.6; }
 .plot .avgline { filter: none !important; stroke: #171c1d; stroke-dasharray: 5 4; }
 .baseline i { border-top-color: var(--ink); }
