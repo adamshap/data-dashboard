@@ -9,12 +9,15 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 PCE = """headline core pce_contrib_core_core_goods pce_contrib_core_housing
 pce_contrib_core_supercore demand_core_pce supply_core_pce ambiguous_core_pce
-food energy pce_nonhousing_services trimmed median_pce pce_breadth_weighted_ge4
-pce_breadth_weighted_lt0 ismi ismi_core_pce"""
+food energy core_goods housing pce_nonhousing_services trimmed median_pce
+pce_contrib_cyclical pce_contrib_acyclical ismi ismi_core_pce
+bands_pce_weighted_0 bands_pce_weighted_1 bands_pce_weighted_2
+bands_pce_weighted_3 bands_pce_weighted_4 bands_pce_weighted_5"""
 SPENDING = "real_pce real_disposable_income real_goods real_services personal_saving_rate"
 CPI = """cpi core_cpi cpi_contrib_headline_core_goods cpi_contrib_headline_housing
 cpi_contrib_headline_supercore cpi_contrib_headline_food_energy cpi_contrib_core_core_goods
 cpi_contrib_core_housing cpi_contrib_core_supercore cpi_food cpi_energy
+cpi_core_goods cpi_shelter cpi_supercore
 cpi_breadth_weighted_ge4 cpi_breadth_weighted_lt0"""
 JOBS = """payems_change unrate ces0500000003 awhaetp uspriv_change usgovt_change
 usehs_change uslah_change uscons_change manemp_change uspbs_change temphelps_change
@@ -29,8 +32,23 @@ def load(path):
 def extract(data, fields, period):
     dates = data["dates"]
     rows = {row["id"]: row for row in data["series"]}
-    start = dates.index("2015-01")
-    assert dates[start + 59] == "2019-12"
+    # Use the complete supercore basket already staged for Chart Genie. A
+    # contribution to headline CPI alone is not the category's price change.
+    if "cpi_supercore" in fields.split():
+        parts = [row["rates"]["monthly"] for row in rows.values()
+                 if row.get("contribution_scope") == "cpiSupercore"]
+        if len(parts) != 3:
+            raise ValueError("Expected the three staged CPI supercore components")
+        rows["cpi_supercore"] = {"rates": {"monthly": [
+            round(sum(month), 6) if None not in month else None
+            for month in zip(*parts, strict=True)
+        ]}}
+    stop = dates.index("2019-12") + 1
+    periods = {}
+    for start_year in (2015, 1990):
+        months = (2020 - start_year) * 12
+        if stop >= months and dates[stop - months] == f"{start_year}-01":
+            periods[str(start_year)] = slice(stop - months, stop)
     # The income and spending snapshot can land later than the price report.
     year, month = map(int, period.split("-"))
     last_y, last_m = map(int, dates[-1].split("-"))
@@ -48,14 +66,15 @@ def extract(data, fields, period):
             total = rows["unemploy"]["rates"]["reported"]
             rates["share"] = [100*x/y if x is not None and y else None
                               for x, y in zip(rates["reported"], total, strict=True)]
-        values = result[key] = {"avg": {}}
+        values = result[key] = {"avg": {year: {} for year in periods}}
         for rate in ("monthly", "year", "three", "six", "reported", "share", "ma"):
             if rate not in rates:
                 continue
             seq = rates[rate]
-            baseline = seq[start:start+60]
-            if len(baseline) == 60 and None not in baseline:
-                values["avg"][rate] = fmean(baseline)
+            for year, window in periods.items():
+                baseline = seq[window]
+                if len(baseline) == window.stop - window.start and None not in baseline:
+                    values["avg"][year][rate] = fmean(baseline)
             values[rate] = [seq[i] if 0 <= i < len(seq) else None for i in range(end-60, end)]
     return result
 

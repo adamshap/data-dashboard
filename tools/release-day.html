@@ -309,24 +309,18 @@
         main {
           padding: 0;
         }
-        header,
-        .controls {
+        header, .controls > :not(.date), .tip {
           display: none;
         }
         .grid {
           grid-template-columns: 1fr 1fr;
+          column-gap: 26px;
         }
-        .group {
+        .group, article {
           break-inside: avoid;
         }
-        .group:nth-child(3) {
-          break-before: page;
-        }
         h2 {
-          margin-top: 12px;
-        }
-        article {
-          padding: 4px 0;
+          break-after: avoid;
         }
       }
       label {
@@ -336,12 +330,6 @@
         color: #506477;
         font-size: 15px;
         cursor: pointer;
-      }
-      input {
-        accent-color: #1466a3;
-        width: 15px;
-        height: 15px;
-        margin: 0;
       }
       .head {
         min-height: 46px;
@@ -362,10 +350,15 @@
         color: var(--c);
         margin-left: 2px;
       }
-      .baseline {
-        font-size: 14px;
-        color: #587083;
-        margin: 5px 0 0 39px;
+      .controls select {
+        font: inherit;
+        font-weight: 600;
+        border: 1px solid #c5d9e9;
+        border-radius: 7px;
+        padding: 5px 7px;
+        color: #193e5d;
+        background: #eef5fa;
+        cursor: pointer;
       }
       .tip {
         font-size: 13px;
@@ -433,10 +426,60 @@
         font-size: 14px;
         line-height: 1.2;
       }
+      article {
+        container-type: inline-size;
+      }
+      article .baseline {
+        width: fit-content;
+        max-width: 100%;
+        background: #eef5fa;
+        border-left: 3px solid #48789c;
+        border-radius: 0 5px 5px 0;
+        margin: 7px 0 0;
+        padding: 5px 9px;
+        color: #354f64;
+        font-variant-numeric: tabular-nums;
+      }
+      .baseline .period {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        font-weight: 670;
+        color: #173d5c;
+      }
+      .baseline em {
+        font-size: 1.08em;
+        font-weight: 720;
+      }
+      .unavailable {
+        color: #587083;
+        margin-top: 7px;
+      }
       .baseline i {
-        width: 16px;
-        border-top: 1.5px dashed #354d63;
-        margin-right: -5px;
+        width: 18px;
+        border-top: 2px dashed #203f59;
+      }
+      @container (max-width: 445px) {
+        .baseline.multi {
+          display: grid;
+          grid-template-columns: repeat(var(--columns), auto);
+          column-gap: 14px;
+        }
+        .baseline.multi .period {
+          grid-column: 1 / -1;
+        }
+        .baseline.multi em {
+          display: block;
+          margin: 2px 0 0;
+        }
+      }
+      @container (max-width: 340px) {
+        .baseline.multi {
+          column-gap: 8px;
+        }
+        .baseline.multi .reading {
+          white-space: normal;
+        }
       }
       .key span,
       .baseline span {
@@ -496,6 +539,14 @@
       .key span {
         white-space: normal;
       }
+      .key.bands {
+        display: grid;
+        grid-template-columns: repeat(3, max-content);
+        gap: 4px 15px;
+      }
+      @container (max-width: 405px) {
+        .key.bands { grid-template-columns: repeat(2, max-content); }
+      }
       @media (max-width: 370px) {
         nav {
           gap: 11px;
@@ -505,12 +556,34 @@
         }
       }
       @media print {
-        .plot {
-          max-height: 145px;
+        @page { margin: 8mm; }
+        .bar { margin: 0; flex-direction: row; align-items: center; }
+        .controls { width: auto; }
+        h1 { font-size: 26px; }
+        p { font-size: 15px; margin: 3px 0; }
+        h2 { margin: 8px 0 2px; font-size: 18px; }
+        h3 { font-size: 16px; }
+        small { font-size: 12px; }
+        .grid { row-gap: 4px; }
+        article { padding: 2px 0; }
+        .head { min-height: 35px; }
+        .stat b { font-size: 20px; }
+        .plot { max-height: 96px; margin-top: 1px; }
+        #charts[data-report="pce"] .plot { max-height: 88px; }
+        .key.bands { grid-template-columns: repeat(3, max-content); gap: 2px 7px; }
+        article .baseline, .key, .unavailable {
+          font-size: 12px;
+          margin: 2px 0 0;
+          padding: 2px 4px;
+          gap: 2px 8px;
         }
-        .group {
-          break-inside: avoid;
-        }
+        .baseline.multi { display: flex; }
+        .baseline.multi em { display: inline; }
+        footer { margin: 6px 0 0; padding: 4px 0 0; font-size: 11px; break-inside: avoid; }
+        .group.categories { break-inside: auto; }
+        #charts[data-report="pce"] .categories article:last-child,
+        #charts[data-report="jobs"] .group:nth-child(3),
+        #charts[data-report="cpi"] .categories article:nth-child(3) { break-before: page; }
       }
     </style>
   </head>
@@ -531,11 +604,15 @@
         <h1></h1>
         <div class="controls">
           <div class="date"></div>
-          <label
-            ><input type="checkbox" id="pre" checked /> 2015–19 averages</label
-          >
+          <label>Average
+            <select id="average">
+              <option value="2015">2015–19 (pre-pandemic)</option>
+              <option value="1990">1990–2019</option>
+              <option value="">Off</option>
+            </select>
+          </label>
           <div class="ranges">
-            <button>1Y</button><button class="on">3Y</button><button>5Y</button>
+            <button class="on">1Y</button><button>3Y</button><button>5Y</button>
           </div>
           <button class="export" onclick="window.print()">
             <svg
@@ -547,7 +624,7 @@
               stroke-width="1.45"
             >
               <path d="M8 1v10m-4-4 4 4 4-4M2 11v4h12v-4" /></svg
-            >Print / PDF
+            >PDF
           </button>
         </div>
       </div>
@@ -571,7 +648,7 @@
         $ = (s) => document.querySelector(s);
       const tabs = ["pce", "cpi", "jobs"];
       let page = 0,
-        n = 36,
+        n = 12,
         db,
         period,
         prevLabel;
@@ -585,6 +662,7 @@
         y = "12-month change",
         r = "Rate",
         j = "Monthly change · thousands",
+        participation = "Participation and employment rates",
         idx = "ISMI · share balance";
       function c(
         name,
@@ -627,20 +705,12 @@
           ),
         ];
       }
-      const breadth = (k) =>
-        pair(
-          k.toUpperCase() + " inflation breadth",
-          k + "_breadth_weighted_ge4 " + k + "_breadth_weighted_lt0",
-          "≥4% y/y|Below 0% y/y",
-          "reported",
-          "Expenditure-weighted share of the basket",
-        );
-      const stack = (title, ids, labels) =>
+      const stack = (title, ids, labels, rate = "monthly", unit = "Monthly contributions · pp") =>
         c(
           title,
           ids,
-          "monthly",
-          "Monthly contributions · pp",
+          rate,
+          unit,
           blue,
           "stack",
           labels.split("|"),
@@ -648,175 +718,217 @@
       const sets = [
         [
           "PCE release",
-          [
-            "Inflation at a glance",
-            "Inflation by category and source",
-            "Underlying inflation",
-            "Household finances",
-          ],
-          [
-            ...inflation("headline", "core", "PCE"),
-            stack(
-              "Core PCE by category",
-              "pce_contrib_core_core_goods pce_contrib_core_housing pce_contrib_core_supercore",
-              "Goods|Housing|Other services",
-            ),
-            stack(
-              "Supply and Demand Driven Core PCE",
-              "demand_core_pce supply_core_pce ambiguous_core_pce",
-              "Demand|Supply|Ambiguous",
-            ),
-            c("Food prices", "food"),
-            c("Energy prices", "energy", "year", y, teal),
-            mo(
-              "Services excluding energy and housing",
-              "pce_nonhousing_services",
-            ),
-            pair(
-              "Trimmed mean and median",
-              "trimmed median_pce",
-              "Trimmed mean|Median",
-            ),
-            breadth("pce"),
-            pair(
-              "Inflation Shock Momentum Index",
-              "ismi ismi_core_pce",
-              "Headline|Core",
-              "reported",
-              idx,
-            ),
-            mo("Real spending", "real_pce"),
-            mo("Real disposable income", "real_disposable_income", teal),
-            pair(
-              "Real spending by category",
-              "real_goods real_services",
-              "Goods|Services",
-            ),
-            level("Personal saving rate", "personal_saving_rate"),
-          ],
+          {
+            "Inflation at a glance": inflation("headline", "core", "PCE"),
+            "Inflation by category and source": [
+              stack(
+                "Core PCE by category",
+                "pce_contrib_core_core_goods pce_contrib_core_housing pce_contrib_core_supercore",
+                "Goods|Housing|Other services (supercore)",
+              ),
+              stack(
+                "Supply and Demand Driven Core PCE",
+                "demand_core_pce supply_core_pce ambiguous_core_pce",
+                "Demand|Supply|Ambiguous",
+              ),
+              c("Food prices", "food", "year", y, blue, "bar"),
+              c("Energy prices", "energy", "year", y, teal, "bar"),
+              mo("Core goods prices", "core_goods"),
+              mo("Housing", "housing", teal),
+              c(
+                "Supercore PCE",
+                "pce_nonhousing_services",
+                "monthly",
+                "Monthly change · Services ex. energy and housing",
+                teal,
+                "bar",
+              ),
+            ],
+            "Underlying inflation": [
+              pair(
+                "Trimmed mean, median and core PCE",
+                "trimmed median_pce core",
+                "Trimmed mean|Median|Core PCE",
+              ),
+              stack(
+                "Cyclical and acyclical core PCE",
+                "pce_contrib_cyclical pce_contrib_acyclical",
+                "Cyclical|Acyclical",
+                "year",
+                "12-month contributions · pp · SF Fed",
+              ),
+              {
+                ...stack(
+                  "PCE inflation breadth",
+                  "bands_pce_weighted_0 bands_pce_weighted_1 bands_pce_weighted_2 " +
+                    "bands_pce_weighted_3 bands_pce_weighted_4 bands_pce_weighted_5",
+                  "Below 0%|0–<2%|2–<3%|3–4%|>4–6%|Above 6%",
+                  "reported",
+                  "12-month contributions by inflation band · pp",
+                ),
+                colors: ["#163e67", "#247eb3", "#8fd5ed", "#ffda9c", "#ed794e", "#921b31"],
+              },
+              pair(
+                "Inflation Shock Momentum Index",
+                "ismi ismi_core_pce",
+                "Headline|Core",
+                "reported",
+                idx,
+              ),
+            ],
+            "Household finances": [
+              mo("Real spending", "real_pce"),
+              mo("Real disposable income", "real_disposable_income", teal),
+              pair(
+                "Real spending by category",
+                "real_goods real_services",
+                "Goods|Services",
+              ),
+              level("Personal saving rate", "personal_saving_rate"),
+            ],
+          },
           "BEA, Federal Reserve Banks of San Francisco, Dallas and Cleveland, and EconHeatmap",
         ],
         [
           "CPI release",
-          ["Inflation at a glance", "Monthly CPI contributions and prices"],
-          [
-            ...inflation("cpi", "core_cpi", "CPI"),
-            stack(
-              "Headline CPI by category",
-              "cpi_contrib_headline_core_goods cpi_contrib_headline_housing cpi_contrib_headline_supercore cpi_contrib_headline_food_energy",
-              "Core goods|Shelter|Other services|Food & energy",
-            ),
-            stack(
-              "Core CPI by category",
-              "cpi_contrib_core_core_goods cpi_contrib_core_housing cpi_contrib_core_supercore",
-              "Goods|Shelter|Other services",
-            ),
-            mo("Food", "cpi_food"),
-            mo("Energy", "cpi_energy"),
-            breadth("cpi"),
-          ],
+          {
+            "Inflation at a glance": inflation("cpi", "core_cpi", "CPI"),
+            "Monthly CPI contributions and prices": [
+              stack(
+                "Headline CPI by category",
+                "cpi_contrib_headline_core_goods cpi_contrib_headline_housing cpi_contrib_headline_supercore cpi_contrib_headline_food_energy",
+                "Core goods|Shelter|Other services (supercore)|Food & energy",
+              ),
+              stack(
+                "Core CPI by category",
+                "cpi_contrib_core_core_goods cpi_contrib_core_housing cpi_contrib_core_supercore",
+                "Goods|Shelter|Other services (supercore)",
+              ),
+              mo("Food prices", "cpi_food"),
+              mo("Energy prices", "cpi_energy", teal),
+              mo("Core goods prices", "cpi_core_goods"),
+              mo("Shelter", "cpi_shelter", teal),
+              c(
+                "Supercore CPI",
+                "cpi_supercore",
+                "monthly",
+                "Monthly change · Core services ex. shelter (est.)",
+                blue,
+                "bar",
+              ),
+              pair(
+                "CPI inflation breadth",
+                "cpi_breadth_weighted_ge4 cpi_breadth_weighted_lt0",
+                "≥4% y/y|Below 0% y/y",
+                "reported",
+                "Expenditure-weighted share of the basket",
+              ),
+            ],
+          },
           "BLS and EconHeatmap",
         ],
         [
           "Jobs report",
-          [
-            "Labor market at a glance",
-            "Where jobs changed",
-            "Labor supply and employment",
-            "Pay and labor market slack",
-          ],
-          [
-            c(
-              "Nonfarm payrolls",
-              "payems_change payems_change",
-              ["reported", "ma"],
-              j,
-              blue,
-              "combo",
-              ["Monthly", "3-month avg"],
-            ),
-            level("Unemployment rate", "unrate"),
-            c(
-              "Average hourly earnings",
-              "ces0500000003",
-              "monthly",
-              "Private sector · Monthly change",
-              blue,
-              "bar",
-            ),
-            c(
-              "Average weekly hours",
-              "awhaetp",
-              "reported",
-              "Private sector · Hours per week",
-              teal,
-            ),
-            jobs(
-              "Private and government payrolls",
-              "uspriv_change usgovt_change",
-              "Private|Government",
-            ),
-            jobs(
-              "Education & health vs. leisure & hospitality",
-              "usehs_change uslah_change",
-              "Private education & health|Leisure & hospitality",
-            ),
-            jobs(
-              "Construction and manufacturing",
-              "uscons_change manemp_change",
-              "Construction|Manufacturing",
-            ),
-            jobs(
-              "Professional and business services",
-              "uspbs_change temphelps_change",
-              "Total|Of which, temp help",
-            ),
-            pair(
-              "Participation and employment rates",
-              "civpart emratio",
-              "Participation|Emp. ratio",
-              "reported",
-              "Ages 16 and older",
-            ),
-            pair(
-              "Participation and employment rates",
-              "lns11300060 lns12300060",
-              "Participation|Emp. ratio",
-              "reported",
-              "Prime age · 25–54",
-            ),
-            pair(
-              "Household and payroll employment",
-              "ce16ov_change payems_change",
-              "Households|Payrolls",
-              "ma",
-              "3-month avg. change · thousands",
-            ),
-            jobs(
-              "Full- and part-time employment",
-              "lns12500000_change lns12600000_change",
-              "Full time|Part time",
-            ),
-            pair(
-              "Hourly earnings by worker group",
-              "ces0500000003 ahetpi",
-              "All private|Production & nonsup.",
-            ),
-            c(
-              "Aggregate weekly hours",
-              "awhi",
-              "three",
-              "Production & nonsupervisory · 3-month annualized",
-            ),
-            level("Broad unemployment · U-6", "u6rate"),
-            c(
-              "Long-term unemployment",
-              "uemp27ov",
-              "share",
-              "27+ weeks · share of unemployed",
-              teal,
-            ),
-          ],
+          {
+            "Labor market at a glance": [
+              c(
+                "Nonfarm payrolls",
+                "payems_change payems_change",
+                ["reported", "ma"],
+                j,
+                blue,
+                "combo",
+                ["Monthly", "3-month avg"],
+              ),
+              level("Unemployment rate", "unrate"),
+              c(
+                "Average hourly earnings",
+                "ces0500000003",
+                "monthly",
+                "Private sector · Monthly change",
+                blue,
+                "bar",
+              ),
+              c(
+                "Average weekly hours",
+                "awhaetp",
+                "reported",
+                "Private sector · Hours per week",
+                teal,
+              ),
+            ],
+            "Where jobs changed": [
+              jobs(
+                "Private and government payrolls",
+                "uspriv_change usgovt_change",
+                "Private|Government",
+              ),
+              jobs(
+                "Education & health vs. leisure & hospitality",
+                "usehs_change uslah_change",
+                "Private education & health|Leisure & hospitality",
+              ),
+              jobs(
+                "Construction and manufacturing",
+                "uscons_change manemp_change",
+                "Construction|Manufacturing",
+              ),
+              jobs(
+                "Professional and business services",
+                "uspbs_change temphelps_change",
+                "Total|Of which, temp help",
+              ),
+            ],
+            "Labor supply and employment": [
+              pair(
+                "Ages 16 and older",
+                "civpart emratio",
+                "Participation|Emp. ratio",
+                "reported",
+                participation,
+              ),
+              pair(
+                "Prime age (25–54)",
+                "lns11300060 lns12300060",
+                "Participation|Emp. ratio",
+                "reported",
+                participation,
+              ),
+              pair(
+                "Household and payroll employment",
+                "ce16ov_change payems_change",
+                "Households|Payrolls",
+                "ma",
+                "3-month avg. change · thousands",
+              ),
+              jobs(
+                "Full- and part-time employment",
+                "lns12500000_change lns12600000_change",
+                "Full time|Part time",
+              ),
+            ],
+            "Pay and labor market slack": [
+              pair(
+                "Hourly earnings by worker group",
+                "ces0500000003 ahetpi",
+                "All private|Production & nonsup.",
+              ),
+              c(
+                "Aggregate weekly hours",
+                "awhi",
+                "three",
+                "Production & nonsupervisory · 3-month annualized",
+              ),
+              level("Broad unemployment · U-6", "u6rate"),
+              c(
+                "Long-term unemployment",
+                "uemp27ov",
+                "share",
+                "27+ weeks · share of unemployed",
+                teal,
+              ),
+            ],
+          },
           "BLS and EconHeatmap",
         ],
       ];
@@ -844,9 +956,7 @@
                       : o.unit == r ||
                           o.unit.includes("Hours") ||
                           o.unit.toLowerCase().includes("share") ||
-                          o.unit.includes("Ages") ||
-                          o.unit.includes("Prime") ||
-                          o.unit.includes("Share")
+                          o.unit === participation
                         ? 1
                         : 2,
                 )
@@ -1066,19 +1176,17 @@
           bars = stack || combo || o.type == "bar",
           names = o.labels;
         let colors = stack
-          ? [blue, gold, "#579887", rose]
+          ? o.colors || [blue, gold, "#579887", rose]
           : combo
             ? ["#6fabc4", "#733f77"]
             : o.id[0].endsWith("_breadth_weighted_ge4")
               ? [rose, blue]
-              : [o.color, teal];
-        let avgs = o.id.map((k, i) => db[k].avg[rate(o, i)]),
-          bench =
-            $("#pre").checked &&
-            !stack &&
-            !o.unit.includes("thousands") &&
-            o.unit != idx &&
-            avgs.every(Number.isFinite);
+              : [o.color, teal, rose];
+        const year = $("#average").value,
+          averageLabel = year === "1990" ? "1990–2019 avg." : "2015–19 avg.",
+          compare = year && !stack && !o.unit.includes("thousands") && o.unit !== idx,
+          avgs = o.id.map((k, i) => db[k].avg[year]?.[rate(o, i)]),
+          bench = compare && avgs.every(Number.isFinite);
         let art = document.createElement("article"),
           latest = a.at(-1),
           prev = a.at(-2);
@@ -1138,9 +1246,9 @@
         if (pairLabel)
           R =
             W - 22 - Math.max(60, ...lab.map((t) => ctx.measureText(t).width));
-        let panel = sets[page][2],
+        let panel = Object.values(sets[page][1])[0],
           ix = panel.indexOf(o);
-        if (page < 2 && ix < 2)
+        if (page < 2 && ix >= 0 && ix < 2)
           values.push(...series(panel[ix ^ 1])[0].filter(Number.isFinite));
         if (stack)
           for (let i = 0; i < n; i++)
@@ -1271,7 +1379,7 @@
               '" r="' +
               (!Number.isFinite(s.at(-1))
                 ? 0
-                : pairLabel && Math.abs(Y(a.at(-1)) - Y(b.at(-1))) < 9
+                : pairLabel && data.some((other, i) => i !== k && Math.abs(Y(s.at(-1)) - Y(other.at(-1))) < 9)
                   ? k
                     ? 2.8
                     : 5.6
@@ -1314,14 +1422,13 @@
           let marks = data
             .map((s, i) => ({ i, v: s.at(-1), py: Y(s.at(-1)) }))
             .sort((a, b) => a.py - b.py);
-          let mid = Math.max(
-            T + 34,
-            Math.min(B - 34, (marks[0].py + marks[1].py) / 2),
-          );
+          // Reserve two lines per reading, including when all endpoints coincide.
+          const top = T + 14, bottom = B - 16;
+          const gap = Math.min(50, (bottom - top) / (marks.length - 1));
+          let next = top;
           marks.forEach(({ i, v, py }, j) => {
-            let cy = j
-              ? Math.min(B - 10, Math.max(mid + 25, py))
-              : Math.max(T + 10, Math.min(mid - 25, py));
+            const cy = Math.max(next, Math.min(py, bottom - gap * (marks.length - 1 - j)));
+            next = cy + gap;
             let color =
               combo && i == 0 ? (v < 0 ? rose : "#356789") : colors[i];
             svg +=
@@ -1362,7 +1469,7 @@
             Y(avgs[0]) +
             "H" +
             R +
-            '" stroke="#586c80" stroke-width="1.4" stroke-dasharray="5 4"/>';
+            '" stroke="#203f59" stroke-width="2" stroke-dasharray="6 4" style="filter:drop-shadow(0 1px 0 white)"/>';
         art.insertAdjacentHTML(
           "beforeend",
           svg +
@@ -1371,18 +1478,17 @@
         if (stack)
           art.insertAdjacentHTML(
             "beforeend",
-            "<div class=key>" + latestKey + "</div>",
+            '<div class="key' + (o.colors ? ' bands' : '') + '">' + latestKey + "</div>",
           );
         if (bench)
           art.insertAdjacentHTML(
             "beforeend",
-            "<div class=baseline>" +
-              (!b ? "<i></i>" : "") +
-              "2015–19 avg. &nbsp; " +
+            '<div class="baseline' + (b ? ' multi' : '') + '" style="--columns:' + avgs.length + '">' +
+              '<span class="period">' + (!b ? "<i></i>" : "") + averageLabel + "</span>" +
               avgs
                 .map(
                   (v, i) =>
-                    "<span>" +
+                    '<span class="reading">' +
                     (b ? lab[i] + " " : "") +
                     '<em style="color:' +
                     colors[i] +
@@ -1392,6 +1498,11 @@
                 )
                 .join(" ") +
               "</div>",
+          );
+        else if (compare)
+          art.insertAdjacentHTML(
+            "beforeend",
+            '<small class="unavailable">' + averageLabel + " unavailable</small>",
           );
         let plot = art.querySelector("svg"),
           tip = art.querySelector(".tip");
@@ -1449,7 +1560,8 @@
           el.classList.toggle("on", i === page);
           el.setAttribute("aria-pressed", i === page);
         });
-        let [title, heads, items, sources] = sets[page],
+        let [title, groups, sources] = sets[page],
+          items = Object.values(groups)[0],
           h = series(items[0])[0],
           k = series(items[1])[0];
         $("h1").textContent = title;
@@ -1491,11 +1603,13 @@
         }
         $("p").textContent = summary.join(" ");
         $("#charts").replaceChildren();
-        heads.forEach((t, i) => {
+        $("#charts").dataset.report = tabs[page];
+        Object.entries(groups).forEach(([t, group]) => {
           let g = document.createElement("section");
           g.className = "group";
+          if (group.some((o) => o.id.includes("core_goods") || o.id.includes("cpi_core_goods")))
+            g.classList.add("categories");
           g.innerHTML = "<h2>" + t + "</h2><div class=grid></div>";
-          const group = items.slice(i * 4, i === heads.length - 1 ? items.length : i * 4 + 4);
           for (const o of group) {
             const fullRow = group.length % 2 === 1 && o === group.at(-1);
             const chart = draw(o, fullRow);
@@ -1514,12 +1628,14 @@
           sources +
           ". " +
           $(".date").textContent +
-          ". Averages use all 60 monthly observations from 2015 through 2019.  Gaps indicate unavailable observations. " +
+          ". " +
+          ($("#average").value ? "Averages require every month in the selected period. " : "") +
+          "Gaps indicate unavailable observations. " +
           (page == 2
             ? "The employment ratio is employment divided by population. The household survey counts employed people, while the payroll survey counts jobs. Full- and part-time changes are independently seasonally adjusted. ¹ Temp help is part of professional and business services."
             : page == 1
-              ? "pp = percentage points. Goods in contribution charts exclude food and energy."
-              : "pp = percentage points. Breadth uses expenditure weights. Goods in contribution charts exclude food and energy. ISMI measures the balance of persistent positive and negative price shocks.");
+              ? "pp = percentage points. Goods in contribution charts exclude food and energy. Supercore CPI uses prior December weights for core services and shelter."
+              : "pp = percentage points. PCE breadth uses expenditure weights. Goods in contribution charts exclude food and energy. SF Fed cyclical and acyclical contributions may differ from BEA core inflation. ISMI measures the balance of persistent positive and negative price shocks.");
       }
       ["nav", ".ranges"].forEach((s, g) => {
         let buttons = $(s).querySelectorAll("button");
@@ -1533,7 +1649,7 @@
             }),
         );
       });
-      $("input").onchange = render;
+      $("#average").onchange = render;
       window.addEventListener("hashchange", render);
       document.fonts.ready.then(render);
       let mobile = matchMedia("(max-width:760px)");
