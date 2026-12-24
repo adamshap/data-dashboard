@@ -251,7 +251,6 @@ select {
 .range-options .presets {
   margin-left: 0;
 }
-.chart-display-options { display: flex; align-items: center; gap: 10px; }
 .series-label-toggle {
   min-height: 34px;
   padding: 4px 8px;
@@ -330,13 +329,11 @@ i.swatch {
   min-height: 0;
   margin: 5px 0 0;
 }
-.chart-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 20px;
-  border-bottom: 1px solid #dce4e8;
-  padding: 9px 0 18px;
-}
+/* Curve and recession views hide the series toolbar but still support Export. */
+.chart-tools { display:flex; align-items:center; justify-content:flex-end; gap:8px; }
+.chart-tools > .toolbar { flex:1; min-width:0; }
+.chart-tools .range-options { margin-left:auto; }
+.chart-actions { flex:none; }
 #share {
   display: inline-block;
 }
@@ -347,7 +344,6 @@ i.swatch {
   body:not([data-dashboard="genie"]) #png {
     display: none;
   }
-  body[data-dashboard="genie"] .chart-actions { flex-wrap: wrap; }
 }
 .chart-actions button {
   border: 0;
@@ -573,10 +569,6 @@ footer p {
     font-size: 13px;
     gap: 5px 12px;
     margin-top: 15px;
-  }
-  .chart-actions {
-    gap: 20px;
-    padding-bottom: 14px;
   }
   .chart-actions button {
     font-size: 14px;
@@ -2326,8 +2318,9 @@ body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden
 }
 .waterfall-control[hidden], #contribution-rate-control[hidden], #trend-control[hidden], #index-control[hidden], #basket-control[hidden], .presets[hidden] { display: none !important; }
 .canvas-wrap.briefing-panel { height: 214px; margin-top: 10px; }
+.chart-section:has(> .recession-comparison:not([hidden])) > .chart-tools > .toolbar,
 .chart-section:has(> .recession-comparison:not([hidden])) >
-  :is(.toolbar, .chart-legend-row, #chart-analysis-legend, #chart-event-legend, .scatter-heading, .canvas-wrap, .presets, .date-slider, .range-group, .sources, #chart-style-hint,
+  :is(.chart-legend-row, #chart-analysis-legend, #chart-event-legend, .scatter-heading, .canvas-wrap, .presets, .date-slider, .range-group, .sources, #chart-style-hint,
       #inflation-controls, #inflation-builder, #inflation-bands, #inflation-coverage, #job-flows, #labor-outcomes) {
   display: none !important;
 }
@@ -2776,7 +2769,7 @@ body[data-chart-loading] .chart-section > :not(.chart-commands, .chart-pending),
 body[data-chart-loading] footer { visibility: hidden; opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
   body[data-chart-loading] .chart-pending { animation: chart-ready .12s ease-out .3s both; }
-  body[data-dashboard="genie"] .chart-section > :is(.toolbar, .chart-legend-row, .canvas-wrap, .range-group, .sources, .chart-actions),
+  body[data-dashboard="genie"] .chart-section > :is(.chart-tools, .chart-legend-row, .canvas-wrap, .range-group, .sources),
   body[data-dashboard="genie"] footer { transition: opacity .15s ease-out; }
 }
 @keyframes chart-ready { from { opacity: 0; } to { opacity: 1; } }
@@ -2784,7 +2777,7 @@ body[data-chart-loading] footer { visibility: hidden; opacity: 0; }
 body[data-dashboard="genie"] .chart-section:has(
   #inflation-builder:not([hidden]), #inflation-bands:not([hidden]), #labor-outcomes:not([hidden]),
   #job-flows:not([hidden]), #basket-control:not([hidden]), #briefing-heading:not([hidden])
-) > .toolbar > .series-control { display: none; }
+) > .chart-tools > .toolbar > .series-control { display: none; }
 @media (max-width: 640px) {
   body[data-dashboard="genie"] .dashboard-navigation { margin-bottom: 10px; }
   .chart-commands { padding: 6px 10px 10px; margin-bottom: 9px; }
@@ -3063,7 +3056,6 @@ body[data-dashboard="genie"] #series-picker > summary { color:#0861a6; font-weig
 body[data-dashboard="genie"] #series-picker > summary::before { content:"+"; font-size:18px; font-weight:400; }
 body[data-dashboard="genie"] #series-picker > summary::after,
 body[data-dashboard="genie"] #series-badge { display:none; }
-body[data-dashboard="genie"] .chart-display-options { gap:14px; }
 body[data-dashboard="genie"] .recession-option,
 body[data-dashboard="genie"] .series-label-toggle { color:#10395c; font-size:13px; }
 body[data-dashboard="genie"] .series-label-toggle:not([hidden]) {
@@ -3131,7 +3123,6 @@ body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .remove-series 
   body[data-dashboard="genie"] .range-options { display:contents; }
   .chart-section > .presets { width:100%; max-width:400px; display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); }
   .chart-section > .presets button { min-width:0; height:36px; padding-inline:1px; font-size:12px; }
-  body[data-dashboard="genie"] .chart-display-options { gap:9px; }
   body[data-dashboard="genie"] #legend:not([hidden]) { gap:6px; }
   body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .series-options {
     font-size:13px; gap:5px; padding-inline:2px 9px; min-width:40px; min-height:40px;
@@ -3151,7 +3142,6 @@ body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .remove-series 
 }
 @media (max-width:355px) {
   body[data-dashboard="genie"] :is(.recession-option,.series-label-toggle:not([hidden])) { font-size:12px; gap:4px; }
-  body[data-dashboard="genie"] .chart-display-options { gap:6px; }
 }
 
 #labor-adjustment { grid-column:1/-1; align-self:end; color:#526b79; }
@@ -3661,7 +3651,11 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   min-height:37px; font-size:14px; gap:8px; justify-content:flex-start; white-space:nowrap;
 }
 #chart-options:has(:checked,[aria-pressed=true]) > summary { background:#eaf4ff; border-color:#afcfea; }
-#chart-export .control-panel { inset:auto 0 calc(100% + 5px) auto; }
+@media (max-width: 370px) {
+  .chart-tools { gap:5px; }
+  .chart-tools .control-menu > summary { padding-inline:7px; gap:4px; font-size:13px; }
+  #chart-options .control-panel { right:-36px; }
+}
 #chart-export .control-panel button {
   display:flex; width:100%; justify-content:space-between; align-items:center;
   padding:7px; gap:18px; font-size:14px; color:#174e7c; background:none; border-radius:6px;

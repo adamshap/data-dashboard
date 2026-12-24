@@ -19,9 +19,11 @@ assert.equal(ctx.dateSliderState([], '2025-01','2026-10','','',false).months.len
 for(const page of ['chart-genie.html']) {
  const html=fs.readFileSync(path.join(root,page),'utf8');
  assert.ok(!html.includes('selected-table-section'),'Removed table is absent from '+page);
- assert.ok(html.indexOf('class="sources"')>html.indexOf('id="chart"') && html.indexOf('class="sources"')<html.indexOf('class="chart-actions"'),'Sources follow the chart in '+page);
  const chart=html.indexOf('id="chart"'), slider=html.indexOf('id="date-slider"'), notes=html.indexOf('class="sources"');
  const footer=html.indexOf('<footer>');
+ const options=html.indexOf('id="chart-options"'), downloads=html.indexOf('id="chart-export"');
+ assert.ok(options>0 && options<downloads && downloads<chart,'Options and Export precede the chart in '+page);
+ assert.ok(chart<notes && notes<footer,'Sources follow the chart before the footer in '+page);
  assert.ok(chart<slider && slider<notes,'Date controls follow the chart and precede notes in '+page);
  for (const id of ['slider-start-button','slider-start','slider-end','slider-end-button','date-range-picker','start','end']) {
   const position=html.indexOf('id="'+id+'"');

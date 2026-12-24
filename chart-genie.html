@@ -379,78 +379,91 @@
           <button type="button">Use available dates</button>
         </div>
         <p class="chart-pending" role="status">Loading chart…</p>
-        <div class="toolbar">
-          <div class="series-control">
-            <details id="series-picker">
-              <summary aria-label="Choose series">
-                <span id="series-count">Choose series</span
-                ><span id="series-badge">2</span>
-              </summary>
-              <div class="series-panel">
-                <div class="picker-top">
-                  <label class="sr-only" for="series-search"
-                    >Find a series</label
-                  ><input
-                    id="series-search"
-                    type="search"
-                    placeholder="Find a series…"
-                    autocomplete="off"
-                  />
+        <div class="chart-tools">
+          <div class="toolbar">
+            <div class="series-control">
+              <details id="series-picker">
+                <summary aria-label="Choose series">
+                  <span id="series-count">Choose series</span
+                  ><span id="series-badge">2</span>
+                </summary>
+                <div class="series-panel">
+                  <div class="picker-top">
+                    <label class="sr-only" for="series-search"
+                      >Find a series</label
+                    ><input
+                      id="series-search"
+                      type="search"
+                      placeholder="Find a series…"
+                      autocomplete="off"
+                    />
 
-                  <section id="picker-selected" class="picker-selected" aria-label="Selected series" hidden><button id="series-clear" type="button">Clear all</button><p>Selected</p><div id="picker-selected-list"></div></section>
-                  <div class="series-categories" role="group" aria-label="Dashboard series categories">
-                    <button type="button" data-family="All" aria-pressed="true">All</button>
-                    <button type="button" data-family="Inflation" aria-pressed="false">Inflation</button>
-                    <button type="button" data-family="Real Activity" aria-pressed="false">Real activity</button>
-                    <button type="button" data-family="Labor Market" aria-pressed="false">Labor market</button>
-                    <button type="button" data-family="PCE Detail" aria-pressed="false">PCE detail</button>
-                    <button type="button" data-family="CPI Detail" aria-pressed="false">CPI detail</button>
-                    <button type="button" data-family="Financial" aria-pressed="false">Financial</button>
-                    <button type="button" data-family="Fiscal" aria-pressed="false">Fiscal</button>
+                    <section id="picker-selected" class="picker-selected" aria-label="Selected series" hidden><button id="series-clear" type="button">Clear all</button><p>Selected</p><div id="picker-selected-list"></div></section>
+                    <div class="series-categories" role="group" aria-label="Dashboard series categories">
+                      <button type="button" data-family="All" aria-pressed="true">All</button>
+                      <button type="button" data-family="Inflation" aria-pressed="false">Inflation</button>
+                      <button type="button" data-family="Real Activity" aria-pressed="false">Real activity</button>
+                      <button type="button" data-family="Labor Market" aria-pressed="false">Labor market</button>
+                      <button type="button" data-family="PCE Detail" aria-pressed="false">PCE detail</button>
+                      <button type="button" data-family="CPI Detail" aria-pressed="false">CPI detail</button>
+                      <button type="button" data-family="Financial" aria-pressed="false">Financial</button>
+                      <button type="button" data-family="Fiscal" aria-pressed="false">Fiscal</button>
+                    </div>
+                  </div>
+                  <div class="picker-options">
+                    <div id="series-menu"></div>
+                    <button id="series-more" type="button" hidden>Show more series</button>
+                    <p id="series-empty" hidden>
+                      No matching series. Try another category or search term.
+                    </p>
+                  </div>
+                  <div class="picker-footer">
+                    <button id="series-reset" type="button">Reset</button>
+                    <p id="selection-status" role="status">
+                      Compare up to five series
+                    </p>
+                    <button id="series-done" type="button">Done</button>
                   </div>
                 </div>
-                <div class="picker-options">
-                  <div id="series-menu"></div>
-                  <button id="series-more" type="button" hidden>Show more series</button>
-                  <p id="series-empty" hidden>
-                    No matching series. Try another category or search term.
-                  </p>
+              </details>
+            </div>
+            <label
+              >Rate<select id="rate">
+                <option value="year">Year-over-year</option>
+                <option value="six">6-month annualized</option>
+                <option value="three">3-month annualized</option>
+                <option value="annualized">1-month annualized</option>
+                <option value="monthly">Monthly change</option>
+              </select></label
+            >
+            <div class="range-options">
+              <details class="chart-display-options control-menu" id="chart-options">
+                <summary><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>Options</summary>
+                <div class="control-panel">
+                  <label class="recession-option"
+                    ><input
+                      type="checkbox"
+                      id="recessions"
+                      disabled
+                    />Recessions</label
+                  >
+                  <button class="series-label-toggle" id="series-label-toggle" type="button" aria-pressed="false" hidden disabled>Label series</button>
                 </div>
-                <div class="picker-footer">
-                  <button id="series-reset" type="button">Reset</button>
-                  <p id="selection-status" role="status">
-                    Compare up to five series
-                  </p>
-                  <button id="series-done" type="button">Done</button>
-                </div>
-              </div>
-            </details>
+              </details>
+            </div>
           </div>
-          <label
-            >Rate<select id="rate">
-              <option value="year">Year-over-year</option>
-              <option value="six">6-month annualized</option>
-              <option value="three">3-month annualized</option>
-              <option value="annualized">1-month annualized</option>
-              <option value="monthly">Monthly change</option>
-            </select></label
-          >
-          <div class="range-options">
-            <details class="chart-display-options control-menu" id="chart-options">
-              <summary><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>Options</summary>
+          <div class="chart-actions">
+            <details class="control-menu" id="chart-export">
+              <summary><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Export</summary>
               <div class="control-panel">
-                <label class="recession-option"
-                  ><input
-                    type="checkbox"
-                    id="recessions"
-                    disabled
-                  />Recessions</label
-                >
-                <button class="series-label-toggle" id="series-label-toggle" type="button" aria-pressed="false" hidden disabled>Label series</button>
+                <button id="csv">Chart data <span>CSV ↓</span></button>
+                <button id="png" type="button">Save chart <span>PNG ↓</span></button>
+                <button id="share" type="button">Share PNG</button>
               </div>
             </details>
           </div>
         </div>
+        <p id="share-status" class="note" role="status" hidden></p>
         <div id="unanswered-chart" role="status" hidden>
           This question hasn’t produced a chart. <button type="button">Return to the current chart</button>
         </div>
@@ -696,17 +709,6 @@
             <a href="https://www.bls.gov/cpi/tables/relative-importance/">CPI breadth</a>: shares of 64 non-overlapping CPI-U categories with 12-month inflation ≥3%, ≥4%, or below zero. NSA indexes. The weighted series uses the latest complete set of BLS December expenditure weights available for each year and carries it forward until a newer complete set is available. When one year-earlier price is missing, shares use the remaining 63 categories and their weights. Larger gaps stay blank. Household furnishings and operations is grouped to preserve full coverage.
           </p>
         </details>
-        <div class="chart-actions">
-          <details class="control-menu" id="chart-export">
-            <summary><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Export</summary>
-            <div class="control-panel">
-              <button id="csv">Chart data <span>CSV ↓</span></button>
-              <button id="png" type="button">Save chart <span>PNG ↓</span></button>
-              <button id="share" type="button">Share PNG</button>
-            </div>
-          </details>
-        </div>
-        <p id="share-status" class="note" role="status" hidden></p>
       </section>
     </main>
     <footer>

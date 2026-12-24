@@ -127,8 +127,9 @@ SNAPSHOT = """async text => {
         pathTitle: document.getElementById("treasury-curve-title")?.textContent,
         impliedPath: await (async()=>{
             if (treasuryCurveQuery?.mode!=="impliedPath" || !treasuryCurveChart?.canvas.getClientRects().length) return null;
-            if (chart.canvas.getClientRects().length || document.querySelector(".chart-section > .toolbar").getClientRects().length)
+            if (chart.canvas.getClientRects().length || document.querySelector(".chart-section .toolbar").getClientRects().length)
                 return "previous chart still visible";
+            if (!$("chart-export").getClientRects().length) return "missing export menu";
             const source=await DashboardData.download("assets/implied-path.json","no-store");
             const lines=treasuryCurveChart.data.datasets.filter(d=>d.stepped);
             const latest=source.daily.at(-1);
@@ -6300,11 +6301,22 @@ def run_case(page, case, url, *, live=False):
         if issue:=check_path_color_drag(page):
             return "miss",issue,case["request"]
     if kind := case.get("checkChartMenus"):
+        if case.get("exportBesideOptions"):
+            options = page.locator("#chart-options summary").bounding_box()
+            export = page.locator("#chart-export summary").bounding_box()
+            if not options or not export or abs(options["y"] - export["y"]) > 2 or not (
+                0 <= export["x"] - options["x"] - options["width"] <= 16
+            ) or export["y"] >= page.locator("#chart").bounding_box()["y"]:
+                return "miss", "Export must sit beside Options above the chart", [options, export]
         for selector in ("#chart-options", "#chart-export"):
             menu = page.locator(selector)
             expect(menu.locator("summary")).to_be_visible()
             expect(menu.locator(".control-panel")).to_be_hidden()
             open_chart_menu(page, selector)
+            if case.get("exportBesideOptions") and not menu.evaluate("""el =>
+                el.querySelector('.control-panel').getBoundingClientRect().top >=
+                el.querySelector('summary').getBoundingClientRect().bottom - 1"""):
+                return "miss", "Toolbar menu must open below its button", selector
             if not menu.locator(".control-panel").evaluate("e=>e.getBoundingClientRect().left>=0 && e.getBoundingClientRect().right<=innerWidth"):
                 return "miss", "Chart menu outside viewport", selector
             page.keyboard.press("Escape")
