@@ -779,6 +779,7 @@
         teal = "#078379",
         gold = "#cb862d",
         rose = "#b54e57",
+        releaseRed = "#e3120b",
         grey = "#98adbc",
         pal = [blue, teal, gold, rose],
         $ = (s) => document.querySelector(s);
@@ -1483,6 +1484,7 @@
         let art = document.createElement("article"),
           latest = a.at(-1),
           prev = a.at(-2);
+        const highlight = bars && !stack && !paper.matches;
         let singleLine = !b && (!bars || page == 2) && Number.isFinite(latest),
           pairLabel =
             b && !stack && data.every((s) => Number.isFinite(s.at(-1)));
@@ -1508,7 +1510,7 @@
           "</div>" +
           (!b && !singleLine
             ? '<div class=stat><b style="color:' +
-              o.color +
+              (highlight ? releaseRed : o.color) +
               '">' +
               fmt(latest, o, bars) +
               "</b><small>" +
@@ -1645,6 +1647,10 @@
               let acc = v >= 0 ? pos : neg,
                 z = acc[i];
               acc[i] += v;
+              // On screen, reserve red for the latest bar regardless of sign.
+              let fill = colors[k];
+              if (highlight && i === n - 1) fill = releaseRed;
+              else if (!stack && paper.matches && v < 0) fill = "#b6515b";
               svg +=
                 '<rect x="' +
                 (x(i) - w / 2) +
@@ -1655,7 +1661,7 @@
                 '" height="' +
                 Math.abs(Y(z) - Y(z + v)) +
                 '" fill="' +
-                (stack ? colors[k] : v < 0 ? "#b6515b" : colors[k]) +
+                fill +
                 '" opacity="' +
                 (stack || i == n - 1 ? 1 : 0.72) +
                 '" rx="1"/>';
@@ -1697,7 +1703,7 @@
             '" y="' +
             (cy + 1) +
             '" style="fill:' +
-            colors[0] +
+            (highlight ? releaseRed : colors[0]) +
             '">' +
             fmt(latest, o, bars) +
             '</text><text x="' +
@@ -1730,8 +1736,9 @@
           marks.forEach(({ i, v, py }, j) => {
             const cy = Math.max(next, Math.min(py, bottom - gap * (marks.length - 1 - j)));
             next = cy + gap;
-            let color =
-              combo && i == 0 ? (v < 0 ? rose : "#356789") : colors[i];
+            let color = colors[i];
+            if (combo && i === 0)
+              color = highlight ? releaseRed : v < 0 ? rose : "#356789";
             svg +=
               '<path d="M' +
               (x(n - 1) + 4) +

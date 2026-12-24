@@ -107,6 +107,16 @@ def check_needle_motion(browser, root):
     print('Dial switch: starting angles, immediate values, final positions and reduced motion passed.')
 
 
+def check_latest_release_bar(page, title):
+    article = page.locator('article').filter(has=page.get_by_role('heading', name=title, exact=True))
+    fills = article.locator('.plot rect[rx="1"]').evaluate_all(
+        'bars => bars.map(bar => getComputedStyle(bar).fill)')
+    assert len(fills) > 1 and fills[-1] == 'rgb(227, 18, 11)', (title, fills)
+    assert len(set(fills[:-1])) == 1 and fills[0] != fills[-1], (title, fills)
+    assert not page.locator('article:has(.key) rect, rect[data-series]').evaluate_all(
+        "bars => bars.some(bar => getComputedStyle(bar).fill === 'rgb(227, 18, 11)')")
+
+
 def check_release_touch(browser, root):
     """A phone sends pointerleave immediately after a tap, even on an SVG bar."""
     context = browser.new_context(viewport={'width': 390, 'height': 810},
@@ -120,6 +130,7 @@ def check_release_touch(browser, root):
                           ('Jobs', 'article:has(rect[data-series])')]:
         page.get_by_role('button', name=tab, exact=True).tap()
         expect(page.locator('#charts')).to_have_attribute('data-report', tab.lower())
+        check_latest_release_bar(page, 'Nonfarm payrolls' if tab == 'Jobs' else 'Headline ' + tab)
         if tab in ('PCE', 'CPI'):
             for label in ('Food prices', 'Energy prices'):
                 price = page.locator('article').filter(has=page.get_by_role('heading', name=label, exact=True))
@@ -201,6 +212,7 @@ def check_release_touch(browser, root):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert (root / 'release-pdfs' / f'{slug}-3y-avg-1990-2019.pdf').is_file()
     history = page.locator('article').filter(has=page.get_by_role('heading', name='Real GDP', exact=True))
+    check_latest_release_bar(page, 'Real GDP')
     history.locator('svg').tap()
     expect(history.locator('.tip')).to_have_text(re.compile(r'^Q[1-4] \d{4}\n'))
     page.get_by_role('button', name='PCE', exact=True).tap()
