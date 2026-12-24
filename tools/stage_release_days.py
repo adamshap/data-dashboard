@@ -14,7 +14,8 @@ pce_breadth_weighted_lt0 ismi ismi_core_pce"""
 SPENDING = "real_pce real_disposable_income real_goods real_services personal_saving_rate"
 CPI = """cpi core_cpi cpi_contrib_headline_core_goods cpi_contrib_headline_housing
 cpi_contrib_headline_supercore cpi_contrib_headline_food_energy cpi_contrib_core_core_goods
-cpi_contrib_core_housing cpi_contrib_core_supercore cpi_food cpi_energy"""
+cpi_contrib_core_housing cpi_contrib_core_supercore cpi_food cpi_energy
+cpi_breadth_weighted_ge4 cpi_breadth_weighted_lt0"""
 JOBS = """payems_change unrate ces0500000003 awhaetp uspriv_change usgovt_change
 usehs_change uslah_change uscons_change manemp_change uspbs_change temphelps_change
 civpart emratio lns11300060 lns12300060 ce16ov_change lns12500000_change
