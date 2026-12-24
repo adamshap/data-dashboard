@@ -711,6 +711,24 @@ def check_heatmap_options(page, label):
     expect(page.locator('#heatmap-sort')).to_be_hidden()
     expect(page.locator('#heat-filters summary')).to_be_visible()
     expect(page.locator('#heatmap-body .measure-name').first).to_have_css('text-decoration-line', 'none')
+    partial=page.locator('.heatmap-cell[title*="Based on 63 of 64 categories"]:visible').first
+    if partial.count():
+        partial.click()
+        expect(page.locator('#heatmap-body .mobile-reading')).to_contain_text("Based on 63 of 64 categories")
+        page.keyboard.press('Escape')
+    if page.viewport_size['width']>=1024:
+        cell=rows.nth(min(35,original-1)).locator('.heatmap-cell').first
+        cell.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
+        cell.click()
+        reading=page.locator('#heatmap-body .mobile-reading div')
+        expect(reading).to_be_in_viewport(ratio=1)
+        expect(cell).to_be_in_viewport(ratio=1)
+        expect(reading).to_contain_text(cell.evaluate("el=>el.reading()[0]"))
+        cell.press('ArrowUp')
+        expect(page.locator('.heatmap-picked')).to_be_focused()
+        expect(reading).to_have_count(1)
+        page.keyboard.press('Escape')
+        expect(reading).to_have_count(0)
     page.locator('#heat-filters summary').click()
     expect(page.locator('#heatmap-sort')).to_be_visible()
     assert page.locator(".heatmap-cell").evaluate_all(r"""cells => cells.length > 0 &&
@@ -874,6 +892,12 @@ def check_heatmap_history(page, label):
                 .every(el=>{const r=el.getBoundingClientRect();return r.width>0 && r.left>=left-1 && r.right<=right+1;});
         }"""), (label, 'single month hidden behind sticky names')
         page.locator('#heat-filters .filter-done').click()
+        expect(page.locator('#heat-pages')).to_be_visible()
+        page.locator('[data-heatmap-view="current"]').click()
+        expect(page.locator('#heat-pages')).to_be_hidden()
+        page.locator('[data-heatmap-view="history"]').click()
+        expect(page.locator('#heat-pages')).to_be_visible()
+        expect(page.locator('#heatmap-head .heatmap-history-column')).to_have_text('Jan 2019')
         page.locator('[data-heatmap-view="current"]').click()
         page.locator('#heat-filters summary').click()
     page.locator('#heat-reset').click()

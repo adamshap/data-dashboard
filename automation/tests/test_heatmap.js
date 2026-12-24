@@ -195,6 +195,9 @@ assert.equal(ctx.heatmapSeriesName({id:'real_core_capital_shipments',price_basis
 assert.equal(ctx.heatmapSeriesName({id:'real_durable_orders',name:'Orders · Durable goods',price_basis:'PPI-adjusted estimate'},null),'Orders · Durable goods','Keep context when the parent is absent');
 const activity=JSON.parse(fs.readFileSync(path.join(__dirname,'../../spending-data.json'),'utf8'));
 const grouped=ctx.heatmapGroups(activity.groups);
+const housing=ctx.heatmapGroupLabels('Housing investment',true);
+assert.equal(housing.family,ctx.heatmapGroupLabels('Housing investment · Prices & financing',true).family);
+assert.equal(housing.title,'Residential investment & construction');
 assert.equal(ctx.heatmapGroupLabels('Businesses · Industrial production',true).family,'Businesses');
 assert.equal(ctx.heatmapGroupLabels('Businesses · Industrial production',true).title,'Industrial production');
 assert.equal(ctx.heatmapGroupLabels('PCE · Prices',false).title,'PCE · Prices','Other dashboard headings stay unchanged');

@@ -1068,7 +1068,7 @@ function definitionButton(s, text, row, columns, context, rate) {
   const detailId="definition-"+context+"-"+s.id;button.setAttribute("aria-controls",detailId);
   button.onclick=()=>{
     const existing=row.nextElementSibling;
-    if (context==="heatmap") clearMobileReading();
+    if (context==="heatmap") clearHeatmapReading();
     if (existing?.classList.contains("definition-row")) {closeDefinitions();return;}
     closeDefinitions();
     const detail=document.createElement("tr"),cell=document.createElement("td");detail.className="definition-row";detail.id=detailId;
@@ -5581,8 +5581,10 @@ function openMonthPicker(button,side,dates,current,choose,panel=rangePanel,quart
   panel.hidden=false;
   button.setAttribute("aria-expanded","true");
   function showYear(focusDate) {
+    const active=document.activeElement;
     prev.disabled=year.selectedIndex===0;
     next.disabled=year.selectedIndex===years.length-1;
+    if ((active===prev || active===next) && active.disabled) year.focus({preventScroll:true});
     grid.classList.toggle("quarters",quarterly);
     grid.replaceChildren(...Array.from({length:quarterly?4:12},(_,i)=>{
       const date=year.value+"-"+String((i+1)*(quarterly?3:1)).padStart(2,"0");
@@ -5826,6 +5828,7 @@ function heatmapSeriesName(s,parent) {
   return displaySeriesName(s,true);
 }
 function heatmapGroupLabels(group, grouped = false) {
+  if (grouped && group==="Housing investment") return {family:group,title:"Residential investment & construction"};
   const parts=group.split(" · ");
   if (!grouped || parts.length<2) return {family:"",title:group};
   const family=parts.shift();
@@ -6170,9 +6173,11 @@ function renderHeatmap() {
             s.id.startsWith("exp_market_") ? heatmapMarketRateLabel(s,date) :
             oil ? oilRateLabel(s,rate,current,average,date) :
             rate==="monthly" ? "Month-over-month change" : seriesRateLabel(s,rate),
+          caveat = !average && (monthlyBreadth ? s.monthly_omitted_categories : s.omitted_categories)?.[date]
+            ? " Based on 63 of 64 categories." : "",
           description = average ? `${displaySeriesName(s)}: ${reference}; ${rateLabel}.`
             : `${displaySeriesName(s)}, ${period}: ${shown}; ${rateLabel}; ${reference}${direction}${deviation}.`+
-              ((monthlyBreadth ? s.monthly_omitted_categories : s.omitted_categories)?.[date] ? " Based on 63 of 64 categories." : "");
+              caveat;
         button.type = "button";
         button.className = "heatmap-cell";
         button.style.backgroundColor = heatmapColor(score);
@@ -6193,7 +6198,7 @@ function renderHeatmap() {
               : !Number.isFinite(score) ? (delta>0?"Above":"Below")+" average"
               : Math.abs(score)>=.05 ? (score>0?"+":"")+score.toFixed(1)+" SD" : "Near average"
             : "";
-          return [period+" · "+(Number.isFinite(value)?shown:"Data unavailable"), distance, baseline];
+          return [period+" · "+(Number.isFinite(value)?shown:"Data unavailable"), distance, baseline+caveat];
         };
         button.tabIndex = rowIndex === 0 && column === 0 ? 0 : -1;
         button.title = description;
@@ -6244,7 +6249,7 @@ $("heatmap-rate")?.addEventListener("change",()=>{
 let heatmapMobileView = "current";
 function syncHeatmapView() {
   if (!$("heatmap-table")) return;
-  clearMobileReading();
+  clearHeatmapReading();
   const columns=$("heatmap-head").querySelectorAll("th").length;
   const compact = window.matchMedia("(max-width: 640px)").matches,
     fullDesktop = window.matchMedia("(min-width: 1024px)").matches,
@@ -6314,16 +6319,17 @@ function revealHeatmapCell(button) {
     else window.scrollBy(0,-dy);
   }
 }
-function clearMobileReading() {
+function clearHeatmapReading() {
   $("heatmap-body")?.querySelector(".mobile-reading")?.remove();
   $("heatmap-body")?.querySelector(".heatmap-picked")?.classList.remove("heatmap-picked");
 }
-function showMobileReading(button) {
-  if (!matchMedia("(max-width: 640px)").matches || !button.reading) return;
+function showHeatmapReading(button) {
+  // A short landscape viewport has its own compact readout above the scroller.
+  if (!button.reading || (shortHeatmapView.matches && !matchMedia("(max-width:640px)").matches)) return;
   const row=button.closest("tr"), table=$("heatmap-table");
   const existing=row.nextElementSibling;
   if (existing?.classList.contains("mobile-reading") && button.classList.contains("heatmap-picked")) return;
-  clearMobileReading();
+  clearHeatmapReading();
   closeDefinitions();
   button.classList.add("heatmap-picked");
   const detail=document.createElement("tr"), cell=document.createElement("td"), box=document.createElement("div");
@@ -6356,7 +6362,7 @@ $("heatmap-body")?.addEventListener("click", event => {
   const button = event.target.closest(".heatmap-cell");
   if (!button) return;
   focusHeatmapCell(button);
-  showMobileReading(button);
+  showHeatmapReading(button);
   if (shortHeatmapView.matches && !matchMedia("(max-width:640px)").matches)
     $("heatmap-detail").scrollIntoView({block:"nearest",inline:"nearest"});
 });
@@ -6372,7 +6378,12 @@ $("heatmap-body")?.addEventListener("keydown", event => {
   if (!button) return;
   let row = Number(button.dataset.row), column = Number(button.dataset.column);
   const currentOnly = $("heatmap-table").classList.contains("heatmap-current-view");
-  if (event.key === "ArrowRight") column = currentOnly ? column === 0 ? 1 : 14 : column + 1;
+  if (event.key === "Escape") {
+    clearHeatmapReading();
+    $("heatmap-detail").textContent="";
+    return;
+  }
+  if (event.key === "ArrowRight") column = currentOnly ? Math.min(1,column+1) : column + 1;
   else if (event.key === "ArrowLeft") column = currentOnly ? column === 1 ? 0 : -1 : column - 1;
   else if (event.key === "ArrowDown") row++;
   else if (event.key === "ArrowUp") row--;
@@ -6381,7 +6392,7 @@ $("heatmap-body")?.addEventListener("keydown", event => {
   else return;
   event.preventDefault();
   const next = $("heatmap-body").querySelector(`[data-row="${row}"][data-column="${column}"]`);
-  if (next) { next.focus();showMobileReading(next); }
+  if (next) { next.focus();showHeatmapReading(next); }
 });
 function laborHeatmapVisible(s) {
   if (!isLaborView()) return true;
@@ -6398,7 +6409,11 @@ const heatmapScroller = $("heatmap-table")?.closest(".heatmap-scroll");
 // A landscape phone can otherwise have no visible page area outside the table.
 const shortHeatmapView = window.matchMedia("(any-pointer: coarse) and (orientation: landscape) and (max-width: 1023px) and (max-height: 560px)");
 if (heatmapScroller) {
-  const fit = () => heatmapScroller.classList.toggle("heatmap-short",shortHeatmapView.matches);
+  const fit = () => {
+    heatmapScroller.classList.toggle("heatmap-short",shortHeatmapView.matches);
+    clearHeatmapReading();
+    $("heatmap-detail").textContent="";
+  };
   shortHeatmapView.addEventListener("change",fit);
   fit();
 }
@@ -12940,7 +12955,7 @@ function pathStyleButtons() {
   });
 }
 function stylePathSeries(indices,change) {
-  const before=captureChartEdit(), datasets=treasuryCurveChart.data.datasets;
+  const before=!chartGesture && captureChartEdit(), datasets=treasuryCurveChart.data.datasets;
   const styles=treasuryCurveQuery.styles ||= {};
   for (const i of indices) {
     const key=datasets[i].pathKey;
@@ -19709,6 +19724,10 @@ function initChartCommands() {
   const ghostSuffix=ghost.querySelector(".command-ghost-suffix");
   let prediction="",pendingDetrend,pendingReference,pendingTradeGold,pendingStyle,pendingSeries,pendingOperand;
   for (const [id,move] of [["chart-undo",undoChartEdit],["chart-redo",redoChartEdit]]) {
+    $(id)?.addEventListener("keydown",event=>{
+      // Holding Enter through a focus handoff must not reverse the last change.
+      if (event.key==="Enter" && event.repeat) event.preventDefault();
+    });
     $(id)?.addEventListener("click",async ()=>{
       if (input.readOnly || historyBusy) return;
       pendingOperand=pendingSeries=pendingTradeGold=pendingReference=pendingStyle=pendingDetrend=undefined;
@@ -19716,9 +19735,11 @@ function initChartCommands() {
       const trigger=$(id), focused=document.activeElement===trigger;
       const outcome=await move();
       result.textContent=outcome.error || outcome.message;
-      // Async restores temporarily disable both controls, which blurs them.
-      if (focused && document.activeElement===document.body && !trigger.disabled)
-        trigger.focus({preventScroll:true});
+      // A fast restore can finish before the browser blurs a disabled button.
+      if (focused && (document.activeElement===document.body || document.activeElement===trigger)) {
+        const next=trigger.disabled ? $(id==="chart-undo" ? "chart-redo" : "chart-undo") : trigger;
+        if (!next.disabled) next.focus({preventScroll:true});
+      }
     });
   }
   function resumeSeries(prompt,id) {

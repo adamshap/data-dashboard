@@ -1,4 +1,7 @@
 [
+  {"group":"Chart control recovery","request":"show headline PCE","result":{"series":["headline"]},"checkReleaseFallback":true},
+  {"group":"Chart control recovery","request":"headline PCE vs core PCE","result":{"series":["headline","core"]},"checkDateHistoryKeys":true},
+  {"group":"Chart control recovery","request":"Treasury-implied rate path","toolButton":"Treasury-implied rate path","toolSection":"Interactive charts","result":{"impliedPath":"month"},"checkDirectPreset":true,"checkPathColorDrag":true},
   {"group":"Chart options and export menus","request":"show CPI","result":{"series":["cpi"]},"checkChartMenus":"series"},
   {"group":"Chart options and export menus","request":"Inflation breadth","toolButton":"Inflation breadth","toolSection":"Interactive charts","checkDirectPreset":true,"result":{"series":["bands_pce_weighted_0","bands_pce_weighted_1","bands_pce_weighted_2","bands_pce_weighted_3","bands_pce_weighted_4","bands_pce_weighted_5"]},"checkChartMenus":"stack"},
   {"group":"Companion source links","request":"ISMI core CPI","result":{"series":["ismi_core_cpi"],"seriesAxes":{"ismi_core_cpi":"ismi"}},"checkCompanionLinks":["ismi/?series=core_cpi"]},

@@ -5604,6 +5604,83 @@ def click_chart_action(page, selector):
         menu.locator("summary").click()
 
 
+def check_release_fallback(page):
+    # Reproduce a rollout with a missing immutable URL and a stale mirror.
+    # The temporary routes only cover this synthetic catalog.
+    import hashlib
+    payload = json.dumps({"browser_schema":1,"version":"fixture","dates":["2020-01"],
+                          "series":[{"id":"fixture"}]})
+    digest = hashlib.sha256(payload.encode()).hexdigest()[:24]
+    asset = f"assets/data/{digest}.json"
+    original, mirror = "**/"+asset+"*", "**/assets/catalog.json?v="+digest+"*"
+    attempts = []
+    def unavailable(route):
+        route.fulfill(status=404)
+    def respond(route):
+        attempts.append(route.request.url)
+        route.fulfill(content_type="application/json",body=payload if "retry=" in attempts[-1] else "{}")
+    page.route(original,unavailable)
+    page.route(mirror,respond)
+    try:
+        result=page.evaluate("""async asset=>{
+            const catalog=await DashboardData.load({browser_schema:1,browser_data:asset,version:'fixture'},'',[]);
+            return catalog.series[0].id;
+        }""",asset)
+        if result!="fixture" or len(set(attempts))<2:
+            return "Catalog recovery did not request a fresh copy after the stale response"
+    finally:
+        page.unroute(original,unavailable)
+        page.unroute(mirror,respond)
+
+
+def check_date_history_keys(page):
+    page.locator("#slider-end-button").click()
+    prev, nxt = page.locator("#range-year-prev"), page.locator("#range-year-next")
+    prev.press("Enter")
+    nxt.press("Enter")
+    expect(nxt).to_be_disabled()
+    expect(page.locator("#range-year")).to_be_focused()
+    page.keyboard.press("Escape")
+    page.locator('.presets [data-years="5"]').click()
+    for action,other in (("undo","redo"),("redo","undo")):
+        button=page.locator("#chart-"+action)
+        expect(button).to_be_enabled()
+        for _ in range(4):
+            button.focus()
+            page.keyboard.down("Enter")
+            page.wait_for_function("!historyBusy")
+            if button.is_disabled():
+                page.keyboard.down("Enter")
+                page.wait_for_function("!historyBusy")
+            page.keyboard.up("Enter")
+            if button.is_disabled():
+                break
+        expect(button).to_be_disabled()
+        expect(page.locator("#chart-"+other)).to_be_focused()
+    expect(page.locator('.presets [data-years="5"]')).to_have_attribute("aria-pressed","true")
+
+
+def check_path_color_drag(page):
+    read="() => [chartUndoHistory.length,treasuryCurveChart.data.datasets[0].borderColor]"
+    depth, color=page.evaluate(read)
+    page.locator('#path-styles [data-path-index="0"]').click()
+    slider=page.locator("dialog[open] .style-color-hue")
+    slider.scroll_into_view_if_needed()
+    r=slider.bounding_box()
+    page.mouse.move(r["x"]+r["width"]*.15,r["y"]+r["height"]/2)
+    page.mouse.down()
+    page.mouse.move(r["x"]+r["width"]*.7,r["y"]+r["height"]/2,steps=8)
+    page.mouse.up()
+    page.keyboard.press("Escape")
+    count,changed=page.evaluate(read)
+    if count!=depth+1 or changed==color:
+        return "A single hue drag should change the path color and create one undo step"
+    page.locator("#chart-undo").click()
+    page.wait_for_function("!historyBusy")
+    if page.evaluate(read)!=[depth,color]:
+        return "Undo did not restore the starting path color"
+
+
 def run_case(page, case, url, *, live=False):
     # Pages redirects to the custom domain. Reset the chart on its actual
     # origin, including when the last case left only a derived series.
@@ -5621,6 +5698,11 @@ def run_case(page, case, url, *, live=False):
             }
         }""")
     open_chart(page, url, live=live)
+    if case.get("checkReleaseFallback"):
+        if issue:=check_release_fallback(page):
+            return "miss",issue,case["request"]
+    if case.get("checkDateHistoryKeys"):
+        check_date_history_keys(page)
     steps = case.get("setup", [])
     checks = case.get("verifySteps")
     if checks is not None and len(checks) != len(steps):
@@ -6214,6 +6296,9 @@ def run_case(page, case, url, *, live=False):
     if case.get("checkMainChartFocus"):
         if page.locator(".recession-comparison:visible").count() or not page.locator("#chart").is_visible():
             return "miss", "The previous chart obscures the new request", case["request"]
+    if case.get("checkPathColorDrag"):
+        if issue:=check_path_color_drag(page):
+            return "miss",issue,case["request"]
     if kind := case.get("checkChartMenus"):
         for selector in ("#chart-options", "#chart-export"):
             menu = page.locator(selector)
@@ -8747,7 +8832,7 @@ def main():
                                               if anchored else datetime.now(timezone.utc))
                 try:
                     outcome, problem, detail = run_case(page, case, page_url, live=not args.site)
-                except Error as error:
+                except (Error, AssertionError) as error:
                     outcome, problem, detail = "miss", "browser error", "\n".join(str(error).splitlines()[:4])
                 counts[viewport][outcome] += 1
                 completed = sum(counts[viewport].values())

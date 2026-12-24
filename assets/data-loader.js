@@ -7,6 +7,7 @@
     // Pages can briefly serve HTML before its content-addressed JSON reaches
     // every edge. Retry a missing release asset with a fresh cache key.
     const versioned=/^assets\/data\/[a-f0-9]{24}\.json$/.test(url);
+    const mirror=/^assets\/(?:labor-|spending-)?catalog\.json\?v=/.test(url);
     // The CBO/OMB index and its versioned archives may arrive at different
     // times. Preserve the requested vintage when bypassing an edge cache.
     const projection=/(?:^|\/)projection-data\/(?:index\.json|(?:cbo|omb)-[\d-]+\.json\.gz)(?:\?|$)/.test(String(url));
@@ -14,7 +15,7 @@
     let missing=false;
     for (let attempt=0;attempt<attempts;attempt++) {
       try {
-        const refresh=missing || (projection && attempt>0);
+        const refresh=missing || (attempt>0 && (projection || versioned || mirror));
         const request=refresh ? url+(String(url).includes("?") ? "&" : "?")+"retry="+Date.now() : url;
         // A compressed 404 can be cached even across query strings. A full
         // byte range lets Chrome request the same release without compression.
@@ -155,13 +156,19 @@
       // During a Pages rollout the new hash path can be missing at one edge.
       // Only use a second path if its bytes match this exact release.
       const hash=/^assets\/data\/([a-f0-9]{24})\.json$/.exec(manifest.browser_data)?.[1];
-      if (error.status!==404 || !hash || !["","labor-","spending-"].includes(prefix) ||
+      if ((error.status!==404 && error.name!=="SyntaxError") || !hash || !["","labor-","spending-"].includes(prefix) ||
           !globalThis.crypto?.subtle) throw error;
       snapshot=await download("assets/"+prefix+"catalog.json?v="+hash,"no-store",async response=>{
         const bytes=await response.arrayBuffer();
         const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
         const actual=Array.from(digest.slice(0,12),b=>b.toString(16).padStart(2,"0")).join("");
-        if (actual!==hash) throw Error("Recovery catalog differs from the requested release");
+        if (actual!==hash) {
+          // A stale edge can answer the mirror URL even with no-store. Retry
+          // with a new URL, still requiring the exact originally requested bytes.
+          const mismatch=Error("Recovery catalog differs from the requested release");
+          mismatch.retry=true;
+          throw mismatch;
+        }
         return JSON.parse(new TextDecoder().decode(bytes));
       });
     }

@@ -5,7 +5,7 @@ const series=(id)=>({id,rates:{year:[]},levels:[],history_url:id+'.json'});
 const snapshot=(version,value)=>({browser_schema:1,version,dates:['a','b','c','d'],series:[{...series('default'),history:packed('default',value)},series('extra')]});
 const files={'first.json':snapshot('v1',2),'second.json':snapshot('v2',7),'extra.json':packed('extra',5)};
 const staging=process.argv[2],calls=[],window={},faults=[];let fail=false;
-vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader.js'),'utf8'),{window,fetch:async(url,options)=>{
+vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader.js'),'utf8'),{window,crypto:require('node:crypto').webcrypto,TextDecoder,fetch:async(url,options)=>{
  calls.push({url,cache:options.cache,range:options.headers?.Range});if(fail)throw Error('offline');
  const fault=faults.shift();
  if(fault instanceof Error)throw fault;
@@ -60,6 +60,20 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader
   await loader.load({...m,browser_data:catalog},'spending-',[]);
   assert.deepEqual(calls.slice(index).map(c=>c.range),[undefined,'bytes=0-',undefined]);
  }
+ // A missing release URL may be served as an HTML error page. Never display
+ // a stale mirror even if it has the same published version and series IDs.
+ const digest=require('node:crypto').createHash('sha256').update(body).digest('hex').slice(0,24);
+ const manifest={...m,browser_data:'assets/data/'+digest+'.json'};
+ const stale=()=>new Response(JSON.stringify(snapshot('v1',99)));
+ faults.push(404,404,404,stale(),stale(),stale());
+ await assert.rejects(()=>loader.load(manifest,'',[]),/Recovery catalog differs/);
+ faults.push(404,404,404,stale(),503,new Response(body));
+ await loader.load(manifest,'',[]);
+ assert.ok(calls.slice(-2).every(c=>c.url.includes('&retry=')),'Keep bypassing stale mirrors after a temporary outage');
+ faults.push(...Array.from({length:3},()=>new Response('<html>Loading</html>')),stale(),new Response(body));
+ const recovered=await loader.load(manifest,'',[]);
+ assert.equal(recovered.series[0].rates.year[1],2);
+ assert.ok(calls.at(-1).url.startsWith('assets/catalog.json?v='+digest+'&retry='));
  files['foreign.json']={browser_schema:1,version:'f1',dates:['c','d','e','f'],
    series:[{...series('borrowed'),history_url:'borrowed.json'}]};
  files['borrowed.json']=packed('borrowed',8);

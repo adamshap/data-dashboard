@@ -37,10 +37,15 @@ def check_mobile_heatmap(page):
     table = page.locator(".heatmap-scroll")
     center = "e=>e.scrollIntoView({block:'center',behavior:'instant'})"
     portrait = page.viewport_size
-    page.set_viewport_size({"width": 844, "height": 390})
-    page.wait_for_function("getComputedStyle(document.querySelector('.heatmap-scroll')).overscrollBehaviorY==='auto'")
+    page.set_viewport_size({"width": 844, "height": 600})
     table.evaluate(center)
     cell = table.locator(".heatmap-row .heatmap-cell").first
+    cell.tap()
+    expect(table.locator(".mobile-reading div")).to_be_visible()
+    page.set_viewport_size({"width": 844, "height": 390})
+    expect(table.locator(".mobile-reading, .heatmap-picked")).to_have_count(0)
+    page.wait_for_function("getComputedStyle(document.querySelector('.heatmap-scroll')).overscrollBehaviorY==='auto'")
+    table.evaluate(center)
     cell.tap()
     detail = page.locator("#heatmap-detail")
     expect(detail).to_have_text(cell.get_attribute("data-description"))
