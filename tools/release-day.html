@@ -942,10 +942,10 @@
                 "All private|Production & nonsupervisory",
               ),
               c(
-                "Aggregate weekly hours",
-                "awhi",
-                "three",
-                "Production & nonsupervisory · 3-month annualized",
+                "Median weeks unemployed",
+                "uempmed",
+                "reported",
+                "Seasonally adjusted · BLS Table A-12",
               ),
               {
                 ...pair(
@@ -982,6 +982,7 @@
         return rows;
       }
       function fmt(v, o, sign = false) {
+        if (o.id[0] === "uempmed" && v != null) return v.toFixed(1) + " wk";
         return v == null
           ? "—"
           : (sign && v > 0 ? "+" : "") +

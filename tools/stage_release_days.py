@@ -25,7 +25,7 @@ bands_cpi_weighted_3 bands_cpi_weighted_4 bands_cpi_weighted_5"""
 JOBS = """payems_change unrate ces0500000003 awhaetp uspriv_change usgovt_change
 usehs_change uslah_change uscons_change manemp_change uspbs_change temphelps_change
 civpart emratio lns11300060 lns12300060 ce16ov_change lns12500000_change
-lns12600000_change ahetpi awhi u5rate u6rate uemp27ov"""
+lns12600000_change ahetpi uempmed u5rate u6rate uemp27ov"""
 
 
 def load(path):

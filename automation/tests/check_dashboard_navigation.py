@@ -131,6 +131,12 @@ def check_release_touch(browser, root):
             group = page.locator('section').filter(has=page.get_by_role('heading', name='Underlying inflation'))
             expect(group.get_by_role('heading', name='Market-based PCE', exact=True)).to_be_visible()
             expect(group.get_by_role('heading', name='Supply and Demand Driven Core PCE')).to_be_visible()
+        if tab == 'Jobs':
+            expect(page.get_by_role('heading', name='Average weekly hours', exact=True)).to_be_visible()
+            expect(page.get_by_role('heading', name='Aggregate weekly hours', exact=True)).to_have_count(0)
+            duration = page.locator('article').filter(
+                has=page.get_by_role('heading', name='Median weeks unemployed', exact=True))
+            expect(duration.locator('.baseline em')).to_have_text(re.compile(r'^\d+\.\d wk$'))
         card = page.locator(selector).first
         plot, tip = card.locator('.plot'), card.locator('.tip')
         plot.evaluate("el => el.scrollIntoView({block: 'center'})")
