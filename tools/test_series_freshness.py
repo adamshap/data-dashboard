@@ -54,6 +54,7 @@ class Freshness(unittest.TestCase):
             with (patch.multiple(freshness, ROOT=root, DATASETS=panels, COMPRESSED=set(), GROUPS={}),
                   patch.object(freshness, "check_dataset"), patch.object(freshness, "check"),
                   patch.object(freshness, "labor_schedule", return_value=[]),
+                  patch.object(freshness, "packet_issues", return_value=[]),
                   patch.object(freshness, "download_calendar", side_effect=bea),
                   patch.object(freshness, "expected_prices", side_effect=bls),
                   patch("check_published_series.urlopen", side_effect=served) as live,
@@ -110,12 +111,15 @@ class Freshness(unittest.TestCase):
         self.assertFalse(check("2026-11-26T17:05:00Z", "2026-11-25"))
 
     def test_labor_release_deadline_and_lagging_publication(self):
+        from stage_release_days import JOBS
+
         at = datetime.fromisoformat("2027-01-08T13:30Z")
         before = datetime.fromisoformat("2027-01-08T13:29Z")
         active = SimpleNamespace(at=at, month="2026-12")
+        jobs = [dict(id=key, through="2026-12") for key in JOBS.split() + ["unemploy"]]
         published = {"labor-manifest.json": '{"browser_data":"assets/data/ab.json"}',
-                     "assets/data/ab.json": json.dumps({"series": [
-                         {"id":"payems", "through":"2026-11"}, {"id":"unrate", "through":"2026-12"},
+                     "assets/data/ab.json": json.dumps({"series": jobs + [
+                         {"id":"payems", "through":"2026-11"},
                          {"id":"jtsjol", "through":"2026-10"}]})}
         def check(panel, cutoff):
             return freshness.labor_release_issues(panel, at, cutoff, published.__getitem__)
@@ -125,6 +129,47 @@ class Freshness(unittest.TestCase):
         saved = {"updated_at":before.isoformat(), "series":[{"id":"jtsjol", "through":"2026-11"}]}
         with patch.object(freshness, "labor_schedule", side_effect=OSError("offline")), redirect_stdout(StringIO()):
             self.assertEqual(check(saved, at), ["Live release late: jtsjol: 2026-10, expected 2026-11"])
+
+    def test_labor_subseries_deadlines_and_saved_periods(self):
+        from stage_release_days import JOBS
+
+        at = datetime.fromisoformat("2027-01-08T13:30Z")
+        jobs = JOBS.split() + ["payems", "unemploy"]
+        jolts = ("jtsjol jtsjor jts1000jol jts1000jor jtshil jtshir jtstsl jtstsr "
+                 "jtsqul jtsqur jtsldl jtsldr jtsosl jtsosr extra_jolts").split()
+        current = [dict(id=k, through="2026-12") for k in jobs]
+        current += [dict(id=k, through="2026-11", source="BLS · JOLTS") for k in jolts]
+        current += [dict(id="real_ces0500000003", through="2026-10", source="Dashboard calculations · BLS"),
+                    dict(id="lns17100000", through="2026-10", source="BLS · Labor force flows"),
+                    dict(id="eciwag", through="2026-09", source="BLS · Employment cost index", frequency="Quarterly")]
+        current.append(dict(id="usmine_change", through="2026-12", source="Dashboard calculations · BLS"))
+        saved = dict(updated_at=at.isoformat(), series=current + [
+            dict(id=key, through="2026-12", source="BLS · Employment situation") for key in ("ce16ov", "usmine")])
+
+        def check(panel, rows):
+            files = {"labor-manifest.json": '{"browser_data":"assets/data/ab.json"}',
+                     "assets/data/ab.json": json.dumps(dict(series=rows))}
+            return freshness.labor_release_issues(panel, at, at, files.__getitem__)
+
+        for report, keys, month in [("employment", jobs, "2026-12"), ("JOLTS", jolts, "2026-11")]:
+            event = SimpleNamespace(at=at, month=month)
+            with patch.object(freshness, "labor_schedule", return_value=[(report, event)]):
+                self.assertEqual(check(saved, current), [])
+                for key in keys:
+                    with self.subTest(key=key):
+                        old = [dict(s, through="2026-10") if s["id"] == key else s for s in current]
+                        self.assertEqual(check({}, old), [f"Live release late: {key}: 2026-10, expected {month}"])
+                missing = "ces0500000003" if report == "employment" else "jtsqur"
+                self.assertEqual(check(dict(series=current), [s for s in current if s["id"] != missing]),
+                                 [f"Live release late: {missing}: missing, expected {month}"])
+                if report == "employment":
+                    self.assertEqual(check(saved, current[:-1]),
+                                     ["Live release late: usmine_change: missing, expected 2026-12"])
+        with patch.object(freshness, "labor_schedule", side_effect=OSError("offline")), redirect_stdout(StringIO()):
+            old = [dict(s, through="2026-10") if s["id"] in {"jtsqur", "ces0500000003"} else s for s in current]
+            self.assertCountEqual(check(saved, old), ["Live release late: ces0500000003: 2026-10, expected 2026-12",
+                                                      "Live release late: jtsqur: 2026-10, expected 2026-11"])
+            self.assertEqual(check(dict(saved, updated_at="2027-01-08T13:31Z"), old), [])
 
     def test_bea_outage_preserves_live_bls_deadline_and_other_checks(self):
         before = dict(cpi="2026-11", ppi="2026-11", imports="2026-10")
@@ -164,6 +209,35 @@ class Freshness(unittest.TestCase):
         issues = primary_release_issues("2026-11", {"cpi":"2026-11"}, files.__getitem__)
         self.assertEqual(len(issues),3)
         self.assertIn("core: 2026-10",issues[0])
+
+    def test_stale_monthly_packet_and_partially_refreshed_spending(self):
+        rows = {"pce": {"period":"2026-11","series":{k: {"monthly":[0.0]} for k in ("headline","core")}},
+                "cpi": {"period":"2026-10"}}
+        def read(path):
+            self.assertEqual(path, "release-day.html")
+            return b'<script id="release-data">' + json.dumps(rows).encode() + b'</script>'
+        issues = freshness.packet_issues("2026-11", "2026-11", "", read)
+        self.assertEqual(len(issues), 6)
+        self.assertIn("Live pce packet missing real_pce for 2026-11", issues)
+        self.assertIn("Live cpi packet through 2026-10, expected 2026-11", issues)
+        self.assertFalse(freshness.packet_issues("2026-10", "", "", read))
+
+    def test_weekly_claims_on_pages_even_with_current_month(self):
+        rows = {key: dict(through="2026-12") for key in ("icsa", "ccsa")}
+        records = {key: dict(period="2026-12", date="2026-12-17") for key in rows}
+        check = lambda stamp: freshness.claims_issues(datetime.fromisoformat(stamp), rows, records)
+        self.assertFalse(check("2026-12-23T13:29:59Z"))
+        self.assertEqual(len(check("2026-12-23T13:30:00Z")), 2)
+        records["icsa"]["date"] = "2026-12-23"
+        self.assertEqual(len(check("2026-12-24T17:00:00Z")), 1)
+        records["ccsa"]["date"] = "2026-12-24"
+        self.assertFalse(check("2026-12-24T17:00:00Z"))
+
+    def test_previous_year_end_close_due_in_january(self):
+        old = date(2024, 12, 31)
+        self.assertFalse(freshness.stock_overdue("RUT", old, date(2026, 1, 7)))
+        self.assertTrue(freshness.stock_overdue("RUT", old, date(2026, 1, 8)))
+        self.assertFalse(freshness.stock_overdue("RUT", date(2025, 12, 31), date(2026, 12, 24)))
 
     def test_independent_frequencies_and_archives(self):
         today = date(2027, 4, 2)

@@ -2876,6 +2876,10 @@ select.dashboard-select {
   font-weight: 550;
 }
 .heatmap-scroll { border-top: 1px solid var(--dash-line); }
+.heatmap-scroll.heatmap-short {
+  max-height: calc(100dvh - 100px);
+  overscroll-behavior-y: auto;
+}
 /* Hold the table's place while its rows load, so the page below does not jump. */
 .heatmap-scroll:has(#heatmap-body:empty) { min-height: 560px; }
 @media (max-width: 640px) {
@@ -3469,7 +3473,7 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   box-shadow:0 8px 26px #162e4717;
 }
 .range-year-controls, .range-month-grid { display:grid; gap:3px; }
-.range-year-controls { grid-template-columns:44px minmax(0,1fr) 44px; margin-bottom:6px; }
+.range-year-controls { grid-template-columns:min(44px,25%) minmax(0,1fr) min(44px,25%); margin-bottom:6px; }
 .range-month-grid { grid-template-columns:repeat(3,1fr); }
 .range-month-grid.quarters { grid-template-columns:repeat(2,1fr); }
 .date-range-panel :is(button,select), #inflation-controls #waterfall-picker :is(button,select) {

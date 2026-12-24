@@ -1,6 +1,7 @@
 """Report stalled feeds independently of site publication. Use source calendars when available."""
 from datetime import date, datetime, timedelta, timezone
 import gzip
+import math
 from http.client import HTTPException
 import json
 from pathlib import Path
@@ -174,11 +175,56 @@ def supplemental_issues(root, today):
     return issues
 
 
-def live_catalog(prefix, read):
+def live_catalog(prefix, read, *, releases=None):
     path = json.loads(read(prefix + "manifest.json"))["browser_data"]
     if not re.fullmatch(r"assets/data/[0-9a-f]+\.json", path):
         raise ValueError("Invalid live catalog")
-    return {row["id"]: row for row in json.loads(read(path))["series"]}
+    catalog = json.loads(read(path))
+    if releases is not None:
+        releases.update(catalog.get("series_releases", {}))
+    return {row["id"]: row for row in catalog["series"]}
+
+
+def packet_issues(bea, cpi, jobs, read=live):
+    """A fresh catalog does not guarantee that the published reports advanced."""
+    html = read("release-day.html")
+    match = re.search(rb'<script[^>]*id="release-data"[^>]*>(.*?)</script>', html, re.S)
+    if not match:
+        return ["Missing live release packets"]
+    reports = json.loads(match[1])
+    required = {
+        "pce": (bea, ["headline", "core", "real_pce", "real_disposable_income",
+                       "real_goods", "real_services", "personal_saving_rate"]),
+        "cpi": (cpi, ["cpi", "core_cpi"]),
+        "jobs": (jobs, ["payems_change", "unrate", "ces0500000003", "awhaetp"]),
+    }
+    issues = []
+    for key, (expected, fields) in required.items():
+        if not expected:
+            continue
+        row = reports.get(key, {})
+        period = row.get("period", "")
+        if period < expected:
+            issues.append(f"Live {key} packet through {period or 'missing'}, expected {expected}")
+            continue
+        # A newer report still within grace can precede its companion data.
+        if period > expected:
+            continue
+        for field in fields:
+            rate = "reported" if field in ("personal_saving_rate", "payems_change", "unrate", "awhaetp") else "monthly"
+            values = row.get("series", {}).get(field, {}).get(rate, [])
+            if not values or type(values[-1]) not in (float, int) or not math.isfinite(values[-1]):
+                issues.append(f"Live {key} packet missing {field} for {period}")
+    return issues
+
+
+def stock_overdue(code, last, today):
+    if code == "RUT":
+        # Year-end closes are due in January. A rolling two-year threshold
+        # previously hid a missed annual close for almost an entire year.
+        year = today.year - (2 if today.month == 1 and today.day <= 7 else 1)
+        return last < date(year, 12, 31)
+    return (today - last).days > 7
 
 
 def primary_release_issues(bea, bls, read=live):
@@ -212,29 +258,73 @@ def mortgage_release_issues(cutoff, read=live):
     return issues
 
 
+def claims_issues(cutoff, rows, records):
+    from dol_claims import LAGS, scheduled_release
+    local = cutoff.astimezone(ZoneInfo("America/New_York"))
+    thursday = local.date() + timedelta(days=3 - local.weekday())
+    day = scheduled_release(thursday)
+    if local.date() < day or (local.date() == day and (local.hour, local.minute) < (8, 30)):
+        thursday -= timedelta(days=7)
+        day = scheduled_release(thursday)
+    issues = []
+    for code, lag in LAGS.items():
+        key = code.lower()
+        expected = (thursday - timedelta(days=lag)).strftime("%Y-%m")
+        stamp = records.get(key) or {}
+        # The two weekly series can refer to different months. A Thursday
+        # FRED update of a Wednesday DOL release is not a missing week.
+        if ((stamp.get("date") or "") < day.isoformat() or (stamp.get("period") or "") < expected or
+                (rows.get(key, {}).get("through") or "") < expected):
+            issues.append(f"{key}: missing weekly claims for {day}")
+    return issues
+
+
 def labor_release_issues(panel, now, cutoff, read=live):
     """Check the live site even if a fetch succeeded but publication failed."""
-    expected = {}
+    from stage_release_days import JOBS
+
+    # The jobs page publishes changes in place of many source employment
+    # levels. Keep its full set of fields mandatory even if a row disappears.
+    keys = {report: set(ids) for report, ids in HEADLINES.items()}
+    keys["employment"].update(JOBS.split(), {"unemploy"})
+    saved = {row["id"]: row for row in panel.get("series", [])}
     try:
         stamp = datetime.fromisoformat(panel.get("updated_at", ""))
     except (TypeError, ValueError):
         stamp = None
-    if stamp and stamp.tzinfo and stamp <= cutoff:
-        for row in panel["series"]:
-            if any(row["id"] in keys for keys in HEADLINES.values()):
-                expected[row["id"]] = row["through"]
+    use_saved = stamp and stamp.tzinfo and stamp <= cutoff
+    due = {}
     try:
         for report, event in labor_schedule(now):
             if event.at <= cutoff:
-                for key in HEADLINES[report]:
-                    expected[key] = max(event.month, expected.get(key, ""))
+                due[report] = max(event.month, due.get(report, ""))
     except CALENDAR_ERRORS as exc:
         print(f"::warning::BLS labor calendar unavailable: {exc}")
-    if not expected:
+    check_claims = "icsa" in saved or "ccsa" in saved
+    if not due and not use_saved and not check_claims:
         return []
-    rows = live_catalog("labor-", read)
-    return ["Live release late: " + issue for key, month in expected.items()
-            for issue in check_period(rows, [key], month)]
+    records = {}
+    rows = live_catalog("labor-", read, releases=records)
+    for catalog in (saved, rows):
+        for key, row in catalog.items():
+            if row.get("frequency", "Monthly") != "Monthly":
+                continue
+            if row.get("source") == "BLS · JOLTS":
+                keys["JOLTS"].add(key)
+            elif row.get("source") == "BLS · Employment situation":
+                if key in rows:
+                    keys["employment"].add(key)
+                change = key + "_change"
+                if change in saved or change in rows:
+                    keys["employment"].add(change)
+    issues = claims_issues(cutoff, rows, records) if check_claims else []
+    for report, ids in keys.items():
+        for key in sorted(ids):
+            month = due.get(report, "")
+            if use_saved:
+                month = max(month, saved.get(key, {}).get("through") or "")
+            issues.extend(check_period(rows, [key], month))
+    return ["Live release late: " + issue for issue in issues]
 
 
 def saved_periods(prices, series, cutoff):
@@ -330,6 +420,16 @@ def main(now):
         issues[:0] = labor_release_issues(panels["labor-"], now, deadline)
     except PROVIDER_ERRORS as exc:
         issues.append(f"Live labor check unavailable: {exc}")
+    try:
+        jobs = next((r.get("through") for r in panels["labor-"]["series"] if r["id"] == "payems"), None)
+        stamp = panels["labor-"].get("updated_at")
+        if stamp:
+            updated = datetime.fromisoformat(stamp)
+            if not updated.tzinfo or updated > deadline:
+                jobs = None
+        issues[:0] = packet_issues(due, live_bls.get("cpi"), jobs)
+    except PROVIDER_ERRORS as exc:
+        issues.append(f"Live report check unavailable: {exc}")
     if "financial-" in DATASETS:
         try:
             issues[:0] = mortgage_release_issues(deadline)
@@ -354,7 +454,7 @@ def main(now):
     stocks = json.loads(gzip.decompress((ROOT / "stock-closes.json.gz").read_bytes()))
     for code, *_, points in stocks:
         last = date.fromisoformat(points[-1][0])
-        if (now.date() - last).days > (730 if code == "RUT" else 7):
+        if stock_overdue(code, last, now.astimezone(ZoneInfo("America/New_York")).date()):
             issues.append(f"{code}: latest close dated {last}")
     coverage = json.loads((ROOT / "assets/coverage/manifest.json").read_bytes())
     openings = next(s["through"] for s in panels["labor-"]["series"] if s["id"] == "jtsjol")

@@ -1161,14 +1161,16 @@
         const average = $("#average").value;
         const variant = years + (average ? "-avg-" + average + "-2019" : "");
         const report = page === 3 ? estimate.dataset.slug : tabs[page];
-        download.href = "release-pdfs/" + report + "-" + variant + ".pdf?v=" + pdf.dataset.version;
-        download.download = "EconHeatmap-" + report + "-" + (page === 3 ? "" : period + "-") + variant + ".pdf";
+        const filename = report + "-" + (page === 3 ? "" : period + "-") + variant + ".pdf";
+        download.href = "release-pdfs/" + filename + "?v=" + pdf.dataset.version;
+        download.download = "EconHeatmap-" + filename;
         $("h1").dataset.range = selectedMonths === 12 ? "1 year" : selectedMonths / 12 + " years";
       }
       // Prepare the file on open so the Share tap can invoke the native sheet
       // immediately, while the browser still has an active user gesture.
       pdf.ontoggle = async () => {
         if (!pdf.open) return;
+        checkPeriods();
         pdfNote.textContent = "";
         share.disabled = false;
         if (pdfFile || !navigator.share || !navigator.canShare) return;
@@ -2027,6 +2029,33 @@
               ? "pp = percentage points. CPI breadth uses expenditure weights. Supercore CPI uses prior December weights for core services and shelter."
               : "pp = percentage points. PCE breadth uses expenditure weights. ISMI measures the balance of persistent positive and negative price shocks.");
       }
+      // A restored tab may predate a new release. Ignore unrelated site rebuilds.
+      let checkingPeriods = false;
+      async function checkPeriods() {
+        if (checkingPeriods || document.hidden || !/^https?:$/.test(location.protocol)) return;
+        checkingPeriods = true;
+        try {
+          const response = await fetch("release-periods.json", {cache: "no-store"});
+          if (!response.ok) return;
+          const current = await response.json();
+          const newer = ["jobs", "pce", "cpi"].some(key => /^\d{4}-\d\d$/.test(current[key]) &&
+                  current[key] > releases[key].period);
+          if (newer || (/^\d{4}-\d\d-\d\d$/.test(current.gdp) && current.gdp > releases.gdp.at(-1).released)) {
+            const url = new URL(location.href);
+            const edition = [current.jobs, current.pce, current.cpi, current.gdp].join(".");
+            if (url.searchParams.get("edition") !== edition) {
+              url.searchParams.set("edition", edition);
+              location.replace(url.href);
+            }
+          }
+        } catch {
+          // The dated download path is safe even when the check is offline.
+        } finally {
+          checkingPeriods = false;
+        }
+      }
+      window.addEventListener("pageshow", e => { if (e.persisted) checkPeriods(); });
+      document.addEventListener("visibilitychange", checkPeriods);
       // Tab clicks and browser history both render once, on hashchange.
       document.querySelectorAll("nav button").forEach((button, i) => {
         button.onclick = () => { location.hash = i === 3 ? estimate.dataset.slug || "gdp" : tabs[i]; };
@@ -2038,11 +2067,22 @@
         };
       });
       $("#average").onchange = render;
-      window.addEventListener("hashchange", render);
+      window.addEventListener("hashchange", () => {
+        // Browser Back and Forward can change the release behind a modal.
+        if (chartPreview.open) chartPreview.close();
+        render();
+      });
       paper.addEventListener("change", render);
       document.fonts.ready.then(render);
+      // Changing the chart layout inside ResizeObserver can trigger a second
+      // resize in the same frame on mobile Safari. Use the final width instead.
+      let resizeFrame;
       new ResizeObserver(() => {
-        if (!paper.matches && reportWidth !== $("#charts").clientWidth) render();
+        if (paper.matches || reportWidth === $("#charts").clientWidth || resizeFrame) return;
+        resizeFrame = requestAnimationFrame(() => {
+          resizeFrame = null;
+          if (!paper.matches && reportWidth !== $("#charts").clientWidth) render();
+        });
       }).observe($("#charts"));
       render();
     </script>

@@ -1,4 +1,5 @@
 """Resolve the public deployment against trusted main and audit its GitHub checks."""
+from http.client import HTTPException
 import json
 import os
 import re
@@ -24,7 +25,7 @@ def marker():
             if not match:
                 raise ValueError("Invalid release marker")
             return match.groups()
-        except (OSError, ValueError):
+        except (OSError, HTTPException, ValueError):
             if attempt == 2:
                 raise
             time.sleep(4)

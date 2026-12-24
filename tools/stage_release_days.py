@@ -213,6 +213,9 @@ def build(site):
     version = hashlib.sha256(html.encode("utf8")).hexdigest()[:16]
     (site / "release-day.html").write_text(html.replace("PDF_VERSION", version), encoding="utf8")
     render_pdfs(site, reports)
+    (site / "release-periods.json").write_text(json.dumps({
+        "jobs": jobs, "cpi": cpi, "pce": pce, "gdp": latest["released"]
+    }), encoding="utf8")
     for file, tabs in (("index.html", ["pce", "cpi"]), ("labor.html", ["jobs"]), ("spending.html", ["gdp"])):
         path = site / file
         html = path.read_text(encoding="utf8")

@@ -16,6 +16,60 @@ class DashboardFiles(SimpleHTTPRequestHandler):
         self.send_error(404)
 
 
+def check_mobile_heatmap(page):
+    session = page.context.new_cdp_session(page)
+    table = page.locator(".heatmap-scroll")
+    center = "e=>e.scrollIntoView({block:'center',behavior:'instant'})"
+    portrait = page.viewport_size
+    page.set_viewport_size({"width": 844, "height": 390})
+    page.wait_for_function("getComputedStyle(document.querySelector('.heatmap-scroll')).overscrollBehaviorY==='auto'")
+    table.evaluate(center)
+    cell = table.locator(".heatmap-row .heatmap-cell").first
+    cell.tap()
+    detail = page.locator("#heatmap-detail")
+    expect(detail).to_have_text(cell.get_attribute("data-description"))
+    expect(detail).to_be_in_viewport(ratio=1)
+    expect(cell).to_be_in_viewport(ratio=1)
+    # Start inside the table at its upper scroll limit, away from the page gutters.
+    table.evaluate("e=>e.scrollTop=0")
+    before = page.evaluate("scrollY")
+    y = table.bounding_box()["y"] + 25
+    for i in range(11):
+        session.send("Input.dispatchTouchEvent", {"type": "touchMove" if i else "touchStart",
+                                                  "touchPoints": [{"x": 350, "y": y + i * 18}]})
+        page.wait_for_timeout(25)
+    session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    page.wait_for_function("before=>scrollY<before-50", arg=before, timeout=3000)
+    assert table.evaluate("e=>e.scrollTop") == 0
+
+    page.set_viewport_size(portrait)
+    page.wait_for_function("getComputedStyle(document.querySelector('.heatmap-scroll')).overscrollBehaviorY==='contain'")
+    start = page.locator("#heat-start")
+    start.evaluate(center)
+    session.send("Emulation.setPageScaleFactor", {"pageScaleFactor": 2})
+    start.tap()
+    picker = page.locator("#date-range-picker")
+    expect(picker).to_be_visible()
+    assert picker.evaluate("""panel=>{
+        const v=visualViewport;
+        return v.scale===2 && panel.scrollWidth<=panel.clientWidth &&
+            [panel,...panel.querySelectorAll('button,select')].every(el=>{
+                const r=el.getBoundingClientRect();
+                return r.left>=v.offsetLeft && r.right<=v.offsetLeft+v.width &&
+                       r.top>=v.offsetTop && r.bottom<=v.offsetTop+v.height;
+            });
+    }""")
+    year = page.locator("#range-year")
+    current = year.input_value()
+    page.locator("#range-year-prev").tap()
+    expect(year).to_have_value(str(int(current)-1))
+    page.locator("#range-year-next").tap()
+    expect(year).to_have_value(current)
+    page.keyboard.press("Escape")
+    session.send("Emulation.setPageScaleFactor", {"pageScaleFactor": 1})
+    session.detach()
+
+
 def check(browser, root, width, origin):
     touch = width < 640
     context = browser.new_context(viewport={"width": width, "height": 844},
@@ -48,6 +102,7 @@ def check(browser, root, width, origin):
                 period = dial.locator(".barometer-period").inner_text()
                 assert period and period in dial.locator(".barometer-dial").get_attribute("aria-label")
         if touch:
+            check_mobile_heatmap(page)
             activate(page.locator('[data-heatmap-view="history"]'))
         if width < 1024:
             table = page.locator(".heatmap-scroll")

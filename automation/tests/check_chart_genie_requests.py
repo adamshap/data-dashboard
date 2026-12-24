@@ -4148,6 +4148,74 @@ def check_interactive_restore(page, case):
         return "Reload changed the comparison, its controls or its data"
 
 
+def choose_chart_window(page, spec):
+    if years := spec.get("years"):
+        page.locator(f'[data-years="{years}"]').click()
+    else:
+        for side, key in (("start", "from"), ("end", "to")):
+            date = spec[key]
+            page.locator(f"#slider-{side}-button").click()
+            page.locator("#range-year").select_option(date[:4])
+            page.locator(f'#range-months [value="{date}"]').click()
+            page.wait_for_function("([side,date])=>$(side).value===date", arg=[side,date])
+
+
+def check_command_window(page, case):
+    spec = case["checkCommandWindow"]
+    for action in ("add", "undo", "redo", "remove"):
+        if action in ("undo", "redo"):
+            page.locator(f"#chart-{action}").click()
+            page.wait_for_function("!historyBusy && !pendingChartLoad()")
+        elif action == "remove":
+            reply = page.evaluate(SNAPSHOT, spec["remove"])
+            if reply["error"] or reply["clarifies"]:
+                return "Could not remove the added series"
+        added = action in ("add", "redo")
+        series = case["result"]["series"] if added else ["headline", "core"]
+        start = case["result"]["start"] if added else spec["before"]
+        end = spec.get("to") or page.evaluate("latest()")
+        actual = page.evaluate("""() => [selected, $("start").value, chart.data.labels[0],
+            $("end").value, chart.data.labels.at(-1), chartRangeSnapshot().years,
+            chart.data.datasets.at(-1).data.findIndex(Number.isFinite)]""")
+        if actual != [series, start, start, end, end, spec.get("years"), 0]:
+            return f"Incorrect chart window after {action}: {actual}"
+
+
+def check_picker_window(page, spec):
+    choose_chart_window(page, spec)
+    years = spec.get("years")
+    if spec.get("empty"):
+        if not page.evaluate("""() => chart.data.datasets.length===2 &&
+            chart.data.datasets.every(d=>!d.data.some(Number.isFinite)) &&
+            !$("date-slider").hidden && !$("empty-chart").hidden &&
+            /no data/i.test($("empty-chart").textContent) &&
+            /no data/i.test($("chart").ariaLabel) && !/csv/i.test($("chart").ariaLabel) &&
+            ["csv","png","share"].every(id=>$(id).disabled)"""):
+            return "Empty dates must explain the gap, keep dates editable and disable exports"
+        page.locator(f'[data-years="{spec["recover"]}"]').click()
+        if not page.evaluate("""() => $("empty-chart").hidden && /csv/i.test($("chart").ariaLabel) &&
+            chart.data.datasets.every(d=>d.data.some(Number.isFinite)) &&
+            ["csv","png","share"].every(id=>!$(id).disabled)"""):
+            return "A populated range must restore the chart and exports"
+        return
+
+    for add, key in ((True, "first"), (False, "afterRemoval")):
+        page.locator("#series-picker > summary").click()
+        if add:
+            page.locator("#series-search").fill("unemployment rate")
+            page.locator(f'#series-menu label:has(input[value="{spec["add"]}"])').click()
+        else:
+            page.locator("#picker-selected-list button").last.click()
+        page.wait_for_function("([id,add])=>!pendingSelection && selected.includes(id)===add", arg=[spec["add"],add])
+        page.locator("#series-done").click()
+        actual = page.evaluate("""() => [$("start").value,chart.data.labels[0],$("end").value,
+            chart.data.labels.at(-1),document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years,
+            chart.data.datasets.some(d=>Number.isFinite(d.data[0]))]""")
+        end = spec.get("to") or page.evaluate("latest()")
+        if actual != [spec[key],spec[key],end,end,years,True]:
+            return f"Incorrect picker window at {key}: {actual}"
+
+
 def check_chart_interaction_review(page, scenario):
     original = page.viewport_size
     try:
@@ -5514,6 +5582,8 @@ def run_case(page, case, url, *, live=False):
             if problem:
                 return "miss", f"step {index + 1}: {problem}", request
 
+    if window := case.get("checkCommandWindow"):
+        choose_chart_window(page, window)
     if case.get("checkPartialQuarter") or case.get("checkQuarterReselection") or case.get("checkStackFont"):
         page.locator("#stack-show").check()
         page.wait_for_function("!!chart.data.stackAverage")
@@ -7144,10 +7214,19 @@ def run_case(page, case, url, *, live=False):
         if page.locator("#png-title-heading").inner_text()!="Share chart as PNG":
             return "miss", "Missing PNG format in share dialog", None
         page.keyboard.press("Escape")
+    if not problem and case.get("checkCommandWindow"):
+        if issue := check_command_window(page, case):
+            return "miss", issue, case["request"]
+    if not problem and (window := case.get("checkPickerWindow")):
+        if issue := check_picker_window(page, window):
+            return "miss", issue, window
     if not problem and case.get("clearPicker"):
         page.locator("#series-picker summary").click()
         page.locator("#series-clear").click()
         page.wait_for_function("!selected.length && !chartAnalysis.length && !document.querySelector('#empty-chart').hidden")
+        if not page.evaluate("""() => !/csv/i.test($("chart").ariaLabel) &&
+                ["csv","png","share"].every(id=>$(id).disabled)"""):
+            return "miss", "Clear all still offers an export or announces a CSV", None
         if not page.locator("#series-picker[open] #series-search").is_visible():
             return "miss", "Clear all must leave the picker ready to choose series", None
         page.locator("#series-reset").click()

@@ -133,8 +133,10 @@ async function previewChart(article, measure, releaseDate) {
   chartPreview.showModal();
   try {
     const snapshot = draw(measure, 540);
-    for (const note of article.querySelectorAll(":scope > small:not(.unavailable)"))
-      snapshot.append(note.cloneNode(true));
+    const notes = new Set([...snapshot.querySelectorAll(":scope > small")].map(node => node.textContent));
+    for (const note of article.querySelectorAll(":scope > small:not(.unavailable)")) {
+      if (!notes.has(note.textContent)) snapshot.append(note.cloneNode(true));
+    }
     const blob = await chartPNG(snapshot, caption);
     if (request !== previewRequest || !chartPreview.open) return;
     chartFile = new File([blob], filename, { type: "image/png" });
@@ -146,7 +148,8 @@ async function previewChart(article, measure, releaseDate) {
     chartActions.hidden = false;
     chartMessage.textContent = "";
   } catch {
-    chartMessage.textContent = "Couldn’t prepare the chart. Close and try again.";
+    if (request === previewRequest && chartPreview.open)
+      chartMessage.textContent = "Couldn’t prepare the chart. Close and try again.";
   }
 }
 
@@ -174,10 +177,12 @@ chartPreview.onclick = event => {
   if (event.target === chartPreview) chartPreview.close();
 };
 chartPreview.onclose = () => {
+  if (chartPreview.open) return;
   previewRequest++;
   chartFile = null;
   if (chartImage.src) URL.revokeObjectURL(chartImage.src);
   chartImage.removeAttribute("src");
   saveChart.removeAttribute("href");
+  saveChart.removeAttribute("download");
   chartActions.hidden = true;
 };

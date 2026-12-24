@@ -234,7 +234,8 @@ def check_release_touch(browser, root):
     link = page.get_by_role('link', name='Download PDF')
     expect(link).to_be_visible()
     path = urlsplit(link.get_attribute('href')).path
-    assert path == 'release-pdfs/jobs-3y-avg-1990-2019.pdf'
+    jobs_period = json.loads(page.locator('#release-data').text_content())['jobs']['period']
+    assert path == f'release-pdfs/jobs-{jobs_period}-3y-avg-1990-2019.pdf'
     page.get_by_role('button', name='Share PDF').tap()
     assert page.evaluate("""async () => [
       testFile.type, testFile.size, await testFile.slice(0, 5).text()

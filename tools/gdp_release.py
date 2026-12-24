@@ -5,11 +5,14 @@ quarters must come from the workbook published with that particular estimate.
 """
 from datetime import datetime, time
 from email.utils import parsedate_to_datetime
+from http.client import HTTPException
 from io import BytesIO
 import json
 from math import isfinite
 from pathlib import Path
 import re
+from time import sleep
+from urllib.error import HTTPError
 from urllib.request import urlopen
 from xml.etree import ElementTree
 from zipfile import BadZipFile
@@ -37,13 +40,35 @@ FIRST = "2026Q2"
 
 
 def download(url):
-    with urlopen(url, timeout=35) as response:
-        return response.read()
+    # Retry only the failed read. Missing historical files should immediately
+    # fall through to the dated live workbook during the publication window.
+    for attempt in range(2):
+        try:
+            with urlopen(url, timeout=35 if url.endswith(".xlsx") else 18) as response:
+                raw = response.read()
+            if url == CALENDAR:
+                check_calendar(raw)
+            return raw
+        except (HTTPException, OSError, ValueError) as exc:
+            if isinstance(exc, HTTPError):
+                exc.close()
+                if exc.code not in (408, 500, 502, 503, 504):
+                    raise
+            if attempt:
+                raise
+            sleep(2)
+
+
+def check_calendar(raw):
+    if not raw.rstrip().endswith(b"END:VCALENDAR"):
+        raise ValueError("Incomplete BEA schedule")
 
 
 def archive_dates(raw):
     result = {}
     for item in json.loads(raw)["FileArray"]:
+        if not isinstance(item, str):
+            continue
         hit = re.search(r"/GDP_and_PI/(\d{4})/(Q[1-4])/(Advance|Second|Third)_([A-Za-z]+-\d{1,2}-\d{4})$",
                         item.replace("\\", "/"))
         if hit:
@@ -53,6 +78,7 @@ def archive_dates(raw):
 
 
 def release_calendar(raw):
+    check_calendar(raw)
     events = {}
     text = re.sub(r"\r?\n[ \t]", "", raw.decode("utf8"))
     for block in text.split("BEGIN:VEVENT")[1:]:
@@ -84,8 +110,14 @@ def announcement(raw):
                   ("second", "2nd"), ("third", "3rd")), 1) if vintage in names), None)
     if not stage:
         raise ValueError(f"Check nonstandard GDP estimate {vintage}")
-    stamp = parsedate_to_datetime(item.findtext("pubDate")).astimezone(EASTERN)
-    return (year + quarter, stage), stamp, float(item.findtext("data/main/current/percentChange"))
+    published = item.findtext("pubDate")
+    if not published:
+        raise ValueError("Missing GDP announcement date")
+    stamp = parsedate_to_datetime(published)
+    growth = float(item.findtext("data/main/current/percentChange", ""))
+    if stamp.tzinfo is None or not isfinite(growth):
+        raise ValueError("Invalid GDP announcement date or value")
+    return (year + quarter, stage), stamp.astimezone(EASTERN), growth
 
 
 def folder(period, stage, day):
@@ -137,8 +169,9 @@ def validate(packet):
         raise ValueError(f"GDP publication date is before the end of {period}")
     for key in CODES:
         seq = rows[key]
-        # BEA generally first publishes GDI in the second estimate.
-        required = seq[:-1] if key == "A261RL" and seq[-1:] == [None] else seq
+        # BEA publishes GDI with the second estimate, except Q4 (third).
+        pending_gdi = stage == 1 or (period.endswith("Q4") and stage == 2)
+        required = seq[:-1] if pending_gdi and key == "A261RL" and seq[-1:] == [None] else seq
         if len(seq) != size or any(v is None or not isfinite(v) for v in required):
             raise ValueError(f"Incomplete GDP series {key} in {period}")
     for i, growth in enumerate(rows["A191RL"]):
@@ -165,15 +198,15 @@ def refresh(root=PACKETS, now=None):
     try:
         dates = {key: datetime.combine(day, time(8, 30), EASTERN)
                  for key, day in archive_dates(download(INDEX)).items()}
-    except (OSError, ValueError, KeyError):
+    except (OSError, HTTPException, ValueError, KeyError, TypeError):
         dates = {}
     try:
         announced, stamp, expected = announcement(download(FEED))
-    except (OSError, ValueError, ElementTree.ParseError):
+    except (OSError, HTTPException, TypeError, ValueError, LookupError, OverflowError, ElementTree.ParseError):
         announced = None
     try:
         planned = release_calendar(download(CALENDAR))
-    except (OSError, ValueError):
+    except (OSError, HTTPException, ValueError):
         if not dates and not announced:
             raise
         print("::warning::BEA calendar unavailable. Checking dated releases directly.")
@@ -202,7 +235,7 @@ def refresh(root=PACKETS, now=None):
             continue
         try:
             item = snapshot(period, stage, stamp)
-        except (OSError, ValueError, KeyError, BadZipFile):
+        except (OSError, HTTPException, ValueError, KeyError, BadZipFile):
             if identity != max(due):
                 raise
             # Today's workbook must match the actual release date and quarter

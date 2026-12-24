@@ -1,4 +1,5 @@
 """Trigger a normal source refresh when companion releases outrun the heat map."""
+from http.client import HTTPException
 import json
 import math
 import re
@@ -47,7 +48,7 @@ def should_refresh(data, read=published):
             available = read(repo)
             if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", available):
                 raise ValueError("Invalid month")
-        except (OSError, KeyError, ValueError, TypeError) as exc:
+        except (OSError, HTTPException, KeyError, ValueError, TypeError) as exc:
             print(f"::warning::{repo} unavailable ({type(exc).__name__}), retry next check")
             continue
         print(f"{repo}: heat map {oldest}, published {available}, BEA {month}")

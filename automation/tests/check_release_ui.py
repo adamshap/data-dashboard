@@ -78,7 +78,8 @@ def check_view(page, tab, packet, mobile):
         for base in ("1990", "", "2015"):
             page.select_option("#average", base)
             suffix = f"-avg-{base}-2019" if base else ""
-            path = f"release-pdfs/{slug}-{years}y{suffix}.pdf"
+            edition = slug if tab == "gdp" else f"{slug}-{packet['period']}"
+            path = f"release-pdfs/{edition}-{years}y{suffix}.pdf"
             version = page.locator("#pdf").get_attribute("data-version")
             expect(page.locator("#download")).to_have_attribute("href", f"{path}?v={version}")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (slug, years, base)
@@ -118,6 +119,19 @@ def run(browser, url, mobile):
     page.evaluate("document.fonts.ready")
     packets = page.locator("#release-data").evaluate("node => JSON.parse(node.textContent)")
     expect(page.locator("#estimate")).to_have_attribute("data-slug", packets["gdp"][-1]["slug"])
+    # History navigation while the preview is open must not leave a stale download.
+    page.locator("nav").get_by_role("button", name="Jobs", exact=True).click()
+    expect(page.locator("#charts")).to_have_attribute("data-report", "jobs")
+    page.locator(".share-chart").first.click()
+    expect(page.locator("#save-chart")).to_have_attribute("download", re.compile("^EconHeatmap-jobs-"))
+    page.go_back()
+    expect(page.locator("#charts")).to_have_attribute("data-report", "gdp")
+    expect(page.locator("#chart-preview")).to_be_hidden()
+    expect(page.locator("#save-chart")).not_to_have_attribute("href", re.compile(".+"))
+    if mobile:
+        for width in (320, 430, 375):
+            page.set_viewport_size(dict(width=width, height=850))
+            page.evaluate("new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => ok())))")
     for tab in ("gdp", "jobs", "pce", "cpi"):
         label = "Jobs" if tab == "jobs" else tab.upper()
         page.locator("nav").get_by_role("button", name=label, exact=True).click()

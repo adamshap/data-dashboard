@@ -2101,7 +2101,8 @@ function applySelection(next,{preserveDateRange=false,newChart=false,standalone=
   }
   pendingSelection=null;
   $("chart-feedback").textContent="";
-  const followLatest = !preserveDateRange && $("end").value === latest();
+  const preset=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years;
+  const followLatest = !preserveDateRange && (preset==="all" || $("end").value === latest());
   selected = next;
   if (spendingRankingContext && !selected.includes(spendingRankingContext.id)) spendingRankingContext=undefined;
   if (data.nativeDates) for (const side of ["start","end"]) {
@@ -2112,8 +2113,7 @@ function applySelection(next,{preserveDateRange=false,newChart=false,standalone=
   if (standalone) {
     setRangeInputs("10");
   } else if (followLatest) {
-    const preset=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years;
-    if (preset && preset!=="all") setRangeInputs(preset);
+    if (preset) setRangeInputs(preset);
     else $("end").value=latest();
   }
   if ($("start").value > $("end").value) $("start").value = $("end").value;
@@ -3337,8 +3337,6 @@ function drawScatter() {
   if (recessionLabel) recessionLabel.hidden=Boolean(displayedScatter);
   if (!displayedScatter) {
     if (chart?.config.type==="scatter") {chart.destroy();chart=undefined;}
-    canvas.setAttribute("aria-label",chartCSVRestricted(chartInputIds()) ? "Selected economic series over time." :
-      "Selected economic series over time. Exact chart values are available in the CSV download.");
     return false;
   }
   const model=displayedScatter, hasPoints=Boolean(model.points.length);
@@ -4998,6 +4996,8 @@ function draw() {
   }
   if (typeof chartGenie!=="undefined" && chartGenie) assignAnalysisUnits(datasets,overlays);
   const hasDatasets=Boolean(datasets.length || overlays.length);
+  // Keep the date controls available even when the chosen window has no observations.
+  const hasData=[...datasets,...overlays].some(d=>d.data.some(Number.isFinite));
   if (labelToggle) {
     labelToggle.hidden=!chartGenie && !desktopChartStyling();
     labelToggle.disabled=!hasDatasets;
@@ -5005,7 +5005,7 @@ function draw() {
     labelToggle.setAttribute("aria-pressed",String(directLabels));
   }
   syncDateSlider(hasDatasets);
-  updateChartDownloadControls(hasDatasets,chartInputIds());
+  updateChartDownloadControls(hasData,chartInputIds());
   renderChartAnalysis(overlays);
   renderChartEvents();
   const hasBars = [...datasets,...overlays].some(d => d.type === "bar");
@@ -5067,7 +5067,11 @@ function draw() {
   $("legend").hidden=directLabels;
   styleHint.textContent=directLabels && chartGenie ? "Tap or click a label to edit it. Drag to move it." : "Click a series to change its style.";
   styleHint.hidden = (chartGenie ? !directLabels : directLabels || !desktopChartStyling()) || !hasDatasets;
-  $("empty-chart").hidden = hasDatasets;
+  const empty=$("empty-chart");
+  empty.hidden=!chartGenie ? hasDatasets : hasData;
+  if (chartGenie && !hasData) {
+    empty.textContent=hasDatasets ? "No data for these dates. Choose another date range." : "Choose a series to start charting.";
+  }
   $("chart-note").textContent =
     selected.includes("trimmed") && selectedSeriesRate(data.series.find(s=>s.id==="trimmed"),rate) === "three"
       ? "Dallas Fed does not publish a three-month trimmed mean rate."
@@ -5191,7 +5195,9 @@ function draw() {
     $("chart-note").textContent += " Shading: NBER recessions (FRED USREC).";
   $("chart-context-note").textContent=chartContextNote($("chart-note").textContent);
   $("chart-context-note").hidden=!$("chart-context-note").textContent;
-  if (chartGenie && hasDatasets && dates.length) {
+  if (chartGenie && !hasData) {
+    $("chart").setAttribute("aria-label",empty.textContent);
+  } else if (chartGenie && dates.length) {
     const range=[...new Set([dates[0].d,dates.at(-1).d])].map(chartDateLabel).join(" to ");
     const labels=[...new Set(cfg.datasets.map(d=>d.label).filter(Boolean))];
     const title=chartTitle();
@@ -5454,19 +5460,20 @@ function positionDateRange() {
   if (!activePicker) return;
   const {button,panel,side}=activePicker;
   if (!button.offsetWidth) return closeDateRange();
-  const box=button.getBoundingClientRect(),above=box.top-14,below=innerHeight-box.bottom-14;
+  const view=window.visualViewport, width=view?.width || innerWidth, height=view?.height || innerHeight;
+  const left=view?.offsetLeft || 0, top=view?.offsetTop || 0;
+  const box=button.getBoundingClientRect(),above=box.top-top-14,below=top+height-box.bottom-14;
   const up=below<290 && above>below;
-  // Rotation can move the anchor offscreen before the underlying chart resizes.
-  // Keep the month grid inside the viewport even when neither side has room.
-  const height=window.visualViewport?.height || innerHeight;
-  const top=window.visualViewport?.offsetTop || 0;
+  // Pinch zoom and panning change the visible area without resizing the layout.
+  const inset=width<240?6:12;
+  panel.style.maxWidth=Math.max(0,width-2*inset)+"px";
   const available=Math.max(0,height-12);
   const room=up?above:below;
   panel.style.maxHeight=Math.min(available,room<270?available:room)+"px";
   const wanted=up?box.top-panel.offsetHeight-6:box.bottom+6;
   panel.style.top=Math.max(top+6,Math.min(wanted,top+height-panel.offsetHeight-6))+"px";
   const x=side==="start"?box.left:box.right-panel.offsetWidth;
-  panel.style.left=Math.max(12,Math.min(x,innerWidth-12-panel.offsetWidth))+"px";
+  panel.style.left=Math.max(left+inset,Math.min(x,left+width-inset-panel.offsetWidth))+"px";
 }
 function openMonthPicker(button,side,dates,current,choose,panel=rangePanel,quarterly=false,allowReselect=false) {
   const toggle=activePicker?.button===button;
@@ -5540,6 +5547,8 @@ for (const event of ["pointerdown","focusin"]) document.addEventListener(event,e
   if (activePicker && !activePicker.panel.contains(e.target) && !activePicker.button.contains(e.target)) closeDateRange();
 });
 window.addEventListener("resize",positionDateRange);
+window.visualViewport?.addEventListener("resize",positionDateRange);
+window.visualViewport?.addEventListener("scroll",positionDateRange);
 document.addEventListener("scroll",positionDateRange,true);
 
 function updateDateRangeLabel() {
@@ -6153,7 +6162,9 @@ function focusHeatmapCell(button) {
 }
 $("heatmap-body")?.addEventListener("click", event => {
   const button = event.target.closest(".heatmap-cell");
-  if (button) focusHeatmapCell(button);
+  if (!button) return;
+  focusHeatmapCell(button);
+  if (shortHeatmapView.matches) $("heatmap-detail").scrollIntoView({block:"nearest",inline:"nearest"});
 });
 $("heatmap-body")?.addEventListener("focusin", event => {
   if (!event.target.matches(".heatmap-cell")) return;
@@ -6191,9 +6202,16 @@ if (isLaborView()) $("labor-heatmap-family").addEventListener("change",showHeatm
 // Keep native momentum scrolling inside the table. The edge guard backs up
 // overscroll containment on browsers that otherwise hand the gesture to the page.
 const heatmapScroller = $("heatmap-table")?.closest(".heatmap-scroll");
+// A landscape phone can otherwise have no visible page area outside the table.
+const shortHeatmapView = window.matchMedia("(any-pointer: coarse) and (orientation: landscape) and (max-width: 1023px) and (max-height: 560px)");
+if (heatmapScroller) {
+  const fit = () => heatmapScroller.classList.toggle("heatmap-short",shortHeatmapView.matches);
+  shortHeatmapView.addEventListener("change",fit);
+  fit();
+}
 let heatmapTouch = null;
 heatmapScroller?.addEventListener("touchstart", event => {
-  heatmapTouch = event.touches.length === 1
+  heatmapTouch = !shortHeatmapView.matches && event.touches.length === 1
     ? {x: event.touches[0].clientX, y: event.touches[0].clientY, lastY: event.touches[0].clientY, axis: null}
     : null;
 }, {passive: true});
@@ -10483,7 +10501,8 @@ async function addChartSeries(command,input) {
     else if (rates[i].resolved) chartRates[id]=rates[i].resolved;
   }
   let expanded=false;
-  if (!period) {
+  // changeSelection already recomputed All for the new series. Only restore a fixed window.
+  if (!period && !document.querySelector('[data-years="all"][aria-pressed="true"]')) {
     const byQuarter=quarterlyChart();
     for (const series of chartSeries(ids)) {
       const values=chartValuesFor(series,$("rate").value);
@@ -10497,9 +10516,9 @@ async function addChartSeries(command,input) {
       else range[1]=after[Math.min(count,after.length)-1];
       expanded=true;
     }
+    if ($("start").value!==range[0] || $("end").value!==range[1]) setCommandDateRange(range);
   }
   const notice=period ? applyChartWindow({...command,period:range,openDates:period.map(d=>!d)}).notice : "";
-  if (!period && ($("start").value!==range[0] || $("end").value!==range[1])) setCommandDateRange(range);
   lastChartPlot={kind:"series",ids:[...new Set(ids)]};
   draw();renderSources();
   const names=requested.map(({series})=>legendSeriesName(series));
