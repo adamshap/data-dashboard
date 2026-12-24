@@ -1,0 +1,61 @@
+name: Update GDP release packets
+on:
+  workflow_dispatch:
+  schedule:
+    # Independent catch-up if the release clock or BEA archive is late.
+    - cron: '36,56 8 * * 1-5'
+      timezone: America/New_York
+    - cron: '16 9,10,13,17 * * 1-5'
+      timezone: America/New_York
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    concurrency:
+      group: gdp-release-capture
+      cancel-in-progress: false
+    outputs:
+      changed: ${{ steps.save.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 2
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install openpyxl==3.1.5
+      - run: python tools/test_gdp_release.py
+      - name: Check BEA for a new estimate and preserve its published tables
+        run: python tools/gdp_release.py
+      - name: Save only new dated GDP packets
+        id: save
+        run: |
+          git add -- tools/gdp-packets/
+          if git diff --cached --quiet; then exit 0; fi
+          git diff --cached --exit-code --diff-filter=a -- tools/gdp-packets/
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Add BEA GDP release packet"
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          python tools/test_gdp_release.py
+          git push origin HEAD:"$GITHUB_REF_NAME"
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: capture
+    if: github.ref == 'refs/heads/main' && needs.capture.outputs.changed == 'true'
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/publish.yml
+    secrets:
+      ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}

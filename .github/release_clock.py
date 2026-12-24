@@ -12,6 +12,7 @@ CLOCK = "release-clock.yml"
 PRICES = "update.yml"
 LABOR = "update-labor.yml"
 ACTIVITY = "update-spending.yml"
+GDP = "update-gdp.yml"
 MARKETS = "update-financial-fiscal.yml"
 CURVES = "update-chart-price-curves.yml"
 PUBLIC = "update-genie-public.yml"
@@ -20,9 +21,9 @@ RECOVERY = "recover-dashboard-updates.yml"
 # still decide which data are due. All existing cron entries remain active.
 SLOTS = {
     "08:15": (LABOR,),
-    "08:30": (PRICES, LABOR, ACTIVITY),
+    "08:30": (PRICES, LABOR, ACTIVITY, GDP),
     "08:36": (MARKETS,),
-    "08:45": (PRICES, LABOR, ACTIVITY),
+    "08:45": (PRICES, LABOR, ACTIVITY, GDP),
     "08:52": (CURVES,),
     "08:56": (RECOVERY,),
     "09:15": (ACTIVITY, RECOVERY),

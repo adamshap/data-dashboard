@@ -33,6 +33,7 @@
     <script src="app.js" defer></script>
     <script src="assets/barometer.js" defer></script>
     <script src="assets/analytics.js" defer></script>
+    <script defer src="assets/release-links.js"></script>
   </head>
   <body data-overview data-dashboard="spending">
     <main>
@@ -52,7 +53,10 @@
       </div>
       <h1 class="sr-only">Real Activity</h1>
       <section class="heatmap-section inflation-pressure" aria-labelledby="activity-pressure-heading">
-        <h2 id="activity-pressure-heading">Current Real Activity</h2>
+        <div class="inflation-barometer-header release-head">
+          <h2 id="activity-pressure-heading">Current Real Activity</h2>
+          <div class="release-links"><a href="release-day.html#gdp">GDP release<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 10L10 2M3 2H10V9"/></svg><span hidden>New</span></a></div>
+        </div>
         <div class="barometer-grid">
           <section id="activity-barometer" class="inflation-barometer" aria-labelledby="barometer-heading">
             <div class="barometer-copy">

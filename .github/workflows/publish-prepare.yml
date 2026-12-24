@@ -189,7 +189,9 @@ jobs:
       - name: Install the browser test client
         run: pip install -r automation/chart-genie-test-requirements.txt
       - name: Stage release charts and downloadable PDFs
-        run: python tools/stage_release_days.py _site
+        run: |
+          python tools/test_gdp_release.py
+          python tools/stage_release_days.py _site
       - name: Render first-screen heat maps from this release
         run: python automation/stage_heatmaps.py --channel chrome --site _site
       - name: Render the sharing image from the published PCE heatmap

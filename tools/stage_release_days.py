@@ -8,6 +8,8 @@ from pathlib import Path
 from statistics import fmean
 from zoneinfo import ZoneInfo
 
+from gdp_release import EASTERN, PACKETS, folder, validate
+
 ROOT = Path(__file__).resolve().parents[1]
 PCE = """headline core pce_contrib_core_core_goods pce_contrib_core_housing
 pce_contrib_core_supercore demand_core_pce supply_core_pce ambiguous_core_pce
@@ -82,6 +84,38 @@ def extract(data, fields, period):
     return result
 
 
+def gdp_packets():
+    """Stage the two most recent quarters. Keep every dated source in Git."""
+    files = sorted(PACKETS.glob("*.json"))
+    active = sorted({path.stem.split("-")[0] for path in files})[-2:]
+    reports = []
+    for path in files:
+        if path.stem.split("-")[0] not in active:
+            continue
+        packet = load(path)
+        validate(packet)
+        period, stage = packet["period"], packet["stage"]
+        if path.stem != f"{period}-{stage}":
+            raise ValueError(f"GDP packet name mismatch: {path}")
+        if stage > 1 and (not reports or reports[-1]["period"] != period
+                          or reports[-1]["stage"] != stage - 1
+                          or reports[-1]["released"] >= packet["released"]):
+            raise ValueError(f"Missing preceding GDP estimate for {path}")
+        rows = packet.pop("values")
+        series = {}
+        for code, values in rows.items():
+            # All source arrays start at 1990 Q1. Use this estimate's own history.
+            averages = {str(year): {"q": fmean(values[4*(year-1990):120])}
+                        for year in (1990, 2015)}
+            series[code] = {"q": values[-20:], "avg": averages}
+        source = folder(period, stage, datetime.fromisoformat(packet["released"]))
+        packet.update(series=series, slug="gdp-" + path.stem.lower(), archive=source)
+        reports.append(packet)
+    if not reports:
+        raise ValueError("No GDP releases")
+    return reports
+
+
 def render_pdfs(site, reports):
     """Build a native PDF for each release, range and benchmark selected on the page."""
     from playwright.sync_api import sync_playwright
@@ -96,16 +130,24 @@ def render_pdfs(site, reports):
         context.route(re.compile(r"^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)(?:[:/]|$)", re.I),
                       lambda route: route.abort())
         page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.set_default_timeout(15_000)
         page.emulate_media(media="print")
-        for report in reports:
-            page.goto((site / "release-day.html").resolve().as_uri() + "#" + report)
+        views = {key: key for key in reports if key != "gdp"}
+        views.update({packet["slug"]: "gdp" for packet in reports["gdp"]})
+        for slug, report in views.items():
+            page.goto((site / "release-day.html").resolve().as_uri() + "#" + slug)
             page.locator(f'#charts[data-report="{report}"] article').first.wait_for()
+            if report == "gdp":
+                page.wait_for_function("slug => document.querySelector('#estimate').dataset.slug === slug", arg=slug)
             page.evaluate("document.fonts.ready")
             for button in page.locator(".ranges button").all():
                 button.evaluate("el => el.click()")
                 for average in ("2015", "1990", ""):
                     page.locator("#average").select_option(average, force=True)
+                    if errors:
+                        raise ValueError(f"Release page failed: {errors[0]}")
                     # Use the actual link to keep the page and exports in sync.
                     link = page.locator("#download").get_attribute("href")
                     path = site / link.split("?")[0]
@@ -124,7 +166,7 @@ def render_pdfs(site, reports):
                     )
                     rendered.add(path)
         browser.close()
-    if len(rendered) != len(reports) * 9:
+    if len(rendered) != len(views) * 9:
         raise ValueError("Incomplete release PDF set")
 
 
@@ -138,12 +180,16 @@ def build(site):
                     extract(load(site / "spending-data.json"), SPENDING, pce)),
         "cpi": dict(period=cpi, series=extract(inflation, CPI, cpi)),
         "jobs": dict(period=jobs, series=extract(labor, JOBS, jobs)),
+        "gdp": gdp_packets(),
     }
     # Use the first release for this reference month, never a refresh timestamp.
     prices = load(ROOT / "automation/pce-first-releases.json")
     jobs_calendar = load(ROOT / "automation/unemployment-calendar-history.json")["records"]
     timestamps = {"jobs": next((r["release_at"] for r in jobs_calendar
                                 if r["target_period"] == jobs), "")}
+    latest = reports["gdp"][-1]
+    timestamps["gdp"] = latest.get("released_at") or datetime.fromisoformat(
+        latest["released"] + "T08:30:00").replace(tzinfo=EASTERN).isoformat()
     for tab, key, period in (("pce", "headline", pce), ("cpi", "cpi", cpi)):
         stamp = prices[key]["observations"].get(period, [None])[0]
         if stamp:
@@ -152,11 +198,12 @@ def build(site):
     template = (ROOT / "tools/release-day.html").read_text(encoding="utf-8-sig")
     payload = json.dumps(reports, allow_nan=False, separators=(",", ":")).replace("<", r"\u003c")
     assert template.count("RELEASE_DATA") == 1 and template.count("PDF_VERSION") == 1
-    html = template.replace("RELEASE_DATA", payload)
+    html = template.replace("RELEASE_DATA", payload).replace(
+        "// GDP_CHARTS", (ROOT / "tools/release-gdp.js").read_text(encoding="utf8"))
     version = hashlib.sha256(html.encode("utf8")).hexdigest()[:16]
     (site / "release-day.html").write_text(html.replace("PDF_VERSION", version), encoding="utf8")
     render_pdfs(site, reports)
-    for file, tabs in (("index.html", ["pce", "cpi"]), ("labor.html", ["jobs"])):
+    for file, tabs in (("index.html", ["pce", "cpi"]), ("labor.html", ["jobs"]), ("spending.html", ["gdp"])):
         path = site / file
         html = path.read_text(encoding="utf8")
         for tab in tabs:

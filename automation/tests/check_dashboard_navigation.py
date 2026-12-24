@@ -173,6 +173,39 @@ def check_release_touch(browser, root):
     assert page.evaluate("""async () => [
       testFile.type, testFile.size, await testFile.slice(0, 5).text()
     ]""") == ['application/pdf', (root / path).stat().st_size, '%PDF-']
+    page.get_by_role('button', name='GDP', exact=True).tap()
+    expect(page.locator('#charts')).to_have_attribute('data-report', 'gdp')
+    select = page.locator('#gdp-quarter')
+    snapshots = json.loads(page.locator('#release-data').text_content())['gdp']
+    expect(select).to_have_value(snapshots[-1]['period'])
+    for i, packet in enumerate(snapshots):
+        slug = packet['slug']
+        select.select_option(packet['period'])
+        expect(page.locator('#download')).to_have_attribute(
+            'href', re.compile(rf"^release-pdfs/gdp-{packet['period'].lower()}-"))
+        page.locator('#estimate button').nth(packet['stage'] - 1).tap()
+        expect(page.locator('#download')).to_have_attribute(
+            'href', re.compile(rf'^release-pdfs/{slug}-3y-avg-1990-2019\.pdf\?'))
+        expect(page.locator('.comparison')).to_have_count(2)
+        heading = page.locator('#charts h2').first.inner_text()
+        assert ('Revisions' in heading) == (packet['stage'] > 1)
+        sales = 'Real final sales to private domestic purchasers'
+        expect(page.get_by_role('heading', name=sales, exact=True)).to_be_visible()
+        for chart, row, code in [(0, 0, 'A191RL'), (0, 2, 'PB000003'), (1, 0, 'DPCERY')]:
+            values = packet['series'][code]['q']
+            prior = values[-2] if packet['stage'] == 1 else snapshots[i-1]['series'][code]['q'][-1]
+            cells = page.locator('.comparison').nth(chart).locator('tbody tr').nth(row).locator('td')
+            before, current, _, revision = cells.all_text_contents()
+            readings = [float(s.replace('−', '-')) for s in [before, current, revision]]
+            assert readings == [prior, values[-1], round(values[-1] - prior, 2)], (slug, readings)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert (root / 'release-pdfs' / f'{slug}-3y-avg-1990-2019.pdf').is_file()
+    history = page.locator('article').filter(has=page.get_by_role('heading', name='Real GDP', exact=True))
+    history.locator('svg').tap()
+    expect(history.locator('.tip')).to_have_text(re.compile(r'^Q[1-4] \d{4}\n'))
+    page.get_by_role('button', name='PCE', exact=True).tap()
+    expect(select).to_be_hidden()
+    expect(page.locator('#charts')).to_have_attribute('data-report', 'pce')
     context.close()
 
 

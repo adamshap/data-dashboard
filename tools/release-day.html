@@ -277,6 +277,7 @@
         white-space: pre;
         box-shadow: 0 3px 12px #10305120;
       }
+      footer a { color: #155d94; }
       footer {
         border-top: 1px solid #dce5ec;
         margin: 24px 0;
@@ -614,6 +615,108 @@
         .group:nth-child(3),
         #charts[data-report="cpi"] .categories article:nth-child(3) { break-before: page; }
       }
+      .comparison table {
+        width: 100%;
+        table-layout: fixed;
+        border-spacing: 0;
+        margin-top: 8px;
+        font-size: 15px;
+        line-height: 1.25;
+      }
+      .comparison :is(th, td) {
+        padding: 4px 0 4px 7px;
+        text-align: right;
+        font-weight: 400;
+        white-space: nowrap;
+      }
+      .comparison thead th {
+        font-size: 13px;
+        color: #506477;
+        border-bottom: 1px solid #dce5ec;
+      }
+      .comparison tbody th { text-align: left; padding-left: 0; }
+      .comparison td:nth-child(2) { color: #587083; }
+      .comparison td:nth-child(3), .comparison td:last-child { font-weight: 650; }
+      .comparison col:first-child { width: max(144px, 32%); }
+      .comparison col:nth-child(2) { width: 46px; }
+      .comparison col:last-child { width: 50px; }
+      .comparison td[aria-hidden] { padding-left: 12px; }
+      .comparison td div { position: relative; height: 11px; }
+      .comparison td div::before {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: -6px;
+        bottom: -6px;
+        border-left: 1px solid #a1b4c1;
+      }
+      .comparison i { position: absolute; height: 100%; border-radius: 1px; }
+      @container (max-width: 410px) {
+        .comparison table { font-size: 13px; }
+        .comparison thead th { font-size: 12px; }
+        .comparison :is(th, td) { padding-left: 4px; }
+        .comparison col:first-child { width: 119px; }
+        .comparison col:nth-child(2) { width: 36px; }
+        .comparison col:last-child { width: 40px; }
+        .comparison td[aria-hidden] { padding-left: 7px; }
+      }
+      #estimate, #estimate div { display: flex; gap: 5px; }
+      #estimate div {
+        border-radius: 9px;
+        background: #eef4f9;
+        padding: 3px;
+        gap: 2px;
+      }
+      #estimate button { padding: 4px 11px; font-size: 15px; font-weight: 600; }
+      #estimate button[aria-pressed="true"] { color: white; background: #1165a5; border-radius: 6px; }
+      #estimate button:disabled { color: #798c9d; cursor: default; }
+      #estimate[hidden], .avg-short, .controls:has(#estimate:not([hidden])) .avg-long { display: none; }
+      .controls:has(#estimate:not([hidden])) .avg-short { display: inline; }
+      @container (max-width: 470px) {
+        #charts[data-report="gdp"] .key.bands { grid-template-columns: repeat(2, max-content); }
+      }
+      @media screen and (max-width: 1150px) {
+        .bar:has(#estimate:not([hidden])) { flex-direction: column; align-items: start; gap: 10px; position: relative; }
+        .controls { flex-wrap: wrap; }
+        .controls:has(#estimate:not([hidden])) { width: 100%; }
+        .controls:has(#estimate:not([hidden])) #pdf { margin-left: auto; }
+        .controls:has(#estimate:not([hidden])) .date { position: absolute; top: 12px; right: 0; }
+      }
+      @media screen and (max-width: 760px) {
+        .bar:has(#estimate:not([hidden])) .controls { position: static; gap: 6px 4px; }
+        .controls:has(#estimate:not([hidden])) .date { top: 8px; font-size: 14px; }
+        #estimate { width: 100%; max-width: 440px; }
+        #estimate div, #estimate button { flex: 1 0 auto; }
+        #estimate button { padding: 6px 4px; font-size: 14px; }
+        #estimate select { font-size: 14px; }
+        .controls:has(#estimate:not([hidden])) label { order: 0; width: auto; }
+        .controls:has(#estimate:not([hidden])) #pdf { margin-left: 0; }
+      }
+      @media screen and (max-width: 370px) {
+        .controls:has(#estimate:not([hidden])) :is(label, select) { font-size: 13px; padding-inline: 0; }
+        .controls:has(#estimate:not([hidden])) .ranges button { min-width: 33px; padding-inline: 5px; }
+      }
+      @media screen and (max-width: 420px) {
+        nav { gap: 10px; }
+        nav button { min-width: 32px; }
+        .controls:has(#estimate:not([hidden])) .date { font-size: 14px; }
+      }
+      @media screen and (max-width: 350px) {
+        strong img { display: none; }
+        nav { gap: 7px; }
+      }
+      @media print {
+        #estimate { display: none; }
+        .comparison i, .key span::before { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+        .comparison table { font-size: 13px; margin-top: 4px; }
+        .comparison :is(th, td) { padding-block: 2px; }
+        .comparison td div { height: 9px; }
+        #charts[data-report="gdp"] .plot { max-height: 153px; }
+        #charts[data-report="gdp"] .grid { row-gap: 9px; }
+        #charts[data-report="gdp"] .head { min-height: 40px; }
+        #charts[data-report="gdp"] .comparison :is(th,td) { padding-block: 3px; }
+        #charts[data-report="gdp"] .key.bands { gap: 3px 5px; font-size: 11px; }
+      }
     </style>
   </head>
   <body>
@@ -626,14 +729,20 @@
         >
         <nav aria-label="Release">
           <button>PCE</button><button>CPI</button
-          ><button class="on">Jobs</button>
+          ><button class="on">Jobs</button><button>GDP</button>
         </nav>
       </header>
       <div class="bar">
         <h1></h1>
         <div class="controls">
           <div class="date"></div>
-          <label>Average
+          <div id="estimate" hidden>
+            <select id="gdp-quarter" aria-label="GDP quarter"></select>
+            <div role="group" aria-label="GDP estimate">
+              <button>1st (advance)</button><button>2nd</button><button>3rd</button>
+            </div>
+          </div>
+          <label><span class="avg-long">Average</span><span class="avg-short">Avg.</span>
             <select id="average">
               <option value="2015">2015–19 (pre-pandemic)</option>
               <option value="1990">1990–2019</option>
@@ -673,7 +782,9 @@
         grey = "#98adbc",
         pal = [blue, teal, gold, rose],
         $ = (s) => document.querySelector(s);
-      const tabs = ["pce", "cpi", "jobs"];
+      const tabs = ["pce", "cpi", "jobs", "gdp"];
+      let selectedMonths = 12;
+      // GDP_CHARTS
       let page = 0,
         n = 12,
         db,
@@ -982,6 +1093,10 @@
         return rows;
       }
       function fmt(v, o, sign = false) {
+        if (o.rate === "q" && v != null) {
+          const pp = o.pp || o.type === "stack";
+          return (sign && v > 0 ? "+" : "") + v.toFixed(pp ? 2 : 1).replace("-", "−") + (pp ? " pp" : "%");
+        }
         if (o.id[0] === "uempmed" && v != null) return v.toFixed(1) + " wk";
         return v == null
           ? "—"
@@ -1013,7 +1128,7 @@
                       ? " pp"
                       : "%");
       }
-      const date = (i) =>
+      const date = (i) => page === 3 ? quarterLabel(i - n + 1) :
         new Date(
           +period.slice(0, 4),
           +period.slice(5) - n + i,
@@ -1026,13 +1141,13 @@
         pdf.open = false;
         pdfFile = null;
         pdfNote.textContent = "";
-        const years = n / 12 + "y";
+        const years = selectedMonths / 12 + "y";
         const average = $("#average").value;
         const variant = years + (average ? "-avg-" + average + "-2019" : "");
-        const report = tabs[page];
+        const report = page === 3 ? estimate.dataset.slug : tabs[page];
         download.href = "release-pdfs/" + report + "-" + variant + ".pdf?v=" + pdf.dataset.version;
-        download.download = "EconHeatmap-" + report + "-" + period + "-" + variant + ".pdf";
-        $("h1").dataset.range = n === 12 ? "1 year" : n / 12 + " years";
+        download.download = "EconHeatmap-" + report + "-" + (page === 3 ? "" : period + "-") + variant + ".pdf";
+        $("h1").dataset.range = selectedMonths === 12 ? "1 year" : selectedMonths / 12 + " years";
       }
       // Prepare the file on open so the Share tap can invoke the native sheet
       // immediately, while the browser still has an active user gesture.
@@ -1172,7 +1287,7 @@
       const paper = matchMedia("print");
       let reportWidth;
       function plotWidth(fullRow = false) {
-        if (paper.matches) return page === 1 ? 390 : fullRow ? 1104 : 524;
+        if (paper.matches) return page === 1 || page === 3 ? 390 : fullRow ? 1104 : 524;
         if (innerWidth <= 760) return Math.max(342, Math.min(560, reportWidth));
         if (fullRow) return reportWidth;
         return Math.max(342, (reportWidth - 52) / 2);
@@ -1408,7 +1523,7 @@
         let W = plotWidth(fullRow),
           H = tall ? 210 : 162,
           L = o.unit.includes("thousands") ? 48 : 39,
-          R = W - 12,
+          R = W - (page === 3 ? 18 : 12),
           T = 12,
           B = H - 25,
           values = data.flat().filter(Number.isFinite);
@@ -1426,10 +1541,11 @@
         if (pairLabel)
           R =
             W - 22 - Math.max(60, ...lab.map((t) => ctx.measureText(t).width));
-        let panel = Object.values(sets[page][1])[0],
-          ix = panel.indexOf(o);
-        if (page < 2 && ix >= 0 && ix < 2)
-          values.push(...series(panel[ix ^ 1])[0].filter(Number.isFinite));
+        if (page < 2) {
+          const panel = Object.values(sets[page][1])[0], ix = panel.indexOf(o);
+          if (ix >= 0 && ix < 2)
+            values.push(...series(panel[ix ^ 1])[0].filter(Number.isFinite));
+        }
         if (stack)
           for (let i = 0; i < n; i++)
             for (let sign of [1, -1])
@@ -1488,6 +1604,10 @@
               : [0, 11, 23, 35, 47, 59];
         if (W < 420 || (n === 60 && R - L < 388))
           ticks = [0, Math.round(n / 2) - 1, n - 1];
+        if (page === 3) {
+          ticks = n === 4 ? [0, 1, 2, 3] : [0, Math.floor(n/3), Math.floor(2*n/3), n - 1];
+          if (W < 420 && n > 4) ticks = [0, Math.floor(n/2), n - 1];
+        }
         for (let i of ticks)
           svg +=
             '<text x="' +
@@ -1495,7 +1615,7 @@
             '" y="' +
             (H - 4) +
             '" text-anchor="' +
-            (i == 0 ? "start" : i == n - 1 ? "end" : "middle") +
+            (page === 3 ? "middle" : i == 0 ? "start" : i == n - 1 ? "end" : "middle") +
             '">' +
             date(i).replace(" 20", " ’") +
             "</text>";
@@ -1703,30 +1823,58 @@
       }
       function render() {
         clearReading();
-        page = Math.max(0, tabs.indexOf(location.hash.slice(1).toLowerCase()));
-        const current = releases[tabs[page]];
+        const slug = location.hash.slice(1).toLowerCase();
+        const packet = releases.gdp.find(item => item.slug === slug);
+        page = slug.startsWith("gdp-") ? 3 : Math.max(0, tabs.indexOf(slug));
+        const gdp = page === 3;
+        const current = gdp ? packet || releases.gdp.at(-1) : releases[tabs[page]];
+        setEstimate(gdp ? current : null);
+        n = gdp ? selectedMonths / 3 : selectedMonths;
         db = current.series;
         period = current.period;
         updatePdf();
-        prevLabel = month(-1, "short");
-        $(".date").textContent = month() + " " + period.slice(0, 4);
-        $(".home").href = page === 2 ? "labor.html" : "./";
+        prevLabel = gdp ? quarterLabel(-1).slice(0, 2) : month(-1, "short");
+        $(".date").textContent = gdp
+          ? new Date(current.released + "T12:00:00").toLocaleDateString("en-US", {
+              month: "short", day: "numeric", year: "numeric",
+            })
+          : month() + " " + period.slice(0, 4);
+        $(".home").href = gdp ? "spending.html" : page === 2 ? "labor.html" : "./";
         document.querySelectorAll("nav button").forEach((el, i) => {
           el.classList.toggle("on", i === page);
           el.setAttribute("aria-pressed", i === page);
         });
         document.querySelectorAll(".ranges button").forEach((button) => {
-          const selected = button.dataset.months === String(n);
+          const selected = button.dataset.months === String(selectedMonths);
           button.classList.toggle("on", selected);
           button.setAttribute("aria-pressed", selected);
         });
-        let [title, groups, sources] = sets[page],
-          items = Object.values(groups)[0],
+        const [title, groups, sources] = gdp ? ["GDP release", gdpCharts(current), "BEA"] : sets[page];
+        $("h1").textContent = title;
+        const headline = gdp ? "GDP · " + gdpLabel(current) : title;
+        if (gdp && paper.matches) $("h1").textContent = headline;
+        document.title = headline + " · " + $(".date").textContent + " · EconHeatmap";
+        reportWidth = $("#charts").clientWidth;
+        $("#charts").replaceChildren();
+        $("#charts").dataset.report = tabs[page];
+        if (gdp) gdpHighlights(current, !packet && slug !== "gdp");
+        else monthlyHighlights(groups);
+        drawGroups(groups);
+        if (gdp) {
+          $("footer").innerHTML =
+            "BEA · " + gdpLabel(current) + " · " + $(".date").textContent +
+            ' · <a href="' + current.archive + '/Section1all_xls.xlsx">GDP tables</a> · ' +
+            '<a href="' + current.archive + '/Section2all_xls.xlsx">PCE tables</a> (Excel). ' +
+            'Quarterly growth rates are annualized. Contributions and revisions are in percentage points (pp). ' +
+            'Rounding can affect totals.';
+          return;
+        }
+        monthlyFooter(sources);
+      }
+      function monthlyHighlights(groups) {
+        const items = Object.values(groups)[0],
           h = series(items[0])[0],
           k = series(items[1])[0];
-        $("h1").textContent = title;
-        document.title =
-          title + " · " + $(".date").textContent + " · EconHeatmap";
         const change = (label, value, measure) =>
           label +
           (value === 0
@@ -1762,9 +1910,8 @@
           );
         }
         $("p").textContent = summary.join(" ");
-        reportWidth = $("#charts").clientWidth;
-        $("#charts").replaceChildren();
-        $("#charts").dataset.report = tabs[page];
+      }
+      function drawGroups(groups) {
         Object.entries(groups).forEach(([t, group]) => {
           let g = document.createElement("section");
           g.className = "group";
@@ -1784,6 +1931,8 @@
           }
           $("#charts").append(g);
         });
+      }
+      function monthlyFooter(sources) {
         $("footer").textContent =
           "Sources: " +
           sources +
@@ -1800,16 +1949,17 @@
       }
       // Tab clicks and browser history both render once, on hashchange.
       document.querySelectorAll("nav button").forEach((button, i) => {
-        button.onclick = () => { location.hash = tabs[i]; };
+        button.onclick = () => { location.hash = i === 3 ? estimate.dataset.slug || "gdp" : tabs[i]; };
       });
       document.querySelectorAll(".ranges button").forEach((button) => {
         button.onclick = () => {
-          n = Number(button.dataset.months);
+          selectedMonths = Number(button.dataset.months);
           render();
         };
       });
       $("#average").onchange = render;
       window.addEventListener("hashchange", render);
+      paper.addEventListener("change", render);
       document.fonts.ready.then(render);
       new ResizeObserver(() => {
         if (!paper.matches && reportWidth !== $("#charts").clientWidth) render();

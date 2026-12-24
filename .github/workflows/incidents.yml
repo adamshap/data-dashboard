@@ -12,6 +12,7 @@ on:
       - "Update Chart Genie PCE detail"
       - "Update Chart Genie public series"
       - "Update real activity and sentiment"
+      - "Update GDP release packets"
       - "Update official inflation data"
     types: [completed]
     branches: [main]
