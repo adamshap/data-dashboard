@@ -39,7 +39,7 @@ function drawCard(through) {
   const months = Array.from({length:10}, (_, i) => {
     const date = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + i - 9, 1));
     const label = date.toLocaleString("en-US", {month:"short", year:"numeric", timeZone:"UTC"});
-    return {label, index:headers.findIndex(h => h.textContent.trim() === label)};
+    return {label, index:headers.findIndex(h => (h.title || h.textContent.trim()) === label)};
   });
   const available = months.filter(m => m.index >= 0);
   if (!available.length || months.at(-1).index < 0) throw Error("Missing latest PCE month");

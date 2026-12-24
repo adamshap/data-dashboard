@@ -687,6 +687,24 @@ def check_forecast_periods(page, root):
 def check_heatmap_options(page, label):
     rows = page.locator('.heatmap-row')
     original = rows.count()
+    assert page.evaluate("""() => {
+        const history=[...document.querySelectorAll('#heatmap-head .heatmap-history-column')];
+        if (!history.every((th,i)=>th.title && th.getAttribute('aria-label')===th.title &&
+            th.textContent===(i===0 || i===history.length-1 || th.title.startsWith('Jan ')
+                ? th.title : th.title.split(' ')[0]))) return false;
+        let shared='', grouped=0;
+        for (const row of document.querySelectorAll('#heatmap-body tr')) {
+            if (row.classList.contains('heatmap-group'))
+                shared=row.querySelector('.heatmap-group-date')?.textContent;
+            if (!row.classList.contains('heatmap-row')) continue;
+            const cell=row.querySelector('.heatmap-cell'), date=cell.querySelector('.heatmap-asof');
+            if (shared) {
+                if (date || !cell.getAttribute('aria-label').includes(shared)) return false;
+                grouped++;
+            } else if (!date && !cell.title.includes('no observation')) return false;
+        }
+        return grouped>1;
+    }"""), (label, "Show matching dates once per category and preserve every reading's full date")
     assert page.locator(".heatmap-cell").evaluate_all(r"""cells => cells.length > 0 &&
         cells.every(cell => {
             const text=cell.firstChild.nodeValue;

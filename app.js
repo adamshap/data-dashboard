@@ -3886,7 +3886,7 @@ function configurePresetBars(config,interactive) {
   config.options.onClick=(event,_,instance)=>{
     if (!desktopChartStyling() || !barAtClick(instance,event)) return;
     const rect=instance.canvas.getBoundingClientRect();
-    openChartStyle({preset:true},{left:rect.left+event.x,bottom:rect.top+event.y},true);
+    openChartStyle({preset:true},{left:rect.left+event.x,bottom:rect.top+event.y},"width");
   };
 }
 function barAtClick(instance,event) {
@@ -3994,7 +3994,7 @@ function drawBriefing() {
       if (event.key!=="Enter" && event.key!==" ") return;
       event.preventDefault();
       const {left,top}=plot.getBoundingClientRect();
-      openChartStyle({preset:true},{left:left+20,bottom:top+20},true);
+      openChartStyle({preset:true},{left:left+20,bottom:top+20},"width");
       chartStyleMenu.querySelector(".style-bar-width input").focus();
     };
   }
@@ -5085,7 +5085,7 @@ function draw() {
   if (compact && (directLabels || !datasets.some(d=>d.seriesId===editingSeries))) closeSeriesEditor();
   datasets.forEach(d => {
     const chip = document.createElement("span"),
-      swatch = document.createElement(editable ? "button" : "i"),
+      swatch = document.createElement(editable && !compact ? "button" : "i"),
       remove = document.createElement("button");
     swatch.className = "swatch";
     if (editable) {
@@ -5339,7 +5339,7 @@ function draw() {
         const target=bar ? (bar.isAnalysis ? bar.analysisIndex : bar.seriesId) : seriesAtChartClick(instance,event);
         const box = instance.canvas.getBoundingClientRect();
         const anchor={left:box.left+event.x,top:box.top+event.y,bottom:box.top+event.y};
-        if (target!==undefined) openChartStyle(target,anchor,compact);
+        if (target!==undefined) openChartStyle(target,anchor,compact ? "width" : undefined);
         else if (chartGenie && hitsChartGridline(instance,event)) openGridlineMenu(anchor);
       },
       interaction: { intersect: false, mode: "index" },
@@ -6000,11 +6000,20 @@ function renderHeatmap() {
   const choice=$("heatmap-importance");
   if (choice) choice.parentElement.hidden=sort!=="importance";
   const monthly=$("heatmap-rate")?.value==="monthly";
-  for (const label of ["Measure", "Current", "2016–2019 pre-pandemic average", ...months.map(month)]) {
+  for (const label of ["Measure", "Current", "2016–19 avg.", ...months.map(month)]) {
     const th = document.createElement("th");
     th.scope = "col";
     th.textContent = label;
-    if (head.children.length >= 3) th.className = "heatmap-history-column";
+    const i=head.children.length-3;
+    if (head.children.length===2) th.title="2016–2019 pre-pandemic average";
+    if (i>=0) {
+      th.className = "heatmap-history-column";
+      th.title=label;
+      // Keep the year at either end of the scrollable window and at each January.
+      if (i && i<months.length-1 && months[i].slice(0,4)===months[i-1].slice(0,4))
+        th.textContent=label.split(" ")[0];
+    }
+    if (th.title) th.setAttribute("aria-label",th.title);
     head.append(th);
   }
   // WebKit resets the horizontal offset while the table body is empty.
@@ -6027,7 +6036,9 @@ function renderHeatmap() {
       const rate=heatmapRowRate(row.series,monthly);
       const stats=heatmapSeries(row.series,data.dates,rate);
       const full=heatHistory?.[row.series.id]?.[rate];
-      return {...row,rate,stats:full?{...stats,values:full}:stats};
+      const currentPeriod=row.series.source_period ||
+        heatmapPeriod(row.series,data.dates[stats.latestIndex],true,heatmapCurrent(stats));
+      return {...row,rate,currentPeriod,stats:full?{...stats,values:full}:stats};
     });
     return [{group,manufacturing,rows}];
   });
@@ -6051,6 +6062,11 @@ function renderHeatmap() {
     sort==="release" ? heatmapByRelease(visibleRows,data) :
     ranked ? [{rows:rankHeatmapRows(visibleRows)}] : groups;
   for (const {group, manufacturing, rows} of displayed) {
+    // A release date can differ from the period measured. Only combine matching
+    // observations in category view, leaving daily quotes and mixed groups dated.
+    const sharedPeriod=!ranked && group && rows.length>1 && rows.every(({series,stats,currentPeriod})=>
+      series.frequency!=="Daily" && series.observation_schedule!=="weekly" &&
+      Number.isFinite(heatmapCurrent(stats)) && currentPeriod===rows[0].currentPeriod);
     if (group) {
       const headings=heatmapGroupLabels(group,grouped);
       if (headings.family && headings.family!==previousFamily) {
@@ -6067,6 +6083,12 @@ function renderHeatmap() {
       groupLabel.scope = "rowgroup";
       const groupName = document.createElement("span");
       groupName.textContent = headings.title;
+      if (sharedPeriod) {
+        const date=document.createElement("small");
+        date.className="heatmap-group-date";
+        date.textContent=rows[0].currentPeriod;
+        groupName.append(date);
+      }
       if (manufacturing) {
         groupName.classList.add("manufacturing-heading");
         groupName.append(manufacturingBasisSelect("Heat map manufacturing values"));
@@ -6075,7 +6097,7 @@ function renderHeatmap() {
       groupRow.append(groupLabel);
       $("heatmap-body").append(groupRow);
     }
-    for (const {series,depth,parent,stats,rate} of rows) {
+    for (const {series,depth,parent,stats,rate,currentPeriod} of rows) {
       const oil=series.unit==="commodity_price" && series.frequency==="Daily";
       const monthlyBreadth=series.measure_type==="breadth" && rate==="monthly";
       const s=oil && rate==="monthly" ? {...series,unit:"percent"} : series;
@@ -6099,7 +6121,7 @@ function renderHeatmap() {
         const average = column === 1, current = column === 0,
           value = average ? stats.mean : current ? heatmapCurrent(stats) : stats.values[index],
           date = data.dates[index],
-          period = heatmapPeriod(series,date,current,value),
+          period = current ? currentPeriod : heatmapPeriod(series,date,false,value),
           cell = document.createElement("td"), button = document.createElement("button"),
           score = heatmapScore(value, stats.mean, stats.sd), shown = displayValue(s,value,rate),
           reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${displayValue(s,stats.mean,rate)} (${stats.n} observations)`,
@@ -6138,10 +6160,10 @@ function renderHeatmap() {
         button.tabIndex = rowIndex === 0 && column === 0 ? 0 : -1;
         button.title = description;
         button.setAttribute("aria-label", description);
-        if (current && (date || oil)) {
+        if (current && (date || oil) && !sharedPeriod) {
           const asOf = document.createElement("span");
           asOf.className = "heatmap-asof";
-          asOf.textContent = s.source_period || period;
+          asOf.textContent = period;
           button.append(asOf);
         }
         cell.append(button);
@@ -7801,7 +7823,7 @@ function initChartStyleMenu() {
       return;
     }
     await removeChartItem(target,$("chart-style-heading").textContent);
-    (document.querySelector(".series-style-trigger") || document.querySelector(".chart-commands > summary"))
+    (document.querySelector(".series-options,button.series-style-trigger") || document.querySelector(".chart-commands > summary"))
       ?.focus({preventScroll:true});
   };
   chartStyleMenu.querySelectorAll("[data-chart-style]").forEach(button => {
@@ -7857,10 +7879,11 @@ function compactSeriesChip(chip,swatch,name,remove,series,dataset,fixed) {
   trigger.className="series-options";
   trigger.setAttribute("aria-controls","series-editor");
   trigger.setAttribute("aria-expanded",String(editingSeries===series.id));
-  chip.append(swatch);
   // Dragging a contribution name must never open its settings.
-  if (dataset.stack==="contributions") chip.append(name);
-  else trigger.append(name);
+  if (dataset.stack==="contributions") {
+    chip.append(swatch,name);
+    swatch.onclick=()=>trigger.click();
+  } else trigger.append(swatch,name);
   const info=[];
   if (!fixed && hasSeriesRates(series)) {
     const item=quarterlyChart() ? {...series,frequency:"Quarterly"} : series;
@@ -7876,7 +7899,7 @@ function compactSeriesChip(chip,swatch,name,remove,series,dataset,fixed) {
   }
   trigger.setAttribute("aria-label",["Edit "+name.textContent,...info].join(", "));
   chip.append(trigger,remove);
-  const show=()=>renderSeriesEditor(series,dataset,name.textContent,fixed,swatch);
+  const show=()=>renderSeriesEditor(series,dataset,name.textContent,fixed);
   if (editingSeries===series.id) show();
   trigger.onclick=()=>{
     const wasOpen=editingSeries===series.id;
@@ -7889,7 +7912,7 @@ function compactSeriesChip(chip,swatch,name,remove,series,dataset,fixed) {
     $("series-editor").scrollIntoView({block:"nearest"});
   };
 }
-function renderSeriesEditor(series,dataset,name,fixed,swatch) {
+function renderSeriesEditor(series,dataset,name,fixed) {
   const editor=$("series-editor");
   editor.replaceChildren();
   editor.hidden=false;
@@ -7911,7 +7934,7 @@ function renderSeriesEditor(series,dataset,name,fixed,swatch) {
     select.onchange=()=>{
       if (select.value==="custom") {
         select.value=value;
-        swatch.click();
+        openChartStyle(series.id,select.getBoundingClientRect(),"color");
         return;
       }
       const before=captureChartEdit();
@@ -7931,6 +7954,15 @@ function renderSeriesEditor(series,dataset,name,fixed,swatch) {
   if (!palette.some(([id])=>id===color)) palette.push([color,"Current"]);
   palette.push(["custom","Custom…"]);
   style("series-color","Color",palette,color,value=>({color:value}));
+  if (dataset.type==="bar") {
+    const bars=document.createElement("button");
+    bars.type="button";
+    bars.className="series-bars";
+    bars.textContent="Bar options";
+    bars.setAttribute("aria-haspopup","dialog");
+    bars.onclick=()=>openChartStyle(series.id,bars.getBoundingClientRect(),"bars");
+    editor.append(bars);
+  }
   const done=document.createElement("button");
   done.type="button";
   done.textContent="Done";
@@ -7942,11 +7974,15 @@ function renderSeriesEditor(series,dataset,name,fixed,swatch) {
 }
 function configureStyleTrigger(button,dataset,target,label) {
   button.classList.add("series-style-trigger");
-  button.type="button";
   button.style.setProperty("--series-color",dataset.borderColor);
   button.style.setProperty("--series-weight",dataset.borderWidth+"px");
   button.dataset.type=dataset.type;
   button.dataset.line=datasetLinePattern(dataset);
+  if (button.tagName!=="BUTTON") {
+    button.setAttribute("aria-hidden","true");
+    return;
+  }
+  button.type="button";
   button.setAttribute("aria-label","Style: "+label);
   button.title="Change series style";
   button.onclick=()=>openChartStyle(target,button.getBoundingClientRect());
@@ -7977,16 +8013,21 @@ function refreshChartStyleMenu() {
   stackButton.textContent=dataset.stack==="contributions" ? "Separate contribution bars" : "Stack contribution bars";
   return true;
 }
-function openChartStyle(target,box,widthOnly=false) {
+function openChartStyle(target,box,section) {
+  const widthOnly=section==="width";
   if (!widthOnly && !chartGenie && !desktopChartStyling() && target?.pathIndex===undefined) return;
   styledSeries=target;
   chartStyleMenu.classList.toggle("width-only",widthOnly);
+  chartStyleMenu.classList.toggle("color-only",section==="color");
+  chartStyleMenu.classList.toggle("bar-options",section==="bars");
   if (widthOnly) {
     chartStyleMenu.querySelector("h3").textContent="Bar style";
     syncBarWidthControl();
   } else if (!refreshChartStyleMenu()) return;
   const trigger=document.activeElement;
-  styleFocusSelector=trigger?.matches("#series-editor .series-color") ? "#series-editor .series-color" :
+  styleFocusSelector=section==="color" ? "#series-editor .series-color" :
+    section==="bars" ? "#series-editor .series-bars" :
+    trigger?.matches("#chart-analysis-legend .series-options") ? '#chart-analysis-legend .series-options[data-analysis-index="'+target+'"]' :
     trigger?.matches(".series-style-trigger") ? '.series-style-trigger[aria-label="'+CSS.escape(trigger.getAttribute("aria-label"))+'"]' : null;
   chartStyleMenu.showModal();
   positionChartMenu(chartStyleMenu,box);
@@ -9779,7 +9820,7 @@ function renderChartAnalysis(overlays) {
     const item=document.createElement("li");
     const overlay=overlays.find(d=>d.analysisIndex===i);
     const editable=overlay && (chartGenie || desktopChartStyling());
-    const line=document.createElement(editable ? "button" : "span");
+    const line=document.createElement(editable && !chartGenie ? "button" : "span");
     if (editable) {
       configureStyleTrigger(line,overlay,i,overlay.label);
     } else {
@@ -9797,6 +9838,8 @@ function renderChartAnalysis(overlays) {
     if (chartGenie && editable) {
       label.type="button";
       label.className="series-options";
+      label.dataset.analysisIndex=i;
+      label.prepend(line);
       label.setAttribute("aria-haspopup","dialog");
       label.onclick=()=>openChartStyle(i,label.getBoundingClientRect());
     }
@@ -9809,7 +9852,8 @@ function renderChartAnalysis(overlays) {
       await removeChartItem(i,command.label);
       (legend.querySelector("button[aria-label^=Remove]") || $("chart-undo") || $("chart-command"))?.focus({preventScroll:true});
     };
-    item.append(line,label,remove);
+    if (!label.contains(line)) item.append(line);
+    item.append(label,remove);
     legend.append(item);
   }
 }

@@ -1250,7 +1250,7 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
 }
 #heatmap-table th,
 #heatmap-table td {
-  padding: 1px;
+  padding: 0 1px 1px 0;
   border: 0;
   min-width: 0;
 }
@@ -1273,7 +1273,7 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   box-shadow: none;
   white-space: normal;
   text-align: left;
-  padding: 4px 10px 4px 0;
+  padding: 2px 8px 2px 0;
   font-size: 12px;
   line-height: 1.25;
   font-weight: 400;
@@ -1284,18 +1284,19 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
 #heatmap-table thead th:nth-child(3),
 #heatmap-table .heatmap-row td:nth-child(3) {
   border-right: 2px solid #b8c5cd;
-  padding-right: 7px;
+  padding-right: 5px;
 }
 #heatmap-table thead th:nth-child(4),
-#heatmap-table .heatmap-row td:nth-child(4) { padding-left: 7px; }
+#heatmap-table .heatmap-row td:nth-child(4) { padding-left: 5px; }
 #heatmap-table .heatmap-group th {
   position: static;
-  padding: 12px 0 5px;
+  padding: 9px 0 4px;
   font-size: 12px;
   color: #254f6a;
   font-weight: 550;
 }
 #heatmap-table .heatmap-group span { position: sticky; left: 0; }
+.heatmap-group-date { margin-left: 9px; color: #526b80; font-size: 11px; font-weight: 450; white-space: nowrap; }
 #heatmap-table .heatmap-family th { padding:14px 0 3px; border-top:1px solid #e1e7ea; color:#243640; font-size:15px; font-weight:600; }
 #heatmap-table .heatmap-family:first-child th { border-top:0; padding-top:10px; }
 #heatmap-table .heatmap-family span { position:sticky; left:0; }
@@ -1303,8 +1304,9 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
 #heatmap-table.heatmap-grouped .heatmap-row > th:first-child { padding-left:calc(12px + var(--heatmap-depth, 0) * 12px); }
 #heatmap-table .heatmap-row > th:first-child { padding-left: calc(6px + var(--heatmap-depth, 0) * 12px); }
 .heatmap-cell {
+  display: block;
   width: 100%;
-  min-height: 40px;
+  min-height: 36px;
   border: 0;
   border-radius: 2px;
   padding: 4px 2px;
@@ -1361,7 +1363,7 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   .heatmap-history-scroll #heatmap-table thead th { white-space: normal; }
   .heatmap-history-scroll .measure-name { overflow-wrap: anywhere; }
   @container (max-width: 327px) {
-    .heatmap-history-scroll .heatmap-cell { font-size: 12px; }
+    .heatmap-history-scroll .heatmap-cell { font-size: 13px; }
     .heatmap-history-scroll #heatmap-table .heatmap-row td:nth-child(4) { padding-left: 1px; }
   }
   /* The cell spans the entire timeline. Pin its contents inside the scroller. */
@@ -1385,7 +1387,8 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   #heatmap-table.heatmap-current-view thead th:nth-child(3) { width: 21%; }
   #heatmap-table.heatmap-current-view thead th:nth-child(3),
   #heatmap-table.heatmap-current-view .heatmap-row td:nth-child(3) { border-right: 0; padding-right: 1px; }
-  #heatmap-table.heatmap-current-view .heatmap-cell { font-size: 13px; }
+  #heatmap-table.heatmap-current-view .heatmap-cell { font-size: 14px; }
+  #heatmap-table.heatmap-current-view td:nth-child(2) .heatmap-cell { font-size: 15px; }
 }
 @media (max-width: 640px) {
   #selected-table-section .table-scroll {
@@ -1742,6 +1745,8 @@ dialog.event-editor { width:min(340px,calc(100vw - 24px)); max-height:90dvh; box
 .chart-style-menu { position:fixed; width:300px; box-sizing:border-box; max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; margin:0; padding:16px; border:1px solid #dce4e8; border-radius:14px; color:#243640; background:#fff; box-shadow:0 8px 30px #24364024; }
 .chart-style-menu::backdrop { background:transparent; }
 .chart-style-menu.width-only > :not(.style-menu-heading,.style-bar-width) { display:none; }
+.chart-style-menu.color-only > :not(.style-menu-heading,.style-colors,.style-custom-color),
+.chart-style-menu.bar-options > :not(.style-menu-heading,.style-bar-width,.style-stack) { display:none; }
 .style-bar-width:not([hidden]) { margin-top:12px; display:flex; align-items:end; gap:12px; font-size:14px; }
 .style-bar-width label { flex:1; min-width:0; }
 .style-bar-width output { float:right; font-variant-numeric:tabular-nums; }
@@ -2334,10 +2339,10 @@ body[data-dashboard="genie"] .chart-commands {
 body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden]):has(.series-label-toggle[hidden]) {
   display: none;
 }
-.waterfall-control[hidden], #contribution-rate-control[hidden], #trend-control[hidden], #index-control[hidden], #basket-control[hidden], .range-options .presets[hidden] { display: none !important; }
+.waterfall-control[hidden], #contribution-rate-control[hidden], #trend-control[hidden], #index-control[hidden], #basket-control[hidden], .presets[hidden] { display: none !important; }
 .canvas-wrap.briefing-panel { height: 214px; margin-top: 10px; }
 .chart-section:has(> .recession-comparison:not([hidden])) >
-  :is(.toolbar, .chart-legend-row, #chart-analysis-legend, #chart-event-legend, .scatter-heading, .canvas-wrap, .date-slider, .range-group, .sources, #chart-style-hint,
+  :is(.toolbar, .chart-legend-row, #chart-analysis-legend, #chart-event-legend, .scatter-heading, .canvas-wrap, .presets, .date-slider, .range-group, .sources, #chart-style-hint,
       #inflation-controls, #inflation-builder, #inflation-bands, #inflation-coverage, #job-flows, #labor-outcomes) {
   display: none !important;
 }
@@ -2818,17 +2823,6 @@ body[data-dashboard="genie"] .chart-section:has(
   }
   body[data-dashboard="genie"] .toolbar { gap: 3px; }
   body[data-dashboard="genie"] .range-options { flex-wrap: nowrap; gap: 4px; }
-  body[data-dashboard="genie"] .range-options .presets {
-    flex: 1 1 auto;
-    min-width: 0;
-    max-width: none;
-    grid-template-columns: repeat(8, minmax(0, 1fr));
-  }
-  body[data-dashboard="genie"] .range-options .presets button {
-    font-size: 12px;
-    height: 32px;
-    padding-inline: 1px;
-  }
   body[data-dashboard="genie"] .recession-option { gap: 4px; font-size: 12px; }
   body[data-dashboard="genie"] .chart-legend-row { margin: 6px 0; }
   body[data-dashboard="genie"]:not(.unanswered-chart) .chart-actions {
@@ -2910,8 +2904,8 @@ select.dashboard-select {
 #heatmap-table thead th { font-weight: 550; color: var(--dash-muted); }
 #heatmap-table .heatmap-group th { font-weight: 650; font-size: 14px; }
 #heatmap-table .heatmap-row th:first-child { font-size: 13px; }
-.heatmap-cell { border-radius: 5px; font-size: 13px; }
-.heatmap-row td:nth-child(2) .heatmap-cell { font-weight: 610; }
+.heatmap-cell { font-size: 14px; }
+.heatmap-row td:nth-child(2) .heatmap-cell { font-size: 15px; font-weight: 610; }
 .heatmap-asof { font-size: 11px; font-weight: 450; }
 .heatmap-view-switch { padding: 3px; border-radius: 12px; background: var(--dash-fill); }
 .heatmap-view-switch button { flex: 1; border-radius: 9px; font-size: 14px; }
@@ -2940,8 +2934,9 @@ select.dashboard-select {
   .chart-commands .chart-history button { width:32px; }
   .chart-commands form:has(.chart-history) > button { padding-inline:10px; }
 }
-.range-options .presets { border-radius: 11px; padding: 3px; background: var(--dash-fill); }
-.range-options .presets button { border-radius: 8px; }
+.presets { border-radius: 11px; padding: 3px; background: var(--dash-fill); }
+.presets button { border-radius: 8px; }
+.chart-section > .presets { width: fit-content; max-width: 100%; margin: 10px auto 0; }
 .series-label-toggle { border-radius: 9px; }
 @media (max-width: 640px) {
   body[data-overview] .inflation-pressure { padding-top: 0; }
@@ -2997,14 +2992,6 @@ select.dashboard-select {
   /* Reserve a second line for longer titles without moving the needles. */
   .barometer-title h3 { min-height: 2lh; display: grid; align-items: end; }
 }
-@media (max-width: 540px) {
-  body[data-dashboard="genie"] .range-options:has(.series-label-toggle:not([hidden])) {
-    flex-wrap: wrap;
-  }
-  body[data-dashboard="genie"] .range-options:has(.series-label-toggle:not([hidden])) .presets {
-    flex-basis: 100%;
-  }
-}
 
 /* Match the compact copy before and after the data finishes loading. */
 .heatmap-hint-mobile { display: none; }
@@ -3042,8 +3029,9 @@ select.dashboard-select {
   #heatmap-table th:first-child { width: 176px; }
   #heatmap-table .heatmap-group th { font-size: 12px; }
   #heatmap-table .heatmap-row th:first-child { font-size: 11px; }
-  .heatmap-cell { display: block; min-height: 32px; padding-block: 3px; font-size: 11px; }
-  .heatmap-asof { font-size: 9px; }
+  .heatmap-cell { min-height: 30px; padding-block: 2px; font-size: 12px; }
+  .heatmap-row td:nth-child(2) .heatmap-cell { font-size: 13px; }
+  .heatmap-asof { margin-top: 1px; font-size: 10px; }
 
   .chart-commands { padding: 8px 14px 12px; margin-bottom: 11px; font-size: 12px; }
 
@@ -3147,6 +3135,9 @@ body[data-dashboard="genie"] #chart-analysis-legend li {
 body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .series-style-trigger {
   width:28px; min-width:28px; height:34px; margin:0;
 }
+body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .series-options .series-style-trigger {
+  height:16px; min-height:0; margin-right:-3px; background:transparent;
+}
 body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .series-options {
   display:flex; align-items:center; gap:8px; padding:5px 8px 5px 4px; min-height:34px; min-width:0;
   background:none; border:0; border-radius:6px; font-size:14px; font-weight:500; line-height:1.3;
@@ -3183,7 +3174,8 @@ body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .remove-series 
   body[data-dashboard="genie"] .toolbar { justify-content:space-between; align-items:center; gap:4px; }
   body[data-dashboard="genie"] .toolbar > .series-control { width:auto; }
   body[data-dashboard="genie"] .range-options { display:contents; }
-  body[data-dashboard="genie"] .range-options .presets { order:3; width:100%; display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); }
+  .chart-section > .presets { width:100%; max-width:400px; display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); }
+  .chart-section > .presets button { min-width:0; height:36px; padding-inline:1px; font-size:12px; }
   body[data-dashboard="genie"] .chart-display-options { gap:9px; }
   body[data-dashboard="genie"] #legend:not([hidden]) { gap:6px; }
   body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .series-options {

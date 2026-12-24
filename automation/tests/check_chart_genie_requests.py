@@ -3270,7 +3270,7 @@ def check_inflation_builder(page, check_original, overlays, compact_labels):
         return page.evaluate("""expected=>{
             const ds=chart.data.datasets;
             const legend=[...document.querySelectorAll('#chart-analysis-legend li')]
-                .map(item=>item.children[1].textContent);
+                .map(item=>item.querySelector('.series-options').textContent);
             return ds.length===expected.length && ds.every((d,i)=>{
                 const j=d.data.findLastIndex(Number.isFinite);
                 const hover=chartTooltipEntry({dataset:d,dataIndex:j,raw:d.data[j]},"series");
@@ -3415,6 +3415,27 @@ def check_inflation_builder(page, check_original, overlays, compact_labels):
         return "Custom inflation overflow"
 
 
+def check_range_below_plot(page):
+    if not page.evaluate("""() => {
+        const presets = document.querySelector('.chart-section > .presets');
+        const r = presets?.getBoundingClientRect();
+        return r && r.top >= $('chart').getBoundingClientRect().bottom - 1 &&
+            r.bottom <= $('date-slider').getBoundingClientRect().top + 1 &&
+            r.left >= 0 && r.right <= innerWidth &&
+            presets.querySelectorAll('button[data-years]').length===8;
+    }"""):
+        return "Date presets should fit between the plot and the date slider"
+    for years in (5, 10):
+        choice = page.locator(f'.presets [data-years="{years}"]')
+        choice.click()
+        if choice.get_attribute("aria-pressed")!="true" or not page.evaluate("""years => {
+            const [y,m]=$('end').value.split('-');
+            return $('start').value===(Number(y)-years)+'-'+m &&
+                $('slider-start-label').textContent===month($('start').value);
+        }""", years):
+            return f"Choosing {years}Y should update the chart and slider dates"
+
+
 def check_compact_toolbar(page, single):
     chips = page.locator("#legend .series-choice")
     editor = page.locator("#series-editor")
@@ -3430,10 +3451,24 @@ def check_compact_toolbar(page, single):
             gap = second["x"]-first["x"]-first["width"]
             if not 0<=gap<=16 or abs(first["y"]-second["y"])>1:
                 return "The PCE controls must sit next to each other"
-    chips.first.locator(".series-options").click()
+    if chips.first.locator(".series-options .swatch").count()!=1 or chips.first.locator("button.swatch").count():
+        return "Series color and name should share a single edit button"
+    chips.first.locator(".swatch").click()
+    if not editor.is_visible() or page.locator("dialog[open]").count():
+        return "The sample should open the same inline editor as the name"
+    page.keyboard.press("Escape")
+    chips.first.locator(".series-name").click()
     if not editor.is_visible() or editor.locator("select.series-rate").count()!=int(not single):
         return "Missing editor or incorrect rate choices for published units"
     if single:
+        editor.locator(".series-line").select_option("bar")
+        editor.locator(".series-bars").click()
+        width=page.locator("dialog[open] .style-bar-width input")
+        width.press("Home")
+        if not page.evaluate("chart.data.datasets[0].barPercentage===.15"):
+            return "Bar width must remain editable through the series control"
+        page.keyboard.press("Escape")
+        page.wait_for_function("document.activeElement.matches('#series-editor .series-bars')")
         page.keyboard.press("Escape")
         if editor.is_visible() or not chips.first.locator(".series-options").evaluate("el=>el===document.activeElement"):
             return "Escape should close the editor and restore focus"
@@ -3724,6 +3759,8 @@ def check_custom_inflation_controls(page, scenario):
 
     def recolor(selector):
         page.locator(selector+" .series-style-trigger").first.click()
+        if selector=="#legend":
+            page.locator("#series-editor .series-color").select_option("custom")
         page.locator('dialog[open] [data-color="#669c99"]').click()
         page.get_by_role("button", name="Close chart style").click()
 
@@ -4256,6 +4293,7 @@ def check_chart_interaction_review(page, scenario):
             if scenario == "styleRotation":
                 page.set_viewport_size({"width": 360, "height": 780})
                 page.locator("#legend .series-style-trigger").first.click()
+                page.locator("#series-editor .series-color").select_option("custom")
             else:
                 if not page.evaluate("desktopChartStyling()"):
                     return
@@ -7137,6 +7175,8 @@ def run_case(page, case, url, *, live=False):
                 remove.left-edit.right>=6 && remove.right<=innerWidth;
         })"""):
             return "miss", "Mobile edit and remove targets are too small or too close", None
+    if not problem and case.get("checkRangeBelowPlot"):
+        problem = check_range_below_plot(page)
     if not problem and (case.get("checkCompactToolbar") or case.get("checkCompactSingle")):
         problem = check_compact_toolbar(page, bool(case.get("checkCompactSingle")))
     if not problem and case.get("checkPickerAfterBriefing"):
@@ -8257,6 +8297,7 @@ def run_case(page, case, url, *, live=False):
             return "miss", "series label placement", "Label did not move clear of its line."
     if not problem and case.get("checkColorSpectrum") and page.evaluate("desktopChartStyling()"):
         page.locator("#legend .series-style-trigger").first.click()
+        page.locator("#series-editor .series-color").select_option("custom")
         spectrum = page.locator(".style-color-plane")
         background = spectrum.evaluate("element => getComputedStyle(element).backgroundImage")
         spectrum.hover()

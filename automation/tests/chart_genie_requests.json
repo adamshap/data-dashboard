@@ -1783,7 +1783,7 @@
   {"group": "Budget projections", "request": "show OMB FY1976 GNP growth", "result": {"projectionVintages": ["OMB FY1976"]}},
   {"group": "Budget projections", "request": "what does the CBO project for unemployment?", "result": {"projectionVintages": ["CBO 2026-02"]}},
   {"group": "Budget projections", "request": "what is the CBO debt to GDP forecast?", "result": {"projectionVintages": ["CBO 2026-02"]}},
-  {"group":"Compact toolbar","request":"headline PCE vs core PCE","checkCompactToolbar":true,"checkMobileSeriesTargets":true,"result":{"series":["headline","core"],"rates":{"headline":"year","core":"year"}}},
+  {"group":"Compact toolbar","request":"headline PCE vs core PCE","checkCompactToolbar":true,"checkRangeBelowPlot":true,"checkMobileSeriesTargets":true,"result":{"series":["headline","core"],"rates":{"headline":"year","core":"year"}}},
   {"group":"Compact toolbar","request":"show unemployment rate","checkCompactSingle":true,"result":{"series":["unrate"]}},
   {"group":"Series label fonts","setup":["compare CPI and core PCE","put label on chart"],"request":"make labels larger","result":{"series":["cpi","core"],"directLabels":true,"seriesFont":14,"leftTickSize":12},"checkSeriesFontInput":true},
   {"group":"Series label fonts","setup":["show CPI"],"request":"set the legend font size to 19 px","result":{"series":["cpi"],"directLabels":false,"legendFont":19}},
