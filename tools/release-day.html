@@ -263,6 +263,7 @@
       article:has(.tip:not([hidden])) {
         z-index: 1;
       }
+      .tip.touch { pointer-events: auto; cursor: pointer; touch-action: manipulation; }
       .tip {
         width: max-content;
         padding: 7px 10px;
@@ -316,8 +317,12 @@
         }
         .controls {
           width: 100%;
+          position: relative;
           justify-content: space-between;
         }
+        #pdf { position: static; }
+        nav button { min-width: 40px; }
+        .controls select { min-height: 36px; }
         .date {
           font-size: 15px;
         }
@@ -326,7 +331,9 @@
           margin-top: 12px;
         }
         .ranges button {
-          padding: 3px 10px;
+          min-width: 38px;
+          min-height: 36px;
+          padding: 3px 8px;
         }
         h2 {
           margin-top: 22px;
@@ -546,6 +553,19 @@
       .key span {
         white-space: normal;
       }
+      .key.four {
+        display: grid;
+        grid-template-columns: auto auto;
+        justify-content: start;
+        column-gap: 16px;
+      }
+      @container (max-width: 370px) {
+        .key.four, .baseline:has(.reading:nth-child(4)) {
+          font-size: 12px;
+          column-gap: 5px;
+          margin-left: 0;
+        }
+      }
       .key.bands {
         display: grid;
         grid-template-columns: repeat(3, max-content);
@@ -577,9 +597,10 @@
         article { padding: 2px 0; }
         .head { min-height: 35px; }
         .stat b { font-size: 20px; }
-        .plot { max-height: 114px; margin-top: 1px; }
-        #charts[data-report="pce"] .plot { max-height: 98px; }
-        #charts[data-report="cpi"] .plot { max-height: 176px; }
+        .plot { max-height: 142px; margin-top: 1px; }
+        #charts:not([data-report="cpi"]) .plot text:not(.end, .num) { font-size: 14.5px; }
+        #charts[data-report="pce"] .plot { max-height: 105px; }
+        #charts[data-report="cpi"] .plot { max-height: 200px; }
         #charts[data-report="cpi"] .grid { row-gap: 14px; }
         .key.bands { grid-template-columns: repeat(3, max-content); gap: 2px 7px; }
         article .baseline, .key, .unavailable {
@@ -621,7 +642,9 @@
             </select>
           </label>
           <div class="ranges">
-            <button class="on">1Y</button><button>3Y</button><button>5Y</button>
+            <button data-months="12" class="on">1Y</button>
+            <button data-months="36">3Y</button>
+            <button data-months="60">5Y</button>
           </div>
           <details id="pdf" data-version="PDF_VERSION">
             <summary class="export">PDF</summary>
@@ -729,7 +752,7 @@
               stack(
                 "Core PCE by category",
                 "pce_contrib_core_core_goods pce_contrib_core_housing pce_contrib_core_supercore",
-                "Goods|Housing|Other services (supercore)",
+                "Core goods|Housing|Other services (supercore)",
               ),
               stack(
                 "Supply and Demand Driven Core PCE",
@@ -750,11 +773,14 @@
               ),
             ],
             "Underlying inflation": [
-              pair(
-                "Trimmed mean, median and core PCE",
-                "trimmed median_pce core",
-                "Trimmed mean|Median|Core PCE",
-              ),
+              {
+                ...pair(
+                  "Trimmed mean, median and core PCE",
+                  "trimmed median_pce core",
+                  "Trimmed mean|Median|Core PCE",
+                ),
+                averageLabels: ["Trimmed", "Median", "Core"],
+              },
               stack(
                 "Cyclical and acyclical core PCE",
                 "pce_contrib_cyclical pce_contrib_acyclical",
@@ -807,7 +833,7 @@
               stack(
                 "Core CPI by category",
                 "cpi_contrib_core_core_goods cpi_contrib_core_housing cpi_contrib_core_supercore",
-                "Goods|Shelter|Other services (supercore)",
+                "Core goods|Shelter|Other services (supercore)",
               ),
               mo("Food prices", "cpi_food"),
               mo("Energy prices", "cpi_energy", teal),
@@ -916,7 +942,7 @@
               pair(
                 "Hourly earnings by worker group",
                 "ces0500000003 ahetpi",
-                "All private|Production & nonsup.",
+                "All private|Production & nonsupervisory",
               ),
               c(
                 "Aggregate weekly hours",
@@ -1064,25 +1090,37 @@
         openReading.guide.removeAttribute("d");
         openReading = null;
       }
-      document.addEventListener("pointerdown", clearReading, true);
+      document.addEventListener("pointerdown", (e) => {
+        if (e.target !== openReading?.tip) clearReading();
+      }, true);
       window.addEventListener("scroll", () => {
-        if (openReading?.touch) clearReading();
+        // A queued scroll from before a tap must not dismiss its new reading.
+        if (openReading?.touch && openReading.startY !== scrollY) clearReading();
       }, { passive: true });
       window.addEventListener("resize", clearReading);
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") clearReading();
       });
 
-      function bindReadings(art, x, dx, top, bottom, readings) {
+      function bindReadings(art, x, dx, top, bottom, rows, readings) {
         const plot = art.querySelector(".plot");
         const tip = art.querySelector(".tip");
         const guide = plot.querySelector(".hair");
         const state = { tip, guide };
+        tip.onclick = clearReading;
         function show(e) {
           if (!e.isPrimary) return;
           const touch = e.pointerType === "touch";
-          if (touch && e.type === "pointermove" && openReading !== state) return;
-          if (touch && e.type === "pointerdown") plot.setPointerCapture(e.pointerId);
+          // WebKit can send a delayed mouse move after a tap, sometimes
+          // targeting the chart that used to be under the pointer.
+          if (e.type === "pointermove") {
+            if (touch && openReading !== state) return;
+            if (!touch && openReading?.touch) return;
+          }
+          if (touch && e.type === "pointerdown") {
+            state.startY = scrollY;
+            plot.setPointerCapture(e.pointerId);
+          }
           state.touch = touch;
           if (openReading !== state) {
             clearReading();
@@ -1095,14 +1133,20 @@
           const i = Math.max(0, Math.min(n - 1, nearest));
           const point = x(i);
           guide.setAttribute("d", "M" + point + " " + top + "V" + bottom);
-          tip.textContent = date(i) + "\n" + readings(i);
+          const missing = rows.every((row) => row[i] == null);
+          tip.textContent = date(i) + "\n" + (missing ? "Data unavailable" : readings(i));
+          tip.classList.toggle("touch", touch);
           tip.hidden = false;
           const width = tip.offsetWidth;
           const height = tip.offsetHeight;
-          const left = Math.max(0, Math.min(box.width - width, point * scale - width / 2));
-          let y = box.top;
-          if (touch) {
-            // Keep the selected point visible and the reading away from the finger.
+          const px = point * scale;
+          const gap = Math.max(12, dx * scale / 2 + 4);
+          let left, y = Math.max(8, Math.min(box.top, innerHeight - height - 8));
+          if (!touch && px >= width + gap) left = px - gap - width;
+          else if (!touch && box.width - px >= width + gap) left = px + gap;
+          else {
+            // Use space outside the chart for fingers and wide readings.
+            left = Math.max(0, Math.min(box.width - width, px - width / 2));
             const above = card.top - height - 4;
             const below = card.bottom + 4;
             const limit = innerHeight - height - 8;
@@ -1119,19 +1163,39 @@
         // Touch generates pointerleave as soon as the finger lifts. Keep that
         // month selected until another tap, a scroll or a chart change.
         plot.onpointerleave = (e) => {
-          if (e.pointerType !== "touch" && openReading === state) clearReading();
+          if (!state.touch && e.pointerType !== "touch" && openReading === state) clearReading();
         };
         plot.onpointercancel = () => {
           if (openReading === state) clearReading();
         };
       }
+      // Keep text close to its intended CSS size on either side of the
+      // one-column breakpoint. PDF plots have a separate, fixed page layout.
+      const paper = matchMedia("print");
+      let reportWidth;
+      function plotWidth(fullRow = false) {
+        if (paper.matches) return page === 1 ? 390 : fullRow ? 1104 : 524;
+        if (innerWidth <= 760) return Math.max(342, Math.min(560, reportWidth));
+        if (fullRow) return reportWidth;
+        return Math.max(342, (reportWidth - 52) / 2);
+      }
+      function gapMarkers(rows, x, dx, left, right, top, bottom) {
+        let markers = "";
+        for (let i = 0; i < n; i++) {
+          if (!rows.every((row) => row[i] == null)) continue;
+          const start = Math.max(left, x(i) - dx / 2);
+          const end = Math.min(right, x(i) + dx / 2);
+          markers += `<path class="gap" d="M${start} ${top}H${end}V${bottom}H${start}Z" fill="#e9eef2"/>`;
+        }
+        return markers;
+      }
       function changes(o) {
-        const mobile = innerWidth <= 760,
+        const W = plotWidth(),
+          mobile = W < 440,
           split = mobile || n === 60 || o.id[0] == "uspbs_change",
-          W = mobile ? 370 : 524,
           H = split ? 213 : 170,
           L = 46,
-          R = W - (mobile ? 97 : 113),
+          R = W - 113,
           dx = (R - L) / n,
           X = (i) => L + (i + 0.5) * dx;
         const values = series(o),
@@ -1176,6 +1240,7 @@
           o.unit +
           '">';
         for (let k = 0; k < (split ? 2 : 1); k++) {
+          svg += gapMarkers(values, X, dx, L, R, top(k), top(k) + height);
           for (let v = min; v <= max; v += step)
             svg +=
               '<path d="M' +
@@ -1259,9 +1324,7 @@
             (R + 13) +
             '" y="' +
             (cy - 4) +
-            '" style="font:600 ' +
-            (mobile ? 12 : 14) +
-            "px S;fill:" +
+            '" style="font:600 14px S;fill:' +
             colors[k] +
             '">' +
             t +
@@ -1280,7 +1343,7 @@
           svg +
             '<path class=hair pointer-events="none" stroke="#506477" stroke-dasharray="3 3"/></svg><div class=tip hidden></div>',
         );
-        bindReadings(art, X, dx, 8, H - 25, (i) =>
+        bindReadings(art, X, dx, 8, H - 25, values, (i) =>
           values.map((z, k) => o.labels[k] + "  " + fmt(z[i], o, true)).join("\n"),
         );
         return art;
@@ -1345,9 +1408,9 @@
             : "") +
           "</div>";
         // CPI has three rows per PDF page, leaving room for taller plots.
-        const tall = page === 1 && matchMedia("print").matches;
-        let W = tall ? 390 : innerWidth <= 760 ? 370 : fullRow ? 1104 : 524,
-          H = tall ? 184 : innerWidth <= 760 ? 163 : 162,
+        const tall = page === 1 && paper.matches;
+        let W = plotWidth(fullRow),
+          H = tall ? 210 : 162,
           L = o.unit.includes("thousands") ? 48 : 39,
           R = W - 12,
           T = 12,
@@ -1357,7 +1420,7 @@
         ctx.font = "600 14px S,Arial";
         let lab = names.map((t) =>
           t
-            .replace("Production & nonsup.", "Prod. & nonsup.")
+            .replace("Production & nonsupervisory", "Prod. & nonsup.")
             .replace("Of which, temp help", "Temp help¹")
             .replace("Owners’ equivalent", "Owners’ equiv.")
             .replace("Leisure & hospitality", "Leisure & hosp.")
@@ -1403,6 +1466,7 @@
           " " +
           o.unit +
           '">';
+        svg += gapMarkers(data, x, dx, L, R, T, B);
         for (let v = min; v < max + step / 2; v += step)
           svg +=
             '<path d="M' +
@@ -1422,11 +1486,11 @@
             "</text>";
         let ticks =
           n == 12
-            ? [0, 3, 6, 9, 11]
+            ? [0, 3, 7, 11]
             : n == 36
               ? [0, 11, 23, 35]
               : [0, 11, 23, 35, 47, 59];
-        if (W < 400 || (n == 12 && W < 500))
+        if (W < 420 || (n === 60 && R - L < 388))
           ticks = [0, Math.round(n / 2) - 1, n - 1];
         for (let i of ticks)
           svg +=
@@ -1594,13 +1658,17 @@
         art.insertAdjacentHTML(
           "beforeend",
           svg +
-            '<path class=hair stroke="#52697d" stroke-dasharray="3 3"/></svg><div hidden class=tip></div>',
+            '<path class=hair pointer-events="none" stroke="#52697d" stroke-dasharray="3 3"/></svg><div hidden class=tip></div>',
         );
         if (stack)
           art.insertAdjacentHTML(
             "beforeend",
-            '<div class="key' + (o.colors ? ' bands' : '') + '">' + latestKey + "</div>",
+            '<div class="key' + (o.colors ? ' bands' : data.length === 4 ? ' four' : '') + '">' +
+              latestKey + "</div>",
           );
+        if (o.id[0] === "pce_contrib_cyclical")
+          art.insertAdjacentHTML("beforeend",
+            "<small>SF Fed estimates can differ from BEA core inflation.</small>");
         if (bench)
           art.insertAdjacentHTML(
             "beforeend",
@@ -1610,7 +1678,7 @@
                 .map(
                   (v, i) =>
                     '<span class="reading">' +
-                    (b ? lab[i] + " " : "") +
+                    (b ? (o.averageLabels || lab)[i] + " " : "") +
                     '<em style="color:' +
                     colors[i] +
                     '">' +
@@ -1625,7 +1693,7 @@
             "beforeend",
             '<small class="unavailable">' + averageLabel + " unavailable</small>",
           );
-        bindReadings(art, x, dx, T, B, (i) =>
+        bindReadings(art, x, dx, T, B, data, (i) =>
           data
             .map(
               (s, k) =>
@@ -1650,6 +1718,11 @@
         document.querySelectorAll("nav button").forEach((el, i) => {
           el.classList.toggle("on", i === page);
           el.setAttribute("aria-pressed", i === page);
+        });
+        document.querySelectorAll(".ranges button").forEach((button) => {
+          const selected = button.dataset.months === String(n);
+          button.classList.toggle("on", selected);
+          button.setAttribute("aria-pressed", selected);
         });
         let [title, groups, sources] = sets[page],
           items = Object.values(groups)[0],
@@ -1693,6 +1766,7 @@
           );
         }
         $("p").textContent = summary.join(" ");
+        reportWidth = $("#charts").clientWidth;
         $("#charts").replaceChildren();
         $("#charts").dataset.report = tabs[page];
         Object.entries(groups).forEach(([t, group]) => {
@@ -1721,30 +1795,29 @@
           $(".date").textContent +
           ". " +
           ($("#average").value ? "Averages require every month in the selected period. " : "") +
-          "Gaps indicate unavailable observations. " +
+          ($(".plot .gap") ? "Shaded gaps indicate missing data. " : "") +
           (page == 2
             ? "The employment ratio is employment divided by population. The household survey counts employed people, while the payroll survey counts jobs. Full- and part-time changes are independently seasonally adjusted. ¹ Temp help is part of professional and business services."
             : page == 1
-              ? "pp = percentage points. Goods in contribution charts exclude food and energy. Supercore CPI uses prior December weights for core services and shelter."
-              : "pp = percentage points. PCE breadth uses expenditure weights. Goods in contribution charts exclude food and energy. SF Fed cyclical and acyclical contributions may differ from BEA core inflation. ISMI measures the balance of persistent positive and negative price shocks.");
+              ? "pp = percentage points. Supercore CPI uses prior December weights for core services and shelter."
+              : "pp = percentage points. PCE breadth uses expenditure weights. ISMI measures the balance of persistent positive and negative price shocks.");
       }
-      ["nav", ".ranges"].forEach((s, g) => {
-        let buttons = $(s).querySelectorAll("button");
-        buttons.forEach(
-          (b, i) =>
-            (b.onclick = () => {
-              buttons.forEach((x) => x.classList.toggle("on", x == b));
-              if (g) n = [12, 36, 60][i];
-              else location.hash = tabs[i];
-              render();
-            }),
-        );
+      // Tab clicks and browser history both render once, on hashchange.
+      document.querySelectorAll("nav button").forEach((button, i) => {
+        button.onclick = () => { location.hash = tabs[i]; };
+      });
+      document.querySelectorAll(".ranges button").forEach((button) => {
+        button.onclick = () => {
+          n = Number(button.dataset.months);
+          render();
+        };
       });
       $("#average").onchange = render;
       window.addEventListener("hashchange", render);
       document.fonts.ready.then(render);
-      let mobile = matchMedia("(max-width:760px)");
-      mobile.onchange = render;
+      new ResizeObserver(() => {
+        if (!paper.matches && reportWidth !== $("#charts").clientWidth) render();
+      }).observe($("#charts"));
       render();
     </script>
   </body>

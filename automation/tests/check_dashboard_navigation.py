@@ -119,6 +119,7 @@ def check_release_touch(browser, root):
     for tab, selector in [('PCE', 'article'), ('CPI', 'article:has(.key)'),
                           ('Jobs', 'article:has(rect[data-series])')]:
         page.get_by_role('button', name=tab, exact=True).tap()
+        expect(page.locator('#charts')).to_have_attribute('data-report', tab.lower())
         card = page.locator(selector).first
         plot, tip = card.locator('.plot'), card.locator('.tip')
         plot.evaluate("el => el.scrollIntoView({block: 'center'})")
@@ -129,6 +130,10 @@ def check_release_touch(browser, root):
         expect(tip).to_be_visible()
         assert tip.inner_text().splitlines()[0] != first, (tab, 'month did not change')
         expect(page.locator('.tip:visible')).to_have_count(1)
+        tip.tap()
+        expect(page.locator('.tip:visible')).to_have_count(0)
+        plot.tap()
+        expect(tip).to_be_visible()
         card.locator('h3').tap()
         expect(tip).to_be_hidden()
         plot.tap()

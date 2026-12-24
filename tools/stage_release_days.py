@@ -110,7 +110,17 @@ def render_pdfs(site, reports):
                     path = site / link.split("?")[0]
                     if path.parent != directory or path.suffix != ".pdf" or path in rendered:
                         raise ValueError("Unexpected release PDF link: " + link)
-                    page.pdf(path=path, format="A4", print_background=True)
+                    page.pdf(
+                        path=path, format="A4", print_background=True, display_header_footer=True,
+                        header_template="<span></span>",
+                        footer_template=(
+                            '<div style="width:100%;padding:0 8mm;color:#587083;font:10px sans-serif;'
+                            'display:flex;justify-content:space-between">'
+                            '<span class="title"></span>'
+                            '<span><span class="pageNumber"></span> / <span class="totalPages"></span></span>'
+                            '</div>'
+                        ),
+                    )
                     rendered.add(path)
         browser.close()
     if len(rendered) != len(reports) * 9:
