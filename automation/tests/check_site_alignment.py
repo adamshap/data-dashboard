@@ -2,6 +2,7 @@
 import argparse
 import json
 import mimetypes
+import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -66,7 +67,7 @@ def audit(browser, args, view, results):
     mobile = view == "mobile"
     context = browser.new_context(is_mobile=mobile, has_touch=mobile, reduced_motion="reduce")
     context.add_init_script("localStorage.setItem('skipgc','t')")
-    context.route("**/*goatcounter*", lambda route: route.abort())
+    context.route(re.compile(r"^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)\.?(?:[:/]|$)", re.I), lambda route: route.abort())
     if args.site:
         serve_release(context, args.site.resolve())
     page = context.new_page()
@@ -112,6 +113,7 @@ def audit(browser, args, view, results):
             page.evaluate("document.querySelector('#about-toggle').click()")
             page.locator("#econ-about").wait_for(state="hidden")
             if overview:
+                page.locator("#heat-filters summary").click()
                 page.select_option("#heatmap-sort", "importance")
                 page.select_option("#heatmap-rate", "monthly")
                 page.select_option("#heatmap-importance", "2")
@@ -122,6 +124,7 @@ def audit(browser, args, view, results):
                     page.select_option("#labor-heatmap-family", "Overview")
                 page.select_option("#heatmap-rate", "year")
                 page.select_option("#heatmap-sort", "category")
+                page.locator("#heat-filters .filter-done").click()
             elif companion and page.locator("#mobileToggle").is_visible():
                 page.evaluate("document.querySelector('#mobileToggle').click()")
                 check("options")

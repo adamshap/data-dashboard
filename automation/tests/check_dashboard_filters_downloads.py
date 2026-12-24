@@ -57,6 +57,7 @@ def check_mobile_heatmap(page):
     expect(sibling).to_contain_text("2016–19 average")
     expect(table.locator(".heatmap-picked")).to_have_count(1)
     check_scroll_boundary(page, session, table)
+    page.locator("#heat-filters summary").tap()
     start = page.locator("#heat-start")
     start.evaluate(center)
     session.send("Emulation.setPageScaleFactor", {"pageScaleFactor": 2})
@@ -80,6 +81,8 @@ def check_mobile_heatmap(page):
     expect(year).to_have_value(current)
     page.keyboard.press("Escape")
     session.send("Emulation.setPageScaleFactor", {"pageScaleFactor": 1})
+    expect(page.locator("#heat-start")).to_be_visible()
+    page.locator(".filter-done").tap()
     session.detach()
 
 
@@ -114,17 +117,23 @@ def check(browser, root, width, origin):
             for dial in page.locator(".inflation-barometer").all():
                 period = dial.locator(".barometer-period").inner_text()
                 assert period and period in dial.locator(".barometer-dial").get_attribute("aria-label")
+        expect(page.locator("#heatmap-rate-note")).to_be_hidden()
+        activate(page.locator(".heatmap-method summary"))
+        expect(page.locator("#heatmap-rate-note")).to_be_visible()
+        expect(page.locator(".heatmap-hint")).to_be_visible()
+        activate(page.locator(".heatmap-method summary"))
         if not touch:
             page.locator(".heatmap-scroll").focus()
             page.keyboard.press("Shift+Tab")
             expect(page.locator(".skip-heatmap")).to_be_focused()
             page.keyboard.press("Enter")
-            expect(page.locator(".heatmap-method summary")).to_be_focused()
+            expect(page.locator("#after-heatmap")).to_be_focused()
         if touch:
             check_mobile_heatmap(page)
             activate(page.locator('[data-heatmap-view="history"]'))
             expect(page.locator(".mobile-reading")).to_have_count(0)
             if stem == "labor":
+                activate(page.locator("#heat-filters summary"))
                 page.select_option("#labor-heatmap-family", "Unemployment")
                 table = page.locator(".heatmap-scroll")
                 assert table.evaluate("""s=>{
@@ -152,6 +161,8 @@ def check(browser, root, width, origin):
                 left = table.evaluate("(s,y)=>{s.scrollTop=y;return s.scrollLeft}",
                                       380 if selector == "#inflation-measure" else 800)
                 assert left > 0 and table.evaluate("s=>s.scrollTop") > 0
+                if selector != "#inflation-measure" and not page.locator("#heat-filters").evaluate("e=>e.open"):
+                    activate(page.locator("#heat-filters summary"))
                 page.select_option(selector, value)
                 if selector == "#inflation-measure":
                     expect(page.locator("#pce-nowcast-barometer .barometer-dial")).to_have_attribute(
@@ -159,6 +170,8 @@ def check(browser, root, width, origin):
                     assert table.evaluate("""s=>s.querySelector('.heatmap-row th').getBoundingClientRect().top
                         >= s.querySelector('thead th').getBoundingClientRect().bottom - 1"""), selector
                 assert table.evaluate("s=>[s.scrollTop,s.scrollLeft]") == [0, left], selector
+        if page.locator("#heat-filters").evaluate("e=>e.open"):
+            activate(page.locator(".filter-done"))
         for extension in ("csv", "xlsx"):
             name = f"{stem}.{extension}"
             link = page.locator(f'.dashboard-downloads a[download][href*="/{name}?v="]')

@@ -5516,6 +5516,28 @@ function selectRangeMonth(draft, value, target, min, max) {
   return {...draft,[target]:value};
 }
 const rangePanel=$("date-range-picker");
+// The month picker lives outside Filters. Keep its parent open while choosing a date.
+for (const menu of document.querySelectorAll("details.control-menu")) {
+  const trigger=menu.querySelector("summary");
+  function closeMenu() {
+    menu.open=false;
+    trigger.focus({preventScroll:true});
+  }
+  for (const name of ["pointerdown","focusin"]) document.addEventListener(name,event=>{
+    if (menu.open && !menu.contains(event.target) &&
+        !(menu.id==="heat-filters" && rangePanel?.contains(event.target))) menu.open=false;
+  });
+  document.addEventListener("keydown",event=>{
+    if (event.key==="Escape" && menu.open && !activePicker && !event.defaultPrevented) {
+      event.preventDefault();
+      closeMenu();
+    }
+  });
+  // Close before invoking an export so the title dialog returns to its trigger.
+  menu.addEventListener("click",event=>{
+    if (event.target.closest(".filter-done, #chart-export button")) closeMenu();
+  },true);
+}
 let activePicker;
 function closeDateRange(restoreFocus=false) {
   if (!activePicker) return;
@@ -6050,7 +6072,34 @@ function renderHeatmap() {
       rankedManufacturing.append(manufacturingBasisSelect("Heat map manufacturing values"));
   }
   const visibleRows = groups.flatMap(group=>group.rows);
+  // The current column is independent of the historical window. Count actual
+  // monthly observations only, keeping other schedules explicitly dated.
+  const counts=new Map();
+  for (const row of visibleRows) {
+    const {series,stats,currentPeriod}=row, date=data.dates[stats.latestIndex];
+    if (!date || !Number.isFinite(heatmapCurrent(stats)) ||
+        (series.frequency && series.frequency!=="Monthly") ||
+        (series.observation_schedule && series.observation_schedule!=="monthly") ||
+        currentPeriod!==month(date)) continue;
+    row.observationMonth=date;
+    counts.set(date,(counts.get(date)||0)+1);
+  }
+  const common=[...counts].filter(([,count])=>count>1)
+    .sort(([a,n],[b,m])=>m-n || b.localeCompare(a))[0]?.[0];
+  if (common) {
+    const stamp=document.createElement("span");
+    stamp.className="heatmap-current-month";
+    stamp.textContent=month(common);
+    head.cells[1].append(stamp);
+  }
   const importance = sort==="importance" ? heatmapImportance(visibleRows) : null;
+  const selectedText=id=>$(id)?.selectedOptions[0]?.textContent;
+  const summary=[selectedText("heatmap-rate"),sort==="category"?"By category":selectedText("heatmap-sort")];
+  if (importance) summary.push(importance.count ? selectedText("heatmap-importance") : "Weights unavailable");
+  if (isLaborView()) summary.push(selectedText("labor-heatmap-family"));
+  if (rankedManufacturing && !rankedManufacturing.hidden)
+    summary.push(rankedManufacturing.querySelector("select").selectedOptions[0].textContent);
+  $("heat-selections").textContent=summary.filter(Boolean).join(" · ");
   $("heatmap-rate-note").textContent =
     (monthly ? (data.series.some(s=>s.measure_type==="breadth") ? "Only breadth uses annualized monthly changes. Quarterly growth stays y/y." : "Monthly changes are not annualized. Quarterly growth stays y/y.") : "Year-over-year growth where applicable.") +
     (importance ? (importance.count ? " Most influential model inputs first." :
@@ -6062,11 +6111,6 @@ function renderHeatmap() {
     sort==="release" ? heatmapByRelease(visibleRows,data) :
     ranked ? [{rows:rankHeatmapRows(visibleRows)}] : groups;
   for (const {group, manufacturing, rows} of displayed) {
-    // A release date can differ from the period measured. Only combine matching
-    // observations in category view, leaving daily quotes and mixed groups dated.
-    const sharedPeriod=!ranked && group && rows.length>1 && rows.every(({series,stats,currentPeriod})=>
-      series.frequency!=="Daily" && series.observation_schedule!=="weekly" &&
-      Number.isFinite(heatmapCurrent(stats)) && currentPeriod===rows[0].currentPeriod);
     if (group) {
       const headings=heatmapGroupLabels(group,grouped);
       if (headings.family && headings.family!==previousFamily) {
@@ -6083,12 +6127,6 @@ function renderHeatmap() {
       groupLabel.scope = "rowgroup";
       const groupName = document.createElement("span");
       groupName.textContent = headings.title;
-      if (sharedPeriod) {
-        const date=document.createElement("small");
-        date.className="heatmap-group-date";
-        date.textContent=rows[0].currentPeriod;
-        groupName.append(date);
-      }
       if (manufacturing) {
         groupName.classList.add("manufacturing-heading");
         groupName.append(manufacturingBasisSelect("Heat map manufacturing values"));
@@ -6097,7 +6135,7 @@ function renderHeatmap() {
       groupRow.append(groupLabel);
       $("heatmap-body").append(groupRow);
     }
-    for (const {series,depth,parent,stats,rate,currentPeriod} of rows) {
+    for (const {series,depth,parent,stats,rate,currentPeriod,observationMonth} of rows) {
       const oil=series.unit==="commodity_price" && series.frequency==="Daily";
       const monthlyBreadth=series.measure_type==="breadth" && rate==="monthly";
       const s=oil && rate==="monthly" ? {...series,unit:"percent"} : series;
@@ -6160,7 +6198,7 @@ function renderHeatmap() {
         button.tabIndex = rowIndex === 0 && column === 0 ? 0 : -1;
         button.title = description;
         button.setAttribute("aria-label", description);
-        if (current && (date || oil) && !sharedPeriod) {
+        if (current && (date || oil) && (!common || observationMonth!==common)) {
           const asOf = document.createElement("span");
           asOf.className = "heatmap-asof";
           asOf.textContent = period;
@@ -6230,11 +6268,8 @@ function syncHeatmapView() {
     button.setAttribute("aria-pressed", String(button.dataset.heatmapView === heatmapMobileView));
   });
   document.querySelectorAll(".heatmap-group th, .heatmap-family th").forEach(th => th.colSpan = currentOnly ? 3 : columns);
-  document.querySelector(".heatmap-hint").textContent = compact
-    ? (currentOnly ? "" : "Swipe right for earlier months. ") + "Tap names for definitions; values for details."
-    : isLaborView() ? "Select names for definitions; values for details."
-    : fullDesktop ? ""
-    : "Scroll for all measures and months. Select a cell for its pre-pandemic average.";
+  document.querySelector(".heatmap-hint").textContent = (compact && !currentOnly ? "Swipe right for earlier months. " : "") +
+    "Select a measure for its definition or a value for details.";
   $("heatmap-body").querySelectorAll(".definition-row td").forEach(cell=>cell.colSpan=currentOnly ? 3 : columns);
   const active = $("heatmap-body").querySelector('.heatmap-cell[tabindex="0"]');
   if (currentOnly && active?.closest(".heatmap-history-column")) {

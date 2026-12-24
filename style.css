@@ -1186,21 +1186,10 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   .inflation-barometer-header h2 { font-size: 20px; }
 }
 .heatmap-section > .note { margin: 6px 0; }
-.heatmap-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; margin: 8px 0; }
-.heatmap-toolbar label:not([hidden]) { display: inline-flex; align-items: center; gap: 8px; }
-.heatmap-toolbar label[hidden] { display: none; }
-.heatmap-toolbar .note { margin: 0; max-width: 590px; }
-/* Leave room for Labor's extra selector without displacing the table. */
-@media (min-width: 1050px) {
-  .heatmap-toolbar .note { flex: 1 1 260px; line-height: 1.25; }
-}
-@media (min-width: 641px) and (max-width: 1049px) {
-  .heatmap-toolbar .note { flex-basis: 100%; max-width: none; }
-}
-@media (min-width: 641px) and (max-width: 750px) {
-  .heatmap-toolbar { column-gap: 10px; font-size: 14px; }
-  .heatmap-toolbar select.dashboard-select { font-size: 13px; padding-inline: 5px; }
-}
+.heatmap-toolbar { display:grid; gap:10px; }
+.heatmap-toolbar label:not([hidden]) { display:grid; gap:3px; min-width:0; font-size:13px; color:#536a78; }
+.heatmap-toolbar label[hidden] { display:none; }
+.heatmap-toolbar select.dashboard-select { width:100%; font-size:14px; padding-inline:8px; }
 .heatmap-key {
   display: flex;
   align-items: center;
@@ -1279,7 +1268,7 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   font-weight: 400;
 }
 #heatmap-table thead th:first-child { z-index: 4; }
-#heatmap-table thead th:nth-child(3) { width: 76px; white-space: normal; font-size: 10.5px; line-height: 1.2; }
+#heatmap-table thead th:nth-child(3) { width: 76px; white-space: normal; line-height: 1.2; }
 #heatmap-table thead th:nth-child(2) { width: 88px; }
 #heatmap-table thead th:nth-child(3),
 #heatmap-table .heatmap-row td:nth-child(3) {
@@ -1296,7 +1285,7 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   font-weight: 550;
 }
 #heatmap-table .heatmap-group span { position: sticky; left: 0; }
-.heatmap-group-date { margin-left: 9px; color: #526b80; font-size: 11px; font-weight: 450; white-space: nowrap; }
+.heatmap-current-month { display:block; white-space:nowrap; font-weight:500; color:var(--dash-muted); }
 #heatmap-table .heatmap-family th { padding:14px 0 3px; border-top:1px solid #e1e7ea; color:#243640; font-size:15px; font-weight:600; }
 #heatmap-table .heatmap-family:first-child th { border-top:0; padding-top:10px; }
 #heatmap-table .heatmap-family span { position:sticky; left:0; }
@@ -1332,14 +1321,6 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   .heatmap-scroll { max-height: 480px; container-type: inline-size; }
   .heatmap-cell { min-height: 42px; }
   /* On phones the selected value appears directly beneath its row. */
-  .heatmap-hint {
-    height: 54px;
-    min-height: 0;
-    font-size: 13px;
-    line-height: 16px;
-    overflow-y: auto;
-  }
-  .heatmap-hint { display: flex; align-items: center; }
   #heatmap-detail { display:none; }
   .heatmap-picked { outline:2px solid #075d9e; outline-offset:-2px; box-shadow:inset 0 0 0 3px white; }
   #heatmap-table .mobile-reading td { text-align:left; }
@@ -1439,11 +1420,6 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
 .barometer-tooltip-value { display: block; font-size: 18px; font-weight: 500; margin: 2px 0; }
 
 .barometer-reading { color: #173345; font-size: 22px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-
-@media (min-width: 1024px) {
-  .inflation-pressure .heatmap-hint { display: none; }
-}
-
 
 /* Default dashboard legend. Chart Genie uses the compact controls below. */
 #legend {
@@ -1571,8 +1547,8 @@ label:has(> #rate) { display:none; }
  .chart-legend-row #legend { flex-basis:100%; }
 }
 
-.measure-name { display:inline; margin:0; padding:0; min-height:24px; border:0; border-radius:0; background:none; color:inherit; font:inherit; font-weight:inherit; line-height:inherit; text-align:left; cursor:pointer; text-decoration:underline dotted #bcc9d0; text-underline-offset:3px; text-decoration-thickness:1px; }
-.measure-name:hover, .measure-name[aria-expanded="true"] { color:#174f7c; text-decoration:underline; text-decoration-color:#b4c6cf; text-underline-offset:3px; }
+.measure-name { display:inline; margin:0; padding:0; min-height:24px; border:0; border-radius:0; background:none; color:inherit; font:inherit; font-weight:inherit; line-height:inherit; text-align:left; cursor:pointer; text-decoration:none; }
+.measure-name:is(:hover,:focus-visible,:active,[aria-expanded="true"]) { color:#174f7c; text-decoration:underline; text-decoration-color:#b4c6cf; text-underline-offset:3px; }
 .definition-row td.brief-definition { white-space:normal; overflow-wrap:anywhere; padding:7px 6px; color:#60727d; font-size:13px; line-height:1.4; text-align:left; }
 .brief-definition p { margin:0; }
 .definition-meta { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 15px; margin-top:4px; font-size:12px; }
@@ -2825,12 +2801,6 @@ body[data-dashboard="genie"] .chart-section:has(
   body[data-dashboard="genie"] .range-options { flex-wrap: nowrap; gap: 4px; }
   body[data-dashboard="genie"] .recession-option { gap: 4px; font-size: 12px; }
   body[data-dashboard="genie"] .chart-legend-row { margin: 6px 0; }
-  body[data-dashboard="genie"]:not(.unanswered-chart) .chart-actions {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    align-items: start;
-    gap: 4px;
-  }
   body[data-dashboard="genie"] .chart-actions button {
     min-height: 34px;
     font-size: 13px;
@@ -2947,23 +2917,7 @@ select.dashboard-select {
   .barometer-grid > .inflation-barometer { padding: 5px 12px; column-gap: 4px; }
   .barometer-history summary { font-size: 13px; }
   .inflation-pressure .table-heading h3 { font-size: 19px; }
-  /* Use the same two rows even when Labor adds its Measures menu. */
-  .heatmap-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; }
-  .heatmap-toolbar label:not([hidden]) {
-    display: grid;
-    gap: 1px;
-    min-width: 0;
-    font-size: 13px;
-    line-height: 1.25;
-  }
-  .heatmap-toolbar select { width: 100%; padding-inline: 5px; }
-  .heatmap-toolbar label:has(#heatmap-sort):has(+ [hidden]),
-  .heatmap-toolbar label:has(#heatmap-rate):not(:has(~ label:not([hidden]))),
-  .heatmap-toolbar .note { grid-column: 1 / -1; }
   .heatmap-view-switch button { min-height: 34px; }
-}
-@media (max-width: 440px) {
-  .heatmap-toolbar label:has(#heatmap-sort, #heatmap-importance) { grid-column: 1 / -1; }
 }
 @media (max-width: 390px) {
   .inflation-pressure > h2, .inflation-barometer-header h2, .heading h1 {
@@ -2974,7 +2928,6 @@ select.dashboard-select {
   #heatmap-period { white-space: nowrap; }
 }
 @media (max-width: 365px) {
-  .heatmap-toolbar select { font-size: 14px; padding-inline: 3px; }
   .barometer-grid > .inflation-barometer { padding-inline: 8px; }
   .barometer-title h3 { font-size: 14px; }
   .barometer-period { font-size: 11px; }
@@ -2993,12 +2946,6 @@ select.dashboard-select {
   .barometer-title h3 { min-height: 2lh; display: grid; align-items: end; }
 }
 
-/* Match the compact copy before and after the data finishes loading. */
-.heatmap-hint-mobile { display: none; }
-@media (max-width: 640px) {
-  .heatmap-hint-wide { display: none; }
-  .heatmap-hint-mobile { display: inline; }
-}
 
 /* Compact laptop presentation: native dimensions keep canvas interaction coordinates intact. */
 @media screen and (min-width: 1100px) and (max-width: 1800px) and (min-height: 650px) and (max-height: 1100px) and (hover: hover) and (pointer: fine) {
@@ -3023,7 +2970,6 @@ select.dashboard-select {
   :root { --dashboard-control-height: 28px; }
   select.dashboard-select { padding-inline: 7px; font-size: 12px; }
   .heatmap-section { margin-top: 21px; }
-  .heatmap-toolbar { gap: 6px 14px; margin: 6px 0; }
   .note, .heatmap-method { font-size: 11px; }
   #heatmap-table thead th { padding: 6px 2px; font-size: 10px; }
   #heatmap-table th:first-child { width: 176px; }
@@ -3508,7 +3454,6 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 #heat-pages button { min-width:44px; font-size:22px; }
 #heat-pages button:disabled { color:#a3afbd; }
 .table-heading:has(#heat-dates) { flex-wrap:wrap; align-items:center; gap:4px; }
-.table-heading:has(#heat-dates:not([hidden])) #heatmap-period { display:none; }
 .date-endpoint, #heat-dates .date-endpoint {
   display:flex; align-items:center; gap:6px; padding:4px 7px; min-height:44px; border:0;
   border-radius:9px; background:transparent; color:#163452; font-size:15px; font-weight:600;
@@ -3525,14 +3470,7 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   #date-slider .date-endpoint, #heat-dates .date-endpoint { padding:3px; font-size:14px; gap:4px; }
   .date-range-panel { width:min(380px,100vw - 24px); }
 }
-/* Reserve the same space for the first-paint date summary and live controls. */
-.table-heading:has(#heat-dates) #heatmap-period, #heat-dates {
-  width:290px; max-width:100%; min-height:44px; align-content:center; text-align:right;
-}
 #heat-dates:not([hidden]) { justify-content:space-between; }
-@media(max-width:640px) {
-  .table-heading:has(#heat-dates) #heatmap-period, #heat-dates { width:100%; text-align:left; }
-}
 
 /* One return action for time-series tools. On phones the key remains visible when editors collapse. */
 .chart-commands form #return-to-series:not([hidden]), #edit-series:not([hidden]) {
@@ -3670,4 +3608,104 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   .outlook-heading + .release-links { gap: 7px; }
   .outlook-heading + .release-links a { font-size: 12px; gap: 1px; }
   .outlook-heading + .release-links svg { display: none; }
+}
+
+/* Keep the selections in view while the full controls are tucked away. */
+.control-menu { position:relative; flex:none; text-align:left; }
+.control-menu > summary {
+  list-style:none; display:inline-flex; align-items:center; gap:6px; cursor:pointer;
+  min-height:34px; padding:4px 11px; border-radius:9px; border:1px solid #d6e3ef;
+  color:var(--dash-accent); background:#fff; font-size:14px; font-weight:550;
+}
+.control-menu > summary::-webkit-details-marker { display:none; }
+.control-menu > summary svg { fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; }
+.control-menu > summary::after {
+  content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0;
+  margin:-3px 2px 0 3px; transform:rotate(45deg);
+}
+.control-menu[open] > summary::after { transform:rotate(225deg); margin-top:3px; }
+.control-menu[open] > summary, .control-menu > summary:hover { background:#eef6ff; }
+.control-panel {
+  position:absolute; z-index:40; inset:calc(100% + 5px) 0 auto auto;
+  min-width:175px; width:max-content; max-width:calc(100vw - 36px);
+  padding:8px 12px; border:1px solid #d6e3ef; border-radius:12px; background:#fff;
+  box-shadow:0 6px 22px #193c5c1c; color:var(--dash-ink);
+}
+#heat-filters .control-panel { width:314px; padding:14px; max-height:78dvh; overflow:auto; }
+#heat-dates { margin-top:9px; border-top:1px solid #e3ebf1; padding-top:4px; }
+#heat-dates .date-endpoint { padding-inline:0; gap:4px; }
+#heat-reset { margin-right:auto; }
+.filter-done { display:block; margin:6px 0 0 auto; padding:5px 13px; color:white; background:var(--dash-accent); border:0; border-radius:8px; }
+.heat-summary {
+  display:flex; align-items:baseline; justify-content:space-between; gap:3px 12px;
+  flex-wrap:wrap; color:var(--dash-muted); font-size:13px; line-height:1.35;
+}
+.heatmap-section:has(#heat-pages:not([hidden])) #heatmap-period { display:none; }
+.heatmap-method { margin:0 0 6px; }
+.heatmap-method summary { color:var(--dash-accent); padding:4px 0; }
+.heatmap-method .note { margin:5px 0; }
+#heatmap-table .measure-name { color:var(--dash-ink); }
+#heatmap-table .measure-name:is(:hover,:focus-visible,:active,[aria-expanded=true]) { color:var(--dash-accent); }
+#chart-options { margin-left:auto; }
+#chart-options .control-panel { display:grid; gap:2px; }
+#chart-options .control-panel :is(label,button):not([hidden]) {
+  min-height:37px; font-size:14px; gap:8px; justify-content:flex-start; white-space:nowrap;
+}
+#chart-options:has(:checked,[aria-pressed=true]) > summary { background:#eaf4ff; border-color:#afcfea; }
+#chart-export .control-panel { inset:auto 0 calc(100% + 5px) auto; }
+#chart-export .control-panel button {
+  display:flex; width:100%; justify-content:space-between; align-items:center;
+  padding:7px; gap:18px; font-size:14px; color:#174e7c; background:none; border-radius:6px;
+}
+#chart-export button:disabled { opacity:.55; }
+#chart-export .control-panel button:hover:not(:disabled) { background:#eef6ff; }
+
+/* Keep the existing history disclosure and all forecast details in the dial card. */
+.barometer-grid > .inflation-barometer { position:relative; }
+.barometer-history { position:static; margin:0; }
+.barometer-history > summary {
+  display:grid; place-items:center; position:absolute; top:2px; right:5px; margin:0; padding:0;
+  width:34px; height:34px; list-style:none; border-radius:50%;
+}
+.barometer-history > summary::-webkit-details-marker { display:none; }
+.barometer-history > summary::before {
+  content:""; width:16px; height:16px; background:currentColor;
+  mask:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v5l3 2'/%3E%3C/svg%3E");
+}
+.barometer-history[open] > summary, .barometer-history > summary:hover { background:#e1edfa; }
+.barometer-period { font-size:12px; }
+@media (min-width:641px) {
+  .barometer-title h3 { padding-inline:24px; }
+  .barometer-reading { font-size:clamp(24px,2.15vw,29px); font-weight:650; }
+  .barometer-dial { width:min(100%,164px); }
+  .barometer-pair { margin-top:9px; }
+  .barometer-scale { margin-top:4px; }
+}
+@media (max-width:640px) {
+  .heatmap-section:has(.heatmap-current-view) #heatmap-period { display:none; }
+  .control-menu > summary, #chart-options .control-panel :is(label,button):not([hidden]),
+  #chart-export .control-panel button, .filter-done, .heatmap-toolbar select.dashboard-select { min-height:44px; }
+  .heatmap-toolbar select.dashboard-select { font-size:16px; }
+  .barometer-grid > .inflation-barometer {
+    grid-template-columns:minmax(0,1fr) 34px min(46%,185px); grid-template-rows:auto;
+    padding-block:8px; align-items:center; column-gap:2px;
+  }
+  .barometer-grid > .inflation-barometer + .inflation-barometer { border-top:1px solid #e2ebf3; }
+  .barometer-copy { align-self:center; }
+  .barometer-title h3 { font-size:14px; text-wrap:balance; }
+  .barometer-period { font-size:11px; }
+  .barometer-visual { grid-area:1 / 3; }
+  .barometer-instrument:not([hidden]) {
+    display:grid; grid-template-columns:44% 56%; align-items:center;
+  }
+  .barometer-scale { grid-area:1 / 1 / 3; text-align:center; }
+  .barometer-reference { grid-area:1 / 2; font-size:10px; line-height:1.15; min-height:2.3em; align-content:end; }
+  .barometer-dial { grid-area:2 / 2; }
+  .barometer-reading { font-weight:650; font-size:clamp(18px,5.5vw,24px); white-space:nowrap; }
+  .barometer-history, .barometer-history[open] { grid-area:2 / 1 / auto / -1; }
+  .barometer-history > summary { grid-area:1 / 2; inset:8px 0 auto; align-self:start; height:44px; }
+}
+@media (max-width:355px) {
+  /* The full four-quarter forecast period can wrap on small phones. */
+  .barometer-grid > .inflation-barometer:nth-child(3) { grid-template-rows:minmax(68px,auto); }
 }

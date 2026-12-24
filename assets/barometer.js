@@ -772,7 +772,7 @@
       tooltip.querySelector(".barometer-tooltip-value").textContent = row.missing ? "No estimate" : displayValue(value);
       if (gdp || labor) tooltip.querySelector(".barometer-tooltip-reference").textContent = row.missing ? "" : referenceText(row.benchmark);
       tooltip.hidden = false;
-      const box = svg.getBoundingClientRect(), bounds = host.getBoundingClientRect();
+      const box = svg.getBoundingClientRect(), bounds = (tooltip.offsetParent || host).getBoundingClientRect();
       tooltip.style.left = Math.max(0,Math.min(bounds.width-tooltip.offsetWidth,box.left-bounds.left+px/width*box.width-tooltip.offsetWidth/2)) + "px";
       tooltip.style.top = (box.top-bounds.top-tooltip.offsetHeight-5) + "px";
       guide.setAttribute("x1",px);guide.setAttribute("x2",px);guide.setAttribute("visibility","visible");

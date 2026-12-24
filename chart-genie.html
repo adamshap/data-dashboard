@@ -436,16 +436,19 @@
             </select></label
           >
           <div class="range-options">
-            <div class="chart-display-options">
-              <label class="recession-option"
-                ><input
-                  type="checkbox"
-                  id="recessions"
-                  disabled
-                />Recessions</label
-              >
-              <button class="series-label-toggle" id="series-label-toggle" type="button" aria-pressed="false" hidden disabled>Label series</button>
-            </div>
+            <details class="chart-display-options control-menu" id="chart-options">
+              <summary><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>Options</summary>
+              <div class="control-panel">
+                <label class="recession-option"
+                  ><input
+                    type="checkbox"
+                    id="recessions"
+                    disabled
+                  />Recessions</label
+                >
+                <button class="series-label-toggle" id="series-label-toggle" type="button" aria-pressed="false" hidden disabled>Label series</button>
+              </div>
+            </details>
           </div>
         </div>
         <div id="unanswered-chart" role="status" hidden>
@@ -694,9 +697,14 @@
           </p>
         </details>
         <div class="chart-actions">
-          <button id="csv">Chart data <span>CSV ↓</span></button>
-          <button id="png" type="button">Save chart <span>PNG ↓</span></button>
-          <button id="share" type="button">Share PNG</button>
+          <details class="control-menu" id="chart-export">
+            <summary><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Export</summary>
+            <div class="control-panel">
+              <button id="csv">Chart data <span>CSV ↓</span></button>
+              <button id="png" type="button">Save chart <span>PNG ↓</span></button>
+              <button id="share" type="button">Share PNG</button>
+            </div>
+          </details>
         </div>
         <p id="share-status" class="note" role="status" hidden></p>
       </section>

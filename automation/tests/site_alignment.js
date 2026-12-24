@@ -86,7 +86,9 @@ async () => {
         errors.push('inflation measure menu missing, too small or overlapping');
       }
     }
-    for (const key of ['.barometer-grid','.barometer-dial','.barometer-reading','#heatmap-heading','.heatmap-toolbar','#heatmap-sort','#heatmap-rate','.heatmap-key','.heatmap-scroll']) {
+    const open = document.querySelector('#heat-filters').open;
+    const filters = open ? ['.heatmap-toolbar','#heatmap-sort','#heatmap-rate'] : [];
+    for (const key of ['.barometer-grid','.barometer-dial','.barometer-reading','#heatmap-heading','#heat-filters summary',...filters,'.heatmap-key','.heatmap-scroll']) {
       const elements = visible(key);
       const count = ['.barometer-dial','.barometer-reading'].includes(key) ? 3 : 1;
       if (elements.length !== count) errors.push(key+' expected '+count+', found '+elements.length);

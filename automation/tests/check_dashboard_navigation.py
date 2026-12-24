@@ -40,7 +40,7 @@ SNAPSHOT = """() => ({
   pageFade:window.pageFade,
   navigation:[...document.querySelectorAll('.dashboard-brand, .dashboard-tabs a, .dashboard-related a, #about-toggle')]
     .map(n=>{ const r=n.getBoundingClientRect(); return [r.x,r.y,r.width,r.height]; }),
-  controls:['heatmap-sort','heatmap-rate'].map(id=>{ const r=document.getElementById(id).getBoundingClientRect(); return [r.x,r.y]; }),
+  controls:['#heat-filters > summary','.heatmap-method > summary'].map(selector=>{ const r=document.querySelector(selector).getBoundingClientRect(); return [r.x,r.y]; }),
   cls:window.layoutShifts.reduce((a,b)=>a+b,0)
 })"""
 
@@ -692,19 +692,27 @@ def check_heatmap_options(page, label):
         if (!history.every((th,i)=>th.title && th.getAttribute('aria-label')===th.title &&
             th.textContent===(i===0 || i===history.length-1 || th.title.startsWith('Jan ')
                 ? th.title : th.title.split(' ')[0]))) return false;
-        let shared='', grouped=0;
-        for (const row of document.querySelectorAll('#heatmap-body tr')) {
-            if (row.classList.contains('heatmap-group'))
-                shared=row.querySelector('.heatmap-group-date')?.textContent;
-            if (!row.classList.contains('heatmap-row')) continue;
+        const stamp=document.querySelector('.heatmap-current-month')?.textContent;
+        if (!stamp || document.querySelector('#heatmap-head th:nth-child(3)').textContent!=='2016–19 avg.') return false;
+        let shared=0;
+        for (const row of document.querySelectorAll('.heatmap-row')) {
             const cell=row.querySelector('.heatmap-cell'), date=cell.querySelector('.heatmap-asof');
-            if (shared) {
-                if (date || !cell.getAttribute('aria-label').includes(shared)) return false;
-                grouped++;
-            } else if (!date && !cell.title.includes('no observation')) return false;
+            const key=row.querySelector('[aria-controls^="definition-heatmap-"]').getAttribute('aria-controls').slice('definition-heatmap-'.length);
+            const series=data.series.find(s=>s.id===key);
+            if (!date && !cell.title.includes('no observation')) {
+                if (!cell.getAttribute('aria-label').includes(stamp) ||
+                    (series?.observation_schedule && series.observation_schedule!=="monthly") ||
+                    (series?.frequency && series.frequency!=="Monthly")) return false;
+                shared++;
+            } else if (date && !cell.getAttribute('aria-label').includes(date.textContent)) return false;
         }
-        return grouped>1;
-    }"""), (label, "Show matching dates once per category and preserve every reading's full date")
+        return shared>1;
+    }"""), (label, "Only matching monthly observations may share the Current column date")
+    expect(page.locator('#heatmap-sort')).to_be_hidden()
+    expect(page.locator('#heat-filters summary')).to_be_visible()
+    expect(page.locator('#heatmap-body .measure-name').first).to_have_css('text-decoration-line', 'none')
+    page.locator('#heat-filters summary').click()
+    expect(page.locator('#heatmap-sort')).to_be_visible()
     assert page.locator(".heatmap-cell").evaluate_all(r"""cells => cells.length > 0 &&
         cells.every(cell => {
             const text=cell.firstChild.nodeValue;
@@ -865,8 +873,11 @@ def check_heatmap_history(page, label):
             return [s.querySelector('thead th:last-child'),s.querySelector('.heatmap-row td:last-child button')]
                 .every(el=>{const r=el.getBoundingClientRect();return r.width>0 && r.left>=left-1 && r.right<=right+1;});
         }"""), (label, 'single month hidden behind sticky names')
+        page.locator('#heat-filters .filter-done').click()
         page.locator('[data-heatmap-view="current"]').click()
+        page.locator('#heat-filters summary').click()
     page.locator('#heat-reset').click()
+    page.locator('#heat-filters .filter-done').click()
 
 
 def main():

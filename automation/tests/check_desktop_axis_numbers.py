@@ -171,6 +171,7 @@ def main():
                 expect(page.locator("#chart-style-hint")).to_contain_text("adjust its width")
                 expect(page.locator(".canvas-wrap.scatter-active")).to_have_count(0)
             else:
+                page.locator("#chart-options summary").click()
                 expect(toggle).to_be_visible()
                 if not enabled:
                     expect(page.locator("#chart-style-hint")).to_be_hidden()
@@ -179,6 +180,8 @@ def main():
                 expect(toggle).to_have_attribute("aria-pressed", "true")
                 toggle.click()
                 expect(toggle).to_have_attribute("aria-pressed", "false")
+            if "trend bar" not in command:
+                page.locator("#chart-options summary").click()
             canvas = page.locator("#chart")
             tick = canvas.evaluate(TICK, "y")
             canvas.click(position={key: tick[key] for key in ("x", "y")})

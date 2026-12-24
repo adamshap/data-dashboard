@@ -1149,7 +1149,7 @@ def check_presentation(page, spec, groups=None):
         if spec=="flow-labels":
             page.locator('#flow-grid [data-flow="EU"]').click()
             page.wait_for_function("!$('flow-grid').disabled && selected.length===2")
-        page.locator("#series-label-toggle").click()
+        click_chart_action(page, "#series-label-toggle")
         page.wait_for_function("seriesLabelInteractions.get(chart)?.boxes.length===selected.length")
         if not page.evaluate("""()=>seriesLabelInteractions.get(chart).boxes.every(b=>
                 b.x>chart.chartArea.right && b.right<=chart.width)"""):
@@ -1160,7 +1160,7 @@ def check_return_state(page, spec):
     if spec in ("path-hide-legend","trend-clean-lines"):
         add_basket_comparison(page)
     if spec.endswith("previous-labels"):
-        page.locator("#series-label-toggle").click()
+        click_chart_action(page, "#series-label-toggle")
     key=spec.split("-")[0]
     page.evaluate("""key=>runChartCommand("",{action:"preset",key})""",key)
     if spec=="path-hide-legend":
@@ -1217,7 +1217,7 @@ def check_label_resize(page, spec):
         else:
             page.locator('[data-flow="EU"]').click()
             page.wait_for_function("!$('flow-grid').disabled")
-        page.locator("#series-label-toggle").click()
+        click_chart_action(page, "#series-label-toggle")
         page.set_viewport_size({"width":390,"height":810})
         page.wait_for_function("""chart.width<390 && seriesLabelInteractions.get(chart)?.boxes.length===selected.length
             && seriesLabelInteractions.get(chart).boxes.every(b=>b.x>chart.chartArea.right && b.right<=chart.width)""")
@@ -1323,7 +1323,7 @@ def check_labor_layout(page, spec):
             page.locator(f'[data-flow="{code}"]').click()
             page.wait_for_function("!$('flow-grid').disabled")
     page.locator('[data-years="2"]').first.click()
-    page.locator("#series-label-toggle").click()
+    click_chart_action(page, "#series-label-toggle")
     try:
         for width in spec["widths"]:
             page.set_viewport_size({"width":width,"height":360 if width>600 else 680})
@@ -1545,7 +1545,7 @@ def check_keep_labels(page, spec):
             page.locator("#"+field).select_option(label=option)
             page.wait_for_function("!$('labor-compare').disabled")
     page.locator('[data-years="1"]').first.click()
-    page.locator("#series-label-toggle").click()
+    click_chart_action(page, "#series-label-toggle")
     field=page.locator("#"+spec["field"])
     field.select_option(label=spec["label"])
     page.wait_for_function("id=>!$(id).disabled && !$('inflation-builder').busy",arg=spec["field"])
@@ -1747,7 +1747,7 @@ def check_readable_inflation(page,spec):
         page.select_option("#band-cut","6")
         page.wait_for_function("selected[0].endsWith('_6') && !$('band-cut').disabled")
         page.locator('[data-years="5"]').first.click()
-        page.locator("#series-label-toggle").click()
+        click_chart_action(page, "#series-label-toggle")
         page.wait_for_function("seriesLabelInteractions.get(chart)?.boxes.length===1")
         if not page.evaluate("seriesLabelInteractions.get(chart).boxes[0].x>chart.chartArea.right"):
             return "Threshold label can obscure recent observations"
@@ -1887,7 +1887,7 @@ def check_png_rate(page,spec,monthly_decimals=None):
             return Number.isFinite(raw) && chartTooltipEntry({dataset:d,raw},"series").reading.startsWith(expected);
         })""",monthly_decimals):
             return "Incorrect monthly custom inflation tooltip"
-    page.locator("#series-label-toggle").click()
+    click_chart_action(page, "#series-label-toggle")
     return page.evaluate(r"""async rate=>{
         const proto=CanvasRenderingContext2D.prototype,draw=proto.fillText,labels=[];
         proto.fillText=function(text,...args){labels.push(String(text));return draw.call(this,text,...args);};
@@ -2201,7 +2201,7 @@ def check_download_name(page,spec):
     date=page.evaluate("treasuryCurveQuery ? treasuryCurveChart.data.datasets[0].label : $('end').value")
     for ext in ("csv","png"):
         with page.expect_download(timeout=12000) as saved:
-            page.locator("#"+ext).click()
+            click_chart_action(page, "#"+ext)
             if ext=="png":
                 page.get_by_role("button",name="Save PNG",exact=True).click()
         name=saved.value.suggested_filename
@@ -2545,6 +2545,7 @@ def check_slide_detail(page, spec):
         page.locator("#path-add-date").click()
         page.keyboard.press("Escape")
         page.locator("#path-date-1").wait_for()
+        open_chart_menu(page, "#chart-export")
         target=page.locator("#"+spec)
         target.scroll_into_view_if_needed()
         bounds=target.bounding_box()
@@ -2645,9 +2646,8 @@ def check_slide_colors(page, comparison):
         for key,value in (("labor-measure","employment"),("labor-compare",comparison)):
             page.select_option("#"+key,value)
             page.wait_for_function("key=>!$(key).disabled",arg=key)
-        toggle=page.locator("#series-label-toggle")
-        if toggle.is_visible():
-            toggle.click()
+        if page.locator("#chart-options").is_visible():
+            click_chart_action(page, "#series-label-toggle")
     colors=page.evaluate("chart.data.datasets.map(d=>d.borderColor)")
     if len(colors)<2:
         return "Expected multiple labor groups"
@@ -3036,11 +3036,10 @@ def check_stack_average(page, spec):
     if label.get_attribute("aria-pressed") != "true":
         return "The category label did not highlight its contribution"
     label.click()
-    legend = page.locator("#series-label-toggle")
-    legend.click()
+    click_chart_action(page, "#series-label-toggle")
     if page.locator("#legend [data-stack-part]:visible").count() != spec["parts"]:
         return "Category controls were not available for editing"
-    legend.click()
+    click_chart_action(page, "#series-label-toggle")
     def periods():
         return page.evaluate("""()=>[$('start').value,$('end').value,chart.data.stackAverage.from,chart.data.stackAverage.to]""")
 
@@ -3489,10 +3488,10 @@ def check_compact_toolbar(page, single):
     if editor.is_visible() or chips.first.locator(".series-summary").inner_text()!="MoM · Right":
         return "The closed editor should show the new rate and right axis"
     toggle = page.locator("#series-label-toggle")
-    toggle.click()
+    click_chart_action(page, "#series-label-toggle")
     if chips.first.is_visible() or toggle.get_attribute("aria-pressed")!="true":
         return "Direct labels should replace the legend"
-    toggle.click()
+    click_chart_action(page, "#series-label-toggle")
     chips.last.locator(".remove-series").click()
     page.wait_for_function("selected.join()==='headline' && chart.data.datasets.length===1",timeout=5000)
     if editor.is_visible() or chips.count()!=1:
@@ -4988,7 +4987,9 @@ def check_export_link_restore(page, spec):
     genie = page.url.split("?")[0]
     page.goto(genie.rsplit("/", 1)[0] + "/" + spec["dashboard"], wait_until="domcontentloaded")
     page.wait_for_selector("#heatmap-body .heatmap-row:not([inert])")
+    page.locator("#heat-filters summary").click()
     page.select_option("#heatmap-rate", spec["rate"])
+    page.locator("#heat-filters .filter-done").click()
     panel = "definition-heatmap-" + spec["link"]
     page.locator(f'[aria-controls="{panel}"]').click()
     page.locator("#" + panel).get_by_role("link", name="Open in Chart Genie", exact=True).click()
@@ -5038,7 +5039,7 @@ def check_export_link_restore(page, spec):
 
 def check_export_png_file(page, stem, share=False):
     filename = "chart-genie-" + stem + ".png"
-    page.locator("#png").click()
+    click_chart_action(page, "#png")
     with page.expect_download() as download:
         page.get_by_role("button", name="Save PNG", exact=True).click()
     png = download.value
@@ -5056,7 +5057,7 @@ def check_export_png_file(page, stem, share=False):
             }});
         }""")
         try:
-            page.locator("#share").click()
+            click_chart_action(page, "#share")
             page.locator(".png-title-dialog[open] [type=submit]").click()
             page.wait_for_function("() => !!window.exportReviewFile")
             if page.evaluate("window.exportReviewFile") != [filename,"image/png",True]:
@@ -5082,7 +5083,7 @@ def check_export_review(page, spec):
             return check_export_png_file(page, f"wti-futures-{min(dates)}-to-{max(dates)}", spec.get("share"))
         return None
     with page.expect_download() as download:
-        page.locator("#csv").click()
+        click_chart_action(page, "#csv")
     exported = download.value
     if exported.suggested_filename != "chart-genie-" + spec["stem"] + ".csv":
         return "Incorrect Horizon filename: " + exported.suggested_filename
@@ -5147,7 +5148,7 @@ def check_iterate_trends(page, spec):
             if error := page.evaluate(SNAPSHOT, request)["error"]:
                 return error
         with page.expect_download() as download:
-            page.locator("#csv").click()
+            click_chart_action(page, "#csv")
         file = download.value
         if file.suggested_filename != f"chart-genie-{stem}.csv":
             return f"Incorrect waterfall filename: {file.suggested_filename}"
@@ -5314,7 +5315,7 @@ def check_iterate_prices(page, spec):
     scenario = spec["scenario"]
     if scenario == "partialAverage" and spec.get("omit"):
         page.locator("#stack-show").check()
-        page.locator("#series-label-toggle").click()
+        click_chart_action(page, "#series-label-toggle")
         open_series_controls(page)
         page.locator('#legend .remove-series[title*="'+spec["omit"]+'"]').click()
         page.wait_for_function("selected.length===5")
@@ -5588,6 +5589,21 @@ def check_iterate_rates(page, spec):
         raise ValueError("Unknown market interaction "+scenario)
 
 
+def open_chart_menu(page, selector):
+    menu = page.locator(selector)
+    if not menu.evaluate("el=>el.open"):
+        menu.locator("summary").click()
+    expect(menu.locator(".control-panel")).to_be_visible()
+    return menu
+
+
+def click_chart_action(page, selector):
+    menu = open_chart_menu(page, "#chart-options" if selector in ("#recessions", "#series-label-toggle") else "#chart-export")
+    page.locator(selector).click()
+    if menu.evaluate("el=>el.open"):
+        menu.locator("summary").click()
+
+
 def run_case(page, case, url, *, live=False):
     # Pages redirects to the custom domain. Reset the chart on its actual
     # origin, including when the last case left only a derived series.
@@ -5644,7 +5660,9 @@ def run_case(page, case, url, *, live=False):
         genie = page.url.split("?")[0]
         page.goto(genie.rsplit("/", 1)[0] + "/" + dashboard, wait_until="domcontentloaded")
         page.wait_for_selector("#heatmap-body .heatmap-row:not([inert])")
+        page.locator("#heat-filters summary").click()
         page.select_option("#heatmap-rate", case.get("growth", "year"))
+        page.locator("#heat-filters .filter-done").click()
         series = case["result"]["series"][0]
         for key in [*case.get("noDefinitionLink", []), series]:
             panel = "definition-heatmap-" + key
@@ -5932,8 +5950,13 @@ def run_case(page, case, url, *, live=False):
         if controls := case.get("briefingControls"):
             if page.locator("#series-picker:visible, .range-group:visible, #date-slider:visible, #series-label-toggle:visible").count():
                 return "miss", "Unrelated time-series controls on a briefing chart", controls
-            if page.locator(".recession-option").is_visible() != (controls=="outlook"):
+            if controls=="outlook":
+                open_chart_menu(page, "#chart-options")
+            if page.locator(".recession-option").is_visible() != (controls=="outlook") or page.locator("#chart-options").is_visible() != (controls=="outlook"):
                 return "miss", "Recession option does not match the chart", controls
+            if controls=="outlook":
+                expect(page.locator("#series-label-toggle")).to_be_hidden()
+                page.locator("#chart-options summary").click()
             if page.locator("#chart-style-hint").is_visible() != (controls!="oil" and page.viewport_size["width"]>640):
                 return "miss", "Bar width hint does not match the chart", controls
         if review := case.get("calculatorReview"):
@@ -6154,8 +6177,10 @@ def run_case(page, case, url, *, live=False):
             result = page.evaluate(SNAPSHOT, case["request"])
         with downloaded.value.path().open(encoding="utf-8-sig", newline="") as stream:
             rows = list(csv.reader(stream))
+        menu = open_chart_menu(page, "#chart-export")
         if page.locator("#chart").is_visible() or not page.locator("#csv").is_visible():
             return "miss", "Export target is ambiguous", export
+        menu.locator("summary").click()
         if export == "treasury":
             expected = page.evaluate("""() => treasuryCurveChart.data.datasets.flatMap(d=>
                 d.data.map(p=>["Treasury yield curve",d.label,p.tenor,String(p.y)]))""")
@@ -6189,6 +6214,34 @@ def run_case(page, case, url, *, live=False):
     if case.get("checkMainChartFocus"):
         if page.locator(".recession-comparison:visible").count() or not page.locator("#chart").is_visible():
             return "miss", "The previous chart obscures the new request", case["request"]
+    if kind := case.get("checkChartMenus"):
+        for selector in ("#chart-options", "#chart-export"):
+            menu = page.locator(selector)
+            expect(menu.locator("summary")).to_be_visible()
+            expect(menu.locator(".control-panel")).to_be_hidden()
+            open_chart_menu(page, selector)
+            if not menu.locator(".control-panel").evaluate("e=>e.getBoundingClientRect().left>=0 && e.getBoundingClientRect().right<=innerWidth"):
+                return "miss", "Chart menu outside viewport", selector
+            page.keyboard.press("Escape")
+            expect(menu.locator("summary")).to_be_focused()
+            expect(menu.locator(".control-panel")).to_be_hidden()
+        for selector, attr in [("#recessions", "checked"), ("#series-label-toggle", "aria-pressed")]:
+            control = page.locator(selector)
+            def state():
+                return control.is_checked() if attr=="checked" else control.get_attribute(attr)=="true"
+            before = state()
+            for target in [not before, before]:
+                click_chart_action(page, selector)
+                if state()!=target:
+                    return "miss", "Chart option failed to toggle", [kind, selector]
+        export = open_chart_menu(page, "#chart-export")
+        for action in ["#csv","#png","#share"]:
+            expect(export.locator(action)).to_be_visible()
+        page.locator("#chart-export summary").click()
+        click_chart_action(page, "#png")
+        expect(page.locator("#png-title-heading")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.locator("#chart-export summary")).to_be_focused()
     if links := case.get("checkCompanionLinks"):
         actual = page.locator("[data-source-series]:not([hidden]) .companion-links a").evaluate_all(
             "els=>els.map(a=>a.href)")
@@ -6311,8 +6364,10 @@ def run_case(page, case, url, *, live=False):
     if case.get("checkChartDownloads"):
         if page.locator(".genie-downloads, #excel, #spending-excel, #labor-excel").count():
             return "miss", "All-data Excel menu still present", case["request"]
+        menu = open_chart_menu(page, "#chart-export")
         if not all(page.locator(selector).is_visible() for selector in ("#csv", "#png")):
             return "miss", "Individual chart downloads missing", case["request"]
+        menu.locator("summary").click()
     if width := case.get("defaultBarWidth"):
         widths = page.evaluate("""() => chart.data.datasets.filter(d=>(d.type || chart.config.type)==="bar")
             .map(d=>d.barPercentage*100)""")
@@ -6651,8 +6706,8 @@ def run_case(page, case, url, *, live=False):
         if problem := check_stacked_inflation_edits(page, edit):
             return "miss", problem, case["request"]
     if case.get("checkStackDrag"):
-        if page.locator("#series-label-toggle").is_visible():
-            page.locator("#series-label-toggle").click()
+        if page.locator("#chart-options").is_visible():
+            click_chart_action(page, "#series-label-toggle")
             labels = page.evaluate("chart.data.datasets.map(d=>d.directLabel)")
             if not page.evaluate("""() => {
                 const boxes = seriesLabelInteractions.get(chart).boxes;
@@ -6660,7 +6715,7 @@ def run_case(page, case, url, *, live=False):
                     b.x > chart.chartArea.right && b.right <= chart.width && (!i || b.y >= boxes[i-1].bottom));
             }"""):
                 return "miss", "Contribution labels overlap the plot or one another", labels
-            page.locator("#series-label-toggle").click()
+            click_chart_action(page, "#series-label-toggle")
             if any(not label or len(label)>18 or "contribution" in label.lower() for label in labels):
                 return "miss", "Verbose contribution labels", labels
         problem = check_stack_drag(page)
@@ -6668,11 +6723,13 @@ def run_case(page, case, url, *, live=False):
             return "miss", problem, case["request"]
     if case.get("checkHistogramRecessions"):
         control = page.locator("label.recession-option")
-        if control.is_visible():
+        if control.is_visible() or page.locator("#chart-options").is_visible():
             return "miss", "Recessions shown on unemployment histogram", case["request"]
         page.locator("#briefing-exit").click()
+        open_chart_menu(page, "#chart-options")
         if not control.is_visible():
             return "miss", "Recessions missing after returning to time series", case["request"]
+        page.locator("#chart-options summary").click()
     if prices := case.get("oilWorkbookPrices"):
         menu = page.locator("#oil-months select").first
         latest = menu.input_value()
@@ -7301,6 +7358,7 @@ def run_case(page, case, url, *, live=False):
         if any(rate not in text for rate in case["mixedLabelRates"]):
             return "miss", "Missing direct label rates on PNG", text[:500]
     if not problem and case.get("sharePNG"):
+        open_chart_menu(page, "#chart-export")
         share=page.locator("#share")
         if share.inner_text()!="Share PNG":
             return "miss", "Missing PNG format on share button", share.inner_text()
@@ -8203,7 +8261,7 @@ def run_case(page, case, url, *, live=False):
         undo.click()
         if history_state() != styled:
             return "miss", "Undo date preset", history_state()
-        page.locator("#recessions").click()
+        click_chart_action(page, "#recessions")
         if history_state()[4] == styled[4]:
             return "miss", "Recession shading did not toggle", history_state()
         undo.click()
@@ -8510,7 +8568,7 @@ def run_case(page, case, url, *, live=False):
             chart.data.datasets.some(dataset => dataset.type === "line" && dataset.data.length > 2)"""):
             return "miss", "polynomial regression", "The updated equation or curve was missing."
         with page.expect_download() as pending_download:
-            page.locator("#png").click()
+            click_chart_action(page, "#png")
             page.get_by_role("dialog", name="Save chart as PNG").get_by_role("button", name="Save PNG").click()
         if pending_download.value.failure():
             return "miss", "polynomial regression", "The chart PNG failed to export."
