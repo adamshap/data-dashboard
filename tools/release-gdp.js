@@ -1,25 +1,19 @@
 // The URL, comparison, historical charts and PDF all use the same dated release.
 const estimate = $("#estimate");
 const ordinal = ["", "1st", "2nd", "3rd"];
+function gdpQuarter(item) {
+  return item.period.slice(4) + " " + item.period.slice(0, 4);
+}
 function gdpLabel(item) {
-  return item.period.slice(4) + " " + item.period.slice(0, 4) + " · " +
+  return gdpQuarter(item) + " · " +
     (item.stage === 1 ? "1st (advance)" : ordinal[item.stage] + " estimate");
 }
-const quarter = $("#gdp-quarter");
 const stages = document.querySelectorAll("#estimate button");
-const packetsFor = value => releases.gdp.filter(item => item.period === value);
-for (const value of new Set([...releases.gdp].reverse().map(item => item.period)))
-  quarter.add(new Option(value.slice(4) + " " + value.slice(0, 4), value));
-quarter.onchange = () => {
-  const available = packetsFor(quarter.value);
-  const selected = available.find(item => item.stage === Number(estimate.dataset.stage));
-  location.hash = (selected || available.at(-1)).slug;
-};
 stages.forEach((button, i) => {
-  button.onclick = () => {
-    const item = packetsFor(quarter.value).find(item => item.stage === i + 1);
-    if (item) location.hash = item.slug;
-  };
+  // The staged estimates are consecutive and start at 1 for this quarter.
+  const item = releases.gdp[i];
+  button.disabled = !item;
+  if (item) button.onclick = () => { location.hash = item.slug; };
 });
 
 function setEstimate(current) {
@@ -28,10 +22,8 @@ function setEstimate(current) {
   average.options[0].textContent = current ? "2015–19" : "2015–19 (pre-pandemic)";
   if (!current) return;
   estimate.dataset.slug = current.slug;
-  estimate.dataset.stage = current.stage;
-  quarter.value = current.period;
+  $("#estimate .quarter").textContent = gdpQuarter(current);
   stages.forEach((button, i) => {
-    button.disabled = !packetsFor(quarter.value).some(item => item.stage === i + 1);
     button.setAttribute("aria-pressed", i + 1 === current.stage);
   });
 }
@@ -55,8 +47,6 @@ const measures = [
   ["Nominal GDP", "A191RP"],
   ["Private final sales", "PB000003", "Real final sales to private domestic purchasers"],
   ["Final sales", "A190RL"],
-  ["PCE prices", "DPCERV"],
-  ["Core PCE prices", "DPCCRV"],
 ];
 
 function changesSince(fields, previous, digits) {
@@ -150,7 +140,6 @@ function gdpCharts(current) {
       db.A261RL.q.at(-1) == null
         ? growth("Nominal GDP", "A191RP", "Current dollars · annualized", teal)
         : growth("Real gross domestic income", "A261RL", previousReading("A261RL"), teal),
-      pair("PCE inflation", "DPCERV DPCCRV", "Headline|Core", "q", annual),
       growth("Domestic purchases price index", "A712RV", previousReading("A712RV"), teal),
     ],
     "Sources of real GDP growth": [

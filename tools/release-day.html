@@ -611,6 +611,7 @@
         .comparison td[aria-hidden] { padding-left: 7px; }
       }
       #estimate, #estimate div { display: flex; gap: 5px; }
+      #estimate .quarter { align-self: center; margin-right: 6px; font-weight: 600; white-space: nowrap; }
       #estimate div {
         border-radius: 9px;
         background: #eef4f9;
@@ -638,7 +639,7 @@
         #estimate { width: 100%; max-width: 440px; }
         #estimate div, #estimate button { flex: 1 0 auto; }
         #estimate button { padding: 6px 4px; font-size: 14px; }
-        #estimate select { font-size: 14px; }
+        #estimate .quarter { font-size: 14px; }
         .controls:has(#estimate:not([hidden])) label { order: 0; width: auto; }
         .controls:has(#estimate:not([hidden])) #pdf { margin-left: 0; }
       }
@@ -678,7 +679,7 @@
         <div class="controls">
           <div class="date"></div>
           <div id="estimate" hidden>
-            <select id="gdp-quarter" aria-label="GDP quarter"></select>
+            <span class="quarter"></span>
             <div role="group" aria-label="GDP estimate">
               <button>1st (advance)</button><button>2nd</button><button>3rd</button>
             </div>
@@ -720,7 +721,7 @@
         teal = "#078379",
         gold = "#cb862d",
         rose = "#b54e57",
-        releaseRed = "#e3120b",
+        releaseRed = "#b14244",
         grey = "#98adbc",
         pal = [blue, teal, gold, rose],
         $ = (s) => document.querySelector(s);
@@ -1229,7 +1230,10 @@
       const paper = matchMedia("print");
       let reportWidth;
       function plotWidth(fullRow = false) {
-        if (paper.matches) return page === 1 || page === 3 ? 390 : fullRow ? 1104 : 524;
+        if (paper.matches) {
+          if (page === 1 || page === 3) return fullRow ? 810 : 390;
+          return fullRow ? 1104 : 524;
+        }
         if (innerWidth <= 760) return Math.max(342, Math.min(560, reportWidth));
         if (fullRow) return reportWidth;
         return Math.max(342, (reportWidth - 52) / 2);
@@ -1517,7 +1521,7 @@
         let dx = (R - L) / (n - (bars ? 0 : 1)),
           x = (i) => L + dx * (i + (bars ? 0.5 : 0)),
           Y = (v) => B - ((B - T) * (v - min)) / (max - min),
-          w = dx * 0.72;
+          w = fullRow && page === 3 ? Math.min(dx * 0.72, 86) : dx * 0.72;
         let svg =
           '<svg class=plot viewBox="0 0 ' +
           W +
@@ -1815,8 +1819,7 @@
         if (gdp) {
           $("footer").innerHTML =
             "BEA · " + gdpLabel(current) + " · " + $(".date").textContent +
-            ' · <a href="' + current.archive + '/Section1all_xls.xlsx">GDP tables</a> · ' +
-            '<a href="' + current.archive + '/Section2all_xls.xlsx">PCE tables</a> (Excel). ' +
+            ' · <a href="' + current.archive + '/Section1all_xls.xlsx">GDP tables</a> (Excel). ' +
             'Quarterly growth rates are annualized. Contributions and revisions are in percentage points (pp). ' +
             'Rounding can affect totals.';
         } else {

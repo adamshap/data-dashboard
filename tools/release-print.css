@@ -5,7 +5,9 @@ body {
   --ink: #141618;
   --muted: #465054;
   --line: #aebbbf;
-  --accent: #e3120b;
+  /* Dashboard heatmap stops, from cool to warm. */
+  --accent: linear-gradient(to right, #2d6ea3, #7eabc9 17.5%, #c7dce8 32.5%,
+    #f7f8f7 50%, #f4d6c7 67.5%, #e29784 82.5%, #b14244);
   color: var(--ink);
 }
 main { width: 190mm; padding: 0; }
@@ -55,7 +57,7 @@ h2::after { background-color: var(--ink); }
 .duo { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; position: relative; align-items: start; }
 .duo:not(.lead) + .duo > article { border-top: 1px solid var(--line); padding-top: 7px; }
 .lead { padding: 11px 13px 9px; border-top: 1.3px solid var(--ink); }
-.sheet:first-child .lead { background: #dfeffb; }
+.sheet:first-child .lead { background: #e5f2ff; }
 .lead::after { content: ""; position: absolute; top: 11px; bottom: 9px; border-right: 1px solid #adc5cb; left: 50%; }
 .lead::before { content: ""; position: absolute; top: -1.25px; width: 40px; height: 4px; background: var(--accent); left: 0; }
 article { padding: 0; }

@@ -59,6 +59,25 @@ class Releases(unittest.TestCase):
             gdp.validate(item)
             self.assertEqual(path.stem, f'{item["period"]}-{item["stage"]}')
 
+    def test_latest_quarter_replaces_prior_estimates(self):
+        with TemporaryDirectory() as folder, patch("stage_release_days.PACKETS", Path(folder)):
+            def add(filename):
+                (Path(folder) / filename).write_bytes((gdp.PACKETS / filename).read_bytes())
+
+            for i in (1, 2, 3):
+                add(f"2026Q2-{i}.json")
+            self.assertEqual(gdp_packets()[-1]["slug"], "gdp-2026q2-3")
+            for i in (1, 2, 3):
+                add(f"2026Q3-{i}.json")
+                active = gdp_packets()
+                self.assertEqual([r["slug"] for r in active],
+                                 [f"gdp-2026q3-{k}" for k in range(1, i + 1)])
+                series = active[-1]["series"]
+                self.assertFalse({"DPCERV", "DPCCRV"} & series.keys())
+                self.assertEqual(series["A191RL"]["q"], packet(i)["values"]["A191RL"][-20:])
+                self.assertIn("DPCERL", series)
+                self.assertIn("A712RV", series)
+
     def test_official_revisions(self):
         # BEA comparison workbooks rev1 and rev2, 2026 Q3.
         rows = [packet(i)["values"] for i in (1, 2, 3)]

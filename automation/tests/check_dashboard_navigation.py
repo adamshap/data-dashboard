@@ -108,13 +108,14 @@ def check_needle_motion(browser, root):
 
 
 def check_latest_release_bar(page, title):
+    release_red = 'rgb(177, 66, 68)'
     article = page.locator('article').filter(has=page.get_by_role('heading', name=title, exact=True))
     fills = article.locator('.plot rect[rx="1"]').evaluate_all(
         'bars => bars.map(bar => getComputedStyle(bar).fill)')
-    assert len(fills) > 1 and fills[-1] == 'rgb(227, 18, 11)', (title, fills)
+    assert len(fills) > 1 and fills[-1] == release_red, (title, fills)
     assert len(set(fills[:-1])) == 1 and fills[0] != fills[-1], (title, fills)
     assert not page.locator('article:has(.key) rect, rect[data-series]').evaluate_all(
-        "bars => bars.some(bar => getComputedStyle(bar).fill === 'rgb(227, 18, 11)')")
+        "(bars, red) => bars.some(bar => getComputedStyle(bar).fill === red)", release_red)
 
 
 def check_release_touch(browser, root):
@@ -186,18 +187,22 @@ def check_release_touch(browser, root):
     ]""") == ['application/pdf', (root / path).stat().st_size, '%PDF-']
     page.get_by_role('button', name='GDP', exact=True).tap()
     expect(page.locator('#charts')).to_have_attribute('data-report', 'gdp')
-    select = page.locator('#gdp-quarter')
     snapshots = json.loads(page.locator('#release-data').text_content())['gdp']
-    expect(select).to_have_value(snapshots[-1]['period'])
+    period = snapshots[-1]['period']
+    assert {s['period'] for s in snapshots} == {period}
+    expect(page.locator('#estimate select')).to_have_count(0)
+    expect(page.locator('#estimate .quarter')).to_have_text(f'{period[4:]} {period[:4]}')
+    expect(page.locator('#estimate')).to_have_attribute('data-slug', snapshots[-1]['slug'])
+    expect(page.locator('#estimate button:enabled')).to_have_count(len(snapshots))
     for i, packet in enumerate(snapshots):
         slug = packet['slug']
-        select.select_option(packet['period'])
-        expect(page.locator('#download')).to_have_attribute(
-            'href', re.compile(rf"^release-pdfs/gdp-{packet['period'].lower()}-"))
         page.locator('#estimate button').nth(packet['stage'] - 1).tap()
         expect(page.locator('#download')).to_have_attribute(
             'href', re.compile(rf'^release-pdfs/{slug}-3y-avg-1990-2019\.pdf\?'))
         expect(page.locator('.comparison')).to_have_count(2)
+        expect(page.locator('#charts')).not_to_contain_text('PCE')
+        expect(page.get_by_role('heading', name='Domestic purchases price index', exact=True)).to_be_visible()
+        expect(page.get_by_role('heading', name='Consumer spending', exact=True)).to_be_visible()
         heading = page.locator('#charts h2').first.inner_text()
         assert ('Revisions' in heading) == (packet['stage'] > 1)
         sales = 'Real final sales to private domestic purchasers'
@@ -216,7 +221,7 @@ def check_release_touch(browser, root):
     history.locator('svg').tap()
     expect(history.locator('.tip')).to_have_text(re.compile(r'^Q[1-4] \d{4}\n'))
     page.get_by_role('button', name='PCE', exact=True).tap()
-    expect(select).to_be_hidden()
+    expect(page.locator('#estimate')).to_be_hidden()
     expect(page.locator('#charts')).to_have_attribute('data-report', 'pce')
     context.close()
 

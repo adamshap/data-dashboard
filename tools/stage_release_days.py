@@ -85,12 +85,12 @@ def extract(data, fields, period):
 
 
 def gdp_packets():
-    """Stage the two most recent quarters. Keep every dated source in Git."""
+    """Publish all available estimates for the latest quarter. Keep the dated sources in Git."""
     files = sorted(PACKETS.glob("*.json"))
-    active = sorted({path.stem.split("-")[0] for path in files})[-2:]
+    latest = files[-1].stem.split("-")[0] if files else None
     reports = []
     for path in files:
-        if path.stem.split("-")[0] not in active:
+        if path.stem.split("-")[0] != latest:
             continue
         packet = load(path)
         validate(packet)
@@ -104,6 +104,8 @@ def gdp_packets():
         rows = packet.pop("values")
         series = {}
         for code, values in rows.items():
+            if code in ("DPCERV", "DPCCRV"):  # PCE prices belong to the monthly release.
+                continue
             # All source arrays start at 1990 Q1. Use this estimate's own history.
             averages = {str(year): {"q": fmean(values[4*(year-1990):120])}
                         for year in (1990, 2015)}
