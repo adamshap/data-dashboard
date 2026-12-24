@@ -200,8 +200,8 @@ def check_release_touch(browser, root):
         expect(page.locator('#download')).to_have_attribute(
             'href', re.compile(rf'^release-pdfs/{slug}-3y-avg-1990-2019\.pdf\?'))
         expect(page.locator('.comparison')).to_have_count(2)
-        expect(page.locator('#charts')).not_to_contain_text('PCE')
-        expect(page.get_by_role('heading', name='Domestic purchases price index', exact=True)).to_be_visible()
+        expect(page.locator('#charts')).not_to_contain_text(re.compile(r'PCE|price|inflation', re.I))
+        expect(page.get_by_role('heading', name='Growth and demand', exact=True)).to_be_visible()
         expect(page.get_by_role('heading', name='Consumer spending', exact=True)).to_be_visible()
         heading = page.locator('#charts h2').first.inner_text()
         assert ('Revisions' in heading) == (packet['stage'] > 1)

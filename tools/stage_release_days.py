@@ -104,7 +104,8 @@ def gdp_packets():
         rows = packet.pop("values")
         series = {}
         for code, values in rows.items():
-            if code in ("DPCERV", "DPCCRV"):  # PCE prices belong to the monthly release.
+            # Keep the price indexes in the dated source, outside the GDP release view.
+            if code in ("DPCERV", "DPCCRV", "A712RV"):
                 continue
             # All source arrays start at 1990 Q1. Use this estimate's own history.
             averages = {str(year): {"q": fmean(values[4*(year-1990):120])}

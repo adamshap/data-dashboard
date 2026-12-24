@@ -73,10 +73,9 @@ class Releases(unittest.TestCase):
                 self.assertEqual([r["slug"] for r in active],
                                  [f"gdp-2026q3-{k}" for k in range(1, i + 1)])
                 series = active[-1]["series"]
-                self.assertFalse({"DPCERV", "DPCCRV"} & series.keys())
+                self.assertFalse({"DPCERV", "DPCCRV", "A712RV"} & series.keys())
                 self.assertEqual(series["A191RL"]["q"], packet(i)["values"]["A191RL"][-20:])
                 self.assertIn("DPCERL", series)
-                self.assertIn("A712RV", series)
 
     def test_official_revisions(self):
         # BEA comparison workbooks rev1 and rev2, 2026 Q3.

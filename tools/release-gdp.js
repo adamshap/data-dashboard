@@ -133,15 +133,14 @@ function gdpCharts(current) {
     "Percentage points · annualized");
   drivers.colors = ["#14598d", "#dea12a", "#8556a6", "#9acee0", "#ad3e50", "#00745f"];
   return {
-    "Growth, demand and prices": [
+    "Growth and demand": [
       growth("Real GDP", "A191RL"),
       growth("Real final sales to private domestic purchasers", "PB000003", "Consumer spending and private fixed investment"),
       growth("Real final sales of domestic product", "A190RL", "Real GDP excluding changes in inventories"),
       db.A261RL.q.at(-1) == null
         ? growth("Nominal GDP", "A191RP", "Current dollars · annualized", teal)
         : growth("Real gross domestic income", "A261RL", previousReading("A261RL"), teal),
-      growth("Domestic purchases price index", "A712RV", previousReading("A712RV"), teal),
-    ],
+    ].map(chart => ({ ...chart, printHeight: 276 })),
     "Sources of real GDP growth": [
       drivers,
       { ...growth("Inventory contribution", "A014RY", "Percentage points · annualized", teal), pp: true },
