@@ -5,9 +5,10 @@ body {
   --ink: #141618;
   --muted: #465054;
   --line: #aebbbf;
-  /* Dashboard heatmap stops, from cool to warm. */
-  --accent: linear-gradient(to right, #2d6ea3, #7eabc9 17.5%, #c7dce8 32.5%,
-    #f7f8f7 50%, #f4d6c7 67.5%, #e29784 82.5%, #b14244);
+  /* Six equal steps from the EconHeatmap logo. */
+  --accent: linear-gradient(to right,
+    #2d6ea3 0 16.66%, #7eabc9 16.66% 33.33%, #c7dce8 33.33% 50%,
+    #f4d6c7 50% 66.66%, #e29784 66.66% 83.33%, #b14244 83.33% 100%);
   color: var(--ink);
 }
 main { width: 190mm; padding: 0; }
@@ -59,7 +60,7 @@ h2::after { background-color: var(--ink); }
 .lead { padding: 11px 13px 9px; border-top: 1.3px solid var(--ink); }
 .sheet:first-child .lead { background: #e5f2ff; }
 .lead::after { content: ""; position: absolute; top: 11px; bottom: 9px; border-right: 1px solid #adc5cb; left: 50%; }
-.lead::before { content: ""; position: absolute; top: -1.25px; width: 40px; height: 4px; background: var(--accent); left: 0; }
+.lead::before { content: ""; position: absolute; top: -1px; left: 0; width: 90px; height: 5px; background: var(--accent); }
 article { padding: 0; }
 .head { min-height: 37px; line-height: 1.1; }
 h3 { font-size: 16.5px; line-height: 1.14; letter-spacing: -.014em; font-weight: 680; }
