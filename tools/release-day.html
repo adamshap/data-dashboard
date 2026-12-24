@@ -127,13 +127,56 @@
         border-radius: 8px;
         background: white;
       }
-      .export {
-        display: flex;
+      #pdf {
+        position: relative;
         color: #085fae;
-        gap: 6px;
-        align-items: center;
         font-size: 15px;
       }
+      .export {
+        display: flex;
+        gap: 7px;
+        align-items: center;
+        cursor: pointer;
+        min-height: 36px;
+        font-weight: 600;
+        padding: 0 4px;
+        list-style: none;
+      }
+      .export::-webkit-details-marker { display: none; }
+      .export::after {
+        content: "";
+        width: 6px;
+        height: 6px;
+        margin: 0 3px 3px 0;
+        border: solid currentColor;
+        border-width: 0 1.5px 1.5px 0;
+        transform: rotate(45deg);
+      }
+      #pdf[open] .export::after { transform: translateY(3px) rotate(225deg); }
+      .pdf-options {
+        z-index: 5;
+        position: absolute;
+        right: 0;
+        top: 100%;
+        min-width: 162px;
+        background: white;
+        padding: 4px;
+        box-shadow: 0 4px 18px #15385c20;
+        border: 1px solid #dce5ec;
+        border-radius: 10px;
+      }
+      .pdf-options :is(a, button) {
+        display: block;
+        width: 100%;
+        text-align: left;
+        padding: 11px 12px;
+        color: #193e5d;
+        text-decoration: none;
+        border-radius: 6px;
+      }
+      .pdf-options :is(a, button):hover { background: #eef5fa; }
+      .pdf-options button:disabled { color: #63798c; cursor: wait; }
+      #pdf-note:not(:empty) { padding: 4px 12px 8px; }
       p {
         margin: 7px 0 0;
         color: #506477;
@@ -197,7 +240,10 @@
         display: block;
         overflow: visible;
         width: 100%;
-        touch-action: pan-y;
+        touch-action: pan-y pinch-zoom;
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
       }
       .key {
         gap: 12px;
@@ -214,7 +260,11 @@
         border-radius: 2px;
         margin-right: 4px;
       }
+      article:has(.tip:not([hidden])) {
+        z-index: 1;
+      }
       .tip {
+        width: max-content;
         padding: 7px 10px;
         position: absolute;
         pointer-events: none;
@@ -278,9 +328,6 @@
         .ranges button {
           padding: 3px 10px;
         }
-        .export {
-          display: none;
-        }
         h2 {
           margin-top: 22px;
           font-size: 19px;
@@ -309,7 +356,7 @@
         main {
           padding: 0;
         }
-        header, .controls > :not(.date), .tip {
+        header, .controls > :not(.date), .tip, .hair {
           display: none;
         }
         .grid {
@@ -384,9 +431,6 @@
           flex-wrap: wrap;
           gap: 9px 13px;
         }
-        .export {
-          display: none;
-        }
       }
       @media (max-width: 760px) {
         .controls label {
@@ -429,57 +473,20 @@
       article {
         container-type: inline-size;
       }
-      article .baseline {
-        width: fit-content;
-        max-width: 100%;
-        background: #eef5fa;
-        border-left: 3px solid #48789c;
-        border-radius: 0 5px 5px 0;
-        margin: 7px 0 0;
-        padding: 5px 9px;
-        color: #354f64;
-        font-variant-numeric: tabular-nums;
+      .baseline, .unavailable {
+        color: #587083;
+        font-size: 13px;
+        margin-top: 5px;
       }
       .baseline .period {
         display: inline-flex;
-        gap: 6px;
+        gap: 5px;
         align-items: center;
-        font-weight: 670;
-        color: #173d5c;
       }
-      .baseline em {
-        font-size: 1.08em;
-        font-weight: 720;
-      }
-      .unavailable {
-        color: #587083;
-        margin-top: 7px;
-      }
+      .baseline em { font-weight: 600; }
       .baseline i {
-        width: 18px;
-        border-top: 2px dashed #203f59;
-      }
-      @container (max-width: 445px) {
-        .baseline.multi {
-          display: grid;
-          grid-template-columns: repeat(var(--columns), auto);
-          column-gap: 14px;
-        }
-        .baseline.multi .period {
-          grid-column: 1 / -1;
-        }
-        .baseline.multi em {
-          display: block;
-          margin: 2px 0 0;
-        }
-      }
-      @container (max-width: 340px) {
-        .baseline.multi {
-          column-gap: 8px;
-        }
-        .baseline.multi .reading {
-          white-space: normal;
-        }
+        width: 16px;
+        border-top: 1.5px dashed #354d63;
       }
       .key span,
       .baseline span {
@@ -560,6 +567,8 @@
         .bar { margin: 0; flex-direction: row; align-items: center; }
         .controls { width: auto; }
         h1 { font-size: 26px; }
+        h1::after { content: attr(data-range); margin-left: 10px; font: 15px S; color: #506477; }
+        .date::before { content: "EconHeatmap ·"; }
         p { font-size: 15px; margin: 3px 0; }
         h2 { margin: 8px 0 2px; font-size: 18px; }
         h3 { font-size: 16px; }
@@ -568,8 +577,10 @@
         article { padding: 2px 0; }
         .head { min-height: 35px; }
         .stat b { font-size: 20px; }
-        .plot { max-height: 96px; margin-top: 1px; }
-        #charts[data-report="pce"] .plot { max-height: 88px; }
+        .plot { max-height: 114px; margin-top: 1px; }
+        #charts[data-report="pce"] .plot { max-height: 98px; }
+        #charts[data-report="cpi"] .plot { max-height: 176px; }
+        #charts[data-report="cpi"] .grid { row-gap: 14px; }
         .key.bands { grid-template-columns: repeat(3, max-content); gap: 2px 7px; }
         article .baseline, .key, .unavailable {
           font-size: 12px;
@@ -577,8 +588,6 @@
           padding: 2px 4px;
           gap: 2px 8px;
         }
-        .baseline.multi { display: flex; }
-        .baseline.multi em { display: inline; }
         footer { margin: 6px 0 0; padding: 4px 0 0; font-size: 11px; break-inside: avoid; }
         .group.categories { break-inside: auto; }
         #charts[data-report="pce"] .categories article:last-child,
@@ -614,18 +623,14 @@
           <div class="ranges">
             <button class="on">1Y</button><button>3Y</button><button>5Y</button>
           </div>
-          <button class="export" onclick="window.print()">
-            <svg
-              width="16"
-              height="17"
-              viewBox="0 0 16 17"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.45"
-            >
-              <path d="M8 1v10m-4-4 4 4 4-4M2 11v4h12v-4" /></svg
-            >PDF
-          </button>
+          <details id="pdf" data-version="PDF_VERSION">
+            <summary class="export">PDF</summary>
+            <div class="pdf-options">
+              <a id="download" download>Download PDF</a>
+              <button id="share" type="button">Share PDF</button>
+              <small id="pdf-note" role="status"></small>
+            </div>
+          </details>
         </div>
       </div>
       <p></p>
@@ -990,6 +995,136 @@
           +period.slice(5) - n + i,
           1,
         ).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+      const pdf = $("#pdf"), download = $("#download"), share = $("#share"),
+        pdfNote = $("#pdf-note");
+      let pdfFile;
+      function updatePdf() {
+        pdf.open = false;
+        pdfFile = null;
+        pdfNote.textContent = "";
+        const years = n / 12 + "y";
+        const average = $("#average").value;
+        const variant = years + (average ? "-avg-" + average + "-2019" : "");
+        const report = tabs[page];
+        download.href = "release-pdfs/" + report + "-" + variant + ".pdf?v=" + pdf.dataset.version;
+        download.download = "EconHeatmap-" + report + "-" + period + "-" + variant + ".pdf";
+        $("h1").dataset.range = n === 12 ? "1 year" : n / 12 + " years";
+      }
+      // Prepare the file on open so the Share tap can invoke the native sheet
+      // immediately, while the browser still has an active user gesture.
+      pdf.ontoggle = async () => {
+        if (!pdf.open) return;
+        pdfNote.textContent = "";
+        share.disabled = false;
+        if (pdfFile || !navigator.share || !navigator.canShare) return;
+        const url = download.href;
+        try {
+          share.disabled = true;
+          const response = await fetch(url);
+          if (!response.ok) throw new Error("PDF unavailable");
+          const blob = await response.blob();
+          if (url !== download.href) return;
+          if (await blob.slice(0, 5).text() !== "%PDF-") throw new Error("Invalid PDF");
+          const file = new File([blob], download.download, { type: "application/pdf" });
+          if (url === download.href && navigator.canShare({ files: [file] })) pdfFile = file;
+        } catch {
+          if (url === download.href) pdfNote.textContent = "Share a PDF link instead.";
+        } finally {
+          if (url === download.href) share.disabled = false;
+        }
+      };
+      share.onclick = async () => {
+        try {
+          if (navigator.share) {
+            await navigator.share(pdfFile ? { files: [pdfFile] } : { url: download.href });
+            pdf.open = false;
+          } else {
+            await navigator.clipboard.writeText(download.href);
+            pdfNote.textContent = "PDF link copied.";
+          }
+        } catch (error) {
+          if (error.name !== "AbortError")
+            pdfNote.textContent = "Download the PDF to share it.";
+        }
+      };
+      download.onclick = () => { pdf.open = false; };
+      document.addEventListener("pointerdown", (e) => {
+        if (!pdf.contains(e.target)) pdf.open = false;
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && pdf.open) {
+          pdf.open = false;
+          $(".export").focus();
+        }
+      });
+      let openReading;
+      function clearReading() {
+        if (!openReading) return;
+        openReading.tip.hidden = true;
+        openReading.guide.removeAttribute("d");
+        openReading = null;
+      }
+      document.addEventListener("pointerdown", clearReading, true);
+      window.addEventListener("scroll", () => {
+        if (openReading?.touch) clearReading();
+      }, { passive: true });
+      window.addEventListener("resize", clearReading);
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") clearReading();
+      });
+
+      function bindReadings(art, x, dx, top, bottom, readings) {
+        const plot = art.querySelector(".plot");
+        const tip = art.querySelector(".tip");
+        const guide = plot.querySelector(".hair");
+        const state = { tip, guide };
+        function show(e) {
+          if (!e.isPrimary) return;
+          const touch = e.pointerType === "touch";
+          if (touch && e.type === "pointermove" && openReading !== state) return;
+          if (touch && e.type === "pointerdown") plot.setPointerCapture(e.pointerId);
+          state.touch = touch;
+          if (openReading !== state) {
+            clearReading();
+            openReading = state;
+          }
+          const box = plot.getBoundingClientRect();
+          const card = art.getBoundingClientRect();
+          const scale = box.width / plot.viewBox.baseVal.width;
+          const nearest = Math.round(((e.clientX - box.left) / scale - x(0)) / dx);
+          const i = Math.max(0, Math.min(n - 1, nearest));
+          const point = x(i);
+          guide.setAttribute("d", "M" + point + " " + top + "V" + bottom);
+          tip.textContent = date(i) + "\n" + readings(i);
+          tip.hidden = false;
+          const width = tip.offsetWidth;
+          const height = tip.offsetHeight;
+          const left = Math.max(0, Math.min(box.width - width, point * scale - width / 2));
+          let y = box.top;
+          if (touch) {
+            // Keep the selected point visible and the reading away from the finger.
+            const above = card.top - height - 4;
+            const below = card.bottom + 4;
+            const limit = innerHeight - height - 8;
+            if (above >= 8) y = above;
+            else if (below <= limit) y = below;
+            else if (box.top - height >= 16) y = box.top - height - 8;
+            else if (box.bottom + 8 <= limit) y = box.bottom + 8;
+            else y = e.clientY > innerHeight / 2 ? 8 : limit;
+          }
+          tip.style.left = left + "px";
+          tip.style.top = (y - card.top) + "px";
+        }
+        plot.onpointerdown = plot.onpointermove = show;
+        // Touch generates pointerleave as soon as the finger lifts. Keep that
+        // month selected until another tap, a scroll or a chart change.
+        plot.onpointerleave = (e) => {
+          if (e.pointerType !== "touch" && openReading === state) clearReading();
+        };
+        plot.onpointercancel = () => {
+          if (openReading === state) clearReading();
+        };
+      }
       function changes(o) {
         const mobile = innerWidth <= 760,
           split = mobile || n === 60 || o.id[0] == "uspbs_change",
@@ -1143,41 +1278,11 @@
         art.insertAdjacentHTML(
           "beforeend",
           svg +
-            '<path pointer-events="none" stroke="#506477" stroke-dasharray="3 3"/></svg><div class=tip hidden></div>',
+            '<path class=hair pointer-events="none" stroke="#506477" stroke-dasharray="3 3"/></svg><div class=tip hidden></div>',
         );
-        let plot = art.querySelector("svg"),
-          tip = art.querySelector(".tip");
-        plot.onpointermove = plot.onpointerdown = (e) => {
-          let box = plot.getBoundingClientRect(),
-            i = Math.min(
-              n - 1,
-              Math.max(
-                0,
-                Math.floor((((e.clientX - box.left) * W) / box.width - L) / dx),
-              ),
-            );
-          tip.hidden = false;
-          tip.textContent =
-            date(i) +
-            "\n" +
-            values
-              .map((z, k) => o.labels[k] + "  " + fmt(z[i], o, true))
-              .join("\n");
-          tip.style.top = "46px";
-          tip.style.left =
-            Math.min(
-              box.width - tip.offsetWidth,
-              Math.max(0, (X(i) * box.width) / W - tip.offsetWidth / 2),
-            ) + "px";
-          plot.lastElementChild.setAttribute(
-            "d",
-            "M" + X(i) + " 8V" + (H - 25),
-          );
-        };
-        plot.onpointerleave = plot.onpointercancel = () => {
-          tip.hidden = true;
-          plot.lastElementChild.removeAttribute("d");
-        };
+        bindReadings(art, X, dx, 8, H - 25, (i) =>
+          values.map((z, k) => o.labels[k] + "  " + fmt(z[i], o, true)).join("\n"),
+        );
         return art;
       }
       function draw(o, fullRow) {
@@ -1239,8 +1344,10 @@
               "</small></div>"
             : "") +
           "</div>";
-        let W = innerWidth <= 760 ? 370 : fullRow ? 1104 : 524,
-          H = innerWidth <= 760 ? 163 : 162,
+        // CPI has three rows per PDF page, leaving room for taller plots.
+        const tall = page === 1 && matchMedia("print").matches;
+        let W = tall ? 390 : innerWidth <= 760 ? 370 : fullRow ? 1104 : 524,
+          H = tall ? 184 : innerWidth <= 760 ? 163 : 162,
           L = o.unit.includes("thousands") ? 48 : 39,
           R = W - 12,
           T = 12,
@@ -1483,7 +1590,7 @@
             Y(avgs[0]) +
             "H" +
             R +
-            '" stroke="#203f59" stroke-width="2" stroke-dasharray="6 4" style="filter:drop-shadow(0 1px 0 white)"/>';
+            '" stroke="#354d63" stroke-width="1.7" stroke-dasharray="6 4" style="filter:drop-shadow(0 .7px 0 white)"/>';
         art.insertAdjacentHTML(
           "beforeend",
           svg +
@@ -1497,7 +1604,7 @@
         if (bench)
           art.insertAdjacentHTML(
             "beforeend",
-            '<div class="baseline' + (b ? ' multi' : '') + '" style="--columns:' + avgs.length + '">' +
+            '<div class="baseline">' +
               '<span class="period">' + (!b ? "<i></i>" : "") + averageLabel + "</span>" +
               avgs
                 .map(
@@ -1518,55 +1625,25 @@
             "beforeend",
             '<small class="unavailable">' + averageLabel + " unavailable</small>",
           );
-        let plot = art.querySelector("svg"),
-          tip = art.querySelector(".tip");
-        function hide() {
-          tip.hidden = true;
-          plot.lastElementChild.removeAttribute("d");
-        }
-        plot.onpointermove = plot.onpointerdown = (e) => {
-          let box = plot.getBoundingClientRect(),
-            i = Math.max(
-              0,
-              Math.min(
-                n - 1,
-                Math.round(
-                  (((e.clientX - box.left) * W) / box.width - x(0)) / dx,
-                ),
-              ),
-            );
-          tip.hidden = false;
-          tip.textContent =
-            date(i) +
-            "\n" +
-            data
-              .map(
-                (s, k) =>
-                  (b ? (o.tipLabels || names)[k] + "  " : "") +
-                  fmt(s[i], o) +
-                  (bench ? "  ·  avg. " + formatAverage(avgs[k]) : ""),
-              )
-              .join("\n");
-          tip.style.top = "48px";
-          tip.style.left =
-            Math.min(
-              box.width - tip.offsetWidth,
-              Math.max(0, (x(i) * box.width) / W - tip.offsetWidth / 2),
-            ) + "px";
-          plot.lastElementChild.setAttribute(
-            "d",
-            "M" + x(i) + " " + T + "V" + B,
-          );
-        };
-        plot.onpointerleave = hide;
-        plot.onpointercancel = hide;
+        bindReadings(art, x, dx, T, B, (i) =>
+          data
+            .map(
+              (s, k) =>
+                (b ? (o.tipLabels || names)[k] + "  " : "") +
+                fmt(s[i], o) +
+                (bench ? "  ·  avg. " + formatAverage(avgs[k]) : ""),
+            )
+            .join("\n"),
+        );
         return art;
       }
       function render() {
+        clearReading();
         page = Math.max(0, tabs.indexOf(location.hash.slice(1).toLowerCase()));
         const current = releases[tabs[page]];
         db = current.series;
         period = current.period;
+        updatePdf();
         prevLabel = month(-1, "short");
         $(".date").textContent = month() + " " + period.slice(0, 4);
         $(".home").href = page === 2 ? "labor.html" : "./";

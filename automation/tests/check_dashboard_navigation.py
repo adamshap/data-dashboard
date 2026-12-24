@@ -107,6 +107,53 @@ def check_needle_motion(browser, root):
     print('Dial switch: starting angles, immediate values, final positions and reduced motion passed.')
 
 
+def check_release_touch(browser, root):
+    """A phone sends pointerleave immediately after a tap, even on an SVG bar."""
+    context = browser.new_context(viewport={'width': 390, 'height': 810},
+                                  is_mobile=True, has_touch=True)
+    protect_visits(context)
+    route_site(context, root)
+    page = context.new_page()
+    page.goto(SITE + 'release-day.html#pce')
+    page.evaluate('document.fonts.ready')
+    for tab, selector in [('PCE', 'article'), ('CPI', 'article:has(.key)'),
+                          ('Jobs', 'article:has(rect[data-series])')]:
+        page.get_by_role('button', name=tab, exact=True).tap()
+        card = page.locator(selector).first
+        plot, tip = card.locator('.plot'), card.locator('.tip')
+        plot.evaluate("el => el.scrollIntoView({block: 'center'})")
+        plot.tap(position={'x': 75, 'y': 60})
+        expect(tip).to_be_visible()
+        first = tip.inner_text().splitlines()[0]
+        plot.tap(position={'x': 230, 'y': 60})
+        expect(tip).to_be_visible()
+        assert tip.inner_text().splitlines()[0] != first, (tab, 'month did not change')
+        expect(page.locator('.tip:visible')).to_have_count(1)
+        card.locator('h3').tap()
+        expect(tip).to_be_hidden()
+        plot.tap()
+        expect(tip).to_be_visible()
+        page.evaluate('window.scrollBy(0, 40)')
+        expect(tip).to_be_hidden()
+    # Intercept the native share sheet. It must receive this view's PDF bytes.
+    page.evaluate("""() => {
+      Object.defineProperty(navigator, 'canShare', {value: data => !!data.files});
+      Object.defineProperty(navigator, 'share', {value: async data => {window.testFile = data.files[0]}});
+    }""")
+    page.get_by_role('button', name='3Y', exact=True).tap()
+    page.locator('#average').select_option('1990')
+    page.locator('.export').tap()
+    link = page.get_by_role('link', name='Download PDF')
+    expect(link).to_be_visible()
+    path = urlsplit(link.get_attribute('href')).path
+    assert path == 'release-pdfs/jobs-3y-avg-1990-2019.pdf'
+    page.get_by_role('button', name='Share PDF').tap()
+    assert page.evaluate("""async () => [
+      testFile.type, testFile.size, await testFile.slice(0, 5).text()
+    ]""") == ['application/pdf', (root / path).stat().st_size, '%PDF-']
+    context.close()
+
+
 def check_first_chart(browser, root, width):
     """Delay one catalog and exercise the chart before and after it arrives."""
     context = browser.new_context(viewport={'width': width, 'height': 850})
@@ -785,6 +832,7 @@ def main():
                 print(view,label,'passed' if good else 'FAILED','CLS',round(final['cls'],5),flush=True)
             context.close()
         if args.site:
+            check_release_touch(browser, args.site.resolve())
             check_needle_motion(browser, args.site.resolve())
             for width in (1280, 390):
                 check_first_chart(browser, args.site.resolve(), width)

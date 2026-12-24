@@ -1,5 +1,7 @@
 """Build the release-day views from the same public snapshots as the heatmaps."""
+import hashlib
 import json
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -79,6 +81,42 @@ def extract(data, fields, period):
     return result
 
 
+def render_pdfs(site, reports):
+    """Build a native PDF for each release, range and benchmark selected on the page."""
+    from playwright.sync_api import sync_playwright
+
+    directory = site / "release-pdfs"
+    directory.mkdir(exist_ok=True)
+    rendered = set()
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="chrome")
+        context = browser.new_context(viewport={"width": 1280, "height": 900})
+        context.add_init_script("try {localStorage.setItem('skipgc','t')} catch {}")
+        context.route(re.compile(r"^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)(?:[:/]|$)", re.I),
+                      lambda route: route.abort())
+        page = context.new_page()
+        page.set_default_timeout(15_000)
+        page.emulate_media(media="print")
+        for report in reports:
+            page.goto((site / "release-day.html").resolve().as_uri() + "#" + report)
+            page.locator(f'#charts[data-report="{report}"] article').first.wait_for()
+            page.evaluate("document.fonts.ready")
+            for button in page.locator(".ranges button").all():
+                button.evaluate("el => el.click()")
+                for average in ("2015", "1990", ""):
+                    page.locator("#average").select_option(average, force=True)
+                    # Use the actual link to keep the page and exports in sync.
+                    link = page.locator("#download").get_attribute("href")
+                    path = site / link.split("?")[0]
+                    if path.parent != directory or path.suffix != ".pdf" or path in rendered:
+                        raise ValueError("Unexpected release PDF link: " + link)
+                    page.pdf(path=path, format="A4", print_background=True)
+                    rendered.add(path)
+        browser.close()
+    if len(rendered) != len(reports) * 9:
+        raise ValueError("Incomplete release PDF set")
+
+
 def build(site):
     inflation = load(site / "data.json")
     labor = load(site / "labor-data.json")
@@ -102,8 +140,11 @@ def build(site):
             timestamps[tab] = release.replace(tzinfo=ZoneInfo("America/New_York")).isoformat()
     template = (ROOT / "tools/release-day.html").read_text(encoding="utf-8-sig")
     payload = json.dumps(reports, allow_nan=False, separators=(",", ":")).replace("<", r"\u003c")
-    assert template.count("RELEASE_DATA") == 1
-    (site / "release-day.html").write_text(template.replace("RELEASE_DATA", payload), encoding="utf8")
+    assert template.count("RELEASE_DATA") == 1 and template.count("PDF_VERSION") == 1
+    html = template.replace("RELEASE_DATA", payload)
+    version = hashlib.sha256(html.encode("utf8")).hexdigest()[:16]
+    (site / "release-day.html").write_text(html.replace("PDF_VERSION", version), encoding="utf8")
+    render_pdfs(site, reports)
     for file, tabs in (("index.html", ["pce", "cpi"]), ("labor.html", ["jobs"])):
         path = site / file
         html = path.read_text(encoding="utf8")

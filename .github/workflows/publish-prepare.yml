@@ -180,7 +180,6 @@ jobs:
         run: |
           python automation/package_site.py --output _site
           node tools/stage-genie-tools.mjs _site
-          python tools/stage_release_days.py _site
           node automation/tests/test_data_loader.js _site
           node automation/tests/test_chart_renderer.js _site
       - name: Stage ISMI and supply-demand dashboards
@@ -189,6 +188,8 @@ jobs:
           python automation/companion_dashboards.py --output _site
       - name: Install the browser test client
         run: pip install -r automation/chart-genie-test-requirements.txt
+      - name: Stage release charts and downloadable PDFs
+        run: python tools/stage_release_days.py _site
       - name: Render first-screen heat maps from this release
         run: python automation/stage_heatmaps.py --channel chrome --site _site
       - name: Render the sharing image from the published PCE heatmap
