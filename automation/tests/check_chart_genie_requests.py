@@ -41,7 +41,11 @@ SNAPSHOT = """async text => {
              value.length===2 && value.every(Number.isFinite))));
     return {
         message: reply.message || "", error: reply.error || "",
-        calculator: okun?.getClientRects().length && okun.querySelectorAll("#ok-kind option").length===2 ? {
+        calculator: document.querySelector("#taylor")?.getClientRects().length ? {
+            type:"taylor", quarters:document.querySelectorAll("#tr-values thead th").length-1,
+            ruleLines:document.querySelectorAll("#tr-figure polyline").length,
+            endRates:[...document.querySelectorAll("#tr-results tr td:last-child")].map(cell=>Number(cell.textContent))
+        } : okun?.getClientRects().length && okun.querySelectorAll("#ok-kind option").length===2 ? {
             type: "okun", coefficient: okun.querySelector("#ok-coefficient").value,
             gap: matchesBaseGap() ? "BEA/CBO" : "unexpected gap"
         } : path?.getClientRects().length && path.querySelector("svg polyline") ? {

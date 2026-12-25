@@ -6585,7 +6585,11 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   renderSources();
   if (initial) {
     restoreViewRange(savedView);
-    if (chartGenie && savedView) await restoreOpenChartGenieView(savedView);
+    if (chartGenie && window.location?.search && new URLSearchParams(window.location.search).get("calculator")==="taylor") {
+      // A direct calculator link keeps the user's underlying chart available on Back.
+      const calculator=savedView?.calculator?.type==="taylor" ? savedView.calculator : {type:"taylor"};
+      await restoreOpenChartGenieView({...savedView,calculator});
+    } else if (chartGenie && savedView) await restoreOpenChartGenieView(savedView);
     restoringView=false;
     rememberViewPreferences();
   } else {
@@ -15281,7 +15285,10 @@ async function restoreOpenChartGenieView(saved) {
       if (command?.action==="recessionCompare") await showRecessionComparison(command,recession);
     }
   } catch (error) {console.error("Unable to restore the open chart",error);}
-  if (saved.calculator?.type==="okun") {
+  if (saved.calculator?.type==="taylor") {
+    try {await mountCalculator(await calculatorRequest("Taylor rule calculator"),saved.calculator);}
+    catch (error) {console.error("Unable to restore Taylor rule calculator",error);}
+  } else if (saved.calculator?.type==="okun") {
     try {await mountCalculator(await calculatorRequest("okun"));}
     catch (error) {console.error("Unable to restore the Okun calculator",error);}
   } else if (saved.calculator?.type==="corePcePath") {
@@ -15306,6 +15313,11 @@ async function calculatorRequest(input) {
   if (!chartGenie) return null;
   if (calculatorView && /^(?:back(?: to (?:the )?(?:chart|time series))?|(?:exit|close)(?: the)? (?:calculator|calibrator))[.!]?$/i.test(input.trim()))
     return {action:"closeCalculator"};
+  if (/^(?:(?:open|show|launch|run)(?: me)? (?:the )?)?taylor(?:['’]s)?[- ]rule(?:s)?(?: calc(?:ulator)?)?[.!?]*$/i.test(input.trim().replace(/\s+/g," "))) {
+    const engine=await import("./assets/taylor.mjs?v=810e9a1c7499");
+    await engine.prepareLayout();
+    return {action:"openCalculator",engine,ids:[],request:{}};
+  }
   if (/^(?:(?:open|show|launch|run) (?:the )?)?okun(?:['’]?s)?(?: law)?(?: (?:calc(?:ulator)?|calibrator|calibration))?[.!?]*$/i.test(input.trim().replace(/\s+/g," "))) {
     return {action:"openCalculator",request:{},engine:await okunModule(),ids:okunIds};
   }
