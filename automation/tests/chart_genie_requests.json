@@ -1,6 +1,7 @@
 [
   {"group":"Cyclical and acyclical inflation","request":"Cyclical and acyclical inflation","toolButton":"Cyclical and acyclical inflation","toolSection":"Interactive charts","checkDirectPreset":true,"hideInteractivePicker":true,"checkCyclicalPce":true,"result":{"series":["pce_contrib_cyclical","pce_contrib_acyclical"]}},
   {"group":"Cyclical and acyclical inflation","openCyclicalLink":true,"request":"show inflation rates","result":{"series":["cyclical_pce","acyclical_pce"]}},
+  {"group":"Cyclical and acyclical inflation","openCyclicalLink":true,"setup":["show inflation rates"],"verifySteps":[{"series":["cyclical_pce","acyclical_pce"]}],"request":"switch to contributions","result":{"series":["pce_contrib_cyclical","pce_contrib_acyclical"]}},
   {"group":"Cyclical and acyclical inflation","request":"cyclical acyclical interactive chart","result":{"series":["pce_contrib_cyclical","pce_contrib_acyclical"]}},
   {"group":"Cyclical and acyclical inflation","setup":["Cyclical and acyclical inflation"],"request":"show inflation rates","result":{"series":["cyclical_pce","acyclical_pce"]}},
   {"group":"Cyclical and acyclical inflation","setup":["Cyclical and acyclical inflation","show inflation rates"],"request":"switch to contributions","result":{"series":["pce_contrib_cyclical","pce_contrib_acyclical"]}},

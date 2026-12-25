@@ -86,11 +86,7 @@ jobs:
           done
           python -m unittest discover -s automation/tests -p 'test_release_inputs.py'
           python -m unittest discover -s automation/tests -p 'test_atlanta_downloads.py'
-          node automation/tests/test_data_loader.js
-          node automation/tests/test_view_preferences.js
-          node automation/tests/test_fast_startup.js
-          node automation/tests/test_chart_catalog_refresh.js
-          node automation/tests/test_cache_release.js
+          node tools/check-dashboard-startup.cjs
           node automation/tests/test_compact_tooltips.js
           node automation/tests/test_definition_dismiss.js
           python -m unittest discover -s automation/tests -p test_browser_data.py

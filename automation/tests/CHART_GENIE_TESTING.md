@@ -1,5 +1,20 @@
 # Fast Chart Genie testing
 
+## Shared dashboard startup
+
+Run `node tools/check-dashboard-startup.cjs` from the dashboard root after changing
+`app.js`, the data loader, or the startup tests. It checks syntax, data loading,
+saved views, first paint, catalog updates and cache refresh without private inputs.
+Pull requests and publication run the same command.
+
+Run `node tools/check-dashboard-startup.cjs --install` once per clone to install
+a local pre-push hook shared by linked worktrees. It checks the outgoing commit
+when a push to `main` changes startup inputs, even if the working tree differs.
+It leaves custom hook configurations and existing hooks alone. For an existing
+hook, pass the pre-push input to `node tools/check-dashboard-startup.cjs --pre-push`.
+The installed hook is a copy. When updating it, review differences against the
+tracked script before replacing an existing hook.
+
 ## During a fix
 
 1. Reproduce the failed request. Add its correct expectation to

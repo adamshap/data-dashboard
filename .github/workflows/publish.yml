@@ -32,7 +32,7 @@ jobs:
         run: |
           python tools/test_incidents.py
           python tools/test_refresh_slot.py
-          node --check app.js
+          node tools/check-dashboard-startup.cjs
           node --check tools/private-build.cjs
           node tools/test-private-build.cjs
           node automation/tests/test_chart_axes.js
