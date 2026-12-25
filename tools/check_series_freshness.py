@@ -156,6 +156,8 @@ def supplemental_issues(root, today):
     futures = json.loads((root / "assets/wti-futures.json").read_bytes())
     states = json.loads((root / "assets/state-education.json").read_bytes())
     issues = []
+    if path["bills"][-1][0] != path["effr"][0] or not any(r[0] == path["effr"][0] for r in path["daily"]):
+        issues.append("Treasury path dates disagree across adjusted bills, ACM and effective fed funds")
     stamps = [(key, curves[key]["rows"][-1][0], 7) for key in ("nominal", "real")]
     stamps += [("Treasury implied path", path["daily"][-1][0], 10),
                ("Adjusted T-bill rates", path["bills"][-1][0], 10),

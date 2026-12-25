@@ -4,10 +4,16 @@ from io import BytesIO
 import json
 import math
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 from unittest.mock import patch
+import update_implied_path as path
 from update_implied_path import annual_forwards, bill_premiums, bill_rows, treasury_bills, verified_forwards
+
+
+HEADERS = (b"Date,13 WEEKS BANK DISCOUNT,13 WEEKS COUPON EQUIVALENT,"
+           b"26 WEEKS BANK DISCOUNT,26 WEEKS COUPON EQUIVALENT\n")
 
 
 class ImpliedPath(unittest.TestCase):
@@ -32,14 +38,68 @@ class ImpliedPath(unittest.TestCase):
             bill_premiums(workbook(0.047576))
 
     def test_bill_quotes_use_investment_yields_and_same_day_premiums(self):
-        quotes = treasury_bills(
-            b"Date,13 WEEKS BANK DISCOUNT,13 WEEKS COUPON EQUIVALENT,26 WEEKS COUPON EQUIVALENT\n"
-            b"1/2/02,1.71,1.74,1.85\n12/22/2026,4.34,4.45,4.66\n12/23/2026,4.34,4.45,4.67\n"
-        )
+        quotes = treasury_bills(HEADERS + b"1/2/02,1.71,1.74,1.81,1.85\n"
+                                b"12/22/2026,4.34,4.45,4.49,4.66\n12/23/2026,4.34,4.45,4.50,4.67\n")
         rates = bill_rows({"2002-01-02": (0, 0), "2026-12-23": (-0.00013365, 0.00009155)}, quotes)
         self.assertEqual(len(rates), 2)
         self.assertEqual(rates[-1], ["2026-12-23", 4.4387939, 4.6071569])
         self.assertNotEqual(rates[-1][1], 4.770965)  # The fitted curve excludes bills.
+
+    def test_reject_invalid_bill_quotes(self):
+        row = b"12/23/2026,4.34,4.45,4.50,4.67\n"
+        for bad in (row+row, row.replace(b"4.45", b""), row.replace(b"4.67", b"0.0467"),
+                    row.replace(b"4.45", b"4.76"), row.replace(b"4.67", b"NaN")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                treasury_bills(HEADERS+bad)
+
+    def test_new_calendar_year(self):
+        rates = {"2002-01-02": (0, 0), "2027-01-04": (0, 0)}
+        def download(url):
+            if url == path.SF_MODEL:
+                return b"book"
+            if url == path.BILL_ARCHIVE:
+                return HEADERS + b"1/2/02,1.71,1.74,1.81,1.85\n"
+            for year in range(2025, 2028):
+                if url == path.BILL_YEAR.format(year=year):
+                    return HEADERS + f"1/4/{year},4.34,4.45,4.50,4.67\n".encode()
+            self.fail(url)
+        with patch.object(path, "bill_premiums", return_value=rates):
+            self.assertEqual([r[0] for r in path.adjusted_bills(download)], list(rates))
+
+    def test_path_waits_for_every_source(self):
+        days = ["2026-12-22", "2026-12-23", "2026-12-24"]
+        daily = [[d, *([4]*10)] for d in days]
+        bills = [[d, 4.44, 4.61] for d in days]
+        funds = [dict(type="EFFR", effectiveDate=d, percentRate=4+i/10) for i,d in enumerate(days)]
+        for ny, sf, fed in ((2,3,3),(3,2,3),(3,3,2),(3,3,3)):
+            with self.subTest(ny=ny, sf=sf, fed=fed):
+                data = path.align_path(daily[:ny], [], bills[:sf], funds[:fed][::-1])
+                i = min(ny,sf,fed)-1
+                self.assertEqual(data["effr"], [days[i], funds[i]["percentRate"]])
+                self.assertEqual(data["bills"][-1][0], days[i])
+        with self.assertRaises(ValueError):
+            path.align_path(daily, [], bills[:1], funds[1:])
+
+    def test_incomplete_update_keeps_last_good_file(self):
+        days = ["2026-12-22", "2026-12-23", "2026-12-24"]
+        good = dict(daily=[[d, *([4]*10)] for d in days], monthly=[[days[0], 4, 4]],
+                    effr=[days[-1],4.14], bills=[[d,4.44,4.61] for d in days])
+        with TemporaryDirectory() as folder:
+            target = Path(folder)/"path.json"
+            initial = json.dumps(good).encode()
+            target.write_bytes(initial)
+            for key in ("daily", "monthly", "bills"):
+                bad = {**good, key:good[key][1:]}
+                with patch.object(path, "build", return_value=bad), self.assertRaises(ValueError):
+                    path.refresh(None, target)
+                self.assertEqual(target.read_bytes(), initial)
+            with patch.object(path, "build", side_effect=TimeoutError), self.assertRaises(TimeoutError):
+                path.refresh(None, target)
+            self.assertEqual(target.read_bytes(), initial)
+            revised = dict(good, effr=[days[-1],4.15])
+            with patch.object(path, "build", return_value=revised):
+                path.refresh(None, target)
+            self.assertEqual(json.loads(target.read_bytes()), revised)
 
     def test_repair_only_from_complete_curve(self):
         rates = [3 + i / 8 for i in range(10)]
@@ -54,6 +114,8 @@ class ImpliedPath(unittest.TestCase):
         source = Path(__file__).resolve().parents[1] / "assets/implied-path.json"
         payload = json.loads(source.read_bytes())
         bills = payload["bills"]
+        self.assertEqual(bills[-1][0], payload["effr"][0])
+        self.assertIn(bills[-1][0], {r[0] for r in payload["daily"]})
         self.assertEqual(bills[0][0], "2002-01-02")
         self.assertEqual([r[0] for r in bills], sorted({r[0] for r in bills}))
         self.assertTrue(all(len(row)==3 and all(math.isfinite(rate) for rate in row[1:]) for row in bills))

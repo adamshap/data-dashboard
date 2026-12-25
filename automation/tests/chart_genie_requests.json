@@ -846,7 +846,7 @@
   {"group":"Market implied path","setup":["show unemployment rate"],"request":"Treasury-implied rate path","toolButton":"Treasury-implied rate path","checkDirectPreset":true,"checkDateColors":true,"checkRateCaption":{"decimals":2,"prefix":"Fed funds "},"checkPathRemoval":true,"result":{"impliedPath":"month","pathTitle":"Treasury-implied rate path"}},
   {"group":"Market implied path","request":"Market-implied policy path","checkPathIntervals":true,"mobilePathTitle":"Implied avg. short rate","result":{"impliedPath":"month","pathTitle":"Treasury-implied rate path"}},
   {"group":"Market implied path","request":"Show the Treasury-implied rate path","checkBillRates":true,"result":{"impliedPath":"month","pathTitle":"Treasury-implied rate path"}},
-  {"group":"Market implied path","request":"Show term-premium-adjusted T-bills","result":{"impliedPath":"month","pathTitle":"Treasury-implied rate path"}},
+  {"group":"Market implied path","request":"Show term-premium-adjusted T-bills","checkPathRefresh":true,"result":{"impliedPath":"month","pathTitle":"Treasury-implied rate path"}},
   {"group":"Market implied path","setup":["fed funds path","make the first line red","make the second line dashed","title this chart Rates ahead","label the left axis Rate","hide gridlines","compare with a year ago","compare with a month ago"],"request":"set y axis from 3 to 6","checkPathEdits":true,"result":{"impliedPath":"month"}},
   {"group":"Market implied path","request":"market implied path","result":{"impliedPath":"month"}},
   {"group":"Market implied path","setup":["market implied path"],"request":"10 year treasury since 1960","result":{"series":["treasury_10y"],"impliedPath":null,"start":"1960-01"}},

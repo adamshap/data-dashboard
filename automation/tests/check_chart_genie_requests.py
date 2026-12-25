@@ -7509,6 +7509,19 @@ def run_case(page, case, url, *, live=False):
         page.evaluate(SNAPSHOT,"undo")
         page.evaluate(SNAPSHOT,"undo")
         page.wait_for_function(await_dates, arg="2025-06-13,2024-02-29")
+    if case.get("checkPathRefresh"):
+        if not page.evaluate("""async () => {
+            const full=await presetFile("implied-path"), plot=treasuryCurveChart.data.datasets;
+            const recent=$("genie-path-inputs") ? await presetFile("implied-path-recent") : full;
+            const [date,rate]=full.effr, marker=plot.find(d=>d.pathKey===2);
+            const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+            return date===full.bills.at(-1)[0] && plot[0].label===date &&
+                marker.label==="Fed funds "+date && marker.data[0].y===rate &&
+                same(recent.effr,full.effr) && same(recent.bills.at(-1),full.bills.at(-1)) &&
+                same(recent.daily.find(r=>r[0]===date),full.daily.find(r=>r[0]===date)) &&
+                plot.filter(d=>d.stepped).every(d=>same(d.billRates,full.bills.find(r=>r[0]===d.label)));
+        }"""):
+            return "miss", "Inconsistent Treasury path dates or data after refresh", result["message"]
     if case.get("checkBillRates"):
         picker = page.locator("#path-date")
         picker.fill("2025-06-15")

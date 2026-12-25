@@ -13,6 +13,7 @@ from urllib.request import urlopen
 PANELS = ("", "labor-", "spending-", "financial-", "fiscal-", "education-", "demographics-",
           "pce-detail-", "cpi-detail-", "bea-quantity-", "stock-")
 SUPPLEMENT = ("assets/coverage/manifest.json", "assets/sep-dots.json", "assets/implied-path.json",
+              "assets/implied-path-recent.json",
               "assets/state-education.json", "assets/wti-futures.json", "assets/briefing-compensation.json",
               "assets/russell-2000-year-end.json", "treasury-curves.json")
 

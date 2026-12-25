@@ -5,6 +5,7 @@ import math
 import sys
 from datetime import datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
 
 import xlrd
@@ -65,11 +66,20 @@ def treasury_bills(raw):
         stamp = row["Date"].strip()
         day = datetime.strptime(stamp, "%m/%d/%Y" if len(stamp.split("/")[-1]) == 4 else "%m/%d/%y")
         values = [row[f"{term} WEEKS COUPON EQUIVALENT"].strip() for term in (13, 26)]
-        if not all(values):
+        if not any(values):
             continue  # No quotation on some holidays in the archive.
+        if not all(values) or day.date().isoformat() in quotes:
+            raise ValueError(f"Missing or duplicate Treasury bill quotes on {stamp}")
         rates = tuple(float(value) / 100 for value in values)
         if not all(math.isfinite(r) and abs(r) < 1 for r in rates):
             raise ValueError(f"Invalid Treasury bill quotes on {stamp}")
+        # Independently check the investment yield against the bank-discount
+        # quote. Allow for rounding and the actual days to maturity.
+        for weeks, rate in zip((13, 26), rates):
+            discount = float(row[f"{weeks} WEEKS BANK DISCOUNT"]) / 100
+            check = discount * 365 / (360 - discount * weeks * 7)
+            if not math.isclose(rate, check, abs_tol=0.0005):
+                raise ValueError(f"Inconsistent {weeks}-week Treasury bill on {stamp}")
         quotes[day.date().isoformat()] = rates
     if not quotes:
         raise ValueError("No Treasury bill quotes")
@@ -130,43 +140,81 @@ def rows(sheet):
     return result
 
 
-def build(read):
+def adjusted_bills(read):
+    premia = bill_premiums(read(SF_MODEL))
+    quotes = treasury_bills(read(BILL_ARCHIVE))
+    for year in range(2025, int(max(premia)[:4]) + 1):
+        annual = treasury_bills(read(BILL_YEAR.format(year=year)))
+        if any(not day.startswith(f"{year}-") for day in annual):
+            raise ValueError(f"Wrong Treasury bill vintage for {year}")
+        quotes.update(annual)
+    return bill_rows(premia, quotes)
+
+
+def align_path(daily, monthly, bills, observations):
+    # The NY and SF Fed models, bills and overnight rate can arrive on different
+    # schedules. Never attach a newer (or older) funds marker to the latest path.
+    funds = {}
+    for row in observations:
+        if row["type"] != "EFFR":
+            continue
+        day, rate = row["effectiveDate"], row["percentRate"]
+        if day in funds or not math.isfinite(rate):
+            raise ValueError(f"Invalid effective funds rate on {day}")
+        funds[day] = rate
+    common = funds.keys() & {row[0] for row in daily}
+    for i in range(len(bills) - 1, -1, -1):
+        day = bills[i][0]
+        if day in common:
+            return dict(daily=daily, monthly=monthly, effr=[day, funds[day]], bills=bills[:i+1])
+    raise ValueError("No common date for adjusted bills, ACM and effective fed funds")
+
+
+def build(read, stored_bills=None):
     book = xlrd.open_workbook(file_contents=read(ACM))
     daily = rows(book.sheet_by_name("ACM Daily"))
     monthly = [r[:3] for r in rows(book.sheet_by_name("ACM Monthly"))]
     last = daily[-1]
     if monthly[-1][0][:7] < last[0][:7]:
         monthly.append(last[:3])
-    effr = max((r["effectiveDate"], r["percentRate"]) for r in json.loads(read(EFFR))["refRates"]
-               if r["type"] == "EFFR" and r["effectiveDate"] <= last[0])
-    if monthly[0][0][:4] != "1961" or not math.isfinite(effr[1]):
+    if monthly[0][0][:4] != "1961":
         raise ValueError("Incomplete NY Fed series")
-    return dict(daily=daily, monthly=monthly, effr=effr)
+    bills = adjusted_bills(read) if stored_bills is None else stored_bills
+    return align_path(daily, monthly, bills, json.loads(read(EFFR))["refRates"])
+
+
+def refresh(read, target=OUT, offline=False):
+    prior = json.loads(target.read_bytes()) if target.exists() else {}
+    candidate = build(read, prior["bills"] if offline else None)
+    for key, width in (("daily", 10), ("monthly", 7), ("bills", 10)):
+        known = {r[0][:width] for r in prior.get(key, [])}
+        if not known.issubset(r[0][:width] for r in candidate[key]):
+            raise ValueError(f"Missing previously published {key} observations")
+    if prior.get("effr") and candidate["effr"][0] < prior["effr"][0]:
+        raise ValueError("Effective funds vintage moved backwards")
+    # The workflow can still commit other public series after this step fails.
+    # Only replace the path once all inputs and the full serialized file are valid.
+    payload = json.dumps(candidate, separators=(",", ":"), allow_nan=False).encode()
+    with NamedTemporaryFile(dir=target.parent, delete=False) as handle:
+        temp = Path(handle.name)
+        handle.write(payload)
+    try:
+        temp.replace(target)
+    finally:
+        temp.unlink(missing_ok=True)
+    print(f"Latest complete Treasury path {candidate['effr'][0]}, ACM through {candidate['daily'][-1][0]}")
 
 
 if __name__ == "__main__":
+    offline = len(sys.argv) == 3
+    if not offline and sys.argv[1:] not in ([], ["--bills"]):
+        raise SystemExit("Usage: update_implied_path.py [ACM.xls EFFR.json]")
+
     @retry_read
     def read(url):
-        if len(sys.argv) > 1 and sys.argv[1] != "--bills":
+        if offline:
             return Path(sys.argv[1 if url == ACM else 2]).read_bytes()
         with urlopen(url, timeout=40) as response:
             return response.read()
 
-    prior = json.loads(OUT.read_bytes()) if OUT.exists() else {}
-    if sys.argv[1:2] == ["--bills"]:
-        premia = bill_premiums(read(SF_MODEL))
-        quotes = treasury_bills(read(BILL_ARCHIVE))
-        for year in range(2025, int(max(premia)[:4]) + 1):
-            quotes.update(treasury_bills(read(BILL_YEAR.format(year=year))))
-        bills = bill_rows(premia, quotes)
-        if not prior.get("daily") or (prior.get("bills") and
-                not {r[0] for r in prior["bills"]}.issubset(r[0] for r in bills)):
-            raise ValueError("Missing path or incomplete adjusted Treasury bill history")
-        data = dict(prior, bills=bills)
-    else:
-        data = build(read)
-        if prior and data["daily"][-1][0] < prior["daily"][-1][0]:
-            raise ValueError("ACM vintage moved backwards")
-        if "bills" in prior:
-            data["bills"] = prior["bills"]
-    OUT.write_text(json.dumps(data, separators=(",", ":")), encoding="utf8")
+    refresh(read, offline=offline)

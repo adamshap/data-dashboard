@@ -51,10 +51,13 @@ fs.writeFileSync(file(page),html.replace(/<script type="application\/json" id="g
 
 // Preserve the calendar's earliest selectable date as well as recent daily
 // observations. Explicit dates and historical charts use the complete archive.
-const {daily,effr,bills}=json("assets/implied-path.json");
-assert.ok(daily.length>48 && effr?.length===2);
-const recent={daily:[daily[0],...daily.slice(-48)],effr};
-if (bills?.length>48) recent.bills=[bills[0],...bills.slice(-48)];
+const source=json("assets/implied-path.json");
+const {effr,bills}=source;
+assert.ok(bills?.length>48 && effr?.length===2 && Number.isFinite(effr[1]));
+assert.equal(bills.at(-1)[0],effr[0],"Bill rates and effective fed funds must share the path date");
+const last=source.daily.findLastIndex(row=>row[0]===effr[0]);
+assert.ok(last>=48,"Missing matching ACM observation");
+const recent={daily:[source.daily[0],...source.daily.slice(last-47,last+1)],effr,bills:[bills[0],...bills.slice(-48)]};
 fs.writeFileSync(file("assets/implied-path-recent.json"),JSON.stringify(recent));
 console.log("Prepared four inflation calibrations and the latest Treasury comparison.");
 
