@@ -566,6 +566,18 @@ def check_latest_update_label(plot, row):
 def check_update_charts(page, label):
     """Exercise each disclosure against the actual release served to this tab."""
     cards = page.locator('section.inflation-barometer')
+    # A clickable summary can still leave its text hidden or float far from its reading.
+    misplaced = cards.evaluate_all("""cards => cards.filter(card => {
+        const reading = card.querySelector('.barometer-reading').getBoundingClientRect();
+        const summary = card.querySelector('.barometer-history > summary');
+        const link = summary.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(summary);
+        return summary.textContent.trim() !== 'History' || text.getBoundingClientRect().width < 20 ||
+            link.top < reading.bottom - 2 || link.top > reading.bottom + 12 ||
+            Math.abs((link.left + link.right - reading.left - reading.right) / 2) > 2;
+    }).map(card => card.id)""")
+    assert not misplaced, (label, 'History must be visible below its reading', misplaced)
     measures = ['headline', 'core', 'cpi', 'core_cpi'] if label == 'Inflation' else [None]
     with page.expect_response(lambda response: urlsplit(response.url).path.endswith('/assets/dial-details.json'),
                               timeout=20_000) as response:
