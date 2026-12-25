@@ -354,15 +354,17 @@ def check_first_chart(browser, root, width):
     # A gateway error during startup must not silently drop the labor catalog.
     attempts = []
     def labor_gateway(route):
-        attempts.append(1)
+        attempts.append(urlsplit(route.request.url).query)
         if len(attempts) == 1:
             route.fulfill(status=502, body='Temporary outage')
         else:
             route.fulfill(path=root/labor, content_type='application/json')
-    page.route(SITE+labor, labor_gateway)
+    # The retry bypasses a cached error with a new query on the same catalog.
+    page.route(re.compile('^' + re.escape(SITE + labor) + r'(?:\?retry=\d+)?$'), labor_gateway)
     page.reload(wait_until='domcontentloaded')
     page.evaluate('() => startup')
-    assert len(attempts) == 2 and page.evaluate('!missingChartCatalogs().length')
+    assert len(attempts) == 2 and attempts[0] == '' and re.fullmatch(r'retry=\d+', attempts[1]), attempts
+    assert page.evaluate("!missingChartCatalogs().length && selected.join() === 'unrate' && chart.data.datasets[0].seriesId === 'unrate'")
     command.fill('show core PCE')
     command.press('Enter')
     page.wait_for_function("parserUnavailable && selected.join()==='core' && chart.data.datasets[0].seriesId==='core'")
