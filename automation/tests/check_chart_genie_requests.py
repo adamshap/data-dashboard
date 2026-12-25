@@ -2447,7 +2447,12 @@ def check_slide_readability(page, spec):
     def choose(key,value):
         page.select_option("#"+key,value)
         page.wait_for_function("k=>!$(k).disabled",arg=key)
-    if "within" in spec:
+    if "compare" in spec:
+        choose("labor-compare",spec["compare"])
+    elif "cpiGaps" in spec and "index" in spec:
+        choose("contribution-index",spec["index"])
+        choose("contribution-basket",spec["basket"])
+    elif "within" in spec:
         choose("labor-within",spec["within"])
         page.get_by_role("button",name=re.compile(r"^(remove|hide).*women",re.I)).click()
     elif "state" in spec:
@@ -2489,6 +2494,14 @@ def check_slide_readability(page, spec):
                         return f"Horizon values missing or misaligned at {width}px on slide {i+1}"
                 if spec["stableNext"] and max(positions)-min(positions)>1:
                     return f"Playback controls shift at {width}px: {positions}"
+        elif "compare" in spec:
+            if picker.locator("option").count()!=spec["measures"]:
+                return "Expected all education measures"
+            for i in range(spec["measures"]):
+                picker.select_option(index=i)
+                key=view.locator("#ic-key").inner_text()
+                if key.lower().count(spec["qualifier"])!=1:
+                    return f"Expected one age qualifier on education slide {i+1}: {key}"
         elif "single" in spec or "state" in spec:
             if picker.locator("option").count()!=2:
                 return "A single labor group should pair participation and employment"
@@ -2520,7 +2533,9 @@ def check_slide_readability(page, spec):
                 if ticks.text_content()!=fitted:
                     return "Fit slide did not restore the per-slide scale"
         elif "cpiGaps" in spec:
-            picker.select_option(label="Headline CPI")
+            picker.select_option(label=spec.get("basket","Headline")+" CPI")
+            if spec.get("adjustment") and spec["adjustment"] not in view.locator("#ic-key").inner_text():
+                return "Missing timing adjustment on the current slide"
             readings=view.evaluate("""el=>{
                 const hit=el.querySelector('#ic-hit'),r=hit.getBoundingClientRect(),out={};
                 for(let i=0;i<512;i++){
@@ -2534,6 +2549,42 @@ def check_slide_readability(page, spec):
                 value,note=readings.get(label,(None,""))
                 if value!=rate or "Breakdown unavailable" not in note:
                     return f"Missing annual rate or breakdown notice in {label}: {value}, {note}"
+                if spec.get("adjustment") and spec["adjustment"] not in note:
+                    return f"Missing timing adjustment in {label}: {note}"
+            if gap:=spec.get("fitGap"):
+                target=datetime.strptime(gap["month"],"%Y-%m")
+                rate=spec["cpiGaps"][gap["month"]]
+                hit=view.locator("#ic-hit")
+                if gap.get("pointerExit"):
+                    hit.hover()
+                else:
+                    page.mouse.move(0,0)
+                hit.press("End")
+                end=datetime.strptime(view.locator("#ic-month").inner_text(),"%b %Y")
+                for _ in range((end.year-target.year)*12+end.month-target.month):
+                    page.keyboard.press("ArrowLeft")
+                if gap.get("pointerExit"):
+                    page.mouse.move(0,0)
+                page.keyboard.press("Shift+Tab")
+                page.keyboard.press("Shift+Tab")
+                fit=view.locator("#ic-fit")
+                expect(fit).to_be_focused()
+                other=390 if size["width"]>650 else 1200
+                for fitted,width in ((False,other),(True,size["width"])):
+                    page.keyboard.press("Space")
+                    if fit.is_checked()!=fitted:
+                        return "Space did not toggle Fit slide"
+                    for step in ("toggle","resize"):
+                        if step=="resize":
+                            svg=view.locator("#ic-view")
+                            previous=svg.get_attribute("viewBox")
+                            page.set_viewport_size({**size,"width":width})
+                            expect(svg).not_to_have_attribute("viewBox",previous)
+                        month=view.locator("#ic-month").inner_text()
+                        value=view.locator("#ic-total").inner_text()
+                        note=view.locator("#ic-key").inner_text()
+                        if month!=target.strftime("%b %Y") or value!=rate or gap["note"] not in note:
+                            return f"Lost timing reading after {step} with Fit slide {fitted}: {month}, {value}, {note}"
         elif "contrast" in spec:
             # Resolve color-mix through a canvas so the browser handles the color space.
             if not view.evaluate("""(el,minimum)=>{
@@ -4531,7 +4582,50 @@ def check_iterate_custom(page, spec):
         raise ValueError("Unknown custom interaction "+scenario)
 
 
-def check_calculator_edits(page, scenario):
+def check_taylor_edit(page, spec):
+    edit = page.locator('#taylor [data-do="edit"]')
+    dialog = page.locator("#tr-dialog")
+    done = dialog.get_by_role("button", name="Done", exact=True)
+    cell = dialog.get_by_role("spinbutton", name=spec["field"]).first
+    alert = dialog.locator("#tr-alert")
+    edit.click()
+    expect(cell).to_be_visible()
+    original = cell.input_value()
+    assert abs(float(original)) <= 50
+    cell.fill(spec["invalid"])
+    done.click()
+    if dialog.is_visible() != spec["dialogOpen"]:
+        return "Done closed the Taylor outlook after an invalid edit"
+    expect(alert).to_be_visible()
+    expect(alert).to_have_text(spec["warning"])
+    expect(cell).to_have_value(original)
+    expect(cell).to_be_focused()
+    cell.fill(spec["corrected"])
+    done.click()
+    expect(dialog).to_be_hidden()
+    edit.click()
+    expect(cell).to_have_value(spec["corrected"])
+    cell.fill(spec["invalid"])
+    cell.press("Tab")
+    expect(alert).to_be_visible()
+    expect(cell).to_have_value(spec["corrected"])
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    edit.click()
+    expect(alert).to_be_hidden()
+    expect(cell).to_have_value(spec["corrected"])
+    cell.fill(spec["invalid"])
+    done.click()
+    expect(alert).to_be_visible()
+    dialog.locator('[data-do="clear"]').click()
+    if alert.is_visible() != spec["alertAfterRestore"]:
+        return "Restoring the Taylor inputs left an invalid-entry warning visible"
+    expect(cell).to_have_value(original)
+    done.click()
+    expect(dialog).to_be_hidden()
+
+
+def check_calculator_edits(page, scenario, import_case=None, growth_trip=None):
     field = page.locator
     if scenario == "overflow":
         field("#qi-rows input").last.fill("1.1e79")
@@ -4551,6 +4645,20 @@ def check_calculator_edits(page, scenario):
         field("#quarterly").click()
         field("#ok-import summary").first.click()
         commit = field("#commit")
+        if import_case:
+            field("#ok-unit").select_option(import_case["units"])
+            field("#raw").fill(import_case["paste"])
+            if (commit.is_enabled() != import_case["applyEnabled"] or
+                    import_case["notice"] not in field("#notice").inner_text()):
+                return "The reviewed GDP import did not flag the mismatched growth period"
+            for header in import_case.get("additionalInvalidHeaders", []):
+                field("#raw").fill(f"Quarter,{header},Unemployment\n2026Q4,2.4,4.1\n2027Q1,2.1,4.2")
+                if commit.is_enabled():
+                    return f"The import incorrectly allowed {header} in annualized mode"
+            for header in import_case.get("annualizedHeaders", []):
+                field("#raw").fill(f"Quarter\t{header}\tUnemployment\n2026Q4\t1.2\t4.1\n2027Q1\t2.1\t4.2")
+                if not commit.is_enabled():
+                    return f"The import did not recognize annualized GDP in {header}"
         for units in ("Y-o-Y", "Q4 to Q4", "Q-o-Q", "quarterly rate", "Q/Q at annual rates"):
             field("#raw").fill(f"Quarter,Real GDP growth ({units}),Unemployment\n2026Q4,2.4,4.1\n2027Q1,2.1,4.2")
             if commit.is_enabled() != (units == "Q/Q at annual rates"):
@@ -4581,6 +4689,12 @@ def check_calculator_edits(page, scenario):
         field("#ok-unit").select_option("annualized")
         if abs(float(first.input_value()) - 1e-6) > 1e-12:
             return "GDP changed after switching units twice"
+        if growth_trip:
+            first.fill(growth_trip["annualized"])
+            for unit in ("quarterly", "annualized"):
+                field("#ok-unit").select_option(unit)
+                if first.input_value() != growth_trip[unit + "Display"]:
+                    return f"GDP conversion displayed {first.input_value()} in {unit} units"
         field("#ok-load-sep").click()
         field("#ok-import summary").first.click()
         field("#raw").fill("Quarter,GDP growth (Q/Q),Unemployment\n2026Q4,0.5,4.1\n2027Q1,0.6,4.2")
@@ -7142,10 +7256,10 @@ def run_case(page, case, url, *, live=False):
             for i in [*range(1, len(targets)), 0]:
                 menu.select_option(index=i, timeout=5000)
                 page.wait_for_function("!document.querySelector('#contribution-basket').disabled")
-                if not page.evaluate("""async scope=>{
+                if not page.evaluate("""async ([scope,direct])=>{
                     const ds=chart.data.datasets, [total,...bars]=ds;
                     const config=contributionBreakdowns[scope];
-                    const ids=config.barsOnly || scope==="supercore" ?
+                    const ids=direct ? [direct] : config.barsOnly ?
                         config.groups.map(g=>data.series.find(s=>s.contribution_scope===scope && s.contribution_group===g).id) :
                         [config.total || scope];
                     await DashboardData.ensure(data,ids);
@@ -7155,16 +7269,44 @@ def run_case(page, case, url, *, live=False):
                     const expected=sources.map(s=>s.rates.year[pos]);
                     if (!expected.every(Number.isFinite) ||
                         Math.abs(total.data[last]-expected.reduce((a,b)=>a+b,0))>0.0001) return false;
+                    if (direct && !total.data.every((v,k)=>{
+                        const official=sources[0].rates.year[data.dates.indexOf(chart.data.labels[k])];
+                        return v===null ? !Number.isFinite(official) :
+                            Number.isFinite(official) && Math.abs(v-official)<1e-6;
+                    })) return false;
                     const prefix="timing_"+scope.toLowerCase()+"_";
                     return ds.length===5 && total.type==="line" && total.seriesId===prefix+"total" &&
                       bars.every((d,j)=>d.type==="bar" && d.stack==="contributions" &&
                         d.seriesId===prefix+[1,4,7,10][j] && d.yAxisID===total.yAxisID) &&
-                      total.data.some(Number.isFinite) && total.data.every((v,k)=>v===null ?
-                        bars.every(d=>d.data[k]===null) : bars.every(d=>Number.isFinite(d.data[k])) &&
-                        Math.abs(v-bars.reduce((sum,d)=>sum+d.data[k],0))<1e-6) &&
+                      total.data.some(Number.isFinite) && total.data.every((v,k)=>{
+                        if (bars.every(d=>Number.isFinite(d.data[k])))
+                            return Number.isFinite(v) && Math.abs(v-bars.reduce((sum,d)=>sum+d.data[k],0))<1e-6;
+                        if (!bars.every(d=>d.data[k]===null)) return false;
+                        if (config.family!=="CPI") return v===null;
+                        const pos=data.dates.indexOf(chart.data.labels[k]);
+                        const annual=sources.map(s=>s.rates.year[pos]);
+                        return annual.every(Number.isFinite) ?
+                            Number.isFinite(v) && Math.abs(v-annual.reduce((a,b)=>a+b,0))<1e-6 : v===null;
+                      }) &&
                       document.documentElement.scrollWidth<=innerWidth;
-                }""",targets[i]) or page.locator("#contribution-rate").is_visible():
+                }""",[targets[i],case.get("timingTotals",{}).get(targets[i])]) or page.locator("#contribution-rate").is_visible():
                     return "miss", "Incorrect 12-month stack", targets[i]
+                for month, expected in case.get("timingGaps",{}).get(targets[i],{}).items():
+                    point=page.evaluate("""m=>{
+                        const k=chart.data.labels.indexOf(m);
+                        if(k<0 || !chart.data.datasets.slice(1).every(d=>d.data[k]===null)) return null;
+                        return {x:chart.scales.x.getPixelForValue(k),y:(chart.chartArea.top+chart.chartArea.bottom)/2};
+                    }""",month)
+                    if not point:
+                        return "miss", "Missing date or invented timing bars", [targets[i],month]
+                    page.locator("#chart").hover(position=point)
+                    tip=page.locator("#chart-tooltip")
+                    page.wait_for_function("""value=>!$("chart-tooltip").hidden &&
+                        $("chart-tooltip").innerText.includes(value)""",arg=expected or "Data unavailable",timeout=3000)
+                    text=tip.inner_text()
+                    if expected and (case["timingGapNote"] not in text or text.count("—")!=4 or
+                                     "Data unavailable" in text or tip.locator(".chart-tooltip-total").count()):
+                        return "miss", "Incorrect incomplete timing tooltip", [targets[i],month,text]
                 if issue := check_contribution_hover(page, palette=case.get("checkInflationPalette")):
                     return issue
     if family := case.get("checkContributionMenu"):
@@ -7841,8 +7983,11 @@ def run_case(page, case, url, *, live=False):
             return "miss", "Date edit did not restore the requested rolling window", case["request"]
     if not problem and case.get("checkTargetUnit") and page.locator("#qi-unit").input_value() != case["checkTargetUnit"]:
         return "miss", "Quarterly calculator misread the target units", case["request"]
+    if not problem and (spec := case.get("checkTaylorEdit")):
+        if issue := check_taylor_edit(page, spec):
+            return "miss", issue, case["request"]
     if not problem and case.get("checkCalculatorEdits"):
-        if issue := check_calculator_edits(page, case["checkCalculatorEdits"]):
+        if issue := check_calculator_edits(page, case["checkCalculatorEdits"], case.get("okunImport"), case.get("okunGrowthRoundTrip")):
             return "miss", issue, case["request"]
     if not problem and case.get("checkQuarterlyInflationCopy"):
         calculator=page.locator("#quarterly-inflation")

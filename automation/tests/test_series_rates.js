@@ -1,8 +1,227 @@
 "use strict";
 const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
 const root=path.join(__dirname,"../.."),source=fs.readFileSync(path.join(root,"app.js"),"utf8");
+const dataRoot=process.argv[2] ? path.resolve(process.argv[2]) : root;
+// The headline inflation series links to the same monthly index as the detail series.
+async function checkQuarterlyRates() {
+ const dates=Array.from({length:12},(_,i)=>"2021-"+String(i+1).padStart(2,"0"));
+ const levels=[262.687,263.579,264.961,266.614,268.383,270.654,271.903,272.676,273.910,276.550,278.919,280.845];
+ const rates={monthly:dates.map(()=>0.25),year:dates.map(()=>2.619763),three:dates.map(()=>10.518564)};
+ const cpi={id:"cpi",name:"Headline CPI",frequency:"Monthly",rates,normalizationLevels:levels};
+ const detail={id:"cpi_detail_sa0",measure_type:"cpi_detail",levels,rates:{...rates,reported:levels}};
+ const gdp={id:"real_gdp",frequency:"Quarterly",rates:{year:[1]}};
+ const data={dates,series:[cpi,detail,gdp]},chartRates={cpi:"level"};
+ const document={querySelector:()=>null,createElement:()=>({dataset:{},options:[],setAttribute(){},addEventListener(key,fn){this[key]=fn;},
+   append(option){this.options.push(option);},get selectedIndex(){return this.options.findIndex(o=>o.value===this.value);}})};
+ const ctx=vm.createContext({data,chartRates,document,chartGenie:true,selected:["cpi"],$:()=>null,
+   captureChartEdit(){},renderSources(){},draw(){},CSS:{escape:id=>id}});
+ const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
+ vm.runInContext(section("function hasReportedMeasures()","function latest()")+
+   section("const contributionBreakdowns=","const contributionLabel=")+
+   section("function inflationRateGroup(","function timingSeriesIds("),ctx);
+ ctx.selected.push("real_gdp");
+ const [quarterly]=ctx.chartSeries();
+ assert.equal(ctx.selectedSeriesRate(quarterly,"series"),"level","Adding GDP keeps the CPI index");
+ assert.ok(Math.abs(ctx.valuesFor(quarterly,"series")[2]-263.742333)<1e-6);
+ assert.deepEqual(quarterly.normalizationLevels,quarterly.levels,"Normalization uses the same quarterly averages");
+ ctx.selected.pop();
+ assert.equal(ctx.valuesFor(ctx.chartSeries()[0],"series"),levels,"Removing GDP restores monthly observations");
+ const direct=ctx.quarterGrowthValues(detail,"quarter",[detail.id]);
+ assert.ok(Math.abs(direct[11]-2.177793)<1e-6);
+ for (const item of [cpi,{...cpi,id:"cpi_food",levels:dates.map(()=>null)}]) {
+  assert.equal(ctx.valuesFor(item,"level"),levels);
+  assert.deepEqual(ctx.quarterGrowthValues(item,"quarter",[item.id]),direct,item.id+" uses quarterly averages");
+  assert.deepEqual(ctx.quarterGrowthValues(item,"quarterAnnualized",[item.id]),quarterly.rates.three);
+  assert.equal(ctx.valuesFor(item,"monthly"),rates.monthly);
+  assert.equal(ctx.valuesFor(item,"year"),rates.year);
+ }
+ const unlinked=ctx.asQuarterlySeries({id:"headline",rates},dates);
+ assert.equal(unlinked.rates.year[2],rates.year[2]);
+ assert.equal(unlinked.rates.three[11],rates.three[11]);
+ const missing=ctx.asQuarterlySeries({...cpi,normalizationLevels:levels.with(7,null)},dates);
+ assert.equal(missing.levels[8],null);
+ assert.equal(missing.rates.three[11],null,"No growth from an incomplete previous quarter");
+ for (const [rate,next] of [["level","monthly"],["monthly","level"]]) {
+  const menu=ctx.seriesRateControl(cpi);
+  assert.equal(menu.options[menu.selectedIndex]?.value,rate,"The Rate selector matches the plotted rate");
+  assert.ok(menu.options.some(o=>o.value===next));
+  menu.value=next;
+  menu.change();
+  assert.equal(ctx.selectedSeriesRate(cpi,"series"),next);
+ }
+ // Select by the visible label, then reopen the editor as after a typed Q/Q command.
+ function chooseRate(item,label,expected,stored=expected) {
+  const menu=ctx.seriesRateControl(item);
+  const matches=menu.options.filter(o=>o.textContent===label);
+  assert.deepEqual(matches.map(o=>o.value),[expected],item.id+" has one "+label+" choice");
+  menu.value=matches[0].value;
+  menu.change();
+  assert.equal(chartRates[item.id],stored);
+  assert.equal(ctx.selectedSeriesRate(item,"series"),expected);
+ }
+ const labor={id:"wages",dashboardOrigin:"Labor Market",levels,rates};
+ gdp.rates.three=quarterly.rates.three;
+ data.series.push(labor);
+ for (const item of [cpi,detail,labor,gdp]) {
+  ctx.selected=[item.id];
+  chartRates[item.id]="quarter";
+  chooseRate(ctx.chartSeries()[0],"QoQ ann.","quarterAnnualized");
+  assert.equal(ctx.quarterlyChart(),true);
+  const menu=ctx.seriesRateControl(ctx.chartSeries()[0]);
+  assert.equal(menu.options[menu.selectedIndex]?.textContent,"QoQ ann.");
+  assert.equal(menu.options.filter(o=>o.textContent==="QoQ ann.").length,1);
+ }
+ // Two-quarter growth in Q1 2023 needs the complete Q3 2022 index.
+ const index=[294.913,295.097,296.349,298.007,298.786,298.832,300.420,301.450,301.821,302.845,303.334,304.014,
+   304.609,306.082,307.276,307.696,308.148,308.741];
+ data.dates=index.map((_,i)=>new Date(Date.UTC(2022,6+i)).toISOString().slice(0,7));
+ cpi.normalizationLevels=index;
+ cpi.rates.three=index.map((v,i)=>i<3 ? null : 100*((v/index[i-3])**4-1));
+ cpi.rates.six=index.map((v,i)=>i<6 ? null : 100*((v/index[i-6])**2-1));
+ ctx.selected=["cpi"];
+ ctx.chartAnalysis=[];
+ ctx.$=id=>({start:{value:"2023-01"},end:{value:"2023-12"}})[id];
+ vm.runInContext(section("function visibleDates()","function syncPicker(")+
+   section("function chartCSVRows(","function pathCSVRows("),ctx);
+ chartRates.cpi="quarter";
+ chooseRate(ctx.chartSeries()[0],"QoQ ann.","quarterAnnualized");
+ const series=ctx.chartSeries(),visible=ctx.visibleDates(),values=ctx.valuesFor(series[0],"series");
+ const rows=ctx.chartCSVRows(series,visible,"series",false);
+ assert.deepEqual(Array.from(rows,row=>row[0]),["quarter","2023 Q1","2023 Q2","2023 Q3","2023 Q4"]);
+ for (const [j,expected] of [3.651358,2.909184,3.460438,2.915099].entries()) {
+  assert.ok(Math.abs(values[visible[j].i]-expected)<1e-6);
+  assert.equal(rows[j+1][1],values[visible[j].i]);
+ }
+ const cases=require("./chart_genie_requests.json");
+ const {quarterlyPairs:pairs}=cases.find(c=>c.quarterlyPairs);
+ const {quarterlyRateEdit:edit}=cases.find(c=>c.quarterlyRateEdit);
+ ctx.ScatterChart=require("../../assets/scatter-chart.js");
+ ctx.legendSeriesName=s=>s.name;
+ vm.runInContext(section("function chartValuesFor(","function chartValueProjection(")+
+   section("function pngHorizon(","function pngAnalysisUnits(")+
+   section("function scatterAxis(","function drawScatter("),ctx);
+ data.series.push({id:"unrate",name:"Unemployment",frequency:"Monthly",measure_type:"labor_level",
+   dashboardOrigin:"Labor Market",unit:"percent",level_unit:"Percent",horizon:"Percent",
+   rates:{reported:[...Array(6).fill(null),3.4,3.7,3.5,3.4,3.6,3.6,3.5,3.7,3.7,3.9,3.7,3.8]}});
+ vm.runInContext(section("function legendRateLabel(","const contributionBreakdowns="),ctx);
+ const {quarterlyRateLabels,result}=cases.find(c=>c.quarterlyRateLabels);
+ const unemployment=data.series.find(s=>s.id==="unrate");
+ ctx.selected=result.series.slice();
+ for (const item of ctx.chartSeries()) {
+  assert.equal(ctx.selectedSeriesRate(item,"series"),result.plottedRates[item.id]);
+  assert.equal(ctx.legendRateLabel(item,"series"),quarterlyRateLabels[item.id]);
+ }
+ ctx.selected=["cpi"];
+ assert.equal(ctx.seriesRateLabel(unemployment,"series"),"Percent");
+ assert.equal(ctx.legendRateLabel(unemployment,"series"),"%");
+ const duration={...unemployment,id:"uempmean",unit:"weeks",level_unit:"Weeks",horizon:undefined};
+ assert.equal(ctx.seriesRateLabel(duration,"series"),"Weeks");
+ assert.equal(ctx.legendRateLabel(ctx.asQuarterlySeries(duration,data.dates),"series"),"Quarterly average · Weeks");
+ assert.equal(ctx.legendRateLabel({...duration,frequency:"Quarterly"},"series"),"Weeks");
+ const forecast={id:"exp",measure_type:"expectation",rates:unemployment.rates};
+ assert.equal(ctx.seriesRateLabel(forecast,"series"),"Published annual rate");
+ assert.equal(ctx.seriesRateLabel({...forecast,horizon:"Next 12 months"},"series"),"Next 12 months");
+ const view={x:{id:"unrate"},y:{id:"cpi"},regression:true};
+ function checkScatter() {
+  const model=ctx.scatterModel(view,"2023-01","2023-12");
+  assert.match(model.summary,/paired quarterly observations/);
+  assert.equal(model.points.length,pairs.count);
+  const y=ctx.valuesFor(ctx.chartSeries()[0],"series");
+  for (const [j,x] of [10.6/3,10.6/3,10.9/3,11.4/3].entries()) {
+   const point=model.points[j];
+   assert.equal(point.date,visible[j].d);
+   assert.ok(Math.abs(point.x-x)<1e-10);
+   assert.equal(point.y,y[visible[j].i]);
+  }
+  return model.plots[0].regression;
+ }
+ const fitted=checkScatter();
+ for (const key of ["slope","r2"]) assert.equal(+fitted[key].toFixed(3),pairs[key]);
+ for (const start of ["quarter","quarterAnnualized"]) {
+  chartRates.cpi=start;
+  checkScatter();
+  chooseRate(ctx.chartSeries()[0],edit.label,"six","twoQuarterAnnualized");
+  if (edit.reload) {
+   ctx.savedView={rates:JSON.parse(JSON.stringify(chartRates))};
+   ctx.validViewId=id=>id==="cpi";
+   ctx.horizons=["monthly","annualized","three","six","year"];
+   delete chartRates.cpi;
+   vm.runInContext(section("for(const [id,rate] of Object.entries(savedView.rates","for (const [id,bounds] of Object.entries(savedView.yBounds"),ctx);
+  }
+  assert.equal(ctx.visibleDates().length,edit.count);
+  const menu=ctx.seriesRateControl(ctx.chartSeries()[0]);
+  assert.equal(menu.options[menu.selectedIndex].textContent,edit.label);
+  const csv=ctx.chartCSVRows(ctx.chartSeries(),ctx.visibleDates(),"series",false);
+  assert.deepEqual(csv.map(row=>row[0]),rows.map(row=>row[0]));
+  for (const [j,v] of [edit.first,3.279605,3.184443,3.187408].entries())
+   assert.ok(Math.abs(csv[j+1][1]-v)<1e-6);
+  checkScatter();
+  chooseRate(ctx.chartSeries()[0],"QoQ ann.","quarterAnnualized");
+  assert.equal(ctx.visibleDates().length,4);
+ }
+ for (const [label,rate] of [["YoY","year"],["Level","level"]]) {
+  chartRates.cpi="quarterAnnualized";
+  chooseRate(ctx.chartSeries()[0],label,rate);
+  assert.equal(ctx.visibleDates().length,12);
+  assert.equal(ctx.valuesFor(cpi,"series"),rate==="level" ? index : rates.year);
+ }
+ chooseRate(cpi,"6 mo. ann.","six");
+ assert.equal(ctx.scatterQuarterly([view.x,view.y]),false);
+ assert.equal(ctx.visibleDates().length,12);
+ assert.equal(ctx.valuesFor(cpi,"series"),cpi.rates.six);
+ chartRates.cpi="monthly";
+ chooseRate(cpi,"3 mo. ann.","three");
+ assert.equal(ctx.visibleDates().length,12);
+ assert.ok(Math.abs(ctx.valuesFor(cpi,"series").at(-1)-1.920762)<1e-6);
+ // A typed quarter window must use the same complete quarters as the rate menu,
+ // including when no previous rate selection forced the chart to be quarterly.
+ vm.runInContext(section("const growthMonths=","function quarterlyFrequencyNotice(")+
+   section("async function takePeriodGrowth(","function deriveChartValues("),ctx);
+ Object.assign(ctx,{treasuryCurveQuery:null,recessionQuery:null,scatterView:null,contributionStack:null,
+   chartStyles:{},chartAxes:{},includeCommandCatalogs:true,selectionRequest:0,DashboardData:{ensure(){}},
+   interpretChartGenie:()=>({action:"range",series:"CPI"}),findCommandSeries:()=>({series:cpi}),
+   changeSelection(ids,options) {
+    ctx.selected=ids;
+    if (options.analysis) ctx.chartAnalysis=options.analysis;
+   }});
+ async function checkGrowthWindows() {
+  const expected=cases.find(c=>c.quarterlyGrowthValues).quarterlyGrowthValues;
+  const two={window:2,frequency:"quarter",annualize:true,mode:"edit"};
+  for (const start of ["year","quarter","quarterAnnualized","twoQuarterAnnualized"]) {
+   ctx.selected=["cpi"];
+   ctx.chartAnalysis=[];
+   chartRates.cpi=start;
+   assert.ok((await ctx.takePeriodGrowth(two)).message);
+   const saved=JSON.stringify(ctx.chartAnalysis);
+   function checkQuarters() {
+    const [entry]=ctx.chartAnalysis;
+    assert.equal(ctx.scatterQuarterly([{analysis:entry.label}]),true);
+    const points=ctx.visibleDates(),{values}=ctx.periodGrowthValues(entry);
+    assert.deepEqual(Array.from(points,p=>p.d),["2023-03","2023-06","2023-09","2023-12"]);
+    for (const [j,{i}] of points.entries()) assert.ok(Math.abs(values[i]-expected[j])<1e-6,start+" Q"+(j+1));
+   }
+   checkQuarters();
+   await ctx.takePeriodGrowth({window:6,frequency:"month",annualize:true,mode:"edit"});
+   assert.equal(ctx.visibleDates().length,12);
+   assert.equal(ctx.periodGrowthValues(ctx.chartAnalysis[0]).values,cpi.rates.six);
+   ctx.chartAnalysis=JSON.parse(saved);
+   checkQuarters();
+  }
+  await ctx.takePeriodGrowth({...two,mode:"new",series:"CPI"});
+  assert.equal(ctx.visibleDates().length,4);
+  const average=i=>(index[i]+index[i-1]+index[i-2])/3;
+  for (const window of [1,2,3,4]) {
+   const {values}=ctx.periodGrowthValues({ids:["cpi"],frequency:"quarter",window,annualize:false});
+   assert.equal(values[16],null);
+   assert.ok(Math.abs(values[17]-100*(average(17)/average(17-window*3)-1))<1e-9);
+  }
+  cpi.normalizationLevels=index.with(1,null);
+  assert.equal(ctx.periodGrowthValues(ctx.chartAnalysis[0]).values[8],null,"Incomplete base quarter");
+ }
+ await checkGrowthWindows();
+}
 for (const [file,spendingView,laborView] of [["data.json",false,false],["spending-data.json",true,false],["labor-data.json",false,true]]) {
- const data=JSON.parse(fs.readFileSync(path.join(root,file),"utf8"));
+ const data=JSON.parse(fs.readFileSync(path.join(dataRoot,file),"utf8"));
  const ctx=vm.createContext({data,spendingView,laborView,selected:[],chartRates:{},heatmapRates:{},chartAxes:{},horizons:["monthly","annualized","three","six","year"],format:v=>v==null?"—":v.toFixed(2),$:()=>({value:"series"})});
  ctx.chartGenie=false;
  vm.runInContext(source.slice(source.indexOf("function hasReportedMeasures()"),source.indexOf("function latest()"))+source.slice(source.indexOf("function heatmapSeries("),source.indexOf("function renderHeatmap("))+source.slice(source.indexOf("function axisLabel("),source.indexOf("function syncPicker("))+source.slice(source.indexOf("function chartValuesFor("),source.indexOf("function draw(")),ctx);
@@ -17,7 +236,8 @@ for (const [file,spendingView,laborView] of [["data.json",false,false],["spendin
    if (!s.rates[h]?.some(Number.isFinite)) continue;
    ctx.chartRates[s.id]=h;ctx.heatmapRates[s.id]=h;
    assert.deepEqual(ctx.valuesFor(s,"series"),s.rates[h],s.id+" chart "+h);
-   assert.deepEqual(ctx.heatmapSeries(s,data.dates,"heatmap").values,s.measure_type==="breadth" ? s.rates.reported : s.rates.year,s.id+" heat map stays year-over-year when chart rate is "+h);
+   const share=["breadth","inflation_share"].includes(s.measure_type);
+   assert.deepEqual(ctx.heatmapSeries(s,data.dates,"heatmap").values,share ? s.rates.reported : s.rates.year,s.id+" heat map stays year-over-year when chart rate is "+h);
   }
  }
  if (!laborView) {
@@ -105,7 +325,7 @@ for (const [file,spendingView,laborView] of [["data.json",false,false],["spendin
 // Direct monthly-window commands must agree with the plotted dashboard rates,
 // even when compounding monthly observations would omit the latest CPI month.
 {
- const data=JSON.parse(fs.readFileSync(path.join(root,"data.json"),"utf8"));
+ const data=JSON.parse(fs.readFileSync(path.join(dataRoot,"data.json"),"utf8"));
  const ctx=vm.createContext({data,growthMonths:{month:1,year:12}});
  vm.runInContext(source.slice(source.indexOf("function standardInflationRate("),source.indexOf("function quarterlyFrequencyNotice(")),ctx);
  for (const id of ["headline","core","cpi","core_cpi"]) {
@@ -126,4 +346,6 @@ for (const file of ["index.html","spending.html","labor.html"]) {
  assert.match(html,/id="heatmap-sort"[^<]*>.*<option value="release">Latest release/);
 }
 assert.ok(!source.includes('seriesRateControl(s,"heatmap")'));
-console.log("All dashboards: per-series plot rates/axes, yearly and monthly heat maps, preserved units, full definitions and quarterly comparisons passed.");
+checkQuarterlyRates().then(()=>{
+ console.log("All dashboards passed per-series plot rates/axes, heat maps, preserved units, full definitions, quarterly comparisons and typed growth windows.");
+}).catch(error=>{console.error(error);process.exitCode=1;});

@@ -6,16 +6,58 @@ export function annualDraft(fields, applied, number) {
 
 // An unlabeled GDP column uses the selected units. Explicit units must agree.
 export function gdpHeaderUnits(header = "") {
-  const label = header.replace(/\s+/g, " ").replace(/ *\/ */g, "/");
-  if (/\b(?:yoy|y-o-y|y\/y|year[- ](?:over|on)[- ]year|q4(?:\/|[- ](?:over|to)[- ])q4)\b/i.test(label)) return "annual";
-  if (/\b(?:(?:un|non[- ]?|not )annuali[sz]ed|not (?:at )?(?:an )?annual rates?)\b/i.test(label)) return "quarterly";
-  if (/\b(?:annuali[sz]ed|annual rates?|saar|ann|ar)\b/i.test(label)) return "annualized";
-  if (/\b(?:q\/q|qoq|q-o-q|quarter[- ](?:over|on)[- ]quarter|quarterly rates?)\b/i.test(label)) return "quarterly";
+  const label = header.normalize("NFKC").toLowerCase()
+    .replace(/\bs\.a\.a\.r\b/g, "saar").replace(/\ba\.r\b/g, "ar").replace(/\b([qym])\.o\.\1\b/g, "$1o$1")
+    .replace(/[\s_\p{Dash}\u00ad.,:()[\]]+/gu, " ").replace(/ *[\/⁄∕] */g, "/").trim()
+    .replace(/\bqtrs?\b/g, "quarter").replace(/\byrs?\b/g, "year").replace(/\bprev\b/g, "previous")
+    .replace(/(?:\bpercent(?:age)? |\bpct |% ?)(?:change|chg)\b/g, "change");
+
+  // Exclude row dates and forecast horizons before measuring comparison windows.
+  const period = label.replace(/\b([1-4])q(?= (?:real )?(?:gdp|rgdp|[12]\d{3})\b)/g, "q$1")
+    .replace(/\b(?:\d+|one|three|four|twelve) ?(?:months?|mos?|quarters?|years?) (?:forecast|outlook|horizon)\b/g, "")
+    .replace(/\b(?:next|coming) (?:\d+|one|three|four|twelve) (?:months?|quarters?|years?)\b/g, "")
+    .replace(/\b(?:4q|q4)(?:\/| (?:(?:over|to|vs) )?)(?:4q|q4)\b/g, "yoy")
+    .replace(/\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) ?(months?|mos?|m|quarters?|qtrs?|q|years?|yrs?|y)\b/g,
+      (_, count, unit) => {
+        const n = Number(count) || {one:1, three:3, four:4, twelve:12}[count];
+        const months = n * {m:1, q:3, y:12}[unit[0]];
+        return months === 12 ? "one year" : months === 3 ? "one quarter" : "unsupported";
+      });
+  // An annualized rate alone cannot make an unsupported window quarterly.
+  if (/\b(?:unsupported|months?|monthly|mos?|mom|m o m|m\/m|weeks?|days?|cagr|ytd|year to date|annual (?:avg|average))\b/.test(period))
+    return "ambiguous";
+
+  const annual = /\b(?:yoy|y o y|y\/y|y (?:over|on|to) y|year (?:over|on|to) year|year\/year)\b/.test(period) ||
+    /\b(?:(?:last|past|prior|previous|preceding|one) year|year (?:ago|earlier|before|back)|annual change|yearly change)\b/.test(period);
+  const quarterly = /\b(?:q\/q|qoq|q o q|q (?:over|on|to) q|quarter (?:over|on|to) quarter|quarter\/quarter)\b/.test(period) ||
+    /\b(?:(?:last|past|prior|previous|preceding|one|per) quarter|quarter (?:ago|earlier|before|back))\b/.test(period);
+  if (annual && quarterly) return "ambiguous";
+  if (annual) return "annual";
+
+  // Resolve the comparison before applying a positive or negative rate qualifier.
+  // For a stated quarter-on-quarter comparison, “per annum” qualifies
+  // the growth rate. Without a comparison the annual period is ambiguous.
+  const quarterlyRate = quarterly || /\bquarterly (?:rates?|change|growth)\b/.test(period);
+  const basis = quarterlyRate ? period
+    .replace(/\b(?:(?:at|on) (?:an? )?)?annual (?:pace|basis|(?:growth )?rates?)\b/g,"annualized")
+    .replace(/\b(?:per (?:annum|year)|p ?a|annually)\b|\/year\b/g, " annualized").replace(/ +/g," ") : period;
+  if (!quarterly && /\b(?:from|since|over|versus|vs|against|compared|comparison|relative|ago|earlier|before|prior|previous|preceding|corresponding|same|periods?|quarters?|years?)\b/.test(basis))
+    return "ambiguous";
+  const rate = basis.replace(/\b(?:(?:un|non) ?|not (?:at )?(?:an )?)(?:annuali[sz]ed|annual (?:growth )?rates?|saar|ann|ar)\b/g, "");
+  const annualized = /\b(?:annuali[sz]ed|annual (?:growth )?rates?|saar|ann|ar)\b/.test(rate);
+  if (rate !== basis) return annualized ? "ambiguous" : "quarterly";
+  if (annualized) return "annualized";
+  if (/\b(?:annual|yearly|annually|per annum|p ?a)\b/.test(period)) return "ambiguous";
+  if (quarterlyRate) return "quarterly";
+  if (/\b(?:rolling|trailing|sequential)\b/.test(period))
+    return "ambiguous";
   return null;
 }
 
 export function gdpUnitError(header, frequency, units) {
   const declared = gdpHeaderUnits(header);
+  if (declared === "ambiguous")
+    return "GDP units are unclear. Specify Q/Q, Q/Q annualized or Q4 / Q4 in the heading.";
   if (!declared || declared === (frequency === "Annual" ? "annual" : units)) return "";
   if (declared === "annual")
     return "The GDP column shows year-over-year growth. Quarterly forecasts require Q/Q or Q/Q annualized growth.";

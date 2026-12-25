@@ -56,7 +56,8 @@ for (const [group,ids] of ctx.heatmapGroups(data.groups)) {
 const html=fs.readFileSync(path.join(__dirname,'../../labor.html'),'utf8');assert.ok(html.includes('data-dashboard="labor"'));assert.ok(!html.includes('id="share"'));assert.ok(fs.readFileSync(path.join(__dirname,'../../chart-genie.html'),'utf8').includes('id="share"'));assert.ok(html.includes('id="labor-heatmap-family"'));
 console.log('Labor: native units, mixed-unit comparison, quarterly rates, growth/level separation, heat-map baselines and mobile sharing passed.');
 
-vm.runInContext(source.slice(source.indexOf("function laborPickerGroups("),source.indexOf("function renderPicker("))+source.slice(source.indexOf("function heatmapHierarchy("),source.indexOf("function renderHeatmap(")),ctx);
+// heatmapHierarchy is already loaded in the heatmapEligible section above.
+vm.runInContext(source.slice(source.indexOf("function laborPickerGroups("),source.indexOf("function renderPicker(")),ctx);
 const picker=ctx.laborPickerGroups(data.groups),pickerIds=picker.flatMap(g=>g[1]);
 assert.deepEqual([...pickerIds].sort(),data.groups.flatMap(g=>g[1]).filter(id=>!id.endsWith("_change") || !data.series.some(item=>item.id===id.slice(0,-7) && ctx.isEmploymentCount(item))).sort(),"Every labor measure stays available once, with employment changes in its dropdown");
 for (const [key,count] of [["atlanta",3],["adp",3],["indeed",1]]) {

@@ -81,6 +81,90 @@ def check(browser, root, mode, url, failures):
         context.close()
 
 
+def check_scatter_recovery(browser, root, case):
+    context = dashboard_context(browser)
+    try:
+        context.route("https://*.workers.dev/**", lambda route: route.abort())
+        route_site(context, root)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        attempts = [interrupt(page, "assets/" + script + ".js", 1) for script in case["retryScripts"]]
+        open_chart(page, SITE + "chart-genie.html")
+        for request in case["setup"]:
+            assert not page.evaluate(SNAPSHOT, request)["error"]
+        result = page.evaluate(SNAPSHOT, case["request"])
+        assert not errors, errors
+        assert not result["error"] and not check_result(result, case["result"]), result["error"]
+        assert all(len(urls) == 2 and urls[0] != urls[1] for urls in attempts), attempts
+        print("Scatter controls recovered from unavailable scripts", flush=True)
+    finally:
+        context.close()
+
+
+def check_dial_rollout(browser, root):
+    """A stale edge must not overwrite first paint with an older forecast."""
+    context = dashboard_context(browser)
+    try:
+        route_site(context, root)
+        page = context.new_page()
+        attempts = []
+        filename = "employment-barometer.json"
+        current = json.loads((root / filename).read_bytes())
+
+        def serve(route):
+            attempts.append(route.request.url)
+            if len(attempts) == 1:
+                route.fulfill(json={**current, "version": "previous"})
+            elif len(attempts) == 2:
+                route.fulfill(status=404)
+            else:
+                route.fallback()
+
+        page.route(SITE + filename + "*", serve)
+        page.goto(SITE + "labor.html", wait_until="domcontentloaded")
+        page.locator('#employment-barometer [data-reading-ready]').wait_for(timeout=15_000)
+        assert len(attempts) >= 3 and all("?v=" + current["version"] in s for s in attempts), attempts
+        assert all("&revision=" + current["revision"] in s for s in attempts), attempts
+        assert all("&retry=" in s for s in attempts[1:3]), attempts
+        print("Labor dial recovered from stale and missing versions", flush=True)
+    finally:
+        context.close()
+
+
+def check_pending_measure(browser, root):
+    """A slow CPI bundle must not expose PCE readings or an open PCE history."""
+    context = dashboard_context(browser)
+    try:
+        route_site(context, root)
+        page = context.new_page()
+        page.goto(SITE + "index.html", wait_until="domcontentloaded")
+        readings = page.locator("[data-reading-ready] .barometer-reading:visible")
+        readings.nth(2).wait_for()
+        monthly = page.locator("#pce-nowcast-barometer")
+        monthly.locator(".barometer-history > summary").click()
+        monthly.locator(".dial-views button").last.click()
+        chart = monthly.locator(".barometer-history-chart")
+        chart.press("End")
+        tooltip = monthly.locator(".barometer-history-tooltip")
+        assert "Headline PCE" in tooltip.inner_text()
+        held = []
+        page.route(SITE + "barometer-measures.json*", lambda route: held.append(route))
+        with page.expect_request(SITE + "barometer-measures.json*"):
+            page.select_option("#inflation-measure", "cpi")
+        assert page.locator('.barometer-grid[aria-busy="true"][inert]').count() == 1
+        assert not page.locator(".barometer-reading:visible, .barometer-history:visible, .barometer-needle:visible").count()
+        assert not tooltip.is_visible() and not chart.is_visible()
+        for route in held:
+            route.fallback()
+        readings.nth(2).wait_for()
+        chart.press("End")
+        assert "Headline CPI" in tooltip.inner_text()
+        print("Pending CPI switch hid old readings and restored the selected history", flush=True)
+    finally:
+        context.close()
+
+
 def check_snapshot_copy(browser, root):
     """A second path may recover the same bytes, never a different release."""
     context = dashboard_context(browser)
@@ -192,9 +276,12 @@ def main():
             check_snapshot_copy(browser, root)
             check(browser, root, "history", history, 2)
             check(browser, root, "dial", "barometer-quarter.json", 2)
+            check_dial_rollout(browser, root)
+            check_pending_measure(browser, root)
             check(browser, root, "details", "assets/dial-details.json", 2)
             check(browser, root, "outage", primary, 100)
             cases = json.loads(Path(__file__).with_name("chart_genie_requests.json").read_bytes())
+            check_scatter_recovery(browser, root, next(case for case in cases if case.get("retryScripts")))
             for resource, request, status in (
                 ("projection-data/cbo-2026-02.json.gz", "compare CBO and OMB GDP growth projections", 404),
                 ("projection-data/omb-2025.json.gz", "show OMB GDP projections from FY2025", 200),

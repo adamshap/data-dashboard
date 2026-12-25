@@ -7,7 +7,8 @@
     // Pages can briefly serve HTML before its content-addressed JSON reaches
     // every edge. Retry a missing release asset with a fresh cache key.
     const versioned=/^assets\/data\/[a-f0-9]{24}\.json$/.test(url);
-    const mirror=/^assets\/(?:labor-|spending-)?catalog\.json\?v=/.test(url);
+    // A new manifest or dial can reach an edge after the HTML that names it.
+    const publication=/^(?:(?:[\w-]+-)?manifest|(?:[\w-]+-)?barometer(?:-[\w-]+)?|gdp-(?:year-)?forecast|assets\/dial-details)\.json(?:\?|$)/.test(url);
     // The CBO/OMB index and its versioned archives may arrive at different
     // times. Preserve the requested vintage when bypassing an edge cache.
     const projection=/(?:^|\/)projection-data\/(?:index\.json|(?:cbo|omb)-[\d-]+\.json\.gz)(?:\?|$)/.test(String(url));
@@ -15,7 +16,7 @@
     let missing=false;
     for (let attempt=0;attempt<attempts;attempt++) {
       try {
-        const refresh=missing || (attempt>0 && (projection || versioned || mirror));
+        const refresh=missing || (attempt>0 && (projection || versioned || cache==="no-store"));
         const request=refresh ? url+(String(url).includes("?") ? "&" : "?")+"retry="+Date.now() : url;
         // A compressed 404 can be cached even across query strings. A full
         // byte range lets Chrome request the same release without compression.
@@ -35,7 +36,7 @@
         }
         if (response.ok) return await decode(response);
         const error=Error("Data unavailable (HTTP "+response.status+")");
-        missing=(versioned || projection || url==="assets/dial-details.json") && response.status===404;
+        missing=(versioned || projection || publication) && response.status===404;
         error.status=response.status;
         error.retry=missing || (fullRange && response.status===416) || [408,429,500,502,503,504].includes(response.status);
         throw error;

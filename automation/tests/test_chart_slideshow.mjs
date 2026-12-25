@@ -45,7 +45,7 @@ for(const [a,b] of [[{min:80000,max:160000,tick:10000},{min:1000,max:6000,tick:5
 
 const options=[{value:"pce",text:"PCE"},{value:"cpi",text:"CPI"}];
 const controls={"band-index":{value:"cpi",options},"band-weight":{value:"equal"},
-  "band-cut":{value:"4"},"band-view":{value:"bands"},"inflation-bands":{shareRate:"monthly"}};
+  "band-cut":{value:"1,2,3,4,5,6"},"band-view":{value:"bands"},"inflation-bands":{shareRate:"monthly"}};
 const context={$:id=>controls[id],snapshot:{dates:["2025-09","2025-10","2025-11"]},
   range:{start:"2025-09",end:"2025-10",followLatest:true},isQuarterGrowthRate:()=>false,
   ensure:async ids=>assert.deepEqual(ids,options.flatMap(({value})=>
@@ -56,9 +56,11 @@ const bands=await slides("breadth",context);
 assert.equal(bands.active,"cpi");
 assert.equal(bands.frames[1].note,"Expenditure weights");
 assert.equal(controls["band-weight"].value,"equal");
+assert.equal(controls["band-cut"].value,"1,2,3,4,5,6");
 assert.deepEqual(bands.frames[1].values,[6,null,18]);
 assert.deepEqual(bands.frames[0].series.map(s=>s.color),context.inflationBandColors);
 controls["band-view"].value="above";
+controls["band-cut"].value="4";
 context.range.followLatest=false;
 const shares=await slides("breadth",{...context,
   ensure:async ids=>assert.deepEqual(ids,["above_pce_equal_4","above_cpi_equal_4"])});
@@ -75,7 +77,7 @@ const timingSeries=[
   {id:"second",group:"second",contribution_scope:"goods",rates:{year:[2,null,2]}},
   {id:"overlap",group:"other",contribution_scope:"goods",rates:{year:[10,10,10]}},
   {id:"total",rates:{reported:[null,null,3]}},
-  {id:"component",rates:{reported:[null,null,.75]}}
+  {id:"component",seasonal_adjustment:"NSA",rates:{reported:[null,null,.75]}}
 ];
 const timing=await slides("timing",{
   ...context, range:{start:"2025-09",end:"2025-10",followLatest:true},snapshot:{...context.snapshot,series:timingSeries},
@@ -91,11 +93,25 @@ const timing=await slides("timing",{
 assert.deepEqual(timing.frames[0].values,[2.39,null,3]);
 assert.deepEqual(timing.frames[1].values,[3,null,3]);
 assert.deepEqual(timing.frames[0].series[0].values,[null,null,.75]);
+assert.equal(timing.frames[0].unit,"12-month rate (%) · Not seasonally adjusted");
+
+for (const [compare,caption] of [["education","Education (ages 25+)"],["sex","Sex"]]) {
+  const measures=["lfp","employment","unemployment"];
+  const labor=await slides("labor",{...context,selected:["lfp1","lfp2"],ensure:async()=>{},
+    $:id=>({"labor-outcomes":{dataset:{measure:"lfp",compare,within:compare==="education"?"all":"some_college"}},
+      "labor-compare":{selectedOptions:[{text:caption}]},"labor-within":{selectedOptions:[{text:"Some college"}]},
+      "labor-measure":{options:measures.map(value=>({value,text:value}))}})[id],
+    laborComparisonLines:m=>[[m+"1","First"],[m+"2","Second"]],compactGroupLabel:s=>s,
+    laborEducationGroup:()=>true,lineColor:()=>"red"});
+  assert.deepEqual(labor.frames.map(f=>f.key),measures);
+  for(const f of labor.frames)assert.equal((f.unit+" "+f.note).match(/ages 25\+/gi)?.length,1);
+}
 
 // Scrubbing away from the latest reading must update the live description.
 const frame=timing.frames[0];
 const gap=stackReading(frame,0);
 assert.equal(gap.note,"Breakdown unavailable");
+assert.match(gap.description,/Not seasonally adjusted/);
 assert.match(gap.description,/Sep 2025 · 2\.39% · Breakdown unavailable/);
 assert.match(gap.description,/Months 1–3 —/);
 assert.doesNotMatch(gap.description,/0\.75/);
@@ -104,6 +120,56 @@ const latest=stackReading(frame,frame.end);
 assert.match(latest.description,/Nov 2025 · 3\.00% · Months 1–3 are most recent/);
 assert.match(latest.description,/Months 1–3 0\.75/);
 assert.doesNotMatch(latest.description,/unavailable/);
+
+// Both Supercore estimates miss the BEA index, in opposite directions at
+// these two dates. Keep the supplied bars and isolate the difference.
+const supercoreRows=[
+  {id:"pce_nonhousing_services",rates:{year:[2.006443,null,3.5,3.844571],three:[4,null,null,6]}},
+  {id:"transport",contribution_scope:"supercore",rates:{year:[-.157437,.2,null,.57279],three:[-1]}},
+  {id:"rest",contribution_scope:"supercore",rates:{year:[1.950743,1,2,3.286897],three:[4]}},
+  {id:"timing_supercore_total",rates:{reported:[2.006443,null,3.5,3.844571]}},
+  {id:"recent",rates:{reported:[.9,null,1,1.1]}},
+  {id:"earlier",rates:{reported:[1.106443,null,2.5,2.744571]}}
+];
+const supercore=async(kind,rate="year")=>{
+  const deck=await slides(kind,{
+    snapshot:{dates:["2020-09","2020-10","2020-11","2026-11"],series:supercoreRows},
+    range:{start:"2020-09",end:"2026-11"},isQuarterGrowthRate:r=>r.startsWith("quarter"),
+    ensure:async ids=>assert(ids.includes(kind==="timing"?"timing_supercore_total":"pce_nonhousing_services")),
+    find:id=>supercoreRows.find(s=>s.id===id),
+    $:id=>({"contribution-index":{value:"PCE"},"contribution-basket":{selectedIndex:0},
+      "contribution-rate":{value:rate},"timing-key":{textContent:"Months 1–3 are most recent"}})[id],
+    scopes:{PCE:["supercore"],CPI:[]},definitions:{supercore:{label:"Supercore PCE",groups:["transport","rest"]}},
+    inflationStackOrder:()=>null,contributionGroup:s=>s.id,contributionDirectLabel:s=>s.id,
+    defaultColor:(_,i)=>["red","blue"][i],timingColors:["red","blue"],
+    timingSeriesIds:()=>["timing_supercore_total","recent","earlier"]
+  });
+  return deck.frames[0];
+};
+for(const kind of ["contributions","timing"]){
+  const slide=await supercore(kind);
+  assert.deepEqual(slide.values,[2.006443,null,3.5,3.844571]);
+  assert.equal(slide.unit,"BEA 12-month rate (%)");
+  if(kind==="timing"){
+    assert.deepEqual(slide.series.map(s=>s.id),["recent","earlier"]);
+    for(const i of [0,2,3])assert(Math.abs(slide.series.reduce((sum,s)=>sum+s.values[i],0)-slide.values[i])<1e-8);
+    assert.doesNotMatch(stackReading(slide,0).description,/Residual|Estimated contributions/);
+    continue;
+  }
+  assert.equal(slide.series.at(-1).label,"Residual");
+  for(const part of slide.series.slice(0,-1))
+    assert.deepEqual(part.values,supercoreRows.find(s=>s.id===part.id).rates.year);
+  for(const i of [0,3])assert.equal(slide.series.reduce((sum,s)=>sum+s.values[i],0),slide.values[i]);
+  assert.deepEqual(slide.series.at(-1).values.slice(1,3),[null,null]);
+  assert.match(stackReading(slide,0).description,/Sep 2020 · 2\.01%.*Estimated contributions.*Residual 0\.21/);
+  assert.match(stackReading(slide,1).description,/Oct 2020 · —/);
+  assert.match(stackReading(slide,2).description,/3\.50% · Breakdown unavailable/);
+  assert.match(stackReading(slide,3).description,/Nov 2026 · 3\.84%/);
+}
+const quarter=await supercore("contributions","quarter");
+assert(Math.abs(quarter.values[0]-100*(1.04**.25-1))<1e-12);
+assert.equal(quarter.series.reduce((sum,s)=>sum+s.values[0],0),quarter.values[0]);
+assert.deepEqual((await supercore("contributions","quarterAnnualized")).values,[4]);
 
 // Use the real horizon models so a partial benchmark is disclosed only on
 // the slides with incomplete observations, including the active slide.
@@ -168,12 +234,17 @@ for(const measure of ["rate","count"]){
 // A missing observation in one index must leave its partner on the same calendar.
 const families=[["cpi","core_cpi"],["pce","core_pce"]];
 const indexes=families.flat().map((value,i)=>({value,text:["CPI","Core CPI","PCE","Core PCE"][i]}));
-for(const [weight,cut,rate,focus] of [["equal","6","monthly","core_pce"],["weighted","3","reported","core_cpi"]]){
+for(const [weight,cut,rate,focus] of [
+  ["equal","6","monthly","core_pce"],["weighted","3","reported","core_cpi"],
+  ["weighted","1,2,3,4,5,6","reported","pce"],["equal","1,2,3,4,5,6","reported","core_cpi"],
+  ["equal","1,5","monthly","pce"],["weighted","2,4,6","monthly","core_pce"]
+]){
   const menu={"band-index":{value:focus,options:indexes},"band-view":{value:"above"},
     "band-cut-control":{hidden:true},"band-cut":{value:cut},"band-weight":{value:weight},
     "inflation-bands":{shareRate:rate}};
-  const shareId=key=>"above_"+key+"_"+weight+"_"+cut;
-  const ids=families.map(group=>group.map(shareId));
+  const cuts=cut.split(",");
+  const shareId=(key,threshold)=>"above_"+key+"_"+weight+"_"+threshold;
+  const ids=families.flatMap(group=>cuts.map(threshold=>group.map(key=>shareId(key,threshold))));
   const readings=new Map(ids.flat().map((id,i)=>[id,{
     monthly:[10+i,i%2?null:20+i,30+i],reported:[40+i,i%2?50+i:null,60+i]
   }]));
@@ -183,11 +254,16 @@ for(const [weight,cut,rate,focus] of [["equal","6","monthly","core_pce"],["weigh
     find:id=>({through:"2025-11",rates:readings.get(id)})
   });
   assert.equal(deck.kind,"lines");
+  assert.equal(deck.compare,true);
   assert.deepEqual(frameIds(deck),ids);
-  checkFocus(deck,shareId(focus));
-  for(const slide of deck.frames){
+  checkFocus(deck,shareId(focus,cuts[0]));
+  assert.equal(new Set(deck.frames.map(f=>f.name)).size,ids.length);
+  for(const [i,slide] of deck.frames.entries()){
+    assert.deepEqual(slide.series.map(s=>s.label),["Headline","Core"]);
     assert.equal(slide.note,weight==="equal"?"Equal weights":"Expenditure weights");
-    assert(slide.unit.includes(cut+"%"));
+    if(cuts.length===1)assert(slide.unit.includes(cut+"%"));
+    else assert(slide.name.includes("above "+cuts[i%cuts.length]+"%"));
+    assert(slide.unit.includes(rate==="monthly"?"1m ann.":"12m"));
     assert.deepEqual(slide.dates,["2025-09","2025-10","2025-11"]);
     for(const part of slide.series)assert.deepEqual(part.values,readings.get(part.id)[rate]);
   }

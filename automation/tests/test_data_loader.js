@@ -44,6 +44,20 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader
   await assert.rejects(()=>loader.load(m,'',[]),new RegExp('HTTP '+statuses.at(-1)));
   assert.equal(calls.length-start,statuses.length);
  }
+ // A dial can be missing or one release behind on a CDN edge. Retrying the
+ // same cache key can leave the reading blank even after the file arrives.
+ for(const name of ['employment-barometer.json','barometer-measures.json','gdp-year-forecast.json','assets/dial-details.json','labor-manifest.json']){
+  const url=name+'?v=test&revision=abc', start=calls.length;
+  faults.push(404,new Response('{"version":"stale"}'),new Response('{"version":"test"}'));
+  const fresh=await loader.download(url,'no-store',async response=>{
+   const row=await response.json();
+   if(row.version!=='test')throw Object.assign(Error('Waiting for the release'),{retry:true});
+   return row;
+  });
+  assert.equal(fresh.version,'test');
+  assert.equal(calls.length-start,3);
+  assert.ok(calls.slice(start+1).every(c=>c.url.startsWith(url+'&retry=') && c.cache==='no-store'));
+ }
  // Some Pages edges cache the compressed 404 across query strings. Recover
  // the same immutable catalog using its full uncompressed representation.
  const catalog='assets/data/1234567890abcdef12345678.json';

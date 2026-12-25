@@ -66,7 +66,33 @@ assert.equal(context.chartConflict("plot CPI from 2021-04 to 2021-02")?.startsWi
 state.treasuryCurveQuery={mode:"nominal"};
 state.treasuryCurveChart={data:{datasets:[{data:[null,{x:1,y:NaN}]}]}};
 assert(verify({action:"treasuryCurve"}).verificationFailed);
+state.treasuryCurveChart.data.datasets[0].data=[{x:1,y:4}];
+const titleEdit={action:"chartText",key:"title",text:"Policy outlook"};
+state.chartText={title:"Labor market",y:"Jobs"};
+for (const mode of ["impliedPath","nominal","real","both","breakeven"]) {
+  state.treasuryCurveQuery={mode,title:titleEdit.text};
+  assert.equal(verify(titleEdit),ok,mode);
+  assert(verify({...titleEdit,text:"Labor market"}).verificationFailed,mode);
+  delete state.treasuryCurveQuery.title;
+  assert.equal(verify({...titleEdit,clear:true}),ok,mode);
+  assert(verify({...titleEdit,text:"Labor market"}).verificationFailed,mode);
+  for (const key of ["x","y"]) {
+    const id=(mode==="impliedPath"?"path:":"treasury:")+key;
+    state.chartText.extraAxisTitles={[id]:"Rate"};
+    const label={action:"chartText",key,text:"Rate"};
+    assert.equal(verify(label),ok);
+    assert(verify({...label,text:"Jobs"}).verificationFailed);
+    state.chartText.hiddenAxisTitles={[id]:true};
+    assert.equal(verify({...label,clear:true}),ok);
+    assert(verify(label).verificationFailed);
+  }
+}
 state.treasuryCurveQuery=null;
+state.briefingView={model:{kind:"oilCurve"}};
+assert(verify(titleEdit).verificationFailed);
+assert.equal(verify({...titleEdit,text:"Labor market"}),ok);
+state.briefingView=null;
+state.chartText={};
 const comparison={action:"compare"}, partial={ids:["cpi","core_cpi"],unavailableIds:["core_cpi"]};
 const missingCore={...lines[1],data:[null,null]};
 state.chart.data.datasets=[lines[0],missingCore];

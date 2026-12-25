@@ -593,9 +593,17 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
    $('#tr-panel-body').scrollTop=0;
    $('[data-do=finish]').focus({preventScroll:true});
  }
- function endSheet(){
+ let rejectedField=null;
+ function endSheet(action){
    if(!sheet.open)return;
    if(sheet.contains(document.activeElement))document.activeElement.blur();
+   // A change can fire before the Done click or during the blur above.
+   const rejected=rejectedField;
+   rejectedField=null;
+   if(action==='finish'&&sheet.contains(rejected)){
+     rejected.focus();
+     return;
+   }
    sheet.close();
    panel.append(controlsBox,alertBox);
    alertBox.hidden=true;sideBar();
@@ -783,7 +791,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
     exportChart(s,paths,scenario(),a).catch(()=>{err.textContent='Could not save the chart. Try another format.';err.hidden=false});return;
   }
   if(a==='edit')return openSheet('edit');
-  if(a==='finish')return endSheet();
+  if(a==='finish')return endSheet(a);
   if(a==='unfocus'){
     const key=focused;chooseFocus('');$('[data-focus="'+key+'"]')?.focus({preventScroll:true});return;
   }
@@ -801,7 +809,11 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
   }
   if(a==='rules'||a==='stars'){s.mode=a;focused='';drawer=false;$('#tr-alert').hidden=true}
   if(a==='use-sep-u'){s.uStar=live.longU;s.customU=false}
-  if(a==='clear')s.edit={};
+  if(a==='clear'){
+   s.edit={};
+   rejectedField=null;
+   alertBox.hidden=true;
+  }
   rebuild();onChange?.();
  });
  root.addEventListener('change',e=>{
@@ -810,8 +822,9 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
   if(el.type==='number'){
    const key=el.dataset.path||k, v=el.valueAsNumber;
    if(!valid(key,v)){el.value=k?s[k]:+inputs(s)[key][+el.dataset.idx].toFixed(3);
-    $('#tr-alert').textContent='Use a value between '+bounds[key][0]+' and '+bounds[key][1]+'. The previous value was restored.';$('#tr-alert').hidden=false;return}
-   $('#tr-alert').hidden=true;
+    if(sheet.open)rejectedField=el;
+    alertBox.textContent='Use a value between '+bounds[key][0]+' and '+bounds[key][1]+'. The previous value was restored.';alertBox.hidden=false;return}
+   rejectedField=null;alertBox.hidden=true;
    if(k){s[k]=v;if(k==='uStar')s.customU=true;if(k==='real')chips()}else{
     (s.edit[key]??={})[el.dataset.idx]=v;el.classList.add('tr-changed');
    }

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
 import {calculate,quarter,parse,diagram,impliedMonthlyRates,monthlyReferenceRate} from "../../assets/quarterly-inflation.mjs";
 
 for (const [value,rate] of [[-.051,"-0.05"],[.021,"0.02"],[.4,"0.40"],[.175,"0.18"],[-.002,"0.00"]]) {
@@ -76,10 +78,122 @@ for(const n of [3,4,5,6]) for (const fromRates of [true,false]){
 for (const text of ["inflation calculator","inf calc","pi calc","  INF   CALC  ","Pi Calc?"])
   assert.deepEqual(parse(text),{measure:"headline",target:null,annualized:true},text);
 for (const text of ["pi","inf","plot PI","show personal income","title this pi calc",
-    "quarterly core PCE","show monthly CPI","PCE trend bar chart",
+    "quarterly core PCE","show monthly CPI","PCE trend bar chart","I need quarterly CPI since 2020",
     "convert monthly GDP to quarterly","title this quarterly core CPI calculator","plot core CPI q/q"])
   assert.equal(parse(text),null,text);
 assert.equal(parse("what would get us to 3% core PCE this quarter?").target,3);
+assert.deepEqual(parse("What monthly core CPI inflation is needed to hit 2% annualized this quarter?"),
+  {measure:"core_cpi",target:2,annualized:true});
+assert.deepEqual(parse("What monthly CPI inflation is needed to reach a 2% annualized quarterly target?"),
+  {measure:"cpi",target:2,annualized:true});
+for (const text of [
+  "What monthly core CPI inflation is required for a 2% annualized quarterly reading?",
+  "Quarterly CPI less food and energy calculator target 2% annualized",
+  "What month-over-month CPI excluding food and energy change is required to hit 2% annualized this quarter?"
+]) assert.deepEqual(parse(text),{measure:"core_cpi",target:2,annualized:true},text);
+assert.deepEqual(parse("Quarterly headline CPI calculator target 2% annualized"),
+  {measure:"cpi",target:2,annualized:true});
+assert.deepEqual(parse("What monthly core CPI inflation do we need to hit 0.5% quarter to quarter?"),
+  {measure:"core_cpi",target:.5,annualized:false});
+assert.deepEqual(parse("Quarterly core CPI calculator target 0.5% quarter-to-quarter"),
+  {measure:"core_cpi",target:.5,annualized:false});
+for (const [phrase,target] of [
+  ["a 0.5% decrease this quarter",-.5],["a 0.5% increase this quarter",.5],
+  ["a decline of 0.5% this quarter",-.5],["this quarter a gain of 0.5%",.5],
+  ["a 0.5% decrease over the quarter",-.5],["a 0.5% increase during this quarter",.5],
+  ["a fall of 0.5% over the current quarter",-.5],["0.5% over the quarter",.5],
+  ["0.5% per quarter",.5],["0.5 percent per qtr",.5],["0.5% a quarter",.5],
+  ["0.5% quarterly",.5],["a per-quarter decline of 0.5%",-.5],
+  ["a 0.5% decline q/q",-.5],["a decline of 0.5% per quarter",-.5],
+  ["a 0.5% q/q decrease",-.5],["a quarterly drop of .5 percent",-.5],
+  ["a 0.5% increase q/q",.5],["a 0.5% fall quarter over quarter",-.5]
+]) {
+  const text="Quarterly core CPI calculator target "+phrase;
+  const request=parse(text);
+  assert.deepEqual(request,{measure:"core_cpi",target,annualized:false},text);
+  const solved=calculate(november,[],request);
+  assert.ok(Math.abs(calculate(november,solved.rates).quarterly-target)<1e-9,text);
+}
+for (const [name,measure] of [
+  ["core CPI","core_cpi"],["headline CPI","cpi"],["core PCE","core"],["headline PCE","headline"],
+  ["consumer price index","cpi"],["PCE excluding food and energy","core"]
+]) for (const [word,target] of [
+  ["increase",.5],["rise",.5],["gain",.5],["decrease",-.5],["decline",-.5],["fall",-.5],["drop",-.5]
+]) {
+  const stem="What monthly inflation is needed for ";
+  for (const text of [
+    stem+"a quarterly "+name+" "+word+" of 0.5%",
+    stem+"a quarterly "+word+" of 0.5% in "+name,
+    stem+"a quarterly "+word+" in "+name+" of 0.5%",
+    stem+"a quarterly 0.5% "+word+" in "+name,
+    stem+name+" to "+word+" by 0.5% this quarter",
+    "What monthly "+name+" inflation is needed to "+word+" by 0.5% this quarter",
+    "Quarterly "+name+" calculator for a 0.5% "+word,
+    "Quarterly "+name+" calculator target a 0.5% "+word,
+    "Quarterly "+name+" calculator "+word+" by 0.5%",
+    "Quarterly "+name+" calculator "+word+" 0.5%"
+  ]) for (const [ending,annualized] of [["?",false],[" at an annual rate?",true]]) {
+    assert.deepEqual(parse(text+ending),{measure,target,annualized},text+ending);
+  }
+}
+assert.deepEqual(parse("Quarterly core CPI calculator target 0.5%"),
+  {measure:"core_cpi",target:.5,annualized:true});
+assert.deepEqual(parse("What monthly core CPI rate would hit a quarterly increase of 0.5%?"),
+  {measure:"core_cpi",target:.5,annualized:false});
+assert.deepEqual(parse("What monthly CPI inflation is needed to reach a 0.5% decline per quarter?"),
+  {measure:"cpi",target:-.5,annualized:false});
+assert.deepEqual(parse("What would it take to get core CPI to 2% annualized this quarter?"),
+  {measure:"core_cpi",target:2,annualized:true});
+assert.deepEqual(parse("Quarterly CPI calculator with a 2% annualized target"),
+  {measure:"cpi",target:2,annualized:true});
+assert.deepEqual(parse("What monthly rate do we need for 2.5 percent headline CPI this quarter?"),
+  {measure:"cpi",target:2.5,annualized:true});
+for (const phrase of [
+  "with 0.3% each month","with 0.3% a month","target 0.3 percent every month",
+  "target 0.3% for each remaining month","target 0.3% per week","target 0.3% monthly q/q",
+  "with 0.3% already reported","with 0.3%","using 0.3% as a starting rate",
+  "target an increase of 0.5% in", "target an increase of 0.5% in monthly CPI",
+  "target a decrease of 0.5% in CPI assuming flat prices", "increase by -0.5%",
+  "target 0.5% below forecast","target +0.5% decline q/q","target -0.5% increase q/q",
+  "target a rise of 0.5% decline q/q","target 0.5% per quarter annualized",
+  "target 0.5% annualized and not annualized","target 0.5% q/q for an unspecified period"
+]) {
+  const request=parse("Quarterly CPI calculator "+phrase);
+  assert.equal(request.clarify,"target",phrase);
+  assert.equal(request.target,null,phrase);
+}
+for (const when of ["the quarter just ended","the most recently completed quarter",
+    "the quarter that just closed","the just-finished quarter","the latest full qtr"]) {
+  const text="Quarterly CPI calculator target 2% annualized for "+when;
+  assert.deepEqual(parse(text),{measure:"cpi",target:null,annualized:true,clarify:"period"},text);
+}
+for (const text of [
+  "If October inflation was 0.3%, what monthly CPI inflation is needed to reach a 2% annualized quarterly target?",
+  "quarterly PCE calculator 2% or 3% annualized", "quarterly CPI calculator 2 or 3 percent",
+  "quarterly CPI calculator 2.5", "quarterly CPI calculator 1,5%", "quarterly CPI calculator 2..5%",
+  "quarterly inflation calculator assuming monthly inflation is 0.3%",
+  "quarterly CPI calculator with monthly inflation of 0.3%", "quarterly CPI calculator minus 0.5%",
+  "quarterly CPI calculator 0.3% m/m", "convert monthly CPI of 0.2% to quarterly",
+  "Quarterly CPI calculator 0.3% month-over-month", "Quarterly CPI calculator with a monthly change of 0.3%",
+  "quarterly CPI calculator month to month increase of 0.3%", "quarterly CPI calculator 0.3 percent month on month",
+  "quarterly CPI calculator 0.3% m-o-m", "Quarterly CPI calculator month-over-month change: 0.3%",
+  "quarterly core CPI calculator target unknown", "quarterly PCE calculator 2% with monthly rate TBD"
+]) {
+  const request=parse(text);
+  assert.equal(request.clarify,"target",text);
+  assert.equal(request.target,null,text);
+}
+for (const when of ["next quarter","last quarter","in the first quarter of 2027","in the fourth quarter","in Q1","in 2027Q1",
+    "in the quarter after this one","in the coming quarter","a quarter ago","in the quarter before this one"]) {
+  const text="What monthly core CPI inflation is needed to hit 2% annualized "+when+"?";
+  assert.deepEqual(parse(text),{measure:"core_cpi",target:null,annualized:true,clarify:"period"},text);
+}
+for (const when of ["in Q1 2027","for 2027Q1","in Q3","in 2027","for Jan. 2027","in October","as of 12/25/2026"]) {
+  const text="quarterly core CPI calculator 2% annualized "+when;
+  assert.deepEqual(parse(text),{measure:"core_cpi",target:null,annualized:true,clarify:"period"},text);
+}
+assert.equal(parse("quarterly inflation calculator for next quarter").clarify,"period");
+assert.equal(parse("What monthly CPI inflation was needed to hit 2% annualized a quarter ago?").clarify,"period");
 assert.equal(parse("convert monthly CPI to quarterly").measure,"cpi");
 assert.equal(parse("quarterly CPI calculator 0.5% q/q").annualized,false);
 for (const sign of ["−","-"])
@@ -88,6 +202,7 @@ for (const [text,target,annualized] of [
   ["− 0.25% q/q",-.25,false],["- 0.25 percent Q / Q",-.25,false],["− .25% q/q",-.25,false],
   ["+0.75% Q / Q",.75,false],["+ 0.75% Q/ Q",.75,false],["2.4% q/q at an annual rate",2.4,true],
   ["− 0.25% quarter on quarter",-.25,false],["0.5% q-o-q",.5,false],["0.5% quarter-on-quarter",.5,false],
+  ["0.5% quarter over quarter",.5,false],["0.5% quarter-to-quarter annualized",.5,true],
   ["2.4% Q-o-Q at annual rates",2.4,true],["2.4% q/q not at annual rates",2.4,false],
   ["2.4% Q / Q at an annual rate",2.4,true],["2.4% q/q not at an annual rate",2.4,false]
 ]) assert.deepEqual(parse("quarterly CPI calculator "+text),{measure:"cpi",target,annualized},text);
@@ -97,6 +212,21 @@ for (const units of ["annualized quarterly rate","quarterly rate annualised","q/
   assert.equal(parse("quarterly PCE calculator 2% "+units).annualized,true,units);
 for (const units of ["nonannualized","non-annualized","non annualized","not annualized","unannualized","quarterly rate"])
   assert.equal(parse("quarterly PCE calculator 2% "+units).annualized,false,units);
+
+// Exercise the app's routing before the quarterly calculator can consume a path target.
+const app=readFileSync(new URL("../../app.js",import.meta.url),"utf8");
+const route=runInNewContext(app.slice(app.indexOf("async function calculatorRequest("),app.indexOf("let commandChoiceReducer;"))+
+  "\ncalculatorRequest;",{chartGenie:true,calculatorView:null,corePcePathCalculator:measure=>({path:measure}),
+    quarterlyInflationModule:()=>({parse}),quarterlyIds:{}});
+for (const target of ["2%","2.0%","2.00 %","2.00 percent","two percent"])
+  assert.equal((await route("core CPI path to "+target+" calculator")).path,"core_cpi",target);
+assert.equal((await route("show path back to 2.0% for headline CPI")).path,"cpi");
+for (const target of ["3%","2.01 percent","-2%"]) {
+  const request=await route("core CPI path to "+target+" calculator");
+  assert.equal(request.action,"clarifyCalculator",target);
+  assert.match(request.error,/2%/);
+}
+assert.equal((await route("quarterly core CPI calculator 3%")).request.target,3);
 
 for (const first of [-.5,0,.4]) for (const annualized of [-3,0,4]) {
   const path=impliedMonthlyRates({period:"2026-11",value:first},{period:"2027-01",value:annualized});

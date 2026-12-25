@@ -318,6 +318,7 @@ export function stackReading(frame,i) {
   const total=finite(value)?number(value)+"%":"—";
   const context=[frame.name,frame.unit,frame.labels[i],total,note].filter(Boolean).join(" · ");
   const rows=frame.series.map(s=>s.label+" "+number(s.values[i]));
+  if(frame.estimatedParts)rows.unshift("Estimated contributions (pp)");
   return {note,description:context+". "+rows.join(". ")};
 }
 
@@ -454,6 +455,7 @@ function playDeck(root,$,deck) {
     $("view").setAttribute("aria-label",context+" · "+range(scaleAt(m===frames[index]?index:prior)));
     const key=$("labels");
     key.replaceChildren();
+    announcedFrame=null; // Restore the inspected month's status on the rebuilt legend.
     const label=(name,color)=>{
       const span=document.createElement("span");
       if(color){
@@ -464,7 +466,7 @@ function playDeck(root,$,deck) {
     };
     if(stack){
       const colors=m.series.slice(0,3).map(b=>b.color);
-      label("Contributions (pp)");
+      label(m.estimatedParts?"Est. contributions (pp)":"Contributions (pp)");
       const icon=document.createElement("i");
       icon.style.background="linear-gradient(90deg,"+colors.map((c,i)=>c+" "+i*100/colors.length+"% "+(i+1)*100/colors.length+"%").join(",")+")";
       key.lastChild.prepend(icon);
@@ -475,7 +477,7 @@ function playDeck(root,$,deck) {
       mark.style.cssText="height:2px;width:17px;background:var(--trace)";
       key.lastChild.prepend(mark);
     }
-    if(m.note&&!horizons){
+    if((m.note || m.estimatedParts)&&!horizons){
       label(m.note);
       if(stack)key.lastChild.id="ic-breakdown";
     }
@@ -620,7 +622,10 @@ function playDeck(root,$,deck) {
       let description;
       if(stack){
         const reading=stackReading(m,i);
-        if($("breakdown"))$("breakdown").textContent=reading.note;
+        if($("breakdown")){
+          $("breakdown").textContent=reading.note;
+          $("breakdown").hidden=!reading.note;
+        }
         description=reading.description;
       }else{
         const readings=m.series.map(s=>s.label+" "+display(s.values[i]));
@@ -816,22 +821,26 @@ function playDeck(root,$,deck) {
     }
   });
   const hit=$("hit");
+  let keyboardReading=false;
   hit.onkeydown=e=>{
     if(!["ArrowLeft","ArrowDown","ArrowRight","ArrowUp","Home","End"].includes(e.key))return;
     e.preventDefault();e.stopPropagation();
     const frame=frames[index],at=inspect<0?(frame.reference??frame.end):inspect;
     const next=at+(["ArrowLeft","ArrowDown"].includes(e.key)?-1:1);
+    keyboardReading=true;
     inspect=e.key==="Home"?0:e.key==="End"?frame.end:Math.max(0,Math.min(frame.end,next));
     playing=false;progress=1;controls();draw();
   };
   function sample(e){
+    keyboardReading=false;
     const rect=hit.getBoundingClientRect(),frame=frames[index];
     const i=Math.min(frame.end,Math.max(0,Math.floor((e.clientX-rect.left)/rect.width*frame.labels.length)));
     if(i!==inspect){inspect=i;draw()}
   }
   hit.onpointermove=e=>{if(progress===1&&!playing&&(e.pointerType==="mouse"||holding))sample(e)};
   hit.onpointerdown=e=>{playing=false;progress=1;holding=true;controls();sample(e);draw()};
-  hit.onpointerleave=e=>{if(e.pointerType==="mouse"){inspect=-1;holding=false;draw()}};
+  // Reflow can move the plot out from under a stationary pointer.
+  hit.onpointerleave=e=>{if(e.pointerType==="mouse"&&!keyboardReading){inspect=-1;holding=false;draw()}};
   hit.onpointerup=()=>{holding=false};
   hit.onpointercancel=()=>{holding=false;inspect=-1;draw()};
   const visible=()=>{stamp=0;schedule()};

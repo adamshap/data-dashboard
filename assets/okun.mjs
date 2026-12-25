@@ -1,4 +1,4 @@
-import {setup} from './okun-entry.mjs?v=6';
+import {setup} from './okun-entry.mjs?v=7';
 // A scenario lives only in the open calculator. Published rates come from
 // the dashboard, and no scenario inputs leave the browser.
 // Two monotone cubic segments join the starting, halfway and terminal values.
@@ -313,6 +313,16 @@ export function convertGrowthDraft(text,annualized) {
   const growth=number(text);
   if (!Number.isFinite(growth) || growth<=-100) return text;
   return String(100*Math.expm1(Math.log1p(growth/100)*(annualized?4:.25)));
+}
+
+// A converted cell retains the original edit through redraws and undo. Only
+// its display is shortened; switching back never inverts a rounded rate.
+export function switchGrowthDraft(draft,annualized) {
+  if (draft.original!==undefined) return draft.original;
+  const exact=convertGrowthDraft(draft,annualized);
+  if (exact===draft) return draft;
+  const rounded=Number(exact).toPrecision(4);
+  return {original:draft,exact,display:String(Number(rounded))};
 }
 
 // Accept two Excel columns, one series at a time, or two horizontal paths.
@@ -890,6 +900,11 @@ export function mount(container,snapshot,request,onClose) {
   // Only a change to the corresponding long-run input adjusts a column.
   // Always start from the original rates, never the rounded display values.
   const targets=[undefined,undefined];
+  function clearForecastSource(input) {
+    delete input.growthDraft;
+    delete input.dataset.sep;
+    input.removeAttribute("title");
+  }
   function fillProjection(input,q,j) {
     const target=targets[j];
     const projected=baseline.rate(q,j,base+Number(horizonSelect.value),target);
@@ -921,7 +936,11 @@ export function mount(container,snapshot,request,onClose) {
       } else {
         const draft=drafts.get(q)?.[j];
         if (useSep && draft===undefined) fillProjection(input,q,j);
-        else input.value=draft??"";
+        else if (draft?.original!==undefined) {
+          input.growthDraft=draft;
+          input.value=draft.display;
+          input.title=draft.exact+"%";
+        } else input.value=draft??"";
       }
       input.setAttribute("aria-label",name+", percent"+(input.readOnly?", "+input.title:""));
     });
@@ -1032,14 +1051,15 @@ export function mount(container,snapshot,request,onClose) {
       "u* (%)","g* (annualized, %)","Fitted unemployment (%)",
       "y-gap (Okun coefficient × log output gap, pp)","u-gap (u* − u, pp)"];
     const from=Number(start.value);
-    const cell=value=>Number.isFinite(value)?String(Number(value.toFixed(8))):"";
+    const cell=(value,column)=>Number.isFinite(value)?String(column===0?value:Number(value.toFixed(8))):"";
     const data=values.map((rates,i)=>[quarter(from+i+1),
       ...[...rates,...result.rates[i],result.fitted[i],points[i+1]?.okunGap,points[i+1]?.negativeGap].map(cell)]);
     exportTable=[headings,...data].map(row=>row.join("\t")).join("\r\n");
   }
   function update(pasteError="",applyBalance=false) {
     const path=Array.from(rows.rows,row=>Array.from(fields(row),(input,j)=>
-      input.readOnly?actual(periodOf(row),j):input.dataset.sep!==undefined?Number(input.dataset.sep):input.value.trim()));
+      input.readOnly?actual(periodOf(row),j):input.dataset.sep!==undefined?Number(input.dataset.sep):
+      input.growthDraft?.exact??input.value.trim()));
     while (path.length && path.at(-1).every(x=>x==="")) path.pop();
     const beta=number(coefficient.value,false);
     const factor=Number.isFinite(beta) && beta>0?String(beta):"";
@@ -1176,7 +1196,7 @@ export function mount(container,snapshot,request,onClose) {
   function saveDrafts() {
     for (const row of rows.rows) {
       const values=Array.from(fields(row),input=>
-        input.readOnly || input.dataset.sep!==undefined?undefined:input.value);
+        input.readOnly || input.dataset.sep!==undefined?undefined:input.growthDraft??input.value);
       if (values.some(v=>v!==undefined && (useSep || v!==""))) drafts.set(periodOf(row),values);
       else drafts.delete(periodOf(row));
     }
@@ -1223,8 +1243,7 @@ export function mount(container,snapshot,request,onClose) {
     }
     if (e.target.matches("#ok-rows input:not(.ok-rate)")) {
       changed=true;
-      delete e.target.dataset.sep;
-      e.target.removeAttribute("title");
+      clearForecastSource(e.target);
     }
     if (e.target.matches(".ok-rate")) {
       const input=e.target,q=periodOf(input.closest("tr"));
@@ -1240,7 +1259,7 @@ export function mount(container,snapshot,request,onClose) {
     // Convert user-entered growth as well as the SEP cells so mixed
     // paths retain the same GDP levels when changing units.
     for (const values of drafts.values()) {
-      if (values[0]) values[0]=convertGrowthDraft(values[0],annualized());
+      if (values[0]) values[0]=switchGrowthDraft(values[0],annualized());
     }
     renderRows();
   };
@@ -1332,9 +1351,9 @@ export function mount(container,snapshot,request,onClose) {
     let v=baseline.rate(q,j)
     if(!j&&!annualized())v=100*Math.expm1(Math.log1p(v/100)/4)
     if(reset){
+      clearForecastSource(input)
       input.value=forecastDisplay.format(v)
       if(useSep&&targets[j]===undefined)fillProjection(input,q,j)
-      else delete input.dataset.sep
       changed=true;update()
     }
     return forecastDisplay.format(v)
@@ -1432,8 +1451,7 @@ export function mount(container,snapshot,request,onClose) {
       values.forEach((value,j)=>{
         const field=inputs[column+j];
         if (!field.readOnly) {
-          delete field.dataset.sep;
-          field.removeAttribute("title");
+          clearForecastSource(field);
           field.value=String(value);
           changed=true;
         }

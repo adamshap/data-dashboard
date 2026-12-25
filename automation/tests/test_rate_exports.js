@@ -1,11 +1,185 @@
 "use strict";
 const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
 const root=path.join(__dirname,"../.."),source=fs.readFileSync(path.join(root,"app.js"),"utf8");
+const dataRoot=process.argv[2] ? path.resolve(process.argv[2]) : root;
 const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
+function testQuarterlySelectors() {
+ const cases=require("./chart_genie_requests.json");
+ const dates=Array.from({length:18},(_,i)=>new Date(Date.UTC(2022,6+i)).toISOString().slice(0,7));
+ function price(id,index) {
+  const growth=(lag,power)=>index.map((v,i)=>i<lag ? null : 100*((v/index[i-lag])**power-1));
+  return {id,name:id,frequency:"Monthly",normalizationLevels:index,rates:{three:growth(3,4),six:growth(6,2),year:growth(12,1)}};
+ }
+ const cpi=price("cpi",[294.913,295.097,296.349,298.007,298.786,298.832,300.420,301.450,301.821,
+  302.845,303.334,304.014,304.609,306.082,307.276,307.696,308.148,308.741]);
+ const core=price("core_cpi",[295.088,296.535,298.226,299.399,300.325,301.394,302.642,304.123,305.147,
+  306.534,307.652,308.322,308.960,309.580,310.539,311.457,312.392,313.195]);
+ const data={dates,series:[cpi,core,{id:"real_gdp",frequency:"Quarterly",rates:{year:[1]}}]};
+ const status={},nodes={start:{value:"2023-01"},end:{value:"2023-12"}};
+ const document={querySelector:q=>q.includes(".command-result") ? status : null,
+  createElement:()=>({dataset:{},options:[],setAttribute(){},append(o){this.options.push(o);},
+   addEventListener(key,fn){this[key]=fn;},get selectedOptions(){return this.options.filter(o=>o.value===this.value);}})};
+ const ctx=vm.createContext({data,document,chartGenie:true,chartAnalysis:[],chartRates:{},$:id=>nodes[id],
+  captureChartEdit(){},renderSources(){},draw(){},interactiveChartOpen:()=>false,CSS:{escape:id=>id}});
+ vm.runInContext(section("function hasReportedMeasures()","function latest()")+
+  section("const contributionBreakdowns=","const contributionLabel=")+section("function inflationRateGroup(","function timingSeriesIds(")+
+  section("function visibleDates()","function syncPicker(")+section("function chartCSVRows(","function pathCSVRows("),ctx);
+ function choose(id,label) {
+  const menu=ctx.seriesRateControl(ctx.chartSeries().find(s=>s.id===id));
+  const matches=menu.options.filter(o=>o.textContent===label);
+  assert.equal(matches.length,1,id+" "+label);
+  menu.value=matches[0].value;
+  menu.change();
+ }
+ function observations(id) {
+  const series=ctx.chartSeries().find(s=>s.id===id);
+  return ctx.chartCSVRows([series],ctx.visibleDates(),"series",false).slice(1).map(row=>row.slice());
+ }
+ for (const edit of cases.find(c=>c.selectBeforeRemoval).selectBeforeRemoval) {
+  ctx.selected=["cpi","real_gdp"];
+  ctx.chartRates={};
+  choose("cpi",edit.label);
+  assert.ok(status.textContent.includes(edit.label));
+  const before=observations("cpi");
+  assert.equal(before.length,edit.count);
+  assert.ok(Math.abs(before[0][1]-edit.first)<1e-6);
+  ctx.selected=["cpi"];
+  assert.deepEqual(observations("cpi"),before,edit.label+" survives removing GDP");
+  assert.equal(ctx.chartRates.cpi,edit.rate);
+  assert.equal(ctx.seriesRateControl(ctx.chartSeries()[0]).selectedOptions[0].textContent,edit.label);
+ }
+ const {independentRateEdits:pair}=cases.find(c=>c.independentRateEdits);
+ ctx.selected=["cpi","core_cpi"];
+ ctx.chartRates={cpi:"quarter"};
+ choose(...pair.choices[0]);
+ const coreBefore=observations("core_cpi");
+ choose(...pair.choices[1]);
+ assert.deepEqual(ctx.chartRates,pair.rates);
+ assert.deepEqual(observations("core_cpi"),coreBefore);
+ assert.equal(coreBefore.length,pair.count);
+ assert.ok(Math.abs(coreBefore[0][1]-5.020294)<1e-6);
+ const {rateStatusEdit:edit}=cases.find(c=>c.rateStatusEdit);
+ ctx.selected=["cpi"];
+ ctx.chartRates={cpi:"quarterAnnualized"};
+ status.textContent=edit.stale;
+ choose("cpi",edit.label);
+ assert.equal(ctx.chartRates.cpi,edit.rate);
+ assert.equal(observations("cpi").length,edit.count);
+ assert.doesNotMatch(status.textContent,/quarter-over-quarter/i);
+ assert.ok(status.textContent.includes(edit.label));
+ // Interactive tools own their captions and use the original rate slots.
+ ctx.interactiveChartOpen=()=>true;
+ ctx.selected=["cpi","real_gdp"];
+ status.textContent="Tool caption";
+ choose("cpi","2 qtr. ann.");
+ assert.equal(ctx.chartRates.cpi,"six");
+ choose("cpi","QoQ ann.");
+ assert.equal(ctx.chartRates.cpi,"three");
+ assert.equal(status.textContent,"Tool caption");
+}
+async function testTreasuryCurves() {
+ const friday="2024-01-05",monday="2024-01-08",caption="U.S. Treasury par yield curves";
+ // Still December 25 in New York, even though UTC has rolled over.
+ let now=Date.parse("2026-12-26T02:00:00Z");
+ class FixedDate extends Date {
+  constructor(...args){super(...(args.length ? args : [now]));}
+  static now(){return now;}
+ }
+ const history={
+  nominal:{tenors:["10 yr"],rows:[["2001-12-31",5.07],[friday,4],[monday,4.1],["2025-12-31",4.2],["2026-12-23",5.03],["2026-12-24",5.04]]},
+  real:{tenors:["10 yr"],rows:[[friday,2],[monday,2.1],["2025-12-31",2.2],["2026-12-24",2.3]]}
+ };
+ const sourceNode={prepend(text){this.textContent=text+this.textContent;}};
+ const nodes={"treasury-curve-source":sourceNode,"treasury-curve-title":{},
+  "treasury-curve-canvas":{setAttribute(name,value){this[name]=value;}}};
+ const painted=[],pen={scale(){},fillRect(){},drawImage(){},measureText:t=>({width:t.length*6}),fillText:t=>painted.push(t)};
+ const ctx=vm.createContext({
+  Date:FixedDate,treasuryCurveData:history,treasuryCurveChecked:now,treasuryCurveChart:null,treasuryCurveQuery:null,
+  $:id=>nodes[id],curvePanel(){sourceNode.textContent=caption;},
+  document:{fonts:{ready:Promise.resolve()},createElement:()=>({getContext:()=>pen,toBlob:fn=>fn({type:"image/png"})})},
+  Chart:class {constructor(canvas,config){Object.assign(this,config,{canvas,width:420,height:250});}destroy(){}},
+  colors:["blue"],chartAxisEditPlugin:{},applyAuxiliaryAxisStyles:s=>s,applyGridlineMode:s=>s,
+  updateChartDownloadControls(){},rememberViewPreferences(){}
+ });
+ vm.runInContext(section("function treasuryCurveRow(","const comparisonKeys=")+
+  section("function editCurveText(","function editImpliedPath(")+
+  section("function pathCSVRows(","// A blank comparison date")+
+  section("async function showTreasuryCurve(","const chartUndoHistory=")+
+  section("function canvasLines(","async function exportChart("),ctx);
+ for (const mode of ["nominal","real","breakeven","both"]) {
+  for (const dates of [[friday],[friday,"2024-01-06"],["2024-01-07",friday],["2024","2024-01",monday]]) {
+   const day=dates.includes(monday)?monday:friday;
+   const {message}=await ctx.showTreasuryCurve({mode,dates});
+   const plot=ctx.treasuryCurveChart;
+   assert.equal(plot.data.datasets.length,mode==="both"?2:1);
+   assert.equal(plot.options.plugins.legend.display,mode==="both");
+   assert.equal(plot.canvas["aria-label"],ctx.currentExportTitle()+" at "+day);
+   assert.equal(message,"Showing "+ctx.currentExportTitle()+" · "+day+".");
+   painted.length=0;
+   await ctx.createChartPNG();
+   assert.ok(painted.includes(day+" · "+caption),mode+" PNG "+dates);
+  }
+  const original=ctx.currentExportTitle();
+  ctx.editCurveText({key:"title",text:"Treasury outlook"});
+  assert.equal(ctx.treasuryCurveChart.canvas["aria-label"],"Treasury outlook at "+monday);
+  await ctx.showTreasuryCurve(ctx.treasuryCurveQuery);
+  painted.length=0;
+  await ctx.createChartPNG();
+  assert.equal(painted[0],"Treasury outlook");
+  const plot=ctx.treasuryCurveChart;
+  plot.isDatasetVisible=()=>true;
+  const rows=ctx.yieldCurveCSVRows(plot,ctx.currentExportTitle());
+  assert.equal(rows[1][0],mode==="both"?"Nominal":"Treasury outlook");
+  ctx.editCurveText({key:"title",clear:true});
+  assert.equal(ctx.currentExportTitle(),original);
+ }
+ ctx.treasuryCurveQuery={mode:"impliedPath"};
+ ctx.pathStyleButtons=()=>{};
+ ctx.treasuryCurveChart.pathTitle="Treasury-implied rate path";
+ ctx.treasuryCurveChart.data.datasets=[{label:friday,stepped:true,data:[{x:0,y:4}]}];
+ const before=ctx.pathCSVRows(ctx.treasuryCurveChart,false);
+ ctx.editCurveText({key:"title",text:"Policy outlook"});
+ painted.length=0;
+ await ctx.createChartPNG();
+ assert.equal(painted[0],"Policy outlook");
+ assert.deepEqual(ctx.pathCSVRows(ctx.treasuryCurveChart,false),before);
+ ctx.editCurveText({key:"title",clear:true});
+ assert.equal(ctx.currentExportTitle(),"Treasury-implied rate path");
+ for (const reference of ["2026","2026-12","2026-12-25"]) {
+  assert.equal(ctx.treasuryCurveRow(history.nominal.rows,reference)[0],"2026-12-24",reference);
+ }
+ assert.equal(ctx.treasuryCurveRow(history.nominal.rows,"2026-12-26"),undefined);
+ await ctx.showTreasuryCurve({mode:"nominal",dates:["yesterday","previous"]});
+ assert.deepEqual(Array.from(ctx.treasuryCurveChart.data.datasets,d=>[d.label,d.data[0].y]),
+  [["2026-12-24",5.04],["2026-12-23",5.03]]);
+ // Monday evening in New York. Sunday's curve falls back to Friday, even with Monday available.
+ now=Date.parse("2024-01-09T02:00:00Z");
+ assert.equal(ctx.treasuryCurveRow(history.nominal.rows,"yesterday")[0],friday);
+ now=ctx.treasuryCurveChecked;
+ await ctx.showTreasuryCurve({mode:"nominal",dates:[friday,"2024-01-06",monday]});
+ const prior=ctx.treasuryCurveChart;
+ assert.equal(prior.data.datasets.map(d=>d.label).join(),friday+","+monday);
+ assert.equal(prior.options.plugins.legend.display,true);
+ assert.equal(sourceNode.textContent,caption);
+ for (const dates of [["2026-12-29"],[friday,"2026-12-29"],["2099-12-29"]]) {
+  const reply=await ctx.showTreasuryCurve({mode:"nominal",dates});
+  assert.equal(reply.error,"No Treasury curve is available for "+dates.at(-1)+".");
+  assert.ok(reply.keepChart && reply.noSuggestions);
+  assert.equal(ctx.treasuryCurveChart,prior);
+ }
+ for (const dates of [["2001","2025"],[friday,"2024-01-06","2001"]]) {
+  const reply=await ctx.showTreasuryCurve({mode:"both",dates});
+  assert.equal(reply.error,"No real Treasury curve is available for 2001. A nominal curve is available.");
+  assert.ok(reply.keepChart && reply.noSuggestions);
+  assert.equal(ctx.treasuryCurveChart,prior);
+ }
+}
 (async()=>{
+ testQuarterlySelectors();
+ await testTreasuryCurves();
  let cases=0;
  for (const [file,spendingView,laborView] of [["data.json",false,false],["spending-data.json",true,false],["labor-data.json",false,true]]) {
-  const data=JSON.parse(fs.readFileSync(path.join(root,file),"utf8"));
+  const data=JSON.parse(fs.readFileSync(path.join(dataRoot,file),"utf8"));
   const nodes={rate:{value:"series"},start:{value:data.dates[0]},end:{value:data.dates.at(-1)},recessions:{checked:false},"chart-note":{textContent:""}};
   const painted=[];let exported;
   // Legend measurement temporarily changes the export canvas font.
@@ -19,7 +193,8 @@ const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
   const ctx=vm.createContext({data,spendingView,laborView,displayedScatter:undefined,selected:[],chartRates:{},chartAxes:{},chartYBounds:{},chartText:{},horizons:["monthly","annualized","three","six","year"],colors:["#174f7c"],activityChartStyle:spendingView?"bar":"line",format:v=>v==null?"—":v.toFixed(2),$:id=>nodes[id],document,month:d=>d,recessionPlugin:{},recessionOptions:()=>({}),chartEvents:[],Chart:class {constructor(canvas,config){exported=config;}destroy(){}},visibleDates:()=>ctx.dates});
   ctx.chartGenie=false;
   // The standalone dashboards have no active Chart Genie overlay.
-  ctx.briefingView=ctx.treasuryCurveQuery=ctx.recessionQuery=undefined;
+  ctx.scatterView=ctx.briefingView=ctx.treasuryCurveQuery=ctx.recessionQuery=undefined;
+  vm.runInContext(section("const inflationHeatmap=","const timingMonths="),ctx);
   vm.runInContext(section("function hasReportedMeasures()","function latest()")+section("function axisLabel(","function syncPicker(")+section("function heatmapSeries(","function renderHeatmap(")+section("function chartValuesFor(","function draw(")+section("function chartCSVRows(",'if (!overviewPage) $("csv").onclick')+section("function chartTitle()","async function exportChart("),ctx);
   for (const raw of data.series) {
    ctx.selected=[raw.id];ctx.chartAxes={};

@@ -127,6 +127,64 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
  assert.equal(versions.length,8);
  await Promise.all(versions.map(notify=>notify({detail:{version:"v1"}})));
  assert.equal(polls.length,6);
+ // The heat map version can stay fixed across forecast revisions. Retry both
+ // stale and missing revision tags before painting, including on first load.
+ for (const [prefix,kind] of [['labor-','employment'],['spending-','gdp-year-forecast']]) {
+  const dial=Object.assign(new Node(),{id:kind+'-barometer'});
+  const manifest={version:'v1',forecast_revisions:{[dial.id]:'first'}};
+  const events={}, urls=[], reading=dial.querySelector('.barometer-reading');
+  let version='v1', revision='first', previous, attempt=0;
+  const rollout=vm.createContext({
+   document:{...ctx.document,querySelectorAll:()=>[dial],
+    getElementById:id=>id==='packaged-dashboard-manifests'?{textContent:JSON.stringify({[prefix]:manifest})}:null,
+    addEventListener(name,fn){events[name]=fn;}},
+   window:{matchMedia:ctx.window.matchMedia,addEventListener(name,fn){events[name]=fn;}},
+   fetch:async url=>{
+    urls.push(url);
+    const result=payload(kind);
+    result.version=version;
+    result.revision=[undefined,'stale',revision][attempt++];
+    if(version==='v2' && kind==='employment') result.value=result.history.at(-1).value=64;
+    if(result.revision!==revision) result.history.at(-1).value=41;
+    assert.equal(reading.textContent,previous);
+    return {ok:true,json:async()=>result};
+   }});
+  for (const file of ['data-loader.js','barometer.js'])
+   vm.runInContext(fs.readFileSync(path.join(__dirname,'../../assets',file),'utf8'),rollout);
+  for (revision of ['first','second']) {
+   attempt=0;
+   urls.length=0;
+   if(revision==='first') await events.DOMContentLoaded();
+   else await events['forecast-revisions']({detail:{[dial.id]:revision}});
+   assert.equal(attempt,3,kind+' '+revision);
+   assert.ok(urls.every(url=>url.includes('?v=v1&revision='+revision)));
+   assert.ok(urls.slice(1).every(url=>url.includes('&retry=')));
+   previous=kind==='employment'?'+158k':'4.1%';
+   assert.equal(reading.textContent,previous);
+  }
+  // An older page picks up a new snapshot. Drive the real overview event so
+  // dropping the dial revision at either end cannot silently paint +41k.
+  version='v2';
+  revision='third';
+  attempt=0;
+  urls.length=0;
+  const next={version,forecast_revisions:{'other-barometer':'other',[dial.id]:revision}};
+  const app=fs.readFileSync(path.join(__dirname,'../../app.js'),'utf8');
+  let updated;
+  const overview=vm.createContext({
+   dataPrefix:prefix,laborView:prefix==='labor-',spendingView:prefix==='spending-',version:'v1',loadRequest:0,
+   readDashboardManifest:async()=>next,loadDashboardSnapshot:async()=>({manifest:next,snapshot:{series:[{}]}}),
+   document:{querySelectorAll:()=>[]},$:()=>new Node(),month:v=>v,closeDateRange(){},restoreHeatmapView(){},renderHeatmap(){},
+   CustomEvent:function(type,{detail}){this.type=type;this.detail=detail;},
+   window:{dispatchEvent(event){updated=events[event.type](event);}}
+  });
+  vm.runInContext(app.slice(app.indexOf('let overviewAsset,'),app.indexOf('const refreshDashboard=')),overview);
+  await overview.loadOverview();
+  await updated;
+  assert.equal(reading.textContent,kind==='employment'?'+64k':'4.1%');
+  assert.equal(urls.length,3);
+  assert.ok(urls.every(url=>url.includes('?v=v2&revision=third')));
+ }
  const initialFetch=ctx.fetch, requests=[];
  ctx.fetch=async url=>{
   requests.push(url);
@@ -163,12 +221,12 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
  assert.match(plot.children[0].attrs['aria-valuetext'],/Dec 20/);
  history.open=false;
  history.events.toggle();
+ ctx.clearTimeout=()=>{};
+ ctx.setTimeout=()=>0;
  ctx.fetch=async()=>({ok:false});
  await check({"activity-barometer":"r3"});
  for (const root of roots) assert.equal(root.querySelector('.barometer-instrument').attrs.hidden,undefined);
  // A new, unavailable reading must not carry the old window or readiness flag.
- ctx.clearTimeout=()=>{};
- ctx.setTimeout=()=>0;
  for (const kind of ['activity','wage']) {
   const root=roots[kinds.indexOf(kind)];
   const snapshot=()=>[root.querySelector('.barometer-reading').textContent,
@@ -359,6 +417,67 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   assert.equal(latestLevel(),prefix+'0.15%');
   step('End');
   assert.equal(priorLevel(),prefix+'0.15%');
+ }
+ // Back can restore the select silently after pageshow. Both that path and an
+ // ordinary change must keep the old geometry inert until all three dials agree.
+ for (const back of [false,true]) {
+  const cards=inflation.map(({id})=>Object.assign(new Node(),{id}));
+  const grid=new Node(), select=Object.assign(new Node(),{value:'headline'});
+  const names={headline:'Headline PCE',core:'Core PCE'};
+  Object.defineProperty(select,'selectedOptions',{get:()=>[{textContent:names[select.value]}]});
+  const estimates={};
+  for (const [key,monthly] of [['headline',.18],['core',.19]])
+   estimates[key]={...headline,monthly,history:[{date:headline.period,monthly}]};
+  const elements={'inflation-measure':select,'inflation-nowcast-measures':{textContent:JSON.stringify(estimates)},
+   'packaged-dashboard-manifests':{textContent:JSON.stringify({'':{barometer_version:'v1'}})}};
+  const startup=[], resize=[], events={};
+  let finishDownload;
+  const pending=new Promise(resolve=>{finishDownload=resolve;});
+  function forecast(horizon,measure) {
+   const data=payload('inflation-'+horizon);
+   data.measure=measure;
+   data.history.at(-1).value=measure==='headline'?3.2:3.3;
+   return data;
+  }
+  const testPage=vm.createContext({setTimeout,clearTimeout,cancelAnimationFrame(){},
+   document:{...ctx.document,getElementById:id=>elements[id],querySelector:()=>grid,
+    querySelectorAll:key=>key.includes('needle')?[]:cards,
+    addEventListener(name,fn){if(name==='DOMContentLoaded')startup.push(fn);}},
+   window:{addEventListener(name,fn){events[name]=fn;},
+    matchMedia(query){return {matches:true,addEventListener(name,fn){
+     if(query.includes('1024px'))resize.push(()=>{this.matches=false;fn();});
+    }};},
+    DashboardData:{async download(url){
+     if(url.startsWith('barometer-measures'))return pending;
+     return forecast(url.startsWith('barometer-year')?12:3,'headline');
+    }}}});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../../assets/barometer.js'),'utf8'),testPage);
+  await Promise.all(startup.map(fn=>fn()));
+  function checkDials(key,values) {
+   for(const [i,card] of cards.entries()) {
+    const svg=card.querySelector('.barometer-history-chart');
+    assert.equal(card.querySelector('.barometer-reading').textContent,values[i]);
+    assert.ok(card.querySelector('.barometer-dial').attrs['aria-label'].startsWith(names[key]));
+    assert.ok(svg.attrs['aria-label'].startsWith('Historical '+names[key]),svg.attrs['aria-label']);
+    assert.ok(svg.children[0].textContent.startsWith('Historical '+names[key]));
+    svg.onkeydown({key:'End',preventDefault(){}});
+    assert.equal(card.querySelector('.barometer-history-tooltip').querySelector('.barometer-tooltip-value').textContent,values[i]);
+   }
+  }
+  if(back)events.pageshow?.({persisted:false});
+  select.value='core';
+  if(!back)select.events.change();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(grid.attrs['aria-busy'],'true',back?'Restore Core PCE after Back':'Start Core PCE switch');
+  assert.equal(grid.inert,true,'Pending readings and open histories must be inaccessible');
+  assert.equal(resize.length,3);
+  resize.forEach(fn=>fn());
+  checkDials('headline',['0.18%','3.2%','3.2%']);
+  finishDownload({version:'v1',measures:{core:{3:forecast(3,'core'),12:forecast(12,'core')}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(grid.attrs['aria-busy'],undefined);
+  assert.equal(grid.inert,false);
+  checkDials('core',['0.19%','3.3%','3.3%']);
  }
  console.log('Dials render independently and refresh without a heat map change.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

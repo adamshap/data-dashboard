@@ -873,8 +873,47 @@ def check_heatmap_history(page, label):
         page.select_option('#range-year', date[:4])
         page.locator(f'#range-months [data-month="{date}"]').click()
 
-    choose('start', '2018-01')
+    # Delay the first history response while both endpoints are edited.
+    hold_history = """() => {
+        const original=window.fetch;
+        const ready=new Promise(resolve=>window.releaseHistory=()=>{
+            window.fetch=original;
+            resolve();
+        });
+        window.historyRequests=0;
+        window.fetch=async (...args)=>{
+            if (!String(args[0]).includes('heatmap-history.json')) return original(...args);
+            window.historyRequests++;
+            const response=await original(...args);
+            await ready;
+            return response;
+        };
+    }"""
+    page.evaluate(hold_history)
+    try:
+        with page.expect_request('**/*heatmap-history.json*'):
+            choose('start', '2018-01')
+        expect(page.locator('#heat-start')).to_contain_text('Jan 2018')
+        choose('end', '2018-12')
+        expect(page.locator('#heat-end')).to_contain_text('Dec 2018')
+        assert page.evaluate('window.historyRequests') == 1, (label, 'expected one shared history download')
+        pending = page.evaluate("history.state.heatmap")
+        assert pending["range"] == {"start": "2018-01", "end": "2018-12"}
+        assert pending["page"] == 0 and pending["view"] == "history"
+        mobile = page.evaluate("matchMedia('(max-width:640px)').matches")
+        if mobile:
+            page.locator('#heat-filters .filter-done').click()
+            page.locator('[data-heatmap-view="history"]').click()
+            page.locator('[data-heatmap-view="current"]').click()
+            assert page.evaluate("history.state.heatmap.view") == "current"
+    finally:
+        page.evaluate('window.releaseHistory()')
     expect(page.locator('#heat-pages span')).to_have_text('Jan 2018 – Dec 2018', timeout=20000)
+    if mobile:
+        expect(page.locator('[data-heatmap-view="current"]')).to_have_attribute("aria-pressed", "true")
+        expect(page.locator('#heatmap-head .heatmap-history-column:visible')).to_have_count(0)
+        page.locator('[data-heatmap-view="history"]').click()
+        page.locator('#heat-filters summary').click()
     if label == 'Inflation':
         for rate in ('year', 'monthly'):
             page.select_option('#heatmap-rate', rate)
@@ -914,6 +953,39 @@ def check_heatmap_history(page, label):
         expect(page.locator('#heatmap-head .heatmap-history-column')).to_have_text('Jan 2019')
         page.locator('[data-heatmap-view="current"]').click()
         page.locator('#heat-filters summary').click()
+    # Browser restoration of form values must not leave a different table underneath.
+    page.select_option('#heatmap-rate', 'monthly')
+    page.select_option('#heatmap-sort', 'distance')
+    selection = page.locator('#heat-selections').text_content()
+    page.locator('#heat-filters .filter-done').click()
+    page.evaluate("sessionStorage.delayHeatmapOnce = '1'")
+    page.add_init_script("""if (location.protocol.startsWith('http') && sessionStorage.delayHeatmapOnce) {
+        sessionStorage.removeItem('delayHeatmapOnce');
+        (""" + hold_history + """)();
+    }""")
+    page.goto('about:blank')
+    page.go_back(wait_until='load')
+    page.locator('#heatmap-table').scroll_into_view_if_needed()
+    expect(page.locator('#heatmap-rate')).to_have_value('monthly')
+    expect(page.locator('#heatmap-sort')).to_have_value('distance')
+    expect(page.locator('#heat-selections')).to_have_text(selection)
+    if page.evaluate("!!window.historyRequests"):
+        # Editing a filter before restoration finishes must keep the selected page.
+        if not page.locator('#heat-filters[open]').count():
+            page.locator('#heat-filters summary').click()
+        page.select_option('#heatmap-sort', 'category')
+        assert page.evaluate("history.state.heatmap.page === 1 && history.state.heatmap.range?.start === '2018-01'")
+        page.evaluate("window.releaseHistory()")
+    else:
+        # Back/forward cache may restore the whole page without a request.
+        page.evaluate("window.releaseHistory?.()")
+    expect(page.locator('#heatmap-head .heatmap-history-column')).to_have_text('Jan 2019', timeout=20000)
+    expect(page.locator('#heat-prev')).to_be_enabled()
+    expect(page.locator('#heat-next')).to_be_disabled()
+    if not page.locator('#heat-filters[open]').count():
+        page.locator('#heat-filters summary').click()
+    page.select_option('#heatmap-sort', 'category')
+    page.select_option('#heatmap-rate', 'year')
     page.locator('#heat-reset').click()
     page.locator('#heat-filters .filter-done').click()
 

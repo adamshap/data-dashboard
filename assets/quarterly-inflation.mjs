@@ -2,29 +2,105 @@
 export const measures={headline:"Headline PCE",core:"Core PCE",cpi:"Headline CPI",core_cpi:"Core CPI"};
 const names=["January","February","March","April","May","June","July","August","September","October","November","December"];
 
+// A bare amount is shorthand after "calculator". In a question the amount
+// must be the goal, not a monthly observation or an input assumption.
+function targetDirection(before,after) {
+  const simplify=part=>part
+    .replace(/\b(?:(?:for|in|during|over) )?(?:this|(?:the )?current|the) (?:quarter|qtr)\b/g," ")
+    .replace(/\b(?:in (?:the )?)?(?:(?:core|headline) )?(?:cpi|pce|consumer price index|personal consumption expenditures|inflation)\b/g," ")
+    .replace(/\b(?:core|headline|quarterly|rates?|reading|change|pace)\b/g," ")
+    .replace(/[,:=]/g," ").replace(/\s+/g," ").trim();
+  // Only attach a direction to the amount itself ("a fall of 1%" or
+  // "a 1% fall"). A decline elsewhere could refer to the monthly rate.
+  const left=simplify(before),right=simplify(after);
+  const leading=left.match(/\b(decline|decrease|drop|fall|increase|rise|gain)(?: (?:of|by))?$/);
+  const prefix=(leading?left.slice(0,leading.index).trim():left).replace(/ an?$/,"");
+  const suffix=right.replace(/\btarget$/,"").trim();
+  if (leading && suffix) return null;
+  const command=prefix.match(/^(?:(?:please|open|show|set|use|the) )*calc(?:ulator)?\b/);
+  if (command) {
+    const goal=prefix.slice(command[0].length).trim();
+    if (goal && !/^(?:(?:with|for) )?(?:a )?(?:target|goal)(?: of| is| at)?$/.test(goal) &&
+        !/^(?:to )?(?:hit|reach|achieve)$/.test(goal) &&
+        !(goal==="for" && (leading || suffix)) &&
+        !(/^(?:with|for)$/.test(goal) && /\btarget$/.test(right))) return null;
+  } else {
+    const goal=prefix.replace(/^(?:what |how much )?(?:monthly |mom |m\/m )?/,"")
+      .replace(/^(?:is|would be|will be|do we|do i|would we|would i|would it|would|will|does it) /,"")
+      .replace(/^(?:need|needed|required|take) to /,"");
+    // "needed for CPI to rise by" and "needed to rise by" end in a verb.
+    const verbGoal=leading && /^(?:need|needed|required|take) (?:for )?to$/.test(goal);
+    if (!verbGoal && !/^(?:(?:need|needed|required|take) for|get us to|get to|hit|reach|give us|deliver|achieve|imply)$/.test(goal)) return null;
+  }
+  const word=leading?leading[1]:suffix;
+  if (!word) return 0;
+  if (/^(?:decline|decrease|drop|fall)$/.test(word)) return -1;
+  return /^(?:increase|rise|gain)$/.test(word)?1:null;
+}
+
 export function parse(text) {
   const s=text.toLowerCase().trim().replace(/−/g,"-").replace(/[?!.,]+$/,"")
     .replace(/\s+/g," ").replace(/ *\/ */g,"/")
-    .replace(/\bq-o-q\b/g,"qoq").replace(/\by-o-y\b/g,"yoy");
+    .replace(/\b(?:m-o-m|month[- ‐‑–](?:over|on|to)[- ‐‑–]month)\b/g,"mom")
+    .replace(/\b(?:q-o-q|quarter[- ‐‑–](?:over|on|to)[- ‐‑–]quarter)\b/g,"qoq")
+    .replace(/\by-o-y\b/g,"yoy")
+    .replace(/\b(?:less|ex|excluding(?: both)?|without|net of) food (?:and|&) energy\b/g,"core");
   if (/^(?:rename|title|label|annotate|mark|add|remove|compare|plot|graph|chart)\b/.test(s)) return null;
   const cpi=/\b(?:cpi|consumer price index)\b/.test(s);
   const pce=/\b(?:pce|personal consumption expenditures)\b/.test(s);
   if (cpi && pce) return null;
   const inflation=pce || cpi || /\binflation\b/.test(s);
-  const quarter=/\b(?:quarter(?:ly)?|qoq|q\/q|qtr)\b/.test(s);
+  const quarter=/\b(?:quarter(?:ly)?|qoq|q\/q|qtr|(?:\d{4})?q[1-4])\b/.test(s);
   const calc=/\b(?:calculator|calc)\b/.test(s);
-  const convert=/\b(?:monthly|month.to.month|month.over.month|mom|m\/m)\b.*\b(?:to|into|as|→)\s+(?:a )?(?:quarter(?:ly)?|qoq|q\/q|qtr)\b/.test(s);
+  const convert=/\b(?:monthly|mom|m\/m)\b.*\b(?:to|into|as|→)\s+(?:a )?(?:quarter(?:ly)?|qoq|q\/q|qtr)\b/.test(s);
   const hit=s.match(/([+-]?)\s*(\d+(?:\.\d+)?|\.\d+)\s*(?:%|percent\b)/);
-  const target=hit && /\b(?:get|gets|hit|reach|give|target|need|needed|require|imply|achieve|take|takes|deliver|solve)\b/.test(s);
+  const target=/(?:%|\bpercent\b)/.test(s) && /\b(?:get|gets|hit|reach|give|target|need|needed|require[ds]?|imply|achieve|take|takes|deliver|solve)\b/.test(s);
   const shortcut=/^(?:(?:open|show) )?(?:quarterly|qoq|q\/q|inf|pi) calc(?:ulator)?$/.test(s);
   if (!(shortcut || calc && inflation && (quarter || !/\b(?:annual|yearly|monthly|basket)\b/.test(s))
       || inflation && (convert || quarter && target))) return null;
   if (/\b(?:year.(?:over|on).year|y\/y|yoy|q4(?:\/|[- ](?:over|to)[- ])q4|gdp|ppi|deflator|median|trimmed|shelter|ex(?:cluding)?)\b/.test(s)) return null;
   const core=/\bcore\b/.test(s);
   const measure=cpi ? (core?"core_cpi":"cpi") : (core?"core":"headline");
-  const annualized=!/\b(?:(?:un|non[- ]?|not )annuali[sz]ed|not (?:at )?(?:an )?annual rates?)\b/.test(s) &&
-    (/\b(?:annuali[sz]ed|annual rates?|ann|ar|saar)\b/.test(s) || !/\b(?:q\/q|qoq|quarter.(?:over|on).quarter|quarterly rates?)\b/.test(s));
-  return {measure,target:hit?Number(hit[1]+hit[2]):null,annualized};
+  const raw=/\b(?:(?:un|non[- ‐‑–]?|not )annuali[sz]ed|not (?:at )?(?:an )?annual rates?|without annuali[sz]ing)\b/g;
+  const annual=/\b(?:annuali[sz]ed|(?:at )?(?:an )?annual rates?|ann|ar|saar)\b/g;
+  const perQuarter=/\b(?:per[- ‐‑–]|each |every |a )(?:quarter|qtr)\b(?! ago)/g;
+  const explicitAnnual=annual.test(s.replace(raw," "));
+  const explicitRaw=raw.test(s) || perQuarter.test(s);
+  // Q/Q can be quoted at an annual rate. A literal "per quarter" cannot.
+  const quarterlyRate=/\b(?:q\/q|qoq|quarterly (?:rates?|change))\b/.test(s) ||
+    /\b(?:over|during) (?:this|the|(?:the )?current) (?:quarter|qtr)\b/.test(s) ||
+    /\bchange\b/.test(s) &&
+      /\b(?:this|the|(?:the )?current) (?:quarter|qtr)\b/.test(s) ||
+    /(?:%|percent\b) quarterly\b/.test(s);
+  const annualized=!explicitRaw && (explicitAnnual || !quarterlyRate);
+  // The calculator accepts one quarterly target. It cannot apply monthly
+  // assumptions from prose or override the published observations.
+  const clarify=reason=>({measure,target:null,annualized,clarify:reason});
+  const before=hit?s.slice(0,hit.index).trim():s;
+  const after=hit?s.slice(hit.index+hit[0].length).trim():"";
+  const rest=before+" "+after;
+  if (/%|\b(?:percent|assuming|assume|given|unknown|tbd|if|minus|negative|plus)\b/.test(rest) ||
+      hit && (convert || explicitAnnual && explicitRaw))
+    return clarify("target");
+  // Only the quarter containing the first unpublished month is available.
+  // Never substitute it for a selected calendar period.
+  if (/\b(?:next|last|previous|prior|past|upcoming|following|first|second|third|fourth|year|today|yesterday|tomorrow|q\d+|\d{4}q\d+|\d{4})\b/.test(rest) ||
+      /\b(?:ended|completed|closed|finished|elapsed|latest|recent|full|preceding)\b/.test(rest) ||
+      /\b(?:coming (?:quarter|qtr)|(?:quarter|qtr)s? (?:after|before|ago|earlier|later|ahead|back))\b/.test(rest) ||
+      /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/.test(rest))
+    return clarify("period");
+  const value=hit?Number(hit[1]+hit[2]):null;
+  if (/\d|\b(?:was|were)\b/.test(rest) || !hit && /\btarget\b/.test(s) ||
+      hit && (!Number.isFinite(value) || /[+.\-]$/.test(before)))
+    return clarify("target");
+  if (!hit) return {measure,target:null,annualized};
+  const stripUnits=part=>part.replace(raw," ").replace(annual," ").replace(perQuarter," ").replace(/\b(?:q\/q|qoq)\b/g," ");
+  const direction=targetDirection(stripUnits(before),stripUnits(after));
+  if (direction===null || direction<0 && hit[1]==="+" || direction>0 && hit[1]==="-")
+    return clarify("target");
+  // A directional amount describes the quarter's move regardless of word order.
+  // Only an explicit annual rate overrides it. Bare targets keep their usual units.
+  return {measure,target:direction<0?-Math.abs(value):value,annualized:direction?explicitAnnual:annualized};
 }
 
 // Anchor the calculation at the first unpublished month. All months preceding
@@ -191,6 +267,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       <div class="qi-controls">
         <select id="qi-measure" aria-label="Inflation measure">${options}</select>
         <select id="qi-method" aria-label="Calculate">
+          <option value="clarify" disabled hidden>Choose a method</option>
           <option value="months">Set monthly rates</option>
           <option value="target">Set quarterly target</option>
         </select>
@@ -237,7 +314,9 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   const measure=get("measure"),method=get("method"),target=get("target"),unit=get("unit"),solve=get("solve");
   const references=JSON.parse(document.getElementById("inflation-references")?.textContent || "{}");
   measure.value=Object.hasOwn(measures,saved?.measure)?saved.measure:request.measure;
+  const clarify=saved?.clarify || request.clarify;
   method.value=saved?.method==="target" || (!saved && request.target!==null)?"target":"months";
+  if (clarify) method.value="clarify";
   unit.value=(saved ? saved.unit!=="quarterly" : request.annualized)?"annualized":"quarterly";
   target.value=saved ? (Number.isFinite(saved.target)?String(saved.target):"") :
     (request.target===null?"":String(request.target));
@@ -329,6 +408,14 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       "BLS · Seasonally adjusted CPI. The index is reconstructed from monthly changes.":
       "BEA · Seasonally adjusted PCE price index. Published monthly changes are displayed rounded.";
     if (!period) return;
+    if (method.value==="clarify") {
+      get("content").hidden=true;
+      get("error").hidden=false;
+      get("error").textContent=clarify==="period"
+        ? "Only "+period.label+" is available. Choose a method to use that quarter."
+        : "Choose a method and enter one quarterly target or individual monthly forecasts for "+period.label+".";
+      return;
+    }
     const key=id+period.label;
     if (!scenarios.has(key)) scenarios.set(key,[.2,.2,.2]);
     assumptions=scenarios.get(key);
@@ -400,6 +487,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   container.classList.add("show-quarterly-inflation");
   return {
     snapshot() {return {measure:measure.value,method:method.value,unit:unit.value,
+      clarify:method.value==="clarify"?clarify:undefined,
       target:target.valueAsNumber,solve:solve.value,scenarios:Object.fromEntries([...scenarios].slice(-16))};},
     refresh(next) {snapshot=next;render();},
     close() {observer.disconnect();root.remove();container.classList.remove("show-quarterly-inflation");}

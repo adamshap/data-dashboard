@@ -189,11 +189,15 @@ var require_chart_commands = __commonJS({
       const monthly = "(?:monthly|month(?:[ -]over[ -]|[ -]on[ -])month|m/m|mom|m[ -]o[ -]m|m over m|" + interval([1, "one"]) + ")(?: (?:rate|growth|change))?";
       const monthlyAnnualized = monthly + " " + annualSuffix + "|" + annualSuffix + "(?: " + monthly + ")?|an annual rate";
       const annualizedHorizon = (number) => interval(number) + "(?: (?:growth|change|rate))?(?: " + annualSuffix + ")?|" + annualSuffix + " " + interval(number);
+      const quarterChange = "(?:q/q|qoq|q[ -](?:over|on)[ -]q|quarter/quarter|quarter[ -](?:over|on|to)[ -]quarter)";
+      const quarterGrowth = "(?:" + quarterChange + "|quarterly)(?: (?:growth|change|rate))?";
       const rates = [
         ["year", yearOverYear],
+        ["quarterAnnualized", quarterGrowth + " " + annualSuffix + "|" + annualSuffix + " " + quarterGrowth],
+        ["quarter", quarterChange + "(?: (?:growth|change|rate))?"],
         ["annualized", monthlyAnnualized],
         ["monthly", monthly],
-        ["three", annualizedHorizon([3, "three"]) + "|(?:q/q|quarterly|quarter[ -]over[ -]quarter) ann(?:ualized|ualised|\\.?)"],
+        ["three", annualizedHorizon([3, "three"])],
         ["six", annualizedHorizon([6, "six"])],
         ["level", "levels?"]
       ];
@@ -1402,7 +1406,7 @@ var require_chart_commands = __commonJS({
           /^(\d{1,2})\/(?:(\d{1,2})\/)?(\d{4})$/,
           (_, month, day, year) => year + "-" + monthText(month) + (day ? "-" + monthText(day) : "")
         );
-        return bounds([normalized, normalized]) ? normalized : eventPeriod(normalized)?.[0];
+        return bounds([normalized, normalized]) ? normalized : eventPeriod(normalized)?.[0].slice(0, 7);
       }
       const startChartSubject = "(?:(?:the|this|my|our|current|existing) )?(?:(?:current|existing) )?(?:chart|plot|graph|series|data|history|view|(?:date|time) range|x[- ]axis)";
       const startChartEdge = "(?:(?:the|this|current) )?(?:start(?:ing)?(?: date| point)?|beginning|left (?:edge|end|bound(?:ary)?|limit)|(?:first|earliest|initial) date|lower bound)(?: (?:of|for|on) " + startChartSubject + ")?";
@@ -3248,15 +3252,16 @@ var require_chart_commands = __commonJS({
         return { action: "categoryPriceIndex", category: category.replace(/^the /i, "").trim(), kind };
       }
       const curveName = "(?:(?:u\\.?s\\.? )?(?:treasury |government bond |bond )?(?:par )?yield curves?|(?:treasury |treasuries )?(?:term structure of (?:interest rates|yields)|yields by maturity)|(?:treasury |u\\.?s\\.? )curve)";
-      const curveLead = new RegExp("^" + politeLead + "(?:(?:show(?: me| us)?|plot(?: me)?|draw|chart|graph|display|give me|pull up|bring up|let me see|compare|i want to see|i'd like to see) )?(?:the )?((?:nominal and real|real and nominal|nominal vs\\.? real|nominal|real|tips|breakeven|inflation[- ]adjusted) )?((?:current|latest|historical|today's) )?" + curveName + "(?: (.+))?$", "i");
+      const curveLead = new RegExp("^" + politeLead + "(?:(?:show(?: me| us)?|plot(?: me)?|draw|chart|graph|display|give me|pull up|bring up|let me see|compare|i want to see|i'd like to see) )?(?:the )?((?:nominal (?:and|vs\\.?|versus) real|real (?:and|vs\\.?|versus) nominal|nominal|real|tips|breakeven|inflation[- ]adjusted) )?((?:current|latest|historical|today's) )?" + curveName + "(?: (.+))?$", "i");
       function curveDate(text) {
         const value = text.trim().replace(/^(?:(?:as of|on|in|for|at|from|the end of|end of) )+/i, "").replace(/\s+please$/i, "");
         if (/^(?:now|current|latest|today|today's|most recent|last close)$/i.test(value)) return "latest";
-        if (/^(?:previous trading day|prior trading day|previous close|yesterday)$/i.test(value)) return "previous";
+        if (/^yesterday$/i.test(value)) return "yesterday";
+        if (/^(?:the )?(?:previous trading day|prior trading day|previous close)$/i.test(value)) return "previous";
         if (/^(?:(?:a|one|1) year ago|same (?:time|date) last year|this time last year)$/i.test(value)) return "year-ago";
         if (/^before (?:covid|the pandemic)$/i.test(value)) return "2020-02";
         if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return eventPeriod(value) ? value : void 0;
-        const full = value.match(/^([a-z]+)\.? (\d{1,2}),? (\d{4})$|^(\d{1,2})\/(\d{1,2})\/(\d{4})$/i);
+        const full = value.replace(/^(\d{1,2})(?:st|nd|rd|th)? ([a-z]+)\.? (\d{4})$/i, "$2 $1 $3").match(/^([a-z]+)\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})$|^(\d{1,2})\/(\d{1,2})\/(\d{4})$/i);
         if (full) {
           const month = full[1] ? monthNames.findIndex((name) => name.toLowerCase().startsWith(full[1].toLowerCase())) + 1 : Number(full[4]);
           const day = Number(full[2] || full[5]), year = full[3] || full[6];
@@ -3272,11 +3277,11 @@ var require_chart_commands = __commonJS({
           /^(?:(?:what does|what did|how does|how did) (?:the )?)(.+?) look(?: like)?(?: (.+))?$/i,
           (_, name, tail3) => "show " + name + (tail3 ? " " + tail3 : "")
         );
-        const match = body.match(curveLead);
+        const match = body.replace(/\btreasury breakeven inflation curves?\b/i, "breakeven Treasury yield curve").match(curveLead);
         if (!match) return null;
         const [, kind, , tail2] = match;
         const raw = kind?.trim().toLowerCase() || "";
-        const mode = /and|vs/.test(raw) ? "both" : /^breakeven/.test(raw) ? "breakeven" : /^(?:real|tips|inflation)/.test(raw) ? "real" : "nominal";
+        const mode = /and|vs|versus/.test(raw) ? "both" : /^breakeven/.test(raw) ? "breakeven" : /^(?:real|tips|inflation)/.test(raw) ? "real" : "nominal";
         const dates = tail2 ? tail2.split(/ (?:vs\.?|versus|against|with|alongside|and|compared (?:with|to)) /i).map(curveDate) : ["latest"];
         if (!dates.length || dates.length > 4 || !dates.every(Boolean)) return null;
         return { action: "treasuryCurve", mode, dates: [...new Set(dates)] };
@@ -4304,6 +4309,8 @@ var require_chart_commands = __commonJS({
         if (day !== null) {
           const year = Number(period[0].slice(0, 4)), month = Number(period[0].slice(5));
           if (day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate()) return null;
+          const exact = period[0] + "-" + String(day).padStart(2, "0");
+          return [exact, exact];
         }
         return period;
       }
@@ -9806,7 +9813,11 @@ var require_financial_interpret = __commonJS({
       if (monthlyGdpRequest.test(text.replace(/\s+/g, " "))) return { action: "quarterlyGDPOnly" };
       if (/\bgrowth\b/i.test(text) && nominalGdpGrowth.test(text)) return { action: "range", series: "[nominal_gdp]", rate: "year" };
       const priceBasis = allowComparison && /\b(?:nominal|current[- ]dollar)\b/i.test(text) && priceBasisRequest(text);
-      if (priceBasis) return sharedComparison(text) || laborComparison(text) || priceBasis;
+      if (priceBasis) {
+        const curve = grammar3.parse(text);
+        if (curve?.action === "treasuryCurve" && curve.mode === "both") return curve;
+        return sharedComparison(text) || laborComparison(text) || priceBasis;
+      }
       const debt = allowComparison && /\b(?:debt|bills?|notes?|bonds?)\b/i.test(text) && debtHolderComparison(text);
       if (debt) return debt;
       const trade = tradeRequest(text);
@@ -11266,7 +11277,8 @@ function shortChartEdit(text) {
   if (/^(?:what|how) about (?:last|previous) (?:year|quarter|month)$/.test(body)) return import_chart_commands2.default.parse(body);
   return null;
 }
-var customGrowthDuration = "(\\d+)\\s*[-\u2013]?\\s*(months?|mths?|mos?|m|quarters?|qtrs?|qs?|years?|yrs?|ys?)";
+var quarterCounts = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+var customGrowthDuration = "(\\d+|(?:" + Object.keys(quarterCounts).join("|") + ")(?=[ -\u2013]+q))\\s*[-\u2013]?\\s*(months?|mths?|mos?|m|quarters?|qtrs?|qs?|years?|yrs?|ys?)";
 var percentGrowthWording = "(?:(?:percent(?:age)?|pct\\.?|%)\\s*(?:change|chg|growth)|growth(?:\\s+rate)?|rate(?:\\s+(?:of\\s+)?(?:change|chg))|change|chg)";
 var annualGrowthModifier = "(?:annuali[sz]ed|ann\\.?|a\\.?r\\.?|(?:at\\s+)?(?:(?:an?|the)\\s+)?annual\\s+rate)";
 var annualGrowthTail = "\\s*[, ]\\s*(?:\\(" + annualGrowthModifier + "\\)|" + annualGrowthModifier + ")";
@@ -11293,7 +11305,7 @@ function customGrowthRequest(text) {
   const mode = /^(?:add|include|overlay)$/i.test(verb?.[1]) ? "add" : series && (!verb || /^(?:show|plot|graph|chart|display|give)$/i.test(verb[1])) ? "new" : "edit";
   return {
     action: "periodGrowth",
-    window: Number(count),
+    window: quarterCounts[count.toLowerCase()] ?? Number(count),
     frequency,
     annualize: annualGrowth.test(measure) || Boolean(postposed),
     series,
@@ -11429,6 +11441,7 @@ var browser_parser_default = {
     return typeof text === "string" ? everydayPhrasing(text) : text;
   },
   demographicKey: import_chart_commands2.default.demographicKey,
+  eventPeriod: import_chart_commands2.default.eventPeriod,
   split(text) {
     if (breadthChart(text) || pathComparison(text)) return [text];
     if (/,/.test(text) && /\b(?:unemployment|jobless)\b/i.test(text)) {
@@ -11496,6 +11509,14 @@ var browser_parser_default = {
       if (pair) return import_financial_interpret2.default.interpret("show " + pair[1] + " vs " + pair[2] + pair[3]);
       if (/^(?:show |plot |chart )?6[ -]month treasury bill(?: yield)?$/i.test(phrased))
         return { action: "range", series: "[treasury_6m]" };
+      if (/(?:\d|[ -])(?:q(?:uarter|tr)?|m(?:onth|o|th)?|y(?:ear|r)?)s?\b/i.test(phrased) && /\b(?:in|from|since|through|between|during|for|last|past|until|to|over)\b/i.test(phrased)) {
+        const range = import_chart_commands2.default.parse(phrased) || import_chart_commands2.default.parse("show " + phrased);
+        if (range?.action === "range" && range.series && (range.period || range.months)) {
+          const request = customGrowthRequest(range.series);
+          if (request && (request.frequency === "quarter" || !import_chart_commands2.default.seriesQuery(range.series).rate))
+            return { ...request, ...range.period ? { period: range.period } : { months: range.months } };
+        }
+      }
       const growth = customGrowthRequest(phrased);
       if (growth) return growth;
       const original = correctRelationSpelling(phrased);
@@ -11529,7 +11550,16 @@ var browser_parser_default = {
         if (["select", "addChartSeries", "catalogSeriesChoice", "stockIndex"].includes(addition?.action) && hasResolvedOperands(addition))
           return { ...addition, addToChart: true };
       }
-      return corrected !== text && freeTextActions.has(parsed?.action) ? import_financial_interpret2.default.interpret(text) ?? parsed : parsed;
+      const result = corrected !== text && freeTextActions.has(parsed?.action) ? import_financial_interpret2.default.interpret(text) ?? parsed : parsed;
+      if (!result || ["range", "select"].includes(result.action) && result.series && !result.rate) {
+        const operand = result?.series || phrased;
+        if (/\b(?:quarter|quarterly|qoq|q\/q|q (?:on|over) q)\b/i.test(operand)) {
+          const { name, rate, conflictingRates } = import_chart_commands2.default.seriesQuery(operand);
+          if (!conflictingRates && (rate === "quarter" || rate === "quarterAnnualized"))
+            return { ...result || { action: "range" }, series: name, rate };
+        }
+      }
+      return result;
     } finally {
       import_chart_commands2.default.clearRequestCache();
     }

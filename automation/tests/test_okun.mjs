@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {annualDraft,gdpHeaderUnits,gdpUnitError,importReviewChanged} from "../../assets/okun-entry.mjs";
-import {fit,balanceFit,pastedCells,pastedForecast,forecastDraft,convertGrowthDraft,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap,gdpGrowthAdjustment} from "../../assets/okun.mjs";
+import {fit,balanceFit,pastedCells,pastedForecast,forecastDraft,convertGrowthDraft,switchGrowthDraft,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap,gdpGrowthAdjustment} from "../../assets/okun.mjs";
 
 const draft=(growth,applied=[2.5,4.2])=>annualDraft([{value:growth},{value:"4.20"}],applied,Number);
 assert.equal(draft("2.50").pending,false);
@@ -23,34 +24,157 @@ assert.ok(importReviewChanged(preview,annualPreview));
 assert.ok(importReviewChanged(annualPreview,{...annualPreview,modified:true}));
 assert.equal(importReviewChanged(annualPreview,{...annualPreview,pending:true}),false);
 
+const requests=JSON.parse(readFileSync(new URL("./chart_genie_requests.json",import.meta.url),"utf8"));
+const {okunImport}=requests.find(c=>c.checkCalculatorEdits==="importPreview");
+const heading=okunImport.paste.split("\n")[0].split(",")[1];
+const notice=gdpUnitError(heading,okunImport.frequency,okunImport.units);
+assert.equal(notice==="",okunImport.applyEnabled,heading);
+assert.ok(notice.includes(okunImport.notice),heading);
+const unclearHeaders=["GDP growth (over the prior period)","Real GDP (change over the past six months at an annual rate)"];
+for (const label of okunImport.additionalInvalidHeaders) {
+  const expected=unclearHeaders.includes(label) ? /GDP units are unclear/ : /year-over-year growth|uses Q\/Q\./;
+  assert.match(gdpUnitError(label,okunImport.frequency,okunImport.units),expected,label);
+}
+
+// Check both rejection and the matching selection, including the annual import path.
+function checkGrowthPeriod(label, expected) {
+  assert.equal(gdpHeaderUnits(label),expected,label);
+  for (const units of ["annualized","quarterly"]) {
+    for (const frequency of ["Annual","Quarterly"]) {
+      const error=gdpUnitError(label,frequency,units);
+      const selected=frequency==="Annual" ? "annual" : units;
+      assert.equal(error==="",expected===null || expected===selected,label+" / "+selected);
+      if (expected==="ambiguous") assert.match(error,/GDP units are unclear/,label);
+    }
+  }
+}
+for (const [period,units] of [["a quarter","quarterly"],["1 qtr.","quarterly"],["one quarter","quarterly"],
+    ["3 months","quarterly"],["three months","quarterly"],["3mo","quarterly"],["a year","annual"],
+    ["1 yr","annual"],["four quarters","annual"],["4 qtrs","annual"],["12 months","annual"],
+    ["twelve months","annual"],["12m","annual"]]) {
+  for (const when of ["ago","earlier","before","back"]) {
+    const label="Real GDP (% change from "+period+" "+when+")";
+    checkGrowthPeriod(label,units);
+    checkGrowthPeriod(label+" at an annual rate",units==="annual" ? units : "annualized");
+  }
+}
+for (const prior of ["prior","previous","preceding","last","prev."]) {
+  for (const comparison of ["from","against","compared with the","vs. the","relative to the"]) {
+    checkGrowthPeriod("GDP (% chg "+comparison+" "+prior+" qtr.)","quarterly");
+    for (const same of ["same period in the","corresponding quarter of","corresponding qtr of the","same quarter"]) {
+      checkGrowthPeriod("Real GDP (percent change "+comparison+" "+same+" "+prior+" year)","annual");
+    }
+  }
+}
+for (const window of ["3-month","three month","1-quarter","one qtr","3m"]) {
+  checkGrowthPeriod("GDP ("+window+" change)","quarterly");
+  checkGrowthPeriod("GDP ("+window+" change, SAAR)","annualized");
+  checkGrowthPeriod("GDP ("+window+" change, non-annualised)","quarterly");
+}
+for (const [window,units] of [["1Q","quarterly"],["3 mos.","quarterly"],["4Q","annual"],["1Y","annual"],
+    ["12-mo","annual"],["2q","ambiguous"],["6mo","ambiguous"],["3 years","ambiguous"]]) {
+  checkGrowthPeriod("GDP change over the past "+window,units);
+  checkGrowthPeriod("GDP change over the past "+window+" (SAAR)",units==="quarterly" ? "annualized" : units);
+}
+checkGrowthPeriod("GDP quarterly growth vs last year","annual");
+checkGrowthPeriod("Real GDP, Q/Q, A.R.","annualized");
+for (const comparison of ["Q/Q","quarterly change","change from previous quarter"]) {
+  for (const qualifier of ["at an annual pace","on an annual basis","at annual rates","per year","p.a.","per annum"]) {
+    checkGrowthPeriod("GDP "+comparison+" "+qualifier,"annualized");
+    checkGrowthPeriod("GDP "+comparison+" not "+qualifier,"quarterly");
+  }
+  checkGrowthPeriod("GDP "+comparison+" annual equivalent","ambiguous");
+}
+for (const separator of [",","\t"]) {
+  for (const [label,value,units] of [["GDP","1.2",null],["GDP growth","3.7",null],
+      ["Real GDP (% change from a quarter ago)","1.2","quarterly"],
+      ["Real GDP (percent change from corresponding quarter of previous year)","3.7","annual"]]) {
+    const header=["Quarter",label,"Unemployment"].join(separator);
+    const data=["2027Q1",value,"4"].join(separator);
+    checkGrowthPeriod(header.split(separator)[1],units);
+    assert.deepEqual([...pastedForecast(header+"\r\n"+data)],[[2027*4,[+value,4]]]);
+  }
+}
+for (const label of [...unclearHeaders,"GDP vs previous period","GDP from a month ago",
+    "GDP (MoM)","GDP (m/m annualized)","GDP (monthly growth)","GDP change over two quarters",
+    "GDP (6-month annualized change)","GDP change from the past six months at an annual rate",
+    "GDP (change from 2 years earlier)","GDP (8-quarter change)","GDP growth (compared to baseline)",
+    "GDP (change from corresponding quarter)","GDP vs 2019Q4","GDP (Q/Q or YoY)",
+    "GDP (Q/Q nonannualized / SAAR)","GDP (change since last release)","GDP (2-year CAGR)"])
+  checkGrowthPeriod(label,"ambiguous");
+for (const label of ["GDP growth","Real GDP growth (%)","Real GDP (% change)","RGDP","GDP growth forecast",
+    "Real gross domestic product","GDP growth, baseline","GDP growth (seasonally adjusted)",""])
+  checkGrowthPeriod(label,null);
+
 for (const label of ["GDP growth (Q/Q)","Real GDP QoQ","GDP (quarter-over-quarter)","GDP Q/Q non-annualized",
-    "GDP (Q-o-Q)","GDP quarterly rate","GDP quarter on quarter","GDP Q/Q not at annual rates"]) {
+    "GDP (Q-o-Q)","GDP quarterly rate","GDP quarter on quarter","GDP Q/Q not at annual rates",
+    "GDP growth (Q/Q non‑annualized)","GDP (Q⁄Q non–annualised)","GDP QoQ un−annualized",
+    "GDP QoQ non‑SAAR","GDP (not at an annualized rate)","GDP (Q‑o‑Q)","GDP (Q on Q)",
+    "GDP (quarter‑to‑quarter)","GDP growth (quarter/quarter)","GDP growth vs. the previous quarter",
+    "Real GDP (Percent Change from Preceding Quarter)","GDP quarterly percent change","GDP qtr over qtr",
+    "Real GDP (Q.O.Q.)","Real GDP growth (% per quarter)","Real GDP growth (% change compared to previous quarter)",
+    "GDP growth (percent per qtr)","GDP change compared with the prior quarter"]) {
   assert.equal(gdpHeaderUnits(label),"quarterly",label);
   assert.equal(gdpUnitError(label,"Quarterly","quarterly"),"",label);
   assert.match(gdpUnitError(label,"Quarterly","annualized"),/uses Q\/Q\./,label);
   assert.match(gdpUnitError(label,"Annual","quarterly"),/Q4 \/ Q4/,label);
 }
-for (const label of ["GDP growth (Q/Q annualized)","Real GDP, SAAR","GDP qoq annualised",
+for (const label of [...okunImport.annualizedHeaders,"GDP growth (Q/Q annualized)","Real GDP, SAAR","GDP qoq annualised",
     "Real GDP growth (Q/Q at an annual rate)","GDP growth (annual rate)","GDP (Q / Q at an annual rate)",
-    "Real GDP growth (Q/Q at annual rates)","GDP Q-o-Q annualised"]) {
+    "Real GDP growth (Q/Q at annual rates)","GDP Q-o-Q annualised",
+    "Real GDP (Percent Change from Preceding Quarter at an Annual Rate)","4Q GDP growth (Q/Q SAAR)",
+    "GDP (quarter‑over‑quarter annualised)","GDP (Q⁄Q at an annual‑rate)","GDP (Q/Q S.A.A.R.)",
+    "Real GDP (change from the prior quarter at annual rates)","GDP 12-month forecast (Q/Q SAAR)",
+    "GDP Q/Q annualized (next four quarters)","GDP Q/Q at an annual growth rate",
+    "Real GDP (% change compared to the previous quarter at an annual rate)"]) {
   assert.equal(gdpHeaderUnits(label),"annualized",label);
   assert.equal(gdpUnitError(label,"Quarterly","annualized"),"",label);
   assert.match(gdpUnitError(label,"Quarterly","quarterly"),/Q\/Q annualized/,label);
   assert.match(gdpUnitError(label,"Annual","annualized"),/Q4 \/ Q4/,label);
 }
-for (const label of ["GDP growth (YoY)","Real GDP (Y / Y)","GDP year-over-year","GDP (Q4/Q4)","GDP Q4 / Q4",
-    "GDP Y-o-Y","GDP Q4 to Q4","GDP Q4-to-Q4"]) {
-  for (const units of ["annualized","quarterly"])
+
+for (const label of [heading,"GDP growth (YoY)","Real GDP (Y / Y)","GDP year-over-year","GDP (Q4/Q4)","GDP Q4 / Q4",
+    "GDP Y-o-Y","GDP Q4 to Q4","GDP Q4-to-Q4","Real GDP growth (4Q/4Q)","GDP 4Q to 4Q","GDP year-on-year",
+    "Real GDP (percent change from same quarter a year ago)","GDP growth from a year earlier",
+    "GDP (% change from year-ago quarter)","GDP vs. same quarter last year","GDP (% change from prior year)",
+    "GDP (change from same period of the previous year)","GDP growth from 4 quarters ago",
+    "Real GDP (four-quarter percent change)","GDP growth over four quarters",
+    "GDP growth (12-month change)","GDP growth (12‑month % change)","GDP (twelve–month growth)",
+    "GDP (12mo change)","GDP % change from 12 months ago","GDP growth over the past twelve months",
+    "GDP (4‑quarter percentage change)","GDP (change over the last 4 quarters)","GDP (one-year change)",
+    "GDP (Y∕Y)","GDP (year – over – year)","GDP (Q4–Q4)","GDP (12-month change at an annual rate)",
+    "GDP (12-month pct. chg.)","GDP 12-month rate","GDP (annual % change)","GDP Y.O.Y.",
+    "GDP change versus the previous year"]) {
+  assert.equal(gdpHeaderUnits(label),"annual",label);
+  for (const units of ["annualized","quarterly"]) {
     assert.match(gdpUnitError(label,"Quarterly",units),/year-over-year/,label);
+    assert.equal(gdpUnitError(label,"Annual",units),"",label);
+  }
 }
-assert.equal(gdpUnitError("GDP Q4/Q4","Annual","quarterly"),"");
-assert.equal(gdpUnitError("GDP Q4 to Q4","Annual","annualized"),"");
 assert.match(gdpUnitError("GDP growth (Q/Q)","Annual","quarterly"),/Q4 \/ Q4/);
 for (const label of ["GDP",undefined]) {
   assert.equal(gdpHeaderUnits(label),null);
   assert.equal(gdpUnitError(label,"Annual","quarterly"),"");
   assert.equal(gdpUnitError(label,"Quarterly","annualized"),"");
 }
+const {okunGrowthRoundTrip:trip}=requests.find(c=>c.checkCalculatorEdits==="gdpUnits");
+const converted=switchGrowthDraft(trip.annualized,false);
+assert.equal(converted.display,trip.quarterlyDisplay);
+assert.equal(converted.exact,convertGrowthDraft(trip.annualized,false));
+assert.equal(switchGrowthDraft(converted,true),trip.annualizedDisplay);
+for (const text of ["3.00","0.00000000012345","-0.000001","3.5512345678912345","1.2e-12"]) {
+  for (const annualized of [true,false]) {
+    let original=text;
+    for (let i=0;i<20;i++) {
+      const other=switchGrowthDraft(original,annualized);
+      assert.equal(other.exact,convertGrowthDraft(text,annualized));
+      assert.ok(+other.display!==0 && other.display.length<12,other.display);
+      original=switchGrowthDraft(JSON.parse(JSON.stringify(other)),!annualized);
+      assert.equal(original,text);
+    }
+  }
+}
+for (const bad of ["","1e-","-100"]) assert.equal(switchGrowthDraft(bad,false),bad);
 for (const text of ["0.000001","-0.000001","0.00000000012345","3.5","3.55123456789"]) {
   const quarterly=convertGrowthDraft(text,false);
   assert.ok(Math.abs(+quarterly/(100*Math.expm1(Math.log1p(+text/100)/4))-1)<1e-14);

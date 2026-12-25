@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel} from "../../assets/briefing-charts.mjs";
+import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolveOilMonth} from "../../assets/briefing-charts.mjs";
 
 // A named index belongs to the series picker, even after a horizon chart.
 for (const name of ["ISMI", "Inflation Shock Momentum Index", "inflation momentum"]) {
@@ -84,6 +84,23 @@ assert.throws(()=>makeModel(oil,null,{...oilData,points:oilData.points.slice(1)}
 assert.equal(edit("September 2025",oil),null);
 
 const archive=JSON.parse(readFileSync(new URL("../../assets/wti-futures.json",import.meta.url)));
+const january=makeModel(parse("show WTI crude oil futures curve for January 2024"),null,archive);
+assert.equal(january.date,"2024-01-04");
+assert.equal(january.curves.length,1);
+assert.equal(csvRows(january).length,23);
+assert.equal(csvRows(january)[1][1],71.936);
+for (const month of ["January 2024","Jan. 2024","2024-01"]) {
+  const request=parse("show WTI futures curve as of "+month);
+  const {date}=resolveOilMonth(month,january.available);
+  assert.equal(date,january.date);
+  assert.deepEqual(csvRows(makeModel(request,null,archive)),csvRows(january));
+  assert.equal(makeModel({...request,oilDates:[archive.asOf,date]},null,archive).curves.length,2);
+}
+for (const month of ["January 1900","2099-01","2024-13"]) {
+  assert.match(resolveOilMonth(month,january.available).error,/WTI dropdown/);
+  assert.throws(()=>makeModel(parse("WTI futures for "+month),null,archive),/WTI dropdown/);
+}
+assert.equal(resolveOilMonth("CPI",january.available),null);
 const archivedWorkbook=makeModel({...oil,oilDates:["2025-03-06","2026-11-05"]},null,archive);
 const workbookLines=configuration(archivedWorkbook).data.datasets;
 assert.deepEqual(workbookLines[0].data.slice(0,2),[null,67.402]);

@@ -11,6 +11,22 @@ for(const [file,laborView,spendingView] of [['data.json',false,false],['spending
  assert.deepEqual([59.30,60.27,0.56,-0.01,-1.25,null].map(ctx.showValue),['59.3','60.3','0.6','0.0','-1.3','—']);
  assert.deepEqual([.175,-.025,-.001,0,.2,null].map(v=>ctx.showValue(v,"monthly")),['0.18','-0.03','0.00','0.00','0.20','—']);
  vm.runInContext(source.slice(source.indexOf('function hasReportedMeasures()'),source.indexOf('function latest()'))+source.slice(source.indexOf('function tooltipSeriesName('),source.indexOf('function draw(')),ctx);
+ if(file==='data.json'){
+  const unit='Index (1982-84 = 100)';
+  for(const [id,raw,levelUnit] of [['cpi',271.903,'Index'],['cpi_detail_sa0',271.903,unit],['cpi_detail_sa0l1e',278.648,unit]]){
+   const levels=id==='cpi'?{normalizationLevels:[raw]}:{measure_type:'cpi_detail',level_unit:levelUnit,levels:[raw]};
+   const series={id,name:id,rates:{year:[4.25]},...levels};
+   ctx.data={series:[series]};
+   ctx.chartRates[id]='level';
+   const point={dataset:{seriesId:id,unit:levelUnit},raw};
+   assert.equal(ctx.chartTooltipEntry(point,'series').reading,raw+' '+levelUnit,id+' July 2021 index');
+   assert.equal(ctx.chartTooltipEntry({...point,raw:null},'series').reading,'—');
+   ctx.chartRates[id]='year';
+   assert.equal(ctx.chartTooltipEntry({dataset:{seriesId:id,unit:'percent'},raw:4.25},'series').reading,'4.3% · y/y');
+   delete ctx.chartRates[id];
+  }
+  ctx.data=data;
+ }
  for(const s of data.series){
   ctx.selected=[s.id];
   if(ctx.hasSeriesRates(s) && !ctx.isBreadthRate(s) && s.rates.monthly?.some(Number.isFinite)){
@@ -56,6 +72,28 @@ for(const [file,laborView,spendingView] of [['data.json',false,false],['spending
  ctx.window.innerWidth=1280;
  assert.equal(callbacks.title([]),"September 2026");
  assert.deepEqual(callbacks.label(point),[long,"X  2.3%","Y  −3.1 pp"]);
+}
+{
+ const total={id:"timing_cpisupercore_total",family:"CPI",timing_scope:"cpiSupercore",rates:{reported:[null,null,3]}};
+ const bar={...total,id:"timing_cpisupercore_1",contribution_scope:"timing_cpiSupercore",rates:{reported:[null,null,.5]}};
+ const groups=["sam2","setd","other"].map((id,i)=>({id,contribution_scope:"cpiSupercore",contribution_group:id,
+   rates:{year:[[1.066063,.204716,1.566378][i],i===2?null:1,2]}}));
+ const data={series:[total,bar,...groups]};
+ const ctx=vm.createContext({data,chartGenie:true,spendingView:false,laborView:false,selected:[total.id],chartRates:{},chartAxes:{}});
+ const section=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end));
+ vm.runInContext(section("function hasReportedMeasures()","function latest()")+
+   section("const contributionBreakdowns=","function resetReopenedContributionColors(")+
+   section("function timingAnnualIds(","function chartDataset(")+
+   section("const tenthDisplay =","function stockCloseDates(")+
+   section("function tooltipSeriesName(","function chartTooltipLines("),ctx);
+ assert.deepEqual(Array.from(ctx.timingHistoryIds(ctx.selected,data.series)),[total.id,"sam2","setd","other"]);
+ const values=ctx.valuesFor(total,"reported");
+ assert.ok(Math.abs(values[0]-2.837157)<1e-10);
+ assert.deepEqual(values.slice(1),[null,3]);
+ assert.deepEqual(total.rates.reported,[null,null,3]);
+ assert.deepEqual(ctx.valuesFor(bar,"reported"),[null,null,.5]);
+ const dataset={seriesId:total.id,rawValues:values,incompleteTiming:[true],contributionTooltip:{name:"Supercore CPI",period:"y/y"}};
+ assert.equal(ctx.chartTooltipEntry({dataset,raw:values[0],dataIndex:0},"reported",true).reading,"2.84%");
 }
 assert.ok(monthlySeries>0);
 console.log('Compact tooltips retain distinct labels and dates. Verified m/m precision for '+monthlySeries+' series.');

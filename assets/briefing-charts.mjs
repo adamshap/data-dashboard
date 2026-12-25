@@ -45,13 +45,23 @@ function benchmarkMatch(q) {
   return suffix || prefix;
 }
 
+const oilMonthPattern=new RegExp("^(?:\\d{4}-\\d{2}|"+monthWord+" +\\d{4})$");
+export function resolveOilMonth(text,available) {
+  const q=normalizedRequest(text);
+  if (!oilMonthPattern.test(q)) return null;
+  const month=dateKey(q);
+  const date=available.find(day=>day?.startsWith(month+"-"));
+  return date ? {date} : {error:"Choose a month available in the WTI dropdown."};
+}
+
 export function parse(text, previous) {
   const q=normalizedRequest(text);
   // Let the series parser handle ISMI. Bare "CPI momentum" still opens the horizon chart.
   if (/\b(?:ismi|inflation (?:shock )?momentum(?: index)?)\b/.test(q)) return null;
   const oil=q.replace(/^(?:please |(?:can|could) you |(?:show|plot|graph|chart)(?: me)? |the |a |latest )+/,"");
-  if (/^(?:wti(?: (?:crude )?oil)?|(?:crude )?oil) (?:futures?(?: prices?)?(?: (?:yield )?curve| chart)?|forward curve)$/.test(oil))
-    return {kind:"oilCurve"};
+  const curve=oil.match(/^(?:wti(?: (?:crude )?oil)?|(?:crude )?oil) (?:futures?(?: prices?)?(?: (?:yield )?curve| chart)?|forward curve)(?: (?:(?:for|as of|in) )?(.+))?$/);
+  if (curve && !curve[1]) return {kind:"oilCurve"};
+  if (curve && oilMonthPattern.test(curve[1])) return {kind:"oilCurve",oilMonth:curve[1]};
   const spf=spfInflationRequest(q);
   if (spf) return spf;
   const ownsCpi=/\b(?:cpi|consumer price index)\b/.test(q);
@@ -313,7 +323,13 @@ export function makeModel(command,snapshot,extra,recessions) {
   if (command.kind==="oilCurve") {
     const {history=[],...latest}=extra || {};
     const available=[latest,...history];
-    const dates=command.oilDates || [latest.asOf];
+    const days=available.map(r=>r.asOf);
+    let dates=command.oilDates;
+    if (!dates) {
+      const selected=command.oilMonth ? resolveOilMonth(command.oilMonth,days) : {date:latest.asOf};
+      if (!selected || selected.error) throw Error(selected?.error || "Invalid WTI month.");
+      dates=[selected.date];
+    }
     const colors=["#115c92","#a13850","#087664","#8353a1","#aa5a00","#506278"];
     if (!dates.length || dates.length>colors.length || new Set(dates).size!==dates.length)
       throw Error("Choose distinct EIA months.");
@@ -333,7 +349,7 @@ export function makeModel(command,snapshot,extra,recessions) {
     const first=curves[0],multi=curves.length>1;
     const approximate=curves.some(c=>c.estimated);
     return {kind:"oilCurve",title:"WTI crude oil futures curve",date:first.asOf,points:first.points,
-      curves,available:available.map(r=>r.asOf),limit:colors.length,
+      curves,available:days,limit:colors.length,
       subtitle:"USD per barrel · Five trading days ending "+(multi?"on each date shown":first.through)+
         (approximate?" · ≈ estimated from EIA charts":""),
       note:"Average NYMEX settlement prices by delivery month.",

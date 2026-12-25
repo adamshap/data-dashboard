@@ -8,6 +8,7 @@
     minimumFractionDigits:2, maximumFractionDigits:2, useGrouping:false, signDisplay:"negative"
   }).format;
   const selector = document.getElementById?.("inflation-measure");
+  const initialManifests = JSON.parse(document.getElementById?.("packaged-dashboard-manifests")?.textContent || "{}");
   function publishImportance(root, scores) {
     root.indicatorWeights = scores;
     if (document.getElementById?.("heatmap-sort")?.value === "importance")
@@ -474,13 +475,13 @@
       }
     };
   }
-  async function readBarometer(file, version, cache, refresh) {
+  async function readBarometer(file, version, cache, revision) {
     const saved = files.get(file);
     if (cache && saved && (!version || saved.version === version)) return saved.work;
-    const query = "?v=" + (version || Date.now()) + (refresh ? "&revision="+refresh : "");
+    const query = "?v=" + (version || Date.now()) + (revision ? "&revision="+revision : "");
     const work = window.DashboardData.download(file + query, "no-store", async response => {
       const result=await response.json();
-      if (version && result.version !== version) {
+      if ((version && result?.version !== version) || (revision && result?.revision !== revision)) {
         // Manifest and dial files can reach a viewer at different times.
         throw Object.assign(Error("Barometer updating"),{retry:true});
       }
@@ -689,7 +690,13 @@
     employment ? (value > 0 ? "+" : "") + Math.round(value).toLocaleString("en-US") + "k" : tenth(value) + (tightness ? " V/U" : "%");
   const referenceText = value => employment ? "Estimated breakeven: " + Math.round(value).toLocaleString("en-US") + "k jobs/month" : tightness ? "Reference: V/U = 1" : unemployment ? "SEP longer-run median: "+tenth(value)+"%" : (wage ? "Nominal wage target: " : "CBO potential growth: ") + displayValue(value);
   const ns = "http://www.w3.org/2000/svg";
-  let request = 0, historyData = [], sourceVersion;
+  // A dial can finish before the heat map announces its version. Validate
+  // even that first response against the release embedded in the page.
+  const initial = initialManifests[labor ? "labor-" : gdp ? "spending-" : ""];
+  let request = 0, historyData = [], sourceVersion = initial?.barometer_version || initial?.version;
+  let sourceRevision = initial?.forecast_revisions?.[root.id];
+  // A resize can redraw the previous readings while the next measure loads.
+  let displayedMeasureName;
   const historyLabel=root.querySelector(".barometer-history-chart").getAttribute("aria-label");
   const desktop = window.matchMedia("(min-width: 1024px)");
   desktop.addEventListener("change", () => {
@@ -733,7 +740,7 @@
       runs.at(-1).push([x(time[i]).toFixed(2),y(row.position).toFixed(2)]);
     });
     const title = "Historical " + (inflation
-      ? measureName() + " " + (nowcast ? "monthly nowcast" : horizon + "-month forecast")
+      ? displayedMeasureName + " " + (nowcast ? "monthly nowcast" : horizon + "-month forecast")
       : barometerName) + " readings";
     const label=inflation || !historyLabel
       ? title + ". Use the left and right arrow keys to inspect months. Home and End select the first and last readings."
@@ -832,6 +839,7 @@
       status.textContent = available ? "" : "No current estimate available.";
       period.textContent = available ? formatMonth(estimate.period, "long") : "";
       root.querySelector("h3").textContent = "Monthly nowcast";
+      displayedMeasureName = measureName();
       const reference = inflationReference();
       root.querySelector(".barometer-reference").textContent = reference;
       const monthlyReading=available ? displayValue(estimate.monthly) : "";
@@ -843,7 +851,7 @@
         setNeedle(root, estimate.position);
         instrument.setAttribute("data-reading-ready","");
         root.querySelector(".barometer-dial").setAttribute("aria-label",
-          measureName() + " monthly nowcast, " + period.textContent + ", " + monthlyReading +
+          displayedMeasureName + " monthly nowcast, " + period.textContent + ", " + monthlyReading +
           " month over month, relative to the annual " + reference + ".");
       } else {
         instrument.removeAttribute("data-reading-ready");
@@ -851,7 +859,7 @@
         root.querySelector(".barometer-dial").removeAttribute("aria-label");
       }
       root.querySelector(".barometer-history-tooltip span:last-child").textContent =
-        measureName() + " · m/m";
+        displayedMeasureName + " · m/m";
       historyData = monthlyHistory(estimate?.history || []);
       updateControls(selectedMeasure()+"/now",estimate?.period,estimate?.monthly,estimate?.period,inflationRelease);
       root.querySelector(".barometer-history").hidden = !historyData.length;
@@ -864,36 +872,41 @@
     updateNowcast();
     continue;
   }
-  // The dial first loads without a version, then the page's data arrives and
-  // names one. When the dial already shows that version, it is not fetched again.
+  // Remember the requested revision for same-version notifications and retries.
+  // A new data version supersedes the embedded revision.
   let shown = null, inflight = null, retryTimer;
-  async function load(expectedVersion, refresh=false) {
-    if (expectedVersion) sourceVersion=expectedVersion;
-    expectedVersion=expectedVersion || sourceVersion;
-    if (expectedVersion) {
-      if (inflight) await inflight;
-      if (!refresh && shown && shown.version === expectedVersion && shown.measure === selectedMeasure() &&
-          (!inflation || shown.revision === inflationRelease)) return;
+  async function load(expectedVersion, revision) {
+    expectedVersion ||= sourceVersion;
+    if (expectedVersion !== sourceVersion || (revision && revision !== sourceRevision)) {
+      sourceVersion = expectedVersion;
+      sourceRevision = revision;
+      ++request;
+      inflight = null;
     }
-    const work = prepareReading(expectedVersion, refresh).then(update => update());
+    const expectedRevision = sourceRevision;
+    if (expectedVersion || expectedRevision) {
+      if (inflight) await inflight;
+      if (expectedVersion !== sourceVersion || expectedRevision !== sourceRevision) return;
+      if (shown && shown.version === expectedVersion && shown.measure === selectedMeasure() &&
+          (inflation ? shown.revision === inflationRelease : !expectedRevision || shown.revision === expectedRevision)) return;
+    }
+    const work = prepareReading(expectedVersion, expectedRevision).then(update => update());
     inflight = work;
     try { await work; } finally { if (inflight === work) inflight = null; }
   }
-  async function prepareReading(expectedVersion, refresh=false) {
+  async function prepareReading(expectedVersion, revision) {
     const current = ++request, measure = selectedMeasure();
     const bundle = inflation && measure !== "headline";
     const file = bundle ? "barometer-measures.json" :
       forecast ? (yearForecast ? "gdp-year-forecast.json" : "gdp-forecast.json") :
       labor ? root.id + ".json" :
       activity ? "activity-barometer.json" : horizon === 12 ? "barometer-year.json" : "barometer-quarter.json";
-    const payload = await readBarometer(file, expectedVersion, inflation, refresh).catch(() => null);
-    // A brief outage during a background poll should not clear a good dial.
-    if (refresh && shown && payload?.revision!==refresh) return () => {};
+    const payload = await readBarometer(file, expectedVersion, inflation, revision).catch(() => null);
     const result = bundle ? payload?.measures?.[measure]?.[horizon] : payload;
     return () => displayReading(current, measure, expectedVersion, result, file);
   }
   function displayReading(current, measure, expectedVersion, result, file) {
-    if (current !== request) return;
+    if (current !== request || (inflation && measure !== selectedMeasure())) return;
     try {
       if (!result || (inflation && measure !== "headline" && result.measure !== measure)) throw Error("Barometer unavailable");
       if (expectedVersion && result.version !== expectedVersion) throw Error("Barometer updating");
@@ -951,12 +964,13 @@
         headingPeriod.title = "As of "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of+"T00:00:00Z"));
       } else {
         const horizonLabel = horizon === 12 ? "Next 12 months" : "Next 3 months · annualized";
+        displayedMeasureName = measureName();
         const reference = inflationReference();
         root.querySelector(".barometer-reference").textContent = reference;
         root.querySelector(".barometer-history .note").textContent = "Hover or tap for values · line: " + reference + ".";
         root.querySelector(".barometer-history-tooltip span:last-child").textContent = horizonLabel;
         root.querySelector(".barometer-dial").setAttribute("aria-label",
-          measureName() + " inflation over the next " + horizon + " months: " + tenth(latestValue) +
+          displayedMeasureName + " inflation over the next " + horizon + " months: " + tenth(latestValue) +
           "%, relative to the " + reference + ".");
         root.querySelector(".barometer-period").textContent = forecastPeriod(result.as_of,result.target_end);
       }
@@ -1025,25 +1039,35 @@
     // Share the page's normal release check. Only fetch changed dials.
     window.addEventListener("forecast-revisions",event=>{
       const revision=event.detail[root.id];
-      if (revision && revision!==shown?.revision) return load(sourceVersion,revision);
+      if (revision) return load(sourceVersion,revision);
     });
   }
   if (inflation) onInflationUpdate(detail=>load(detail.barometerVersion || detail.version));
   else window.addEventListener(labor ? "labor-data-updated" : "activity-data-updated",
-    event=>load(event.detail.barometerVersion || event.detail.version));
+    ({detail})=>load(detail.barometerVersion || detail.version,detail.forecastRevisions?.[root.id]));
   document.addEventListener("DOMContentLoaded",() => load(sourceVersion),{once:true});
   }
   if (selector) {
-    let change = 0;
-    selector.addEventListener("change", async () => {
+    let change = 0, requestedMeasure = selectedMeasure();
+    async function changeMeasure() {
+      requestedMeasure = selectedMeasure();
       const id = ++change;
       const grid = document.querySelector(".barometer-grid");
       grid.setAttribute("aria-busy", "true");
-      // Keep the previous three dials intact until the new set can paint together.
+      // Preserve the needle positions and open disclosures for the next paint.
+      grid.inert = true;
       const updates = await Promise.all(measureChanges.map(prepare => prepare()));
       if (id !== change) return;
       for (const update of updates) update();
+      grid.inert = false;
       grid.removeAttribute("aria-busy");
+    }
+    selector.addEventListener("change", changeMeasure);
+    // Back can restore a form value silently, even after pageshow on a fresh page.
+    window.addEventListener("pageshow", () => {
+      setTimeout(() => {
+        if (selectedMeasure() !== requestedMeasure) void changeMeasure();
+      }, 0);
     });
     selector.disabled = false;
   }

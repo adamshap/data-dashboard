@@ -1,0 +1,74 @@
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs"), path = require("node:path"), vm = require("node:vm");
+const source = fs.readFileSync(path.join(__dirname, "../../app.js"), "utf8");
+const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
+
+function dashboard(state = {}) {
+  const field = (value, ...others) => Object.assign(new EventTarget(), {
+    value, options: [value, ...others].map(value => ({value})), parentElement: {}
+  });
+  const fields = {
+    "heatmap-sort": field("category", "importance", "distance"),
+    "heatmap-importance": field("average", "2"),
+    "inflation-measure": field("headline", "cpi"),
+    "inflation-nowcast-measures": {textContent: JSON.stringify({
+      headline: {forecast_importance: {12: {a: 422, b: 300, c: 200, other: 9078}}},
+      cpi: {forecast_importance: {12: {a: 397, b: 200, c: 300, other: 9103}}}
+    })}
+  };
+  const window = new EventTarget(), document = new EventTarget();
+  window.history = {state, replaceState(next) { this.state = structuredClone(next); }};
+  const events = [], $ = id => fields[id];
+  const ctx = vm.createContext({
+    $, window, document, Event, setTimeout: fn => fn(), overviewPage: true,
+    data: {}, heatRange: null, heatPage: 0, heatmapScroller: {}, manufacturingBasis: "real",
+    pendingHeatDates: undefined,
+    renderHeatmap() {
+      const rows = ["a", "b", "c"].map(id => ({series: {id}}));
+      const {totals} = ctx.heatmapImportance(rows);
+      events.push(Array.from(totals, ([id, weight]) => [id, weight]).sort((a,b) => b[1]-a[1]));
+    }
+  });
+  vm.runInContext(section("function averageImportance(", "function heatmapPeriod(") +
+    section("const heatFilters=", "async function selectHeatDates(") +
+    section("function showHeatmapRanking(", "function syncHeatmapView("), ctx);
+  // Dials subscribe after app.js. Hold their weight notifications until explicitly released.
+  $("inflation-measure").addEventListener("change", () => events.push("dial:" + $("inflation-measure").value));
+  function change(id, value) {
+    $(id).value = value;
+    $(id).dispatchEvent(new Event("change", {bubbles: true}));
+  }
+  return {ctx, $, change, events, history: window.history};
+}
+
+const cpi = [["a", .0397], ["c", .03], ["b", .02]];
+const first = dashboard();
+first.change("heatmap-sort", "importance");
+first.change("heatmap-importance", "2");
+assert.equal(first.events.at(-1)[0][1], .0422);
+first.events.length = 0;
+first.change("inflation-measure", "cpi");
+assert.deepEqual(first.events, [cpi, "dial:cpi"], "Switch rankings before the forecast request resolves");
+for (let i = 0; i < 3; i++) first.ctx.document.dispatchEvent(new Event("barometer-importance"));
+assert.equal(first.events.length, 2, "Dial arrivals do not rebuild embedded rankings");
+
+const reload = dashboard(first.history.state);
+reload.ctx.restoreHeatmapView();
+reload.ctx.renderHeatmap();
+assert.deepEqual(reload.events, ["dial:cpi", cpi], "Restore dials and 12-month ranking together");
+assert.equal(reload.$("heatmap-sort").value, "importance");
+assert.equal(reload.$("heatmap-importance").value, "2");
+
+// A browser can reapply form values after Back while history is still loading.
+const restore = {range: {start: "2021-01", end: "2023-06"}, page: 1};
+reload.ctx.pendingHeatDates = restore;
+reload.$("inflation-measure").value = "headline";
+reload.events.length = 0;
+reload.ctx.window.dispatchEvent(new Event("pageshow"));
+assert.deepEqual(reload.events, ["dial:cpi", cpi]);
+reload.change("inflation-measure", "headline");
+assert.deepEqual(reload.history.state.heatmap.range, restore.range);
+assert.equal(reload.history.state.heatmap.page, 1);
+assert.equal(reload.history.state.heatmap.controls["inflation-measure"], "headline");
+console.log("Forecast measure, immediate rankings, reload and delayed Back passed.");

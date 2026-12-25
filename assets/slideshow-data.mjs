@@ -36,14 +36,16 @@ function contributions(c,timing) {
         def.groups.map(group=>list.find(s=>c.contributionGroup(s)===group)?.id);
       return {key,name,total,annual,parts:ids.map((id,i)=>({id,label:"Months "+(3*i+1)+"–"+(3*i+3),color:c.timingColors[i]}))};
     }
-    const total=def.barsOnly || key==="supercore"?null:def.total||key;
+    // Compare the estimated category contributions with the BEA aggregate.
+    const direct=key==="supercore"?"pce_nonhousing_services":null;
+    const total=def.barsOnly?null:direct||def.total||key;
     const goods=key==="goods" || key==="cpiGoods";
     const groups=c.inflationStackOrder(key) || def.groups;
     const parts=groups.map((group,i)=>{
       const item=list.find(s=>c.contributionGroup(s)===group);
       if (!item) throw Error("Missing contribution: "+key+" "+group);
       const label=group==="housing" ? (def.family==="CPI"?"Shelter":"Housing") : c.contributionDirectLabel(item,key);
-      const color=c.defaultColor(item,i+Number(Boolean(total)));
+      const color=c.defaultColor(item,i+Number(Boolean(total && !direct)));
       // The goods slides reuse headline colors in a different stacking order.
       return {id:item.id,label,color,slot:goods?"goods:"+color:color};
     });
@@ -55,20 +57,32 @@ function contributions(c,timing) {
 
 function breadth(c) {
   const {$}=c,share=$("band-view").value==="above";
-  // The hidden weight picker remembers the share view's preference.
-  const method=share?$("band-weight").value:"weighted";
-  const monthly=share && $("inflation-bands").shareRate==="monthly";
-  const cut=$("band-cut").value;
   const options=selectOptions($("band-index"));
-  const specs=options.filter(([key])=>!share || !key.startsWith("core_")).map(([key,name])=>{
-    const parts=share?options.filter(([id])=>id===key || id==="core_"+key).map(([id])=>({
-      id:"above_"+id+"_"+method+"_"+cut,label:id===key?"Headline":"Core",color:lines[Number(id!==key)]
-    })):c.inflationBandColors.map((color,i)=>({id:"bands_"+key+"_"+method+"_"+i,label:["Below 0%","0–<2%","2–<3%","3–4%",">4–6%","Above 6%"][i],color}));
-    return {name:name+" breadth",key,parts};
-  });
   const index=$("band-index").value;
-  return history(c,{specs,active:share?index.replace(/^core_/,""):index,rate:monthly?"monthly":"reported",compare:share,
-    kind:share?"lines":"stack",unit:share?"Share above "+cut+"% · "+(monthly?"1m ann.":"12m")+" (%)":"12-month rate (%)",
+  if(!share){
+    // Hidden share controls can still hold multiple thresholds and equal weights.
+    const specs=options.map(([key,name])=>({key,name:name+" breadth",
+      parts:c.inflationBandColors.map((color,i)=>({id:"bands_"+key+"_weighted_"+i,
+        label:["Below 0%","0–<2%","2–<3%","3–4%",">4–6%","Above 6%"][i],color}))
+    }));
+    return history(c,{specs,active:index,rate:"reported",compare:false,kind:"stack",
+      unit:"12-month rate (%)",note:"Expenditure weights"});
+  }
+  // Keep headline and core together for each selected threshold.
+  const method=$("band-weight").value,monthly=$("inflation-bands").shareRate==="monthly";
+  const cuts=$("band-cut").value.split(","),multiple=cuts.length>1;
+  const frameKey=(key,cut)=>multiple?key+"_"+cut:key;
+  const specs=options.filter(([key])=>!key.startsWith("core_")).flatMap(([key,name])=>{
+    const pair=options.filter(([id])=>id===key || id==="core_"+key);
+    return cuts.map(cut=>({
+      key:frameKey(key,cut),name:name+(multiple?" above "+cut+"%":" breadth"),
+      parts:pair.map(([id])=>({id:"above_"+id+"_"+method+"_"+cut,
+        label:id===key?"Headline":"Core",color:lines[Number(id!==key)]}))
+    }));
+  });
+  const active=frameKey(index.replace(/^core_/,""),cuts[0]);
+  const unit=(multiple?"Share":"Share above "+cuts[0]+"%")+" · "+(monthly?"1m ann.":"12m")+" (%)";
+  return history(c,{specs,active,rate:monthly?"monthly":"reported",compare:true,kind:"lines",unit,
     note:method==="equal"?"Equal weights":"Expenditure weights"});
 }
 
@@ -123,7 +137,8 @@ function outcomes(c) {
   const unit=single?"Percent · "+rows(measure).find((_,i)=>visible[i])[1]:
     "Percent by "+$("labor-compare").selectedOptions[0].text.toLowerCase();
   const group=compare==="state"||within==="all"?"":$("labor-within").selectedOptions[0].text;
-  const note=[group,c.laborEducationGroup(compare,within) && "ages 25+"].filter(Boolean).join(" · ");
+  const ages=c.laborEducationGroup(compare,within) && !/ages 25\+/i.test(unit);
+  const note=[group,ages && "ages 25+"].filter(Boolean).join(" · ");
   return history(c,{specs,active,rate:"reported",kind:"lines",compare:single,unit,note});
 }
 
@@ -143,8 +158,22 @@ async function history(c,options) {
   const dates=indexes.map(i=>snapshot.dates[i]);
   const labels=dates.map(shortMonth);
   const frames=specs.map(({key,name,total,parts,annual})=>{
+    const reconcile=key==="supercore" && rate!=="reported";
     const sample=id=>{
       const item=c.find(id);
+      if(reconcile){
+        const source=quarterly?"three":rate;
+        const rates=item?.rates?.[source];
+        if(rate!=="quarter")return indexes.map(i=>rates?.[i]??null);
+        // Use quarter-end changes and one conversion factor for all parts.
+        const aggregate=c.find(total)?.rates?.three;
+        return indexes.map(i=>{
+          const v=rates?.[i],a=aggregate?.[i];
+          if(!finite(v) || !finite(a) || a<-100)return null;
+          const factor=(1+a/100)**.25;
+          return v/(1+factor+factor**2+factor**3);
+        });
+      }
       const series=quarterly?c.quarterGrowthValues(item,rate,ids):item?.rates?.[rate];
       return indexes.map(i=>series?.[i]??null);
     };
@@ -161,10 +190,19 @@ async function history(c,options) {
           values[j]=rates.reduce((sum,row)=>sum+row[i],0);
       });
     }
+    if(reconcile){
+      // Leave every category intact, including negative bars.
+      const residual=values.map((v,i)=>finite(v) && series.every(s=>finite(s.values[i]))
+        ? v-series.reduce((sum,s)=>sum+s.values[i],0) : null);
+      series.push({id:"supercore_residual",label:"Residual",color:"#80629a",values:residual});
+    }
     const end=Math.max(lastValue(values),...series.map(b=>lastValue(b.values)));
-    const adjustment=kind==="lines" && series.some(s=>c.find(s.id)?.seasonal_adjustment==="NSA")
+    const adjustment=(kind==="lines" || annual) && series.some(s=>c.find(s.id)?.seasonal_adjustment==="NSA")
       ? "Not seasonally adjusted" : "";
-    return {key,name,series,values,end,labels,dates,unit,note:[note,adjustment].filter(Boolean).join(" · ")};
+    // A missing breakdown replaces the stack note, so keep NSA with the rate.
+    const rateUnit=key==="supercore"?"BEA "+unit:unit;
+    return {key,name,series,values,end,labels,dates,unit:annual && adjustment?rateUnit+" · "+adjustment:rateUnit,
+      estimatedParts:reconcile,note:[note,!annual && adjustment].filter(Boolean).join(" · ")};
   }).filter(f=>f.end>=0);
   return {kind,format,frames,active,compare:options.compare};
 }

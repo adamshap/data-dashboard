@@ -129,7 +129,7 @@ let previousRate = "year";
 let seriesFamily = "All", pickerPage;
 let manufacturingBasis = "real";
 let activityChartStyle = laborView || chartGenie ? "line" : "bar";
-let heatRange,heatPage=0,heatHistory,heatRequest=0;
+let heatRange,heatPage=0,heatHistory,pendingHeatDates;
 let selectionRequest=0, loadRequest=0, pickerVersion=null, heatmapVisible=false, pendingSelection=null;
 // Keep view preferences for this tab session only; source versions always load afresh.
 const viewStorageKey="economic-dashboard:view:"+downloadPrefix+":v1";
@@ -209,9 +209,10 @@ if(savedView) {
       entry.ids.length<=2) && entry.ids.every(validViewId)));
   if (Array.isArray(savedView.events)) chartEvents.push(...savedView.events.slice(0,12).filter(event=>
     event && typeof event.label==="string" && event.label.length<=80 && Array.isArray(event.period) &&
-    event.period.length===2 && event.period.every(date=>typeof date==="string" && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(date))));
+    event.period.length===2 && event.period.every(validEventDate) &&
+    (event.period.every(date=>date.length===7) || (!event.shaded && event.period[0]===event.period[1]))));
   if (Number.isInteger(savedView.eventLineIndex)) recentEventLine=chartEvents[savedView.eventLineIndex];
-  for(const [id,rate] of Object.entries(savedView.rates || {})) if(validViewId(id) && [...horizons,"reported","level","change","quarter","quarterAnnualized"].includes(rate)) chartRates[id]=rate;
+  for(const [id,rate] of Object.entries(savedView.rates || {})) if(validViewId(id) && ([...horizons,"reported","level","change"].includes(rate) || isExplicitQuarterlyRate(rate))) chartRates[id]=rate;
   for (const [id,bounds] of Object.entries(savedView.yBounds || {})) {
     if (!["y","right","analysis","sentiment","sentimentLeft","ismi"].includes(id) || !bounds || typeof bounds!=="object") continue;
     const {min,max}=bounds;
@@ -245,7 +246,7 @@ if(savedView) {
     Number.isInteger(size) && size>=10 && size<=28);
   if (valueLabelSizes.length) chartText.valueLabelSizes=Object.fromEntries(valueLabelSizes);
   const extraTitles=Object.entries(savedView.chartText?.extraAxisTitles || {}).filter(([id,title])=>
-    /^(?:y|right|analysis|sentiment|sentimentLeft|ismi|unit\d+|path:[xy]|(?:treasury|recession):y)$/.test(id) &&
+    /^(?:y|right|analysis|sentiment|sentimentLeft|ismi|unit\d+|(?:path|treasury):[xy]|recession:y)$/.test(id) &&
     typeof title==="string" && title.trim().length && title.length<=120);
   if (extraTitles.length) chartText.extraAxisTitles=Object.fromEntries(extraTitles);
   const positions=Object.entries(savedView.chartText?.seriesLabelPositions || {}).filter(([key,position])=>
@@ -259,7 +260,7 @@ if(savedView) {
     /^(?:series|analysis):.{1,320}$/.test(key) && value===true);
   if(hiddenLabels.length)chartText.hiddenSeriesLabels=Object.fromEntries(hiddenLabels);
   const hiddenTitles=Object.entries(savedView.chartText?.hiddenAxisTitles || {}).filter(([key,value])=>
-    /^(?:x|y|right|sentiment|sentimentLeft|ismi|analysis|unit\d+|path:[xy]|(?:treasury|recession):y)$/.test(key) && value===true);
+    /^(?:x|y|right|sentiment|sentimentLeft|ismi|analysis|unit\d+|(?:path|treasury):[xy]|recession:y)$/.test(key) && value===true);
   if(hiddenTitles.length)chartText.hiddenAxisTitles=Object.fromEntries(hiddenTitles);
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(validViewId(id) && /^(?:left|right|unit[3-9])$/.test(axis)) chartAxes[id]=axis;
   for(const [id,style] of Object.entries(savedView.styles || {})) if(validViewId(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed","dotted"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,barWidth:Number.isFinite(style.barWidth) && style.barWidth>=.15 && style.barWidth<=1 ? style.barWidth : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
@@ -386,6 +387,10 @@ function isLaborView() { return typeof laborView !== "undefined" && laborView; }
 function isQuarterGrowthRate(rate) {
   return rate==="quarter" || rate==="quarterAnnualized";
 }
+// The two-quarter choice uses the existing six-month slot on quarterly averages.
+function isExplicitQuarterlyRate(rate) {
+  return isQuarterGrowthRate(rate) || rate==="twoQuarterAnnualized";
+}
 function isLaborSeries(s) { return isLaborView() || ["Labor Market","Education"].includes(s.dashboardOrigin); }
 const housingLevelSeries=new Set(["real_residential","housing_starts","housing_permits","housing_under_construction","housing_completions","new_home_sales"]);
 let spendingPricePairCache;
@@ -409,7 +414,10 @@ function supportsActivityLevels(s) {
     (typeof chartGenie!=="undefined" && chartGenie && s.id.startsWith("real_") && spendingPricePairs().has(s.id));
 }
 function hasCpiIndex(s) {
-  return s.id==="cpi" && Boolean(s.normalizationLevels);
+  return Boolean(s.normalizationLevels);
+}
+function seriesLevels(s) {
+  return s.normalizationLevels?.some(Number.isFinite) ? s.normalizationLevels : s.levels;
 }
 function supportsSeriesLevels(s) { return isLaborSeries(s) || supportsActivityLevels(s) || s.measure_type==="cpi_detail" || hasCpiIndex(s); }
 function isActivityLevel(s) {
@@ -442,12 +450,13 @@ function selectedSeriesRate(s, rate) {
   }
   if (rate !== "series" && rate !== "heatmap") return rate;
   if (rate==="series" && isQuarterGrowthRate(chartRates[s.id])) return chartRates[s.id];
+  if (rate==="series" && chartRates[s.id]==="twoQuarterAnnualized") return "six";
   if (isEmploymentCount(s)) return rate === "heatmap" ? "reported" : chartRates[s.id] === "change" ? "change" : "level";
   if (!hasSeriesRates(s)) return "reported";
   const defaultsToLevel=s.quantity_index || s.measure_type==="cpi_detail" || s.chart_only && (s.price_basis==="Nominal" || s.detail_kind==="real");
   const value = rate === "series" ? chartRates[s.id] || (defaultsToLevel ? "level" : "year") : "year";
   const resolved=s.frequency === "Quarterly" && ["monthly","annualized"].includes(value) ? "three" : value;
-  if (supportsSeriesLevels(s) && resolved === "level" && (s.levels || s.normalizationLevels)?.some(Number.isFinite)) return resolved;
+  if (supportsSeriesLevels(s) && resolved === "level" && seriesLevels(s)?.some(Number.isFinite)) return resolved;
   if (s.rates[resolved]?.some(Number.isFinite)) return resolved;
   return ["year","three","six","annualized","monthly"].find(h=>s.rates[h]?.some(Number.isFinite)) || "year";
 }
@@ -469,24 +478,38 @@ function seriesRateControl(s) {
   const item=quarterlyChart() ? {...s,frequency:"Quarterly"} : s;
   const compactRate=value=>chartGenie && seriesRateSummary(item,value);
   const linked=chartGenie && inflationRateGroup(s);
-  const choices=rateChoices(null,[item]).filter(([value])=>value === "change" ? employmentChangeValues(item).some(Number.isFinite) : value === "level" ? item.levels?.some(Number.isFinite) : item.rates[value]?.some(Number.isFinite));
+  const current=selectedSeriesRate(item,"series");
+  const explicitQuarterly=isExplicitQuarterlyRate(chartRates[s.id]);
+  const options=new Map();
+  const choices=rateChoices(null,[item]).filter(([value])=>value === "change" ? employmentChangeValues(item).some(Number.isFinite) : value === "level" ? seriesLevels(item)?.some(Number.isFinite) : item.rates[value]?.some(Number.isFinite));
   for (const [value,label] of choices) {
     if (linked && !linked.every(part=>part.rates[value]?.some(Number.isFinite))) continue;
-    const option=document.createElement("option");option.value=value;option.textContent=compactRate(value) || label;option.title=label;select.append(option);
+    // Quarterly data uses the three-month slot, but "three" alone restores rolling monthly results.
+    options.set(value==="three" && explicitQuarterly ? "quarterAnnualized" : value,label);
   }
-  const current=selectedSeriesRate(item,"series");
-  if (isQuarterGrowthRate(current)) {
-    const option=document.createElement("option");option.value=current;option.textContent=compactRate(current) || seriesRateLabel(item,current);select.append(option);
+  if (isQuarterGrowthRate(current)) options.set(current,seriesRateLabel(item,current));
+  for (const [value,label] of options) {
+    const option=document.createElement("option");option.value=value;option.textContent=compactRate(value) || label;option.title=label;select.append(option);
   }
   select.value=current;
 
   select.addEventListener("change",()=>{
     const before=chartGenie && captureChartEdit();
-    for (const series of linked || [s]) chartRates[series.id]=select.value;
+    const independent=chartGenie && !linked && (typeof interactiveChartOpen!=="function" || !interactiveChartOpen());
+    // Remember the rate shown in the menu even if another series supplied the quarterly frequency.
+    const quarterly=explicitQuarterly || (independent && item.frequency==="Quarterly");
+    let rate=select.value;
+    if (quarterly && rate==="six") rate="twoQuarterAnnualized";
+    if (quarterly && rate==="three") rate="quarterAnnualized";
+    for (const series of linked || [s]) chartRates[series.id]=rate;
     if (chartGenie) $("inflation-builder")?.linkedRates?.delete(s.id);
     renderSources();draw();
     if (chartGenie && s.measure_type==="inflation_share" && !$("inflation-bands").hidden)
       document.querySelector(".chart-commands .command-result").textContent=chartTitle();
+    else if (independent) {
+      const result=document.querySelector(".chart-commands .command-result");
+      if (result) result.textContent=displaySeriesName(s)+" · "+select.selectedOptions[0].textContent;
+    }
     if (before) rememberChartEdit(before);
     document.querySelector(`select[data-rate-series="${CSS.escape(s.id)}"]`)?.focus({preventScroll:true});
   });
@@ -542,10 +565,13 @@ function quantityChartDivisor(s) {
 function valuesFor(s, rate) {
   if (isBreadthRate(s)) return s.rates[selectedSeriesRate(s,rate)];
   if (["series","heatmap"].includes(rate)) rate=selectedSeriesRate(s,rate);
+  if (rate==="reported" && s.timing_scope && !s.contribution_scope && s.family==="CPI" &&
+      typeof chartGenie!=="undefined" && chartGenie)
+    return timingAnnualValues(s);
   if (isQuarterGrowthRate(rate)) return quarterGrowthValues(s,rate,selected);
   if (rate === "change" && isEmploymentCount(s)) return employmentChangeValues(s);
   if (s.measure_type === "labor_level") return s.rates.reported;
-  if (supportsSeriesLevels(s) && rate === "level") return s.levels || s.normalizationLevels;
+  if (supportsSeriesLevels(s) && rate === "level") return seriesLevels(s);
   if (["momentum", "sentiment", "index", "gap", "real_flow", "activity_level", "probability"].includes(s.measure_type)) return s.rates.reported;
   return rate === "reported" ? s.rates.reported || s.rates.year : s.rates[rate];
 }
@@ -697,8 +723,14 @@ function chartInputIds(ids=selected, catalog) {
   const listed=id=>catalog===data?.series ? seriesWithIds([id]).length>0 : catalog.some(series=>series.id===id);
   return [...new Set([...ids,...dependencies,...referenceIds])].filter(id=>id && (!catalog || listed(id)));
 }
+// Hydrate annual CPI sources on selection and refresh without plotting them.
+function timingHistoryIds(ids,catalog) {
+  if (!chartGenie) return ids;
+  const totals=ids.filter(id=>/^timing_cpi.*_total$/.test(id));
+  return totals.length ? [...ids,...totals.flatMap(id=>timingAnnualIds(catalog.find(s=>s.id===id),catalog))] : ids;
+}
 function quarterlyChart(ids=chartInputIds()) {
-  if (ids.some(id=>isQuarterGrowthRate(chartRates[id])) ||
+  if (ids.some(id=>isExplicitQuarterlyRate(chartRates[id])) ||
       typeof chartAnalysis!=="undefined" && chartAnalysis.some(item=>item.quickQuarterly)) return true;
   // Preserve native observations that cannot be represented by a quarterly
   // growth rate, including short CPI histories published only as index levels.
@@ -743,7 +775,7 @@ function asQuarterlySeries(s, dates) {
   }
   let quarterly = s.quarterly;
   if (!quarterly) {
-    const raw = s.rates.reported || s.levels,
+    const raw = s.rates.reported || seriesLevels(s),
       levels = dates.map(() => null), rates = Object.fromEntries(["monthly","annualized","three","six","year"].map(h => [h, dates.map(() => null)]));
     if (raw) dates.forEach((date, i) => {
       if (+date.slice(5) % 3 !== 0 || i < 2 || s.partial_month && date === s.through) return;
@@ -766,7 +798,9 @@ function asQuarterlySeries(s, dates) {
       s.quarter_aggregation==="sum" ? "Sum of monthly amounts" : "Quarterly average of monthly levels";
     quarterly = {levels, rates, through:last < 0 ? "" : dates[last], aggregation};
   }
-  return {...s, ...quarterly, frequency:"Quarterly", source_as_of:undefined,
+  // Keep rebasing and growth on the same observations as the quarterly index.
+  return {...s, ...quarterly, ...(s.normalizationLevels && {normalizationLevels:quarterly.levels}),
+    frequency:"Quarterly", source_as_of:undefined,
     source_period:quarterly.through ? `${quarterly.through.slice(0,4)} Q${+quarterly.through.slice(5)/3}` : "Unavailable",
     horizon:s.measure_type==="published_finance" ? s.horizon : isIndexMeasure(s) ? "Quarterly average · index" : undefined};
 }
@@ -1142,6 +1176,7 @@ function manufacturingBasisSelect(context) {
     const nextBasis=select.value;
     if (overviewPage) {
       manufacturingBasis=nextBasis;
+      rememberHeatmapView();
       if ($("heatmap-sort")?.value==="category") renderHeatmap();
       else showHeatmapRanking();
       document.querySelector(`select[aria-label="${context}"]`)?.focus({preventScroll:true});
@@ -1417,7 +1452,16 @@ function seriesRateLabel(s, rate) {
   if (isEmploymentCount(s)) return rate === "change" ? (s.frequency === "Quarterly" ? "Quarterly" : "Monthly")+" change (thousands)" : rate === "level" ? "Level (thousands)" : s.level_unit;
   if (rate==="level" && (supportsActivityLevels(s) || s.measure_type==="cpi_detail")) return s.level_unit;
   if (isLaborView() && (rate === "level" || s.measure_type === "labor_level")) return s.level_unit;
-  if (!hasSeriesRates(s)) return s.horizon || (s.measure_type === "momentum" ? "Published share" : isIndexMeasure(s) ? "Published index" : "Published annual rate");
+  if (!hasSeriesRates(s)) {
+    if (s.horizon) return s.horizon;
+    if (s.measure_type==="momentum") return "Published share";
+    if (isIndexMeasure(s)) return "Published index";
+    if (s.measure_type==="expectation" || s.measure_type==="trend") return "Published annual rate";
+    const unit=s.level_unit || ({percent:"Percent",pp:"Percentage points"})[s.unit] || s.unit;
+    if (s.aggregation==="Quarterly average of monthly levels")
+      return unit ? "Quarterly average · "+unit : "Quarterly average";
+    return unit || "As reported";
+  }
   if (s.frequency === "Quarterly" && ["three", "six"].includes(rate))
     return rate === "three" ? "Quarterly annualized" : "2-quarter annualized";
   return rateChoices(null, [s]).find(([value]) => value === rate)?.[1] || "Unavailable";
@@ -1704,6 +1748,17 @@ const recessionPlugin = {
     ctx.restore();
   },
 };
+function validEventDate(date) {
+  if (typeof date!=="string" || !/^\d{4}-(?:0[1-9]|1[0-2])(?:-\d{2})?$/.test(date)) return false;
+  if (date.length===7) return true;
+  const day=new Date(date+"T00:00:00Z");
+  return Number.isFinite(day.getTime()) && day.toISOString().slice(0,10)===date;
+}
+function eventPlotPeriod(period,quarterly) {
+  const months=period.map(date=>date.slice(0,7));
+  if (!quarterly) return months;
+  return months.map(date=>date.slice(0,5)+String(Math.ceil(Number(date.slice(5))/3)*3).padStart(2,"0"));
+}
 const chartEventPlugin = {
   id: "chartEvents",
   afterDatasetsDraw(instance, _args, options) {
@@ -1725,14 +1780,17 @@ const chartEventPlugin = {
     for (const {event,index} of events.sort((a,b)=>a.event.period[0].localeCompare(b.event.period[0]))) {
       const fontSize=labelSize(event);
       ctx.font="600 "+fontSize+"px Source Sans, sans-serif";
-      const [start,end]=event.period;
-      const marker=start===end && !event.shaded;
-      const anchor=date=>options.quarterly
-        ? date.slice(0,5)+String(Math.ceil(Number(date.slice(5))/3)*3).padStart(2,"0") : date;
-      const firstDate=anchor(start),lastDate=anchor(end);
-      const first=marker ? dates.indexOf(firstDate) : dates.findIndex(date=>date>=firstDate && date<=lastDate);
+      const marker=event.period[0]===event.period[1] && !event.shaded;
+      const [firstDate,lastDate]=eventPlotPeriod(event.period,options.quarterly);
+      // Only a month-only marker may fall back to the month's first close.
+      const exact=marker && event.period[0].length===10 && dates[0]?.length===10;
+      const inPeriod=date=>{
+        if (exact) return date===event.period[0];
+        const month=date.slice(0,7);
+        return month>=firstDate && month<=lastDate;
+      };
+      const first=dates.findIndex(inPeriod);
       if (first<0) continue;
-      const last=marker ? first : dates.findLastIndex(date=>date>=firstDate && date<=lastDate);
       const px=pixel(first);
       const hit={index,x:px};
       if (marker) {
@@ -1742,6 +1800,7 @@ const chartEventPlugin = {
         ctx.setLineDash(event.style==="solid"?[]:event.style==="dotted"?[scale,4*scale]:[5*scale,4*scale]);
         ctx.beginPath();ctx.moveTo(px,area.top);ctx.lineTo(px,area.bottom);ctx.stroke();
       } else {
+        const last=dates.findLastIndex(inPeriod);
         const left=Math.max(area.left,px-halfStep);
         const color=/^#[0-9a-f]{6}$/i.test(event.color) ? event.color : "#967041";
         const opacity={light:"16",dark:"4a"}[event.shadeTone] || (event.color ? "29" : "1c");
@@ -2058,11 +2117,12 @@ async function removeChartItem(target,label) {
 }
 function changeSelection(next,options) {
   const request=++selectionRequest, snapshot=data;
-  if (snapshot?.browser_schema===1 && seriesWithIds(next).some(s=>!s.historyLoaded)) {
+  const needed=snapshot?.browser_schema===1 ? timingHistoryIds(next,snapshot.series) : next;
+  if (snapshot?.browser_schema===1 && seriesWithIds(needed).some(s=>!s.historyLoaded)) {
     pendingSelection=next;
     syncPicker();
     $("chart-feedback").textContent="Loading series…";
-    return DashboardData.ensure(snapshot,next).then(()=>{
+    return DashboardData.ensure(snapshot,needed).then(()=>{
       if (data===snapshot && request===selectionRequest) applySelection(next,options);
       return selected.join() === next.join();
     }).catch(async error=>{
@@ -2722,7 +2782,7 @@ function legendRateLabel(s,rate) {
   if (s.measure_type === "probability") return "probability (%)";
   if (s.id === "vacancy_unemployment" || s.group==="Vacancies · Job openings") return ""; // Already in the legend name.
   const horizon=isLaborView() && !hasSeriesRates(s) && /12-month/.test(s.horizon || "") ? s.horizon : seriesRateLabel(s,rate);
-  return horizon.replace(/Year-over-year/gi,"12-month").replace(/^Percent$/i,"%")
+  return horizon.replace(/Year-over-year/gi,"12-month").replace(/(^| · )Percent$/i,"$1%")
     .replace(/3-month moving average/g,"3-month average").replace(/12-month wage change/g,"12-month");
 }
 const contributionBreakdowns={
@@ -2880,9 +2940,27 @@ function linePointRadii(values, spanGaps) {
   const radii = observed.map((exists, i) => exists && !observed[i-1] && !observed[i+1] ? 3 : 0);
   return radii.includes(3) ? radii : 0;
 }
+// CPI endpoints can survive a missing intermediate three-month boundary.
+// For baskets without an index use only the complete, disjoint annual groups.
+function timingAnnualIds(s,catalog) {
+  if (!s?.timing_scope || s.contribution_scope || s.family!=="CPI") return [];
+  const def=contributionBreakdowns[s.timing_scope];
+  if (def.total) return [def.total];
+  const parts=catalog.filter(item=>item.contribution_scope===s.timing_scope);
+  const ids=def.groups.map(group=>parts.find(item=>contributionGroup(item)===group)?.id);
+  return ids.every(Boolean) ? ids : [];
+}
+function timingAnnualValues(s) {
+  const rates=timingAnnualIds(s,data.series).map(id=>seriesWithIds([id])[0]?.rates?.year);
+  if (!rates.length) return s.rates.reported;
+  return s.rates.reported.map((v,i)=>Number.isFinite(v) || !rates.every(row=>Number.isFinite(row?.[i]))
+    ? v : rates.reduce((sum,row)=>sum+row[i],0));
+}
 function chartDataset(s,dates,rate,chartType,j) {
   const plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
   const visibleValues=dates.map(x=>x.closes ? x.closes[s.id] ?? null : plottedValues[x.i]);
+  const incompleteTiming=s.timing_scope && !s.contribution_scope && s.family==="CPI" &&
+    dates.map(({i},k)=>Number.isFinite(visibleValues[k]) && !Number.isFinite(s.rates.reported[i]));
   const type = seriesChartType(s.id, chartType);
   const scope=contributionScope(s);
   const stacked=type==="bar" && scope && canStackContributions();
@@ -2902,6 +2980,7 @@ function chartDataset(s,dates,rate,chartType,j) {
     ...(stacked ? {stack:"contributions"} : {}),
     order: type === "bar" ? 1 : 0,
     rawValues: dates.map(x => x.closes ? x.closes[s.id] ?? null : rawValues[x.i]),
+    ...(incompleteTiming ? {incompleteTiming} : {}),
     data: visibleValues,
     borderColor: color,
     backgroundColor: color,
@@ -2982,6 +3061,8 @@ function chartTooltipEntry(c,rate,separatePeriod=false) {
         : s.level_unit.replace(/^Millions of /,"mn ").replace(/^Billions of /,"bn ").replace(/dollars/,"$"))
     : s.measure_type === "activity_level" ? displayValue(s,raw)
     : c.dataset.unit === "billions" ? raw==null ? "—" : format(raw)+" bn"
+    : growthRate==="level" && /^Index\b/i.test(c.dataset.unit) ? Number.isFinite(raw) ? raw.toFixed(3)+" "+c.dataset.unit : "—"
+    : c.dataset.incompleteTiming?.[c.dataIndex] ? hundredthDisplay.format(c.raw)+"%"
     : c.raw==null ? "—" : format(c.raw,growthRate)+(c.dataset.unit === "pp" ? " pp" : "%");
   value=value.replace(/ thousand/g,"k").replace(/ persons/g,"").replace(/ weeks/g," wk").replace(/ hours/g," h");
   const monthlyNowcast=s.id==="headline_pce_nowcast" && Number.isFinite(raw)
@@ -3110,7 +3191,9 @@ function showGenieTooltip({chart,tooltip}) {
   const index=tooltip.dataPoints[0].dataIndex;
   // Sum only the component bars. Total lines, reference lines and other overlays
   // may also be in the tooltip. Nulls are not zero contributions.
-  if (bars.length>=2 && bars.every(d=>d.unit==="pp" && Number.isFinite(d.data[index]))) {
+  if (tooltip.dataPoints.some(p=>p.dataset.incompleteTiming?.[index])) {
+    card.append("Breakdown incomplete");
+  } else if (bars.length>=2 && bars.every(d=>d.unit==="pp" && Number.isFinite(d.data[index]))) {
     const parts=bars.map(d=>data.series.find(s=>s.id===d.seriesId));
     const first=parts[0];
     const complete=first.timing_scope ? bars.length===timingMonths.length :
@@ -3268,12 +3351,12 @@ function applyAxisTickSizes(scales,view,factor=1,defaultSize) {
   return scales;
 }
 function applyAuxiliaryAxisStyles(scales,view,defaultSize) {
-  if (view==="path") {
+  if (view==="path" || view==="treasury") {
     const x=scales.x;
     x.editableTitle ||= {...x.title};
-    const text=chartText.extraAxisTitles?.["path:x"];
+    const text=chartText.extraAxisTitles?.[view+":x"];
     x.title=text ? {...x.editableTitle,text,display:true} : {...x.editableTitle};
-    if (chartText.hiddenAxisTitles?.["path:x"]) x.title.display=false;
+    if (chartText.hiddenAxisTitles?.[view+":x"]) x.title.display=false;
   }
   const axis=scales.y;
   axis.editableTitle ||= {...axis.title};
@@ -3360,8 +3443,10 @@ function scatterAxes(view) {
   return view.secondY ? [view.y,view.x,view.secondY] : [view.y,view.x];
 }
 function scatterQuarterly(refs) {
-  return refs.some(ref=>ref.id ? data.series.some(item=>item.id===ref.id && item.frequency==="Quarterly")
-    : chartAnalysis.some(line=>line.label===ref.analysis && line.quarterly));
+  return refs.some(ref=>ref.id
+    ? isExplicitQuarterlyRate(ref.rate || chartRates[ref.id]) ||
+      data.series.some(item=>item.id===ref.id && item.frequency==="Quarterly")
+    : chartAnalysis.some(line=>line.label===ref.analysis && (line.quarterly || line.quickQuarterly)));
 }
 function scatterModel(view,start,end) {
   const refs=scatterAxes(view);
@@ -3472,6 +3557,8 @@ function drawScatter() {
   return true;
 }
 async function showScatter(command) {
+  if (!scatterControlsReady && !await recoverScatterControls())
+    return {error:"Scatter plots are temporarily unavailable. Please try again.",keepChart:true};
   const snapshot=data;
   if (command.pairRequired) return {error:"Name a series for each axis, such as “Scatter CPI against unemployment.”",keepChart:true};
   const named=Boolean(command.series && command.other);
@@ -3725,6 +3812,31 @@ function exitScatter() {
   scatterView=undefined;
   draw();
   return {message:"Showing the same series over time."};
+}
+let scatterControlsReady=false,scatterRecovery;
+function recoverScatterControls() {
+  if (scatterControlsReady) return true;
+  if (scatterRecovery) return scatterRecovery;
+  const missing=[["ScatterChart","scatter-chart"],["ScatterEdits","scatter-edits"],["ScatterLabels","scatter-labels"]]
+    .filter(([key])=>!globalThis[key]);
+  if (!missing.length) {
+    initScatterControls();
+    return scatterControlsReady=true;
+  }
+  // A missing optional script must not interrupt the rest of Chart Genie.
+  // Keep the release hash when retrying a failed deferred script.
+  scatterRecovery=Promise.all(missing.map(async ([key,name])=>{
+    const script=document.querySelector('script[src^="assets/'+name+'.js"]');
+    const url=new URL(script.src);
+    url.searchParams.set("retry",Date.now());
+    await import(url.href);
+    return Boolean(globalThis[key]);
+  })).then(loaded=>{
+    if (!loaded.every(Boolean)) return false;
+    initScatterControls();
+    return scatterControlsReady=true;
+  }).catch(()=>false).finally(()=>{scatterRecovery=undefined;});
+  return scatterRecovery;
 }
 function initScatterControls() {
   $("chart").addEventListener("click",event=>{
@@ -4040,6 +4152,10 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
     ]);
     if (snapshot!==data) return {error:"The data just updated. Try the chart again.",keepChart:true};
     const model=engine.makeModel(command,snapshot,extra,date=>Boolean(snapshot.recessions?.periods.some(p=>p.start<=date&&date<p.end)));
+    if (command.kind==="oilCurve" && command.oilMonth) {
+      command={...command,oilDates:model.curves.map(c=>c.asOf)};
+      delete command.oilMonth;
+    }
     scatterView=undefined;displayedScatter=undefined;
     // Preserve the tool that this overlay replaces, independently of the
     // toolbar shortcut back to the original time series. Keep one level.
@@ -5962,55 +6078,116 @@ function historyRate(series) {
   return "reported" in series.rates ? "reported" :
     ["year","three","six","annualized","monthly"].find(k=>series.rates[k]?.some(Number.isFinite));
 }
-async function selectHeatDates(range,side) {
-  const snapshot=data,request=++heatRequest,dates=snapshot.dates;
-  const message=$("history-message");
-  message.textContent="";
+async function loadHeatHistory(snapshot) {
+  if (document.body.hasAttribute("data-history-pack")) {
+    const pack=await DashboardData.download("assets/"+dataPrefix+"heatmap-history.json?v="+snapshot.version);
+    if (pack.version!==snapshot.version || pack.dates.join()!==snapshot.dates.join()) throw Error("History version mismatch");
+    return pack.series;
+  }
+  // Unstaged local builds have the individual release chunks.
+  const rows=snapshot.series.filter(s=>s.history_url && !s.picker_only);
+  await DashboardData.ensure(snapshot,rows.map(s=>s.id));
+  return Object.fromEntries(rows.map(s=>[s.id,{heatmap:s.rates[historyRate(s)],monthly:s.rates.monthly}]));
+}
+const heatFilters=["heatmap-rate","heatmap-sort","heatmap-importance","labor-heatmap-family","inflation-measure"];
+let restoringMeasure=false;
+function rememberHeatmapView() {
+  const controls=Object.fromEntries(heatFilters.map(id=>[id,$(id)?.value]));
+  // Preserve the requested page even if navigation or a release interrupts loading.
+  const {range=heatRange,page=heatPage,view=heatmapMobileView}=pendingHeatDates || {};
+  const heatmap={controls,range,page,view,manufacturingBasis};
+  try { window.history.replaceState({...window.history.state,heatmap},""); } catch {}
+}
+function restoreHeatFilters(saved) {
+  let changed=false;
+  for (const id of heatFilters) {
+    const field=$(id),value=saved?.controls?.[id];
+    if (field && field.value!==value && [...field.options].some(option=>option.value===value)) {
+      field.value=value;
+      if (id==="inflation-measure") {
+        // Notify the dials before the caller renders, without saving a partial view.
+        restoringMeasure=true;
+        try { field.dispatchEvent(new Event("change",{bubbles:true})); }
+        finally { restoringMeasure=false; }
+      }
+      changed=true;
+    }
+  }
+  return changed;
+}
+function restoreHeatmapView() {
+  const saved=window.history?.state?.heatmap;
+  if (!saved) return;
+  restoreHeatFilters(saved);
+  if (["real","nominal"].includes(saved.manufacturingBasis)) manufacturingBasis=saved.manufacturingBasis;
+  if (["current","history"].includes(saved.view)) heatmapMobileView=saved.view;
+  const {range,page}=saved;
+  if (!range) return;
+  const start=data.dates.indexOf(range.start),end=data.dates.indexOf(range.end);
+  if (start>=0 && end>=start) {
+    const lastPage=Math.floor((end-start)/12);
+    selectHeatDates(range,"restore",Number.isInteger(page) && page>=0 ? Math.min(page,lastPage) : 0);
+  }
+}
+async function selectHeatDates(range,side,restoredPage=0) {
+  const snapshot=data,dates=snapshot.dates,message=$("history-message");
+  const page=range && side==="end" ? Math.floor((dates.indexOf(range.end)-dates.indexOf(range.start))/12) : restoredPage;
+  let view=range && side!=="restore" ? "history" : heatmapMobileView;
   if (range && range.start<dates.at(-12) && !heatHistory) {
+    // The picker reflects both edits immediately. Keep the table on its last
+    // complete range until this release's history is ready.
+    const choice={range,page,view,
+      history:pendingHeatDates?.history || loadHeatHistory(snapshot)};
+    pendingHeatDates=choice;
+    rememberHeatmapView();
+    heatDateControls(dates,range);
     message.textContent="Loading history…";
     try {
-      let history;
-      if (document.body.hasAttribute("data-history-pack")) {
-        const pack=await DashboardData.download("assets/"+dataPrefix+"heatmap-history.json?v="+snapshot.version);
-        if (pack.version!==snapshot.version || pack.dates.join()!==dates.join()) throw Error("History version mismatch");
-        history=pack.series;
-      } else {
-        // Unstaged local builds have the individual release chunks.
-        const rows=snapshot.series.filter(s=>s.history_url && !s.picker_only);
-        await DashboardData.ensure(snapshot,rows.map(s=>s.id));
-        history=Object.fromEntries(rows.map(s=>[s.id,{heatmap:s.rates[historyRate(s)],monthly:s.rates.monthly}]));
-      }
-      if (request!==heatRequest || snapshot!==data) return;
+      const history=await choice.history;
+      if (choice!==pendingHeatDates || snapshot!==data) return;
       heatHistory=history;
+      view=choice.view;
     } catch {
-      if (request===heatRequest) message.textContent="History unavailable. Refresh and try again.";
+      if (choice!==pendingHeatDates || snapshot!==data) return;
+      pendingHeatDates=undefined;
+      rememberHeatmapView();
+      if (activePicker?.button.closest("#heat-dates")) closeDateRange();
+      heatDateControls(dates,heatRange);
+      message.textContent="History unavailable. Refresh and try again.";
       return;
     }
   }
+  pendingHeatDates=undefined;
   message.textContent="";
   heatRange=range;
-  heatPage=range && side==="end" ? Math.floor((dates.indexOf(range.end)-dates.indexOf(range.start))/12) : 0;
-  if (range) heatmapMobileView="history";
+  heatPage=page;
+  heatmapMobileView=view;
+  rememberHeatmapView();
   renderHeatmap();
 }
-function heatmapMonths() {
-  const dates=data.dates;
-  const range=heatRange || {start:dates.at(-12) || dates[0],end:dates.at(-1)};
+function heatDateControls(dates,selection) {
+  const range=selection || {start:dates.at(-12) || dates[0],end:dates.at(-1)};
   const first=dates.indexOf(range.start),last=dates.indexOf(range.end);
-  const start=first+12*heatPage;
   for (const side of ["start","end"]) {
     const button=$("heat-"+side);
     button.lastElementChild.textContent=month(range[side]);
     button.onclick=()=>openMonthPicker(button,side,side==="start"?dates.slice(0,last+1):dates.slice(first),
       range[side],date=>selectHeatDates({...range,[side]:date},side));
   }
-  $("heat-reset").hidden=!heatRange;
+  $("heat-reset").hidden=!selection;
   $("heat-reset").onclick=()=>selectHeatDates(null);
+}
+function heatmapMonths() {
+  const dates=data.dates;
+  heatDateControls(dates,pendingHeatDates?.range || heatRange);
+  const first=heatRange ? dates.indexOf(heatRange.start) : Math.max(0,dates.length-12);
+  const last=heatRange ? dates.indexOf(heatRange.end) : dates.length-1;
+  const start=first+12*heatPage;
   $("heat-pages").hidden=last-first<12;
   $("heat-prev").disabled=heatPage===0;
   $("heat-next").disabled=start+12>last;
   for (const [id,direction] of [["heat-prev",-1],["heat-next",1]]) {
-    $(id).onclick=()=>{heatPage+=direction;renderHeatmap();};
+    $(id).onclick=()=>{heatPage+=direction;rememberHeatmapView();renderHeatmap();};
   }
   $("heat-dates").hidden=false;
   return dates.slice(start,Math.min(start+12,last+1));
@@ -6235,11 +6412,9 @@ $("heatmap-sort")?.addEventListener("change",()=>{
   showHeatmapRanking();
 });
 $("heatmap-importance")?.addEventListener("change",showHeatmapRanking);
-$("inflation-measure")?.addEventListener("change",()=>{
-  // Reset once for the new measure. Background weight updates keep the reader's place.
-  if ($("heatmap-sort")?.value==="importance") heatmapScroller.scrollTop=0;
-});
 document.addEventListener("barometer-importance",()=>{
+  // Inflation uses embedded weights. Only the other dashboards depend on dial arrivals.
+  if ($("inflation-nowcast-measures")) return;
   if (data && $("heatmap-sort")?.value==="importance") renderHeatmap();
 });
 $("heatmap-rate")?.addEventListener("change",()=>{
@@ -6247,6 +6422,17 @@ $("heatmap-rate")?.addEventListener("change",()=>{
   else renderHeatmap();
 });
 let heatmapMobileView = "current";
+if (overviewPage) {
+  for (const id of heatFilters) $(id)?.addEventListener("change",()=>{
+    if (restoringMeasure) return;
+    if (id==="inflation-measure" && $("heatmap-sort")?.value==="importance") showHeatmapRanking();
+    rememberHeatmapView();
+  });
+  // Browser form restoration may finish after a cached page has rendered.
+  window.addEventListener("pageshow",()=>setTimeout(()=>{
+    if (restoreHeatFilters(window.history?.state?.heatmap)) renderHeatmap();
+  },0));
+}
 function syncHeatmapView() {
   if (!$("heatmap-table")) return;
   clearHeatmapReading();
@@ -6303,6 +6489,8 @@ function syncHeatmapView() {
 }
 document.querySelectorAll("[data-heatmap-view]").forEach(button => button.addEventListener("click", () => {
   heatmapMobileView = button.dataset.heatmapView;
+  if (pendingHeatDates) pendingHeatDates.view=heatmapMobileView;
+  rememberHeatmapView();
   syncHeatmapView();
   $("heatmap-detail").textContent = "";
 }));
@@ -6424,19 +6612,18 @@ heatmapScroller?.addEventListener("wheel", event => {
     event.preventDefault();
 }, {passive: false});
 function readDashboardManifest(prefix,initial=false) {
-  if (initial && typeof document!=="undefined") {
-    const embedded=document.getElementById?.("packaged-dashboard-manifests");
-    if (embedded) {
-      const manifest=JSON.parse(embedded.textContent)[prefix];
-      if (manifest) return Promise.resolve(manifest);
-    }
-  }
+  const manifest=initial && packagedDashboardManifests()[prefix];
+  if (manifest) return Promise.resolve(manifest);
   const url=prefix+"manifest.json?t="+Date.now();
   if (DashboardData.download) return DashboardData.download(url,"no-store");
   return fetch(url,{cache:"no-store"}).then(response=>{
     if (!response.ok) throw Error("Manifest unavailable");
     return response.json();
   });
+}
+function packagedDashboardManifests() {
+  const embedded=typeof document!=="undefined" && document.getElementById?.("packaged-dashboard-manifests");
+  return embedded ? JSON.parse(embedded.textContent) : {};
 }
 async function loadDashboardSnapshot(manifest,prefix,ids,initial) {
   try {
@@ -6452,11 +6639,13 @@ function missingChartCatalogs() {
   return dashboardSources.filter(source=>source.prefix!==dataPrefix && (!source.genieOnly || chartGenie) &&
     !appliedCatalogs.some(catalog=>catalog.prefix===source.prefix));
 }
-function refreshCommandCatalogs(initial=false) {
+function refreshCommandCatalogs(initial=false,recheck) {
   if (!catalogRequest) {
     const sources=dashboardSources.filter(source=>source.prefix!==dataPrefix && (!source.genieOnly || chartGenie));
     catalogRequest=Promise.all(sources.map(async source=>{
       const current=foreignCatalogs.get(source.prefix);
+      // At startup, skip sources already fetched live (including coverage).
+      if (current && recheck && recheck[source.prefix]?.version!==current.version) return current;
       try {
         const manifest=await readDashboardManifest(source.prefix,initial);
         if (current?.version===manifest.version) return current;
@@ -6471,20 +6660,29 @@ function refreshCommandCatalogs(initial=false) {
   }
   return catalogRequest;
 }
-async function load(initial = false) {
+let primaryCatalog;
+async function load(initial = false,recheck) {
   const request=++loadRequest;
   // A returning default chart can paint before unrelated catalogs arrive too.
   const defaultChart=initial && chartGenie && (!savedView ||
     (!chartAnalysis.length && !scatterView && !savedView.treasuryCurveQuery && !savedView.recessionQuery &&
      !savedView.briefing && !savedView.basket && !["corePcePath","okun"].includes(savedView.calculator?.type) &&
      selected.length && selected.every(id=>defaultSeries.includes(id))));
-  const manifest=readDashboardManifest(dataPrefix,initial);
+  const cached=chartGenie && !initial && primaryCatalog;
+  const manifest=cached && recheck && recheck[dataPrefix]?.version!==cached.manifest.version
+    ? Promise.resolve(cached.manifest) : readDashboardManifest(dataPrefix,initial);
   // Start the primary snapshot first, including when restoring a saved cross-catalog chart.
   const early=initial && chartGenie ? manifest.then(m=>
     loadDashboardSnapshot(m,dataPrefix,chartInputIds(pendingSelection || selected),true)) : null;
   early?.catch(()=>{}); // Awaited below after any saved projections have been restored.
-  const catalogsReady=includeCommandCatalogs ? refreshCommandCatalogs(initial) : [];
-  let [m,refreshed]=await Promise.all([manifest,defaultChart ? [] : catalogsReady]);
+  const catalogsReady=includeCommandCatalogs ? refreshCommandCatalogs(initial,recheck) : [];
+  // A failed inflation check must not discard a successful labor update.
+  const primary=cached && recheck ? manifest.catch(()=>cached.manifest) : manifest;
+  let [m,refreshed]=await Promise.all([primary,defaultChart ? [] : catalogsReady]);
+  if (initial && chartGenie && scatterView && !await recoverScatterControls()) {
+    scatterView=undefined;
+    $("chart-feedback").textContent="Could not restore the scatter plot. Please try again.";
+  }
   if (initial && typeof chartGenie!=="undefined" && chartGenie && selected.some(id=>id.startsWith("projection_"))) {
     try {
       const engine=await budgetProjections();
@@ -6496,7 +6694,10 @@ async function load(initial = false) {
   if (version===m.version && refreshed.length===appliedCatalogs.length &&
       refreshed.every((catalog,i)=>catalog===appliedCatalogs[i])) return;
   const needed=chartInputIds(pendingSelection || selected);
-  const loaded=await (early || loadDashboardSnapshot(m,dataPrefix,needed,initial));
+  // Recombine a changed secondary catalog with the original, unmerged primary.
+  const loaded=cached && cached.manifest.version===m.version ? cached :
+    await (early || loadDashboardSnapshot(m,dataPrefix,needed,initial));
+  if (chartGenie && request===loadRequest) primaryCatalog=loaded;
   m=loaded.manifest;
   const native=loaded.snapshot;
   if (defaultChart) {
@@ -6533,7 +6734,7 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
     selection=needed.join("\n");
     // Hydrate an open calculator before committing the release version.
     // A transient history download failure then retries at the next poll.
-    await DashboardData.ensure(next,needed);
+    await DashboardData.ensure(next,timingHistoryIds(needed,next.series));
   } while (selection!==required().join("\n"));
   if (request!==loadRequest) return;
   if (!next.series?.length || next.bea_through !== m.bea_through)
@@ -6801,6 +7002,7 @@ function updateChartDownloadControls(hasData,ids) {
   for (const id of ["png","share"]) $(id).disabled=!hasData;
 }
 function chartCSVRows(series,dates,rate,includeRecessions) {
+  const values=series.map(s=>valuesFor(s,rate));
   return [
     [
       quarterlyChart() ? "quarter" : "date",
@@ -6819,7 +7021,7 @@ function chartCSVRows(series,dates,rate,includeRecessions) {
     ],
     ...dates.map((x) => [
       quarterlyChart() ? `${x.d.slice(0,4)} Q${+x.d.slice(5)/3}` : x.d,
-      ...series.map((s) => (x.closes ? x.closes[s.id] : valuesFor(s, rate)[x.i]) ?? ""),
+      ...series.map((s,j) => (x.closes ? x.closes[s.id] : values[j][x.i]) ?? ""),
       ...(includeRecessions ? [recessionFlag(x.d) ?? ""] : []),
     ]),
   ];
@@ -7218,7 +7420,8 @@ function laborExportTitle() {
   const {compare,within}=panel.dataset;
   const group=compare!=="state" && within!=="all" ? $("labor-within").selectedOptions[0].text : "";
   const measure=$("labor-measure").selectedOptions[0].text;
-  return measure+" by "+$("labor-compare").selectedOptions[0].text.toLowerCase()+(group?" · "+group:"");
+  const title=measure+" by "+$("labor-compare").selectedOptions[0].text.toLowerCase()+(group?" · "+group:"");
+  return laborEducationGroup(compare,within) && !/ages 25\+/i.test(title) ? title+" (ages 25+)" : title;
 }
 function currentExportTitle() {
   if (typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery) return $("treasury-curve-title").textContent;
@@ -7543,8 +7746,7 @@ async function loadOverview(initial) {
   }
   nowcastAsset=manifest.nowcasts;
   closeDateRange();
-  heatRequest++;
-  heatRange=heatHistory=undefined;
+  pendingHeatDates=heatRange=heatHistory=undefined;
   heatPage=0;
   $("history-message").textContent="";
   data=next;
@@ -7556,12 +7758,16 @@ async function loadOverview(initial) {
   }
   if (spendingView || laborView) seriesGroups=data.groups;
   version=manifest.version;
+  restoreHeatmapView();
   const period=month(data.bea_through);
   $("status").textContent=laborView ? "Payrolls through "+period
     : spendingView ? "Data through "+month(data.latest_month || data.bea_through)
       : "PCE through "+period+(data.cpi_through ? " · CPI through "+month(data.cpi_through) : "");
   const topic=laborView ? "labor" : spendingView ? "activity" : "inflation";
-  window.dispatchEvent(new CustomEvent(topic+"-data-updated",{detail:{version,barometerVersion:manifest.barometer_version || version,nowcasts}}));
+  window.dispatchEvent(new CustomEvent(topic+"-data-updated",{detail:{
+    version,barometerVersion:manifest.barometer_version || version,nowcasts,
+    forecastRevisions:manifest.forecast_revisions
+  }}));
   if ($("source-dates").open) renderSourceDates();
   renderHeatmap();
 }
@@ -7576,19 +7782,17 @@ if (overviewPage) startup.then(()=>refreshDashboard().catch(()=>{}));
 else startup.then(warmChartRequests);
 let initialReleaseCheck=startup;
 if (chartGenie) {
-  // The HTML (including its embedded manifest) may predate the release.
-  const checkRelease=async()=>{
-    if (document.visibilityState==="visible" &&
-        (!data || missingChartCatalogs().length || version!==(await readDashboardManifest(dataPrefix)).version))
-      await refreshDashboard();
+  // Each embedded catalog can predate its own release, independently of inflation.
+  const checkRelease=async recheck=>{
+    if (document.visibilityState==="visible") await refreshDashboard(false,recheck);
   };
   initialReleaseCheck=startup.then(async()=>{
-    await checkRelease().catch(()=>{});
+    await checkRelease(packagedDashboardManifests()).catch(()=>{});
     // A cold page may have reached an edge midway through a deployment.
     // Retry missing catalogs only, before interpreting the first request.
     if (!data || missingChartCatalogs().length) {
       await new Promise(resolve=>setTimeout(resolve,1500));
-      await checkRelease().catch(error=>console.error("Catalog refresh failed",error));
+      await checkRelease({}).catch(error=>console.error("Catalog refresh failed",error));
     }
   });
   window.addEventListener("pageshow",event=>{if (event.persisted) checkRelease().catch(()=>{});});
@@ -9331,13 +9535,16 @@ function inflationWindowRate(lag,annualize) {
   if (annualize && lag===3) return "three";
   if (annualize && lag===6) return "six";
 }
+function isQuarterGrowthWindow(command) {
+  return command.growth==="quarter" || command.frequency==="quarter";
+}
 function periodGrowthValues(command) {
   const dates=data.dates, source=data.series.find(item=>item.id===command.ids[0]);
   if (!source) return null;
   const custom=command.window!==undefined;
   const lag=custom ? command.window*growthMonths[command.frequency] : growthMonths[command.growth];
   if (!Number.isSafeInteger(lag) || lag<1 || lag>=dates.length) return null;
-  const quarterly=command.growth==="quarter" || command.sourceQuarterly;
+  const quarterly=isQuarterGrowthWindow(command) || command.sourceQuarterly;
   if ((quarterly && lag%3) || (custom && source.frequency==="Annual" && lag%12)) return null;
   const input={dates};
   const item=quarterly ? asQuarterlySeries(source,dates) : source;
@@ -9449,6 +9656,9 @@ async function requestedMonthlyFrequency(input,command) {
 async function takePeriodGrowth(command) {
   const {growth,window,frequency,annualize,mode}=command;
   const custom=window!==undefined;
+  // The requested cadence belongs to this window. Keep the native source
+  // frequency separate so a later monthly edit can use monthly levels again.
+  const quickQuarterly=isQuarterGrowthWindow(command);
   const series=custom ? command.series?.replace(/ +(?:in|at|as|on|using)$/i,"").replace(/ +series$/i,"") : command.series;
   const add=mode==="add", newChart=mode==="new";
   if (!newChart && (treasuryCurveQuery || recessionQuery || custom && (scatterView || contributionStack)))
@@ -9457,6 +9667,8 @@ async function takePeriodGrowth(command) {
   if (custom && (!Number.isSafeInteger(lag) || lag<1)) return {error:"Choose a positive whole-number window in months, quarters, or years."};
   const unit=custom ? growthWindowLabel(command) : {year:"Y/Y",month:"M/M",quarter:"Q/Q"}[growth];
   const description=unit+(annualize ? " annualized percentage change" : " percentage change");
+  const period=command.period && chartDisplayBounds(command.period);
+  if (period && period[0]>period[1]) return {error:"Choose an end date after the start date."};
   const raw=selected.map(id=>data.series.find(s=>s.id===id));
   const original=chartAnalysis.filter(s=>!["reference","benchmark"].includes(s.kind));
   if (!series && !custom && !original.length && raw.length && growth!=="quarter") {
@@ -9486,8 +9698,9 @@ async function takePeriodGrowth(command) {
       try {await DashboardData.ensure(snapshot,[id]);}
       catch {return {error:"Could not load the history for "+legendSeriesName(match.series)+"."};}
       if (data!==snapshot || selectionRequest!==request) return {error:"The chart changed while loading the series. Try again."};
-      const rate=newChart && standardInflationRate(id,lag,annualize);
-      if (rate) return executeChartCommand("",{action:"range",series:"["+id+"]",rate});
+      const rate=newChart && !quickQuarterly && standardInflationRate(id,lag,annualize);
+      if (rate) return executeChartCommand("",{action:"range",series:"["+id+"]",rate,
+        period:command.period,months:command.months});
       sources=[{item:data.series.find(item=>item.id===id)}];
     }
   }
@@ -9504,6 +9717,7 @@ async function takePeriodGrowth(command) {
       continue;
     }
     const entry={kind:"periodGrowth",growth,ids,sourceQuarterly,sourceLabel:name,sourceUnit:"percent",
+      quickQuarterly,
       ...(custom ? {window,frequency,annualize} : {}),
       label:name+" · "+unit+(annualize ? " ann. % change" : " % change"),...(source ? {seriesInput:source} : {}),
       style:newChart ? undefined : line?.style || (item && chartStyles[item.id]),
@@ -9521,8 +9735,19 @@ async function takePeriodGrowth(command) {
   if (newChart && chartGenie) {
     await changeSelection([],{newChart,standalone:true,analysis:next});
   } else {
+    // A replaced line remains a data dependency. Its old rate must no longer
+    // force quarter-end dates after switching the analysis back to months.
+    for (const id of selected) {
+      if (replaced.has(id) && isExplicitQuarterlyRate(chartRates[id])) delete chartRates[id];
+    }
     chartAnalysis.splice(0,chartAnalysis.length,...retained,...next);
     await changeSelection(newChart ? [] : selected.filter(id=>!replaced.has(id)),{newChart});
+  }
+  if (period || command.months) {
+    const dates=applyChartWindow({...command,period,openDates:command.period?.map(date=>!date)});
+    if (!dates.displayed) return {error:"That range is outside the available chart dates."};
+    if (dates.notice) unavailable.push(dates.notice);
+    draw();renderSources();
   }
   return {message:["Showing "+description+".",...unavailable].join(" ")};
 }
@@ -9911,7 +10136,7 @@ function renderChartAnalysis(overlays) {
     legend.append(item);
   }
 }
-const eventPeriodLabel = ([first,last]) => first===last ? month(first)
+const eventPeriodLabel = ([first,last]) => first===last ? (first.length===10 ? first : month(first))
   : first.slice(0,4)===last.slice(0,4) && first.endsWith("-01") && last.endsWith("-12")
     ? first.slice(0,4) : month(first)+"–"+month(last);
 function eventAtPoint(instance,{x,y,native}) {
@@ -9930,8 +10155,10 @@ function editEvent(event,patch) {
   if (patch.width!==undefined && !(patch.width>=1 && patch.width<=6)) return error("Choose a line width from 1 to 6 px.");
   if (patch.fontSize!==undefined && !(patch.fontSize>=10 && patch.fontSize<=24)) return error("Choose a label size from 10 to 24 px.");
   const before=captureChartEdit();
-  if (patch.period && !/^\d{4}-(0[1-9]|1[0-2])$/.test(patch.period[0])) return error("Enter a month and year.");
-  if (patch.period && !showEventPeriod(patch.period)) return error("That event is outside the available chart dates.");
+  if (patch.period) {
+    const problem=eventPeriodError(patch.period);
+    if (problem) return problem;
+  }
   Object.assign(event,patch);
   recentEventLine=event;
   draw();
@@ -9953,10 +10180,11 @@ function openEventEditor(event) {
   const dialog=document.createElement("dialog");
   dialog.className="event-editor";
   dialog.setAttribute("aria-labelledby","event-heading");
+  const exact=event.period[0].length===10;
   dialog.innerHTML=`<form>
     <div class="style-menu-heading"><h3 id="event-heading">Edit event</h3><button type="button" aria-label="Cancel">×</button></div>
     <label>Label<input name="label" required maxlength="80"></label>
-    <label>Month<input name="date" type="month" required pattern="[0-9]{4}-(0[1-9]|1[0-2])" placeholder="YYYY-MM"></label>
+    <label>${exact?"Date":"Month"}<input name="date" type="${exact?"date":"month"}" required placeholder="${exact?"YYYY-MM-DD":"YYYY-MM"}"></label>
     <div class="event-fields">
       <label>Line style<select name="style"><option value="dashed">Dashed</option><option value="solid">Solid</option><option value="dotted">Dotted</option></select></label>
       <label>Width (px)<input name="width" type="number" required min="1" max="6" step="any"></label>
@@ -9976,8 +10204,9 @@ function openEventEditor(event) {
   const values={label:event.label,date:event.period[0],position:event.position || "top",style:event.style || "dashed",width:event.width || 1,
     color:event.color || "#866b48",labelColor:event.labelColor || "#624d34",fontSize:event.fontSize || 12};
   for (const [name,value] of Object.entries(values)) fields.namedItem(name).value=value;
-  fields.namedItem("date").min=$("start").min;
-  fields.namedItem("date").max=latest();
+  fields.namedItem("date").min=$("start").min+(exact?"-01":"");
+  const end=latest();
+  fields.namedItem("date").max=exact ? new Date(Date.UTC(+end.slice(0,4),+end.slice(5),0)).toISOString().slice(0,10) : end;
   dialog.onclose=()=>dialog.remove();
   dialog.querySelector("button").onclick=()=>dialog.close();
   dialog.querySelector(".event-delete").onclick=()=>{
@@ -9995,7 +10224,7 @@ function openEventEditor(event) {
   };
   dialog.showModal();
 }
-function eventEditRequest(input) {
+async function eventEditRequest(input) {
   const text=input.trim().replace(/^(?:please|can you|could you)\s+/i,"").replace(/[.!?]$/,"");
   const match=text.match(/^(edit|rename|relabel|change|set|make|move|update) (?:the )?(?:[“"]([^"”]+)[”"] )?event(?: (line|label|text))?(?: (?:for |named |called )?["“]([^"”]+)["”])?(?: (.*))?$/i);
   if (!match) return;
@@ -10017,9 +10246,9 @@ function eventEditRequest(input) {
   const position=isLabel && value.match(/^(?:the )?(top|bottom)$/i);
   if (position) return editEvent(event,{position:position[1].toLowerCase()});
   if (/^move$/i.test(verb)) {
-    const date=ChartCommands.eventPeriod(value)?.[0];
+    const date=(await parserCall("eventPeriod",value))?.[0];
     if (!date && !name && !/^to /i.test(rest)) return;
-    return date?editEvent(event,{period:[date,date]}):fail("Choose a month, such as May 2020.");
+    return date?editEvent(event,{period:[date,date]}):fail("Choose a valid date or month, such as May 2020.");
   }
   const size=value.match(/^(\d+(?:\.\d+)?)\s*(px|pixels?|points?|pt)?$/i);
   if (size && (size[2] || !isLabel || !/^to /i.test(rest)))
@@ -10064,6 +10293,13 @@ function renderChartEvents() {
   }
 }
 function commandRateChoice(series, rate, quarterly=quarterlyChart()) {
+  if (rate==="quarter" || rate==="quarterAnnualized") {
+    // Native quarterly releases already store their annualized growth in "three".
+    // Monthly inputs need an explicit quarterly rate through selection and export.
+    if (rate==="quarterAnnualized" && series.frequency==="Quarterly" && series.rates.three?.some(Number.isFinite))
+      return "three";
+    return quarterGrowthValues(series,rate,[series.id]).some(Number.isFinite) ? rate : undefined;
+  }
   if (isBreadthRate(series) && ["year","monthly","annualized"].includes(rate))
     return selectedSeriesRate(series,rate);
   if(rate==="level" && series.rates.reported?.some(Number.isFinite) &&
@@ -10072,7 +10308,7 @@ function commandRateChoice(series, rate, quarterly=quarterlyChart()) {
   const desired=rate==="monthly" && isEmploymentCount(series) && !quarterly ? "change" : rate;
   if (!rateChoices(null,[series]).some(([value])=>value===desired)) return undefined;
   if (desired==="change") return employmentChangeValues(series).some(Number.isFinite)?desired:undefined;
-  if (desired==="level") return (series.levels || series.normalizationLevels)?.some(Number.isFinite)?desired:undefined;
+  if (desired==="level") return seriesLevels(series)?.some(Number.isFinite)?desired:undefined;
   return series.rates[desired]?.some(Number.isFinite)?desired:undefined;
 }
 // Date limits depend on the displayed rate. An index can have observations
@@ -10422,19 +10658,21 @@ async function showHistoricalAverage(command,intent="add") {
   draw();renderSources();
   return {message:"Showing "+label+" through the latest observation."};
 }
-function editChartLineDate(command) {
-  const date=ChartCommands.eventPeriod(command.date)?.[0];
-  if (!date) return {error:"Use a valid year, month, or date."};
+async function editChartLineDate(command) {
+  const first=(await parserCall("eventPeriod",command.date))?.[0];
+  if (!first) return {error:"Use a valid year, month, or date."};
   const recent=chartEvents.includes(recentEventLine) && !recentEventLine.shaded ? recentEventLine : undefined;
   const event=command.type==="event" ?
     (command.label ? chartEvents.findLast(entry=>!entry.shaded && entry.label.toLowerCase()===command.label.toLowerCase())
       : recent || chartEvents.findLast(entry=>!entry.shaded)) : command.type==="auto" ? recent : undefined;
   if (event) {
-    if (!showEventPeriod([date,date])) return {error:"That event is outside the available chart dates."};
-    event.period=[date,date];
+    const problem=eventPeriodError([first,first]);
+    if (problem) return problem;
+    event.period=[first,first];
     draw();
-    return {message:"Moved "+event.label+" to "+month(date)+".",eventLine:event};
+    return {message:"Moved "+event.label+" to "+eventPeriodLabel(event.period)+".",eventLine:event};
   }
+  const date=first.slice(0,7);
   if (command.type==="event") return {error:"No matching event line is on the chart."};
   if (command.edge==="move") return {error:"Say whether to move the start or end of the historical average line."};
   const average=chartAnalysis.findLast(entry=>entry.historicalAverage);
@@ -12803,7 +13041,21 @@ async function repeatChart(command,input) {
   return {message:oldId ? "Replaced "+legendSeriesName(replacing.series)+" with "+additions[0].label+"."
     : "Added "+additions.map(item=>item.label).join(" and ")+"."};
 }
-function showEventPeriod([from,to]) {
+function eventPeriodError(period) {
+  const day=period[0];
+  if (!validEventDate(day)) return {error:"Enter a valid date or month.",keepChart:true};
+  // Check the full series before widening the month controls. A day outside
+  // the zoom window can be valid, but a missing close must never move a line.
+  if (day.length===10 && !quarterlyChart() && chartAnalysis.every(line=>line.selectedGap && line.kind==="subtract")) {
+    const items=chartSeries(chartInputIds());
+    if (items.length && items.every(s=>s.stock_closes) &&
+        !items.some(s=>s.stock_closes.some(([date,value])=>date===day && Number.isFinite(value))))
+      return {error:"No observation on "+day+". Choose a date with data.",clarification:true,keepChart:true,noSuggestions:true};
+  }
+  if (!showEventPeriod(period)) return {error:"That event is outside the available chart dates.",keepChart:true};
+}
+function showEventPeriod(period) {
+  const [from,to]=eventPlotPeriod(period,quarterlyChart());
   if (to<$("start").min || from>latest()) return false;
   const start=$("start").value,end=$("end").value;
   if (to<start || from>end) setCommandDateRange([from<start ? from : start,to>end ? to : end]);
@@ -12864,6 +13116,11 @@ function treasuryCurveRow(rows,reference) {
     reference=String(Number(last.slice(0,4))-1)+last.slice(4);
   }
   if (reference.length<=7) return rows.findLast(([day])=>day.startsWith(reference));
+  const today=new Date().toLocaleDateString("sv-SE",{timeZone:"America/New_York"});
+  // Subtract a calendar day from the New York date before looking for a trading day.
+  if (reference==="yesterday") reference=new Date(Date.parse(today)-86400000).toISOString().slice(0,10);
+  // Only past dates and today can fall back to a prior trading day.
+  if (reference>today) return undefined;
   const row=rows.findLast(([day])=>day<=reference);
   return row && Date.parse(reference)-Date.parse(row[0])<=7*86400000 ? row : undefined;
 }
@@ -12992,6 +13249,29 @@ async function removePathSeries(indices) {
   const result=await applyPathDates(next);
   return result.error ? result : {message:"Updated comparisons. "+result.message,keepChart:true};
 }
+function editCurveText({key,text,clear}) {
+  const query=treasuryCurveQuery, instance=treasuryCurveChart;
+  const path=query.mode==="impliedPath", view=path?"path":"treasury";
+  const fail=error=>({error,keepChart:true,noSuggestions:true});
+  if (key==="right") return fail(path?"The path has one left axis.":"The curve has one left axis.");
+  if (!clear && !text) return fail("Enter text for the chart.");
+  if (text?.length>120) return fail("Use 120 characters or fewer for the chart text.");
+  if (key==="title") {
+    query.title=clear ? undefined : text;
+    const title=query.title || instance.pathTitle;
+    $("treasury-curve-title").textContent=title;
+    if (path) pathStyleButtons();
+    else instance.canvas.setAttribute("aria-label",title+" at "+instance.curveDates.join(", "));
+  } else {
+    const id=view+":"+key;
+    (chartText.hiddenAxisTitles ||= {})[id]=!!clear;
+    (chartText.extraAxisTitles ||= {})[id]=clear ? "" : text;
+    applyAuxiliaryAxisStyles(instance.config.options.scales,view);
+    instance.update("none");
+  }
+  rememberViewPreferences();
+  return {message:(clear?"Reset":"Updated")+(path?" the path.":" the curve."),keepChart:true};
+}
 function editImpliedPath(command) {
   const query=treasuryCurveQuery, instance=treasuryCurveChart;
   const fail=error=>({error,keepChart:true,noSuggestions:true});
@@ -13022,25 +13302,13 @@ function editImpliedPath(command) {
     rememberChartEdit(before);rememberViewPreferences();
     return {message:"Updated the axis font.",keepChart:true};
   }
-  if (command.action==="chartText" || command.action==="yAxisBounds") {
-    const before=captureChartEdit(), {key,text,clear}=command;
-    if (command.action==="yAxisBounds") {
-      if (command.axis==="right") return fail("The path has one left axis.");
-      const bounds=command.reset ? {} : {...query.bounds};
-      for (const k of ["min","max"]) if (!command.reset && Number.isFinite(command[k])) bounds[k]=command[k];
-      if (bounds.min>=bounds.max) return fail("Choose a maximum above the minimum.");
-      query.bounds=bounds;
-      for (const k of ["min","max"]) instance.options.scales.y[k]=bounds[k];
-    } else if (key==="title") {
-      query.title=clear ? undefined : text;
-      $("treasury-curve-title").textContent=query.title || instance.pathTitle;
-      pathStyleButtons();
-    } else if (key==="x" || key==="y") {
-      const id="path:"+key;
-      (chartText.hiddenAxisTitles ||= {})[id]=!!clear;
-      (chartText.extraAxisTitles ||= {})[id]=clear ? "" : text;
-      applyAuxiliaryAxisStyles(instance.config.options.scales,"path");
-    } else return fail("The path has one left axis.");
+  if (command.action==="yAxisBounds") {
+    if (command.axis==="right") return fail("The path has one left axis.");
+    const before=captureChartEdit(), bounds=command.reset ? {} : {...query.bounds};
+    for (const k of ["min","max"]) if (!command.reset && Number.isFinite(command[k])) bounds[k]=command[k];
+    if (bounds.min>=bounds.max) return fail("Choose a maximum above the minimum.");
+    query.bounds=bounds;
+    for (const k of ["min","max"]) instance.options.scales.y[k]=bounds[k];
     instance.update("none");
     rememberChartEdit(before);rememberViewPreferences();
     return {message:"Updated the path.",keepChart:true};
@@ -13472,12 +13740,23 @@ async function showTreasuryCurve(command) {
   const keys=mode==="both" || mode==="breakeven" ? ["nominal","real"] : [mode];
   const common=keys.length===2 ? new Set(history.real.rows.map(([day])=>day)) : null;
   const calendar=keys.length===1 ? history[mode].rows : history.nominal.rows.filter(([day])=>common.has(day));
-  const observed=command.dates.map(reference=>treasuryCurveRow(calendar,reference)?.[0]);
-  const missing=observed.findIndex(day=>!day);
+  const resolved=command.dates.map(reference=>treasuryCurveRow(calendar,reference)?.[0]);
+  const missing=resolved.findIndex(day=>!day);
+  if (missing>=0 && mode==="both") {
+    const reference=command.dates[missing];
+    const nominal=treasuryCurveRow(history.nominal.rows,reference);
+    const real=treasuryCurveRow(history.real.rows,reference);
+    const error=nominal && real ? "The nominal and real Treasury curves have no common date for "+reference+"." :
+      nominal ? "No real Treasury curve is available for "+reference+". A nominal curve is available." :
+      real ? "No nominal Treasury curve is available for "+reference+". A real curve is available." :
+      "Neither a nominal nor a real Treasury curve is available for "+reference+".";
+    return {error,keepChart:true,noSuggestions:true};
+  }
   if (missing>=0) return {error:"No "+(mode==="real" || mode==="breakeven" ? "real " : "")+
-    "Treasury curve is available for "+command.dates[missing]+"."};
+    "Treasury curve is available for "+command.dates[missing]+".",keepChart:true,noSuggestions:true};
+  const observed=[...new Set(resolved)];
   const curves=[];
-  for (const day of new Set(observed)) {
+  for (const day of observed) {
     const term=Object.fromEntries(keys.map(key=>{
       const points=history[key].rows.find(row=>row[0]===day);
       return [key,history[key].tenors.map((tenor,i)=>({tenor,x:treasuryTenor(tenor),y:points?.[i+1] ?? null}))];
@@ -13491,12 +13770,13 @@ async function showTreasuryCurve(command) {
       for (const key of keys) curves.push({label:keys.length===1 ? day : (key==="real" ? "Real " : "Nominal ")+day,points:term[key]});
     }
   }
-  const title={nominal:"Treasury yield curve",real:"Real Treasury yield curve (TIPS)",
+  const defaultTitle={nominal:"Treasury yield curve",real:"Real Treasury yield curve (TIPS)",
     both:"Nominal and real Treasury yield curves",breakeven:"Treasury breakeven inflation curve"}[mode];
+  const title=command.title || defaultTitle;
   curvePanel();
   if (observed.length===1) $("treasury-curve-source").prepend(observed[0]+" · ");
   $("treasury-curve-title").textContent=title;
-  $("treasury-curve-canvas").setAttribute("aria-label",title+" at "+[...new Set(observed)].join(", "));
+  $("treasury-curve-canvas").setAttribute("aria-label",title+" at "+observed.join(", "));
   treasuryCurveChart?.destroy();
   const realOnly=mode==="real" || mode==="breakeven";
   treasuryCurveChart=new Chart($("treasury-curve-canvas"),{
@@ -13514,10 +13794,12 @@ async function showTreasuryCurve(command) {
         title:{display:true,text:"Maturity"},ticks:{stepSize:5,callback:value=>value===0 ? "" : value+"y"}},
         y:{title:{display:true,text:"Percent"}}}),"treasury")},
   });
-  treasuryCurveQuery={mode,dates:[...command.dates]};
+  treasuryCurveChart.pathTitle=defaultTitle;
+  treasuryCurveChart.curveDates=observed;
+  treasuryCurveQuery={mode,dates:[...command.dates],title:command.title};
   updateChartDownloadControls(true,[]);
   rememberViewPreferences();
-  return {message:"Showing "+title+" · "+[...new Set(observed)].join(", ")+"."};
+  return {message:"Showing "+title+" · "+observed.join(", ")+"."};
 }
 
 const chartUndoHistory=[];
@@ -14339,7 +14621,7 @@ async function switchChartGrowth(rate) {
   const previous=items.some(contributionScope) && quarterly!==quarterlyChart() && chartRangeSnapshot();
   for(const item of available) chartRates[item.id]=rate;
   if (!quarterly) for(const item of items) {
-    if (isQuarterGrowthRate(chartRates[item.id]) && !available.includes(item)) delete chartRates[item.id];
+    if (isExplicitQuarterlyRate(chartRates[item.id]) && !available.includes(item)) delete chartRates[item.id];
   }
   if (previous?.followLatest && previous.years) setRangeInputs(previous.years);
   draw();renderSources();
@@ -15314,20 +15596,22 @@ async function calculatorRequest(input) {
   if (calculatorView && /^(?:back(?: to (?:the )?(?:chart|time series))?|(?:exit|close)(?: the)? (?:calculator|calibrator))[.!]?$/i.test(input.trim()))
     return {action:"closeCalculator"};
   if (/^(?:(?:open|show|launch|run)(?: me)? (?:the )?)?taylor(?:['’]s)?[- ]rule(?:s)?(?: calc(?:ulator)?)?[.!?]*$/i.test(input.trim().replace(/\s+/g," "))) {
-    const engine=await import("./assets/taylor.mjs?v=c133cfd675c5");
+    const engine=await import("./assets/taylor.mjs?v=8d5aa3d11f6a");
     await engine.prepareLayout();
     return {action:"openCalculator",engine,ids:[],request:{}};
   }
   if (/^(?:(?:open|show|launch|run) (?:the )?)?okun(?:['’]?s)?(?: law)?(?: (?:calc(?:ulator)?|calibrator|calibration))?[.!?]*$/i.test(input.trim().replace(/\s+/g," "))) {
     return {action:"openCalculator",request:{},engine:await okunModule(),ids:okunIds};
   }
-  const path=input.trim().toLowerCase().replace(/\s+/g," ").match(/^(?:(?:open|show|launch|run) (?:the )?)?(?:((?:(?:core|headline) )?(?:pce|cpi)) )?(?:inflation )?(?:glide )?path (?:back )?to (?:2\s*%|(?:2|two) percent)(?: (?:for )?((?:(?:core|headline) )?(?:pce|cpi)))?(?: calc(?:ulator)?)?[.!?]*$/);
-  if (path && !(path[1] && path[2])) {
-    const label=path[1] || path[2] || "core pce";
+  const path=input.trim().toLowerCase().replace(/\s+/g," ").match(/^(?:(?:open|show|launch|run) (?:the )?)?(?:((?:(?:core|headline) )?(?:pce|cpi)) )?(?:inflation )?(?:glide )?path (?:back )?to (two|[+−-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(?:%|percent)(?: (?:for )?((?:(?:core|headline) )?(?:pce|cpi)))?(?: calc(?:ulator)?)?[.!?]*$/);
+  if (path && !(path[1] && path[3])) {
+    if (!/^(?:two|\+?0*2(?:\.0+)?)$/.test(path[2]))
+      return {action:"clarifyCalculator",error:"The inflation path calculator only supports a 2% target."};
+    const label=path[1] || path[3] || "core pce";
     return corePcePathCalculator(label.endsWith("cpi") ? (label.startsWith("core")?"core_cpi":"cpi") :
       (label.startsWith("core")?"core":"headline"));
   }
-  if (!/\b(?:calc(?:ulator)?|quarter(?:ly)?|qtr|qoq|q\/q)\b/i.test(input)) return null;
+  if (/\bpath\b/i.test(input) || !/\b(?:calc(?:ulator)?|quarter(?:ly)?|qtr|qoq|q\/q|(?:\d{4})?q[1-4])\b/i.test(input)) return null;
   const engine=await quarterlyInflationModule();
   const request=engine.parse(input);
   return request && {action:"openCalculator",request,engine,ids:quarterlyIds};
@@ -15627,7 +15911,16 @@ function checkChartResult(reply,command,proof) {
   if (calculatorView) return reply;
   if (action==="chartGridlines" && !!chartText.hideGridlines!==command.hidden) return inconclusiveChart("the gridlines");
   if (action==="seriesLabelMode" && (chartText.seriesLabels==="direct")!==(command.mode==="direct")) return inconclusiveChart("the series labels");
-  if (action==="chartText" && chartText[command.key]!== (command.clear?undefined:command.text)) return inconclusiveChart("the chart text");
+  if (action==="chartText") {
+    const {key,clear,text}=command;
+    let actual=chartText[key];
+    if (treasuryCurveQuery) {
+      const id=(treasuryCurveQuery.mode==="impliedPath"?"path:":"treasury:")+key;
+      actual=key==="title" ? treasuryCurveQuery.title :
+        chartText.hiddenAxisTitles?.[id] ? undefined : chartText.extraAxisTitles?.[id];
+    }
+    if (actual!==(clear?undefined:text)) return inconclusiveChart("the chart text");
+  }
   if (action==="recessions" && $("recessions").checked!==command.enabled) return inconclusiveChart("recession shading");
   if (action==="clearEvents" && chartEvents.length) return inconclusiveChart("removing events");
   if ((action==="event" || action==="shade") && command.label && !chartEvents.some(e=>e.label===command.label && !!e.shaded===(action==="shade")))
@@ -16815,6 +17108,8 @@ async function runChartPreset(key,request) {
 async function runCalculator(input,command) {
   try {
     if (command.action==="calculatorPreset") command=await calculatorRequest(input);
+    if (command?.action==="clarifyCalculator")
+      return {error:command.error,clarification:true,keepChart:true,noSuggestions:true};
     if (command?.action==="closeCalculator") closeCalculator();
     else await mountCalculator(command);
     return {message:"",keepChart:true};
@@ -16831,7 +17126,7 @@ async function runChartCommand(input,prepared) {
     const request=await interpretChartGenie(input);
     if (request?.action==="preset") prepared=request;
   }
-  if (["calculatorPreset","openCalculator","closeCalculator"].includes(prepared?.action))
+  if (["calculatorPreset","openCalculator","closeCalculator","clarifyCalculator"].includes(prepared?.action))
     return runCalculator(input,prepared);
   const history=typeof input==="string" && historyCommand(input);
   if (history==="redo" || prepared?.action==="redoChart") return redoChartEdit();
@@ -17492,10 +17787,10 @@ async function editInteractiveControl(input,prepared) {
     }
     if (command.kind==="oilCurve") {
       const edit=/^(add|compare with|remove) (.+)$/.exec(text);
-      const month=edit && controlDate(edit[2]);
-      if (!month) return;
-      const date=model.available.find(d=>d.startsWith(month+"-"));
-      if (!date) return refuse("Choose a month available in the WTI dropdown.");
+      const resolved=edit && engine.resolveOilMonth(edit[2],model.available);
+      if (!resolved) return;
+      if (resolved.error) return refuse(resolved.error);
+      const {date}=resolved;
       const dates=model.curves.map(c=>c.asOf);
       const remove=edit[1]==="remove";
       if (remove && !dates.includes(date)) return refuse("That month isn’t plotted.");
@@ -17634,6 +17929,10 @@ async function editInteractiveControl(input,prepared) {
 
 async function runChartRequest(input,prepared) {
   if (!chartGenie || typeof input!=="string") return dispatchChartRequest(input,prepared);
+  if (treasuryCurveQuery) {
+    const label=prepared?.action==="chartText" ? prepared : !prepared && ChartCommands.chartLabelRequest(input);
+    if (label) return checkChartResult(editCurveText(label),label);
+  }
   const font=prepared?.action==="seriesLabelFont" ? prepared : seriesLabelFontRequest(input);
   if (font) return setSeriesLabelFont(font);
   // Both generations of the menu labels also work as standalone requests.
@@ -17641,7 +17940,7 @@ async function runChartRequest(input,prepared) {
     return runChartPreset("trend");
   if (/^(?:show (?:me )?)?12[- ]month inflation (?:stacked by horizon|by 3[- ]month period)[.!?]?$/i.test(input.trim()))
     return runChartPreset("inflation-timing");
-  const eventEdit=eventEditRequest(input);
+  const eventEdit=await eventEditRequest(input);
   if (eventEdit) return eventEdit;
   const text=requestWording(input);
   const control=data && await editInteractiveControl(text,prepared);
@@ -17814,6 +18113,16 @@ async function dispatchChartRequest(input,prepared) {
       if (!data) return {error:"Chart data is temporarily unavailable. Please try again.",keepChart:true};
     }
     await prepareChartRequests();
+    // A named WTI curve replaces the current view. Resolve its month before
+    // a rate path can consume the date or a hidden-series guard can block it.
+    if (typeof input==="string" && /\b(?:wti|oil) (?:futures?|forward)\b/i.test(input)) {
+      const engine=await briefingModule().catch(()=>null);
+      const request=engine?.parse(input);
+      if (request?.kind==="oilCurve") {
+        const reply=await executeBriefing(request,engine,{newChart:true});
+        return reply.error ? {...reply,noSuggestions:true} : reply;
+      }
+    }
     const path=typeof input==="string" && await pathCommand(input,prepared);
     if (!path && treasuryCurveQuery?.mode==="impliedPath") {
       const command=chartGridlineRequest(input) || chartAxisFontRequest(input) || ChartCommands.chartLabelRequest(input) || prepared || await interpretChartGenie(input);
@@ -17909,7 +18218,7 @@ async function dispatchChartRequest(input,prepared) {
     }
     const change=outlookEdit(input);
     if (change) return executeBriefing(change,briefingView.engine);
-    const calculator=prepared?.action==="openCalculator" || prepared?.action==="closeCalculator" ?
+    const calculator=["openCalculator","closeCalculator","clarifyCalculator"].includes(prepared?.action) ?
       prepared : await calculatorRequest(input);
     if (calculator) return runCalculator(input,calculator);
   }
@@ -19082,7 +19391,8 @@ async function executeChartCommand(input,prepared,proof={}) {
   if (command.action==="clearEvents" || command.action==="removeEvent") return removeEventMarkers(command);
   if (command.action==="event" || command.action==="shade") {
     const shade=command.action==="shade";
-    const period=shade ? ChartCommands.shadePeriod(command.dates) : ChartCommands.eventPeriod(command.date);
+    // The separate renderer helper resolves dates to months for ranges and shades.
+    const period=shade ? ChartCommands.shadePeriod(command.dates) : await parserCall("eventPeriod",command.date);
     if (!period) return {error:shade?"Give a start and end date, such as March 2020 to June 2020.":"Use a year, month, or date, such as 2016, May 2016, or 2001-09-11."};
     if (!command.label || command.label==="LABEL") return {
       message:shade?"What should the shaded range be called?":"What should the event be called?",
@@ -19091,7 +19401,8 @@ async function executeChartCommand(input,prepared,proof={}) {
     };
     if (command.label.length>80) return {error:"Use an event label of 80 characters or fewer."};
     if (chartEvents.length>=12) return {error:"Remove an event before adding another. The chart supports 12 events."};
-    if (!showEventPeriod(period)) return {error:"That event is outside the available chart dates."};
+    const problem=eventPeriodError(period);
+    if (problem) return problem;
     const event={period,label:command.label,...(shade ? {shaded:true,color:command.color,shadeTone:command.shadeTone} : {})};
     chartEvents.push(event);
     draw();
@@ -19389,9 +19700,20 @@ async function executeChartCommand(input,prepared,proof={}) {
     const shown=items.filter(item=>!dateWindow?.unavailableIds.includes(item.id));
     return {message:"Showing "+shown.map(legendSeriesName).join(" and ")+"."+note};
   }
-  if (command.action==="removeTrend" && !command.series &&
-      !chartAnalysis.some(line=>line.kind==="trend" && (!command.trend || line.trend===command.trend)))
-    return transformPlottedSeries({action:"overlay",kind:"detrend",trend:command.trend || "linear"});
+  if (command.action==="removeTrend" && !command.series) {
+    const matches=chartAnalysis.flatMap((line,index)=>line.kind==="trend" && (!command.trend || line.trend===command.trend)
+      ? [{line,id:"trend-"+index,name:line.label}] : []);
+    if (!matches.length) {
+      if (chartAnalysis.some(line=>line.kind==="trend")) return {error:"There’s no matching trend line to remove.",keepChart:true};
+      return transformPlottedSeries({action:"overlay",kind:"detrend",trend:command.trend || "linear"});
+    }
+    const choiceKey="trend-remove:"+input.toLowerCase();
+    const chosen=matches.length===1 ? matches[0] : matches.find(item=>item.id===commandChoiceOverrides?.get(choiceKey));
+    if (!chosen) return {error:"Which trend line should I remove?",choiceKey,candidates:matches,keepChart:true};
+    chartAnalysis.splice(chartAnalysis.indexOf(chosen.line),1);
+    draw();renderSources();
+    return {message:"Removed the trend line."};
+  }
   let items=chartSeries(command.action==="removeTrend" ? chartInputIds(selected,data.series) : selected);
   if (command.action==="rateAll" && !command.type && !command.period && !scatterView && !contributionStack) {
     const window={monthly:1,annualized:1,three:3,six:6,year:12}[command.rate];
@@ -19406,8 +19728,10 @@ async function executeChartCommand(input,prepared,proof={}) {
   if (command.action==="rateAll" && command.rate==="level" && !command.type && !command.period &&
       !scatterView && !briefingView && !chartAnalysis.length && items.length && items.length===selected.length) {
     const indexes={headline:"pce_detail_price_1",core:"pce_detail_price_374",core_cpi:"cpi_detail_sa0l1e",cpi:"cpi"};
-    if (items.every(s=>Object.hasOwn(indexes,s.id)) && items.some(s=>indexes[s.id]!==s.id))
-      return showBriefingChart({broadTopics:items.map(s=>indexes[s.id]),rate:"level",period:[$("start").value,$("end").value]});
+    if (items.every(s=>Object.hasOwn(indexes,s.id)) && items.some(s=>indexes[s.id]!==s.id)) {
+      const result=await showBriefingChart({broadTopics:items.map(s=>indexes[s.id]),rate:"level",period:[$("start").value,$("end").value]});
+      return {...result,keepDateRange:true};
+    }
   }
   // Levels of a monthly-change series are its underlying count, e.g. payroll change -> payroll employment.
   if (command.action==="rateAll" && command.rate==="level" && !command.type && !command.period && !scatterView &&
@@ -20596,7 +20920,7 @@ function initChartCommands() {
   updateSuggestions();
 }
 if (!overviewPage) initChartCommands();
-if (chartGenie) initScatterControls();
+if (chartGenie) recoverScatterControls();
 for (const event of ["inflation-data-updated","activity-data-updated","labor-data-updated"]) {
   window.addEventListener(event,()=>{
     const query=recessionQuery;

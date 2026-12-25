@@ -3665,6 +3665,13 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 
 /* Keep the native history disclosure aligned with the number, separate from the dial. */
 .barometer-grid > .inflation-barometer { position:relative; }
+/* Retain the dial layout and sweep origins while the selected measure loads. */
+.barometer-grid[aria-busy="true"] :is(.barometer-period, .barometer-status, .barometer-reference,
+  .barometer-reading, .barometer-needle, .barometer-history, .dial-movement) { visibility:hidden; }
+.barometer-grid[aria-busy="true"] .barometer-scale { position:relative; }
+.barometer-grid[aria-busy="true"] .barometer-scale::after {
+  content:"Loading…"; position:absolute; inset:0 0 auto; color:var(--dash-muted); font-size:13px;
+}
 .barometer-history { position:static; margin:0; }
 .barometer-history > summary {
   display:flex; align-items:center; justify-content:center; gap:6px; position:relative;

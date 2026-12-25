@@ -89,6 +89,7 @@ jobs:
           node automation/tests/test_data_loader.js
           node automation/tests/test_view_preferences.js
           node automation/tests/test_fast_startup.js
+          node automation/tests/test_chart_catalog_refresh.js
           node automation/tests/test_cache_release.js
           node automation/tests/test_compact_tooltips.js
           node automation/tests/test_definition_dismiss.js
@@ -125,6 +126,7 @@ jobs:
           node automation/tests/test_source_details.js
           node automation/tests/test_mobile_table_note.js
           node automation/tests/test_heatmap.js
+          node automation/tests/test_heatmap_measure.js
           node automation/tests/test_spending.js
           node automation/tests/test_labor.js
           node automation/tests/test_series_rates.js
