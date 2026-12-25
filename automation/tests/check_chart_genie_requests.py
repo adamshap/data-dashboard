@@ -5878,7 +5878,13 @@ def run_case(page, case, url, *, live=False):
                 if (key.startsWith("eh.okun.")) localStorage.removeItem(key);
             }
         }""")
+    if case.get("openCyclicalLink"):
+        url += ("&" if "?" in url else "?") + "chart=cyclical-pce"
     open_chart(page, url, live=live)
+    if case.get("openCyclicalLink") and not page.evaluate("""()=>
+        $("cyclical-pce").offsetWidth>0 && selected.join()==="pce_contrib_cyclical,pce_contrib_acyclical" &&
+        stackedChartDatasets().length===2"""):
+        return "miss", "Direct link did not open cyclical and acyclical contributions", url
     if case.get("checkReleaseFallback"):
         if issue:=check_release_fallback(page):
             return "miss",issue,case["request"]

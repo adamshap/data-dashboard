@@ -6858,7 +6858,7 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   renderSources();
   if (initial) {
     restoreViewRange(savedView);
-    if (linkedCycle) {
+    if (chartGenie && linkedCycle) {
       const reply=await runChartCommand("",{action:"preset",key:"cyclical-pce"});
       document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
     } else if (chartGenie && window.location?.search && new URLSearchParams(window.location.search).get("calculator")==="taylor") {
