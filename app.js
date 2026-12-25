@@ -6486,6 +6486,7 @@ function syncHeatmapView() {
     scroller.scrollLeft+=cell.getBoundingClientRect().right-scroller.getBoundingClientRect().right;
     scroller.dataset.historyLeft=String(scroller.scrollLeft);
   }
+  syncHeatmapHeader();
 }
 document.querySelectorAll("[data-heatmap-view]").forEach(button => button.addEventListener("click", () => {
   heatmapMobileView = button.dataset.heatmapView;
@@ -6512,8 +6513,7 @@ function clearHeatmapReading() {
   $("heatmap-body")?.querySelector(".heatmap-picked")?.classList.remove("heatmap-picked");
 }
 function showHeatmapReading(button) {
-  // A short landscape viewport has its own compact readout above the scroller.
-  if (!button.reading || (shortHeatmapView.matches && !matchMedia("(max-width:640px)").matches)) return;
+  if (!button.reading) return;
   const row=button.closest("tr"), table=$("heatmap-table");
   const existing=row.nextElementSibling;
   if (existing?.classList.contains("mobile-reading") && button.classList.contains("heatmap-picked")) return;
@@ -6551,8 +6551,6 @@ $("heatmap-body")?.addEventListener("click", event => {
   if (!button) return;
   focusHeatmapCell(button);
   showHeatmapReading(button);
-  if (shortHeatmapView.matches && !matchMedia("(max-width:640px)").matches)
-    $("heatmap-detail").scrollIntoView({block:"nearest",inline:"nearest"});
 });
 $("heatmap-body")?.addEventListener("focusin", event => {
   if (!event.target.matches(".heatmap-cell")) return;
@@ -6592,18 +6590,26 @@ function laborHeatmapVisible(s) {
   return new Set(["unrate","u6rate","lns14000060","emratio","lns12300060","civpart","lns11300060","payems_change","ce16ov_change","uspriv_change","usgovt_change","manemp_change","uscons_change","usehs_change","temphelps_change","ces0500000003","ahetpi","eciwag","ecicom","cis1020000000000i","ecigvtwag","ulcnfb","compnfb","comprnfb","real_ces0500000003","wgt_data_overall_overall","wgt_data_overall_job_stayer","wgt_data_overall_job_switcher","adp_worker_type_job_stayers_gross","adp_worker_type_job_changers_gross","indeed_overall_3ma","jtsjor","vacancy_unemployment","jtshir","jtsqur","jtsldr","jtstsr","longterm_share","awhi","initial_claims_per_1000","unemployment_gap","census_labor_shortage","shortage_labor"]).has(s.id);
 }
 if (isLaborView()) $("labor-heatmap-family").addEventListener("change",showHeatmapRanking);
-// Keep vertical scroll chaining native on phones. Contain horizontal history swipes.
 const heatmapScroller = $("heatmap-table")?.closest(".heatmap-scroll");
-// A landscape phone can otherwise have no visible page area outside the table.
-const shortHeatmapView = window.matchMedia("(any-pointer: coarse) and (orientation: landscape) and (max-width: 1023px) and (max-height: 560px)");
+// With sideways scrolling, sticky headings are relative to the table's scroller.
+// Offset only those headings as the page moves. Current values use native sticky.
+const mobileTimeline = window.matchMedia("(max-width:640px), (any-pointer:coarse) and (max-width:1023px)");
+function syncHeatmapHeader() {
+  const head = $("heatmap-head");
+  if (!mobileTimeline.matches || heatmapScroller.classList.contains("heatmap-current-scroll")) {
+    head.style.removeProperty("--heatmap-header-top");
+    return;
+  }
+  const bounds = heatmapScroller.getBoundingClientRect();
+  const top = Math.max(0, Math.min(-bounds.top - heatmapScroller.clientTop, heatmapScroller.clientHeight - head.offsetHeight));
+  head.style.setProperty("--heatmap-header-top", top + "px");
+}
 if (heatmapScroller) {
-  const fit = () => {
-    heatmapScroller.classList.toggle("heatmap-short",shortHeatmapView.matches);
-    clearHeatmapReading();
-    $("heatmap-detail").textContent="";
-  };
-  shortHeatmapView.addEventListener("change",fit);
-  fit();
+  window.addEventListener("scroll", () => {
+    if (mobileTimeline.matches && !heatmapScroller.classList.contains("heatmap-current-scroll")) syncHeatmapHeader();
+  }, {passive:true});
+  window.addEventListener("resize",syncHeatmapHeader);
+  mobileTimeline.addEventListener("change",syncHeatmapHeader);
 }
 heatmapScroller?.addEventListener("wheel", event => {
   if (!event.ctrlKey && !matchMedia("(any-pointer: coarse), (max-width:640px)").matches &&

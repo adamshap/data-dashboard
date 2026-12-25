@@ -16,20 +16,40 @@ class DashboardFiles(SimpleHTTPRequestHandler):
         self.send_error(404)
 
 
-def check_scroll_boundary(page, session, table):
-    # A swipe starting inside the table at its upper limit should move the page.
-    table.evaluate("e=>e.scrollTop=0")
-    before = page.evaluate("scrollY")
-    y = table.bounding_box()["y"] + 25
+def swipe(page, session, x, y, dx, dy):
     for i in range(11):
         session.send("Input.dispatchTouchEvent", {"type": "touchMove" if i else "touchStart",
-                                                  "touchPoints": [{"x": 350, "y": y + i * 18}]})
+                                                  "touchPoints": [{"x": x + dx*i/10, "y": y + dy*i/10}]})
         page.wait_for_timeout(25)
     # Hold the finger still before releasing so inertia doesn't race the next zoom.
     page.wait_for_timeout(180)
     session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-    page.wait_for_function("before=>scrollY<before-50", arg=before, timeout=3000)
-    assert table.evaluate("e=>e.scrollTop") == 0
+
+
+def check_page_scroll(page, session, table, history=False):
+    # The whole table should be part of the document, even away from its edges.
+    assert table.evaluate("s=>s.scrollHeight===s.clientHeight && s.clientHeight>innerHeight")
+    table.evaluate("e=>e.scrollIntoView({block:'start',behavior:'instant'})")
+    before = page.evaluate("scrollY")
+    x = page.viewport_size["width"] - 60
+    y = page.viewport_size["height"] / 2
+    swipe(page, session, x, y+70, 0, -140)
+    page.wait_for_function("before=>scrollY>before+50", arg=before, timeout=3000)
+    expect(table.locator("thead th").first).to_be_in_viewport(ratio=1)
+    assert table.evaluate("s=>Math.abs(s.querySelector('thead th').getBoundingClientRect().top)<2")
+    if history:
+        top = page.evaluate("scrollY")
+        left = table.evaluate("s=>s.scrollLeft")
+        swipe(page, session, x-135, y, 135, 0)
+        assert table.evaluate("s=>s.scrollLeft") < left-50
+        assert abs(page.evaluate("scrollY")-top) < 2
+        assert table.evaluate("""s=>Math.abs(s.querySelector('.heatmap-row th').getBoundingClientRect().left
+            - s.getBoundingClientRect().left)<2""")
+        table.evaluate("(s,x)=>s.scrollLeft=x",left)
+    top = page.evaluate("scrollY")
+    swipe(page, session, x, y-70, 0, 140)
+    page.wait_for_function("top=>scrollY<top-50", arg=top, timeout=3000)
+    assert table.evaluate("s=>s.scrollTop") == 0
 
 
 def check_mobile_heatmap(page):
@@ -38,30 +58,28 @@ def check_mobile_heatmap(page):
     center = "e=>e.scrollIntoView({block:'center',behavior:'instant'})"
     portrait = page.viewport_size
     page.set_viewport_size({"width": 844, "height": 600})
-    table.evaluate(center)
+    table.evaluate("e=>e.scrollIntoView({block:'start',behavior:'instant'})")
     cell = table.locator(".heatmap-row .heatmap-cell").first
     cell.tap()
     expect(table.locator(".mobile-reading div")).to_be_visible()
     page.set_viewport_size({"width": 844, "height": 390})
-    expect(table.locator(".mobile-reading, .heatmap-picked")).to_have_count(0)
-    page.wait_for_function("getComputedStyle(document.querySelector('.heatmap-scroll')).overscrollBehaviorY==='auto'")
-    table.evaluate(center)
+    table.evaluate("e=>e.scrollIntoView({block:'start',behavior:'instant'})")
     cell.tap()
     detail = page.locator("#heatmap-detail")
     expect(detail).to_have_text(cell.get_attribute("data-description"))
-    expect(detail).to_be_in_viewport(ratio=1)
+    expect(table.locator(".mobile-reading div")).to_be_in_viewport(ratio=1)
     expect(cell).to_be_in_viewport(ratio=1)
-    check_scroll_boundary(page, session, table)
+    check_page_scroll(page, session, table)
 
     page.set_viewport_size(portrait)
-    page.wait_for_function("getComputedStyle(document.querySelector('.heatmap-scroll')).overscrollBehaviorY==='auto'")
-    table.evaluate(center)
+    expect(table.locator(".mobile-reading, .heatmap-picked")).to_have_count(0)
+    table.evaluate("e=>e.scrollIntoView({block:'start',behavior:'instant'})")
     cell.tap()
     sibling = table.locator(".mobile-reading div")
     expect(sibling).to_be_in_viewport(ratio=1)
     expect(sibling).to_contain_text("2016–19 average")
     expect(table.locator(".heatmap-picked")).to_have_count(1)
-    check_scroll_boundary(page, session, table)
+    check_page_scroll(page, session, table)
     page.locator("#heat-filters summary").tap()
     start = page.locator("#heat-start")
     start.evaluate(center)
@@ -88,6 +106,9 @@ def check_mobile_heatmap(page):
     session.send("Emulation.setPageScaleFactor", {"pageScaleFactor": 1})
     expect(page.locator("#heat-start")).to_be_visible()
     page.locator(".filter-done").tap()
+    page.locator('[data-heatmap-view="history"]').tap()
+    expect(table.locator(".mobile-reading")).to_have_count(0)
+    check_page_scroll(page, session, table, history=True)
     session.detach()
 
 
@@ -135,8 +156,6 @@ def check(browser, root, width, origin):
             expect(page.locator("#after-heatmap")).to_be_focused()
         if touch:
             check_mobile_heatmap(page)
-            activate(page.locator('[data-heatmap-view="history"]'))
-            expect(page.locator(".mobile-reading")).to_have_count(0)
             if stem == "labor":
                 activate(page.locator("#heat-filters summary"))
                 page.select_option("#labor-heatmap-family", "Unemployment")
@@ -165,7 +184,11 @@ def check(browser, root, width, origin):
             for selector, value in choices:
                 left = table.evaluate("(s,y)=>{s.scrollTop=y;return s.scrollLeft}",
                                       380 if selector == "#inflation-measure" else 800)
-                assert left > 0 and table.evaluate("s=>s.scrollTop") > 0
+                assert left > 0
+                if touch:
+                    assert table.evaluate("s=>s.scrollTop===0 && s.scrollHeight===s.clientHeight")
+                else:
+                    assert table.evaluate("s=>s.scrollTop") > 0
                 if selector != "#inflation-measure" and not page.locator("#heat-filters").evaluate("e=>e.open"):
                     activate(page.locator("#heat-filters summary"))
                 page.select_option(selector, value)

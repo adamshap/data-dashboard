@@ -1205,11 +1205,6 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
 .heatmap-ticks span:first-child { transform: none; }
 .heatmap-ticks span:last-child { transform: translateX(-100%); }
 #heatmap-detail { display:none; }
-@media (min-width:641px) {
-  .heatmap-section:has(.heatmap-short) #heatmap-detail:not(:empty) {
-    display:block; min-height:39px; max-width:960px;
-  }
-}
 .skip-heatmap {
   position: absolute;
   z-index: 10;
@@ -1226,7 +1221,8 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   -webkit-overflow-scrolling: touch;
 }
 @media (any-pointer: coarse), (max-width:640px) {
-  .heatmap-scroll { overscroll-behavior-y: auto; }
+  /* The page owns vertical scrolling. Only the timeline scrolls sideways. */
+  .heatmap-scroll { max-height: none; overscroll-behavior-y: auto; }
 }
 #heatmap-table {
   border-collapse: separate;
@@ -1243,7 +1239,7 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
 }
 #heatmap-table thead th {
   position: sticky;
-  top: 0;
+  top: var(--heatmap-header-top, 0px);
   z-index: 3;
   background: #fff;
   font-size: 11px;
@@ -1316,7 +1312,6 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   .heatmap-section .table-heading { align-items: start; }
   #heatmap-table { width: 1150px; min-width: 1150px; }
   #heatmap-table th:first-child { width: 158px; font-size: 11px; }
-  .heatmap-scroll { max-height: 480px; }
   .heatmap-cell { min-height: 42px; }
 }
 /* Keep selected values and comparisons beside the row, even far down the page. */
@@ -1362,7 +1357,8 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   .heatmap-view-switch button { min-height: 38px; padding: 6px 12px; border: 0; border-radius: 19px; background: transparent; font-size: 13px; color: #60727d; }
   .heatmap-view-switch button[aria-pressed="true"] { color: #254f6a; font-weight: 600; text-decoration: underline; text-underline-offset: 5px; }
   #heatmap-table.heatmap-current-view { width: 100%; min-width: 0; }
-  .heatmap-current-scroll { overflow-x: hidden; }
+  .heatmap-current-scroll { overflow: visible; }
+  .heatmap-current-scroll .measure-name { overflow-wrap: anywhere; }
   #heatmap-table.heatmap-current-view .heatmap-history-column { display: none; }
   #heatmap-table.heatmap-current-view th:first-child { width: 55%; font-size: 12px; }
   #heatmap-table.heatmap-current-view thead th:nth-child(2) { width: 24%; }
@@ -2864,10 +2860,6 @@ select.dashboard-select {
   font-weight: 550;
 }
 .heatmap-scroll { border-top: 1px solid var(--dash-line); }
-.heatmap-scroll.heatmap-short {
-  max-height: calc(100dvh - 100px);
-  overscroll-behavior-y: auto;
-}
 /* Hold the table's place while its rows load, so the page below does not jump. */
 .heatmap-scroll:has(#heatmap-body:empty) { min-height: 560px; }
 @media (max-width: 640px) {
