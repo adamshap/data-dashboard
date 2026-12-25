@@ -15677,7 +15677,7 @@ async function calculatorRequest(input) {
   if (calculatorView && /^(?:back(?: to (?:the )?(?:chart|time series))?|(?:exit|close)(?: the)? (?:calculator|calibrator))[.!]?$/i.test(input.trim()))
     return {action:"closeCalculator"};
   if (/^(?:(?:open|show|launch|run)(?: me)? (?:the )?)?taylor(?:['’]s)?[- ]rule(?:s)?(?: calc(?:ulator)?)?[.!?]*$/i.test(input.trim().replace(/\s+/g," "))) {
-    const engine=await import("./assets/taylor.mjs?v=c854059ec3b7");
+    const engine=await import("./assets/taylor.mjs?v=d262dba99c3f");
     await engine.prepareLayout();
     return {action:"openCalculator",engine,ids:[],request:{}};
   }

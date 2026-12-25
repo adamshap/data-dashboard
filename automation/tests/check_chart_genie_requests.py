@@ -82,6 +82,9 @@ SNAPSHOT = """async text => {
                 && (dot==null?dots==="—":Number(dots)===dot);
         });
         return {type:"taylor",quarters:headers.length,ruleLines:document.querySelectorAll("#tr-figure polyline").length,
+                dashboardColors:getComputedStyle(document.body).backgroundColor==="rgb(255, 255, 255)" &&
+                    getComputedStyle(document.querySelector(".dashboard-tabs")).backgroundColor==="rgb(241, 244, 248)" &&
+                    getComputedStyle(document.querySelector("#taylor")).backgroundColor==="rgb(239, 244, 248)",
                 currentMidpoint:document.querySelector("#tr-now")?.textContent===mid.toFixed(3)+"%" &&
                     Number(document.querySelector("#tr-figure [data-today]")?.dataset.today)===mid,
                 decisionCalendar:document.querySelector('#taylor [data-do="meeting"]')?.getAttribute("aria-pressed")==="true" &&

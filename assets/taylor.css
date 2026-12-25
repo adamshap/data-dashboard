@@ -1,5 +1,7 @@
 .chart-section.show-taylor > :not(.chart-commands):not(#taylor){display:none!important}
-#taylor {--blue:#0068d6;--ink:#171a1f;--secondary:#60666f;--edge:#e3e6eb;--light:#f5f6f8;color:var(--ink);font:14px/1.42 -apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",Arial,sans-serif;letter-spacing:-.012em;font-variant-numeric:tabular-nums;max-width:100%;min-width:0;text-align:left;isolation:isolate;-webkit-font-smoothing:antialiased;padding-bottom:36px}
+#taylor {--blue:#0068d6;--ink:#171a1f;--secondary:#60666f;--edge:#e3e6eb;--light:#f5f6f8;color:var(--ink);font:14px/1.42 -apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",Arial,sans-serif;letter-spacing:-.012em;font-variant-numeric:tabular-nums;max-width:100%;min-width:0;text-align:left;isolation:isolate;-webkit-font-smoothing:antialiased;margin:0 auto 36px}
+/* Keep the Okun calculator's pale blue frame inside this calculator. */
+#taylor{background:#eff4f8;border-radius:12px;padding:12px}
 #taylor *{box-sizing:border-box}
 #taylor [hidden]{display:none!important}
 #taylor :where(button,select,input,output) {font:inherit;color:inherit;letter-spacing:inherit;margin:0;min-width:0}
@@ -13,13 +15,13 @@
 #taylor p{font-size:14px;line-height:1.48;color:var(--secondary)}
 #taylor h4{font-size:16px;letter-spacing:-.02em;margin:16px 0 8px}
 #taylor .tr-head,#taylor .tr-chart-top,#taylor .tr-sheethead,#taylor .tr-controls-top,#taylor .tr-rho>span,#taylor .tr-pophead,#tr-tip div{display:flex;align-items:center;justify-content:space-between;gap:10px}
-#taylor .tr-head{margin:6px 0 19px}
+#taylor .tr-head{margin:0 2px 12px;color:#143552}
 #taylor .tr-head p{font-size:14px;margin-top:3px}
 #taylor .tr-actions,#tr-toolbar,#tr-chips,#taylor .tr-guide,#taylor .tr-guide>*{display:flex;align-items:center}
 #taylor .tr-actions{gap:8px}
 #taylor .tr-actions button{background:#eceef2;color:#313944;height:36px;border-radius:20px;font-weight:550;padding-inline:15px}
 #taylor .tr-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start}
-#taylor .tr-main,#taylor .tr-side,#taylor .tr-method{background:white;border-radius:19px;border:1px solid var(--edge);box-shadow:0 2px 7px #14254104,0 1px 2px #14254103;min-width:0}
+#taylor .tr-main,#taylor .tr-side,#taylor .tr-method{background:white;border-radius:11px;border:1px solid var(--edge);box-shadow:0 2px 7px #14254104,0 1px 2px #14254103;min-width:0}
 #taylor .tr-main{padding:22px 24px 17px}
 #taylor .tr-chart-top{flex-wrap:wrap}
 #taylor .tr-seg{display:inline-grid;grid-template-columns:1.22fr 1fr;gap:1px;background:#eff0f3;border-radius:10px;padding:3px}
@@ -107,13 +109,14 @@
  #tr-pop{width:min(330px,100%)}
 }
 @media(max-width:600px){
- #taylor .tr-head{margin:8px 0 14px}
+ #taylor{padding:8px}
+ #taylor .tr-head{margin:3px 2px 12px}
  #taylor .tr-head h2{font-size:22px}
  #taylor .tr-head p{font-size:12px}
  #taylor .tr-actions{gap:5px}
  #taylor .tr-actions button{height:33px;width:33px;padding:0}
  #taylor .tr-actions span{display:none}
- #taylor .tr-main,#taylor .tr-side,#taylor .tr-method{padding:17px 14px;border-radius:16px}
+ #taylor .tr-main,#taylor .tr-side,#taylor .tr-method{padding:17px 14px}
  #taylor .tr-chart-top{display:grid;gap:11px}
  #taylor .tr-seg{width:100%;grid-template-columns:1fr 1fr}
  #tr-toolbar{margin:10px 0 2px;display:flex}
@@ -132,8 +135,6 @@
 
 /* Give the active calculator the same canvas width on laptop and desktop. */
 body[data-dashboard="genie"] main:has(.show-taylor){max-width:1284px}
-body[data-dashboard="genie"]:has(.show-taylor){background:#f5f5f7}
-body[data-dashboard="genie"]:has(.show-taylor) .dashboard-tabs{background:#eaedf1}
 #taylor .tr-field select{color:var(--ink)}
 #taylor #tr-values input{height:32px}
 #taylor .tr-years{display:none}
