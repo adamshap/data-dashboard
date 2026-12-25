@@ -29,6 +29,60 @@ SNAPSHOT = """async text => {
     const calculator = document.querySelector("#quarterly-inflation");
     const path = document.querySelector("#core-pce-path");
     const okun = document.querySelector("#okun-calibrator");
+
+    async function checkTaylor() {
+        const res=await fetch("assets/taylor-data.json",{cache:"no-store"});
+        if (!res.ok) throw Error("Taylor input release missing");
+        const v=await res.json(),sep=v.sep;
+        const day=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/New_York"}).format(new Date());
+        const now=4*Number(day.slice(0,4))+Math.floor((Number(day.slice(5,7))-1)/3);
+        const label=n=>Math.floor(n/4)+" Q"+(n%4+1);
+        const range=Array.from({length:8},(_,i)=>now+1+i);
+        const headers=[...document.querySelectorAll("#tr-values thead th")].slice(1);
+        const start=q=>Date.UTC(Math.floor(q/4),q%4*3,1);
+        const iso=d=>new Date(d).toISOString().slice(0,10);
+        let sum=0,days=0;
+        const changes=Object.keys(v.midpoint.changes).sort();
+        for(let d=start(now);d<start(now+1);d+=86400000){
+            sum+=v.midpoint.changes[changes.filter(x=>x<=iso(d)).at(-1)];days++;
+        }
+        const mean=(q,key,index)=>{
+            const vals=[0,1,2].map(i=>v[key].months[iso(start(q)+i*32*86400000).slice(0,7)]);
+            if(vals.some(row=>row==null))return null;
+            return vals.reduce((total,row)=>total+(index==null?row:row[index]),0)/3;
+        };
+        const annual={...v.priorYears,...sep.years},base=Math.floor(now/4)-1;
+        const q4=4*base+3,core=mean(q4,"prices",1),prev=mean(q4-4,"prices",1);
+        annual[base]={...annual[base],u:mean(q4,"unemployment")??annual[base]?.u,core:core&&prev?(core/prev-1)*100:annual[base]?.core};
+        function interpolate(q,k){
+            const y=Math.floor(q/4),n=q%4+1;
+            if (n===4) return annual[y][k];
+            return +((n*annual[y][k]+(4-n)*annual[y-1][k])/4).toFixed(8);
+        }
+        const rows=[...document.querySelectorAll("#tr-results tr")];
+        const past=Array.from({length:4},(_,i)=>mean(now-3+i,"unemployment")??interpolate(now-3+i,"u"));
+        let smooth=sum/days,fd=smooth;
+        const matched=range.every((q,i)=>{
+            const p=interpolate(q,"core"),u=interpolate(q,"u");
+            const gap=sep.longU-u,neutral=+(sep.longRate-sep.target).toFixed(6);
+            const t93=neutral+p+0.5*(p-2)+gap;
+            const t99=t93+gap;
+            smooth+=.15*(t99-smooth);
+            fd+=.5*(p-2)-(u-past[i]);
+            past.push(u);
+            const projections=[t99,t93,smooth,fd];
+            const dot=q%4===3?sep.years[Math.floor(q/4)]?.dot:null;
+            const dots=rows[4]?.cells[i+1]?.textContent;
+            return headers[i].textContent===label(q)&&projections.every((rate,j)=>Math.abs(Number(rows[j].cells[i+1].textContent)-rate)<=.005000001)
+                && (dot==null?dots==="—":Number(dots)===dot);
+        });
+        return {type:"taylor",quarters:headers.length,ruleLines:document.querySelectorAll("#tr-figure polyline").length,
+                unemploymentInput:document.querySelector("#tr-uStar")?.valueAsNumber===sep.longU &&
+                    !document.querySelector("#tr-gap,#tr-outlook,#tr-inputs [data-path=x]"),
+                fixedTarget:!document.querySelector("#tr-target"),
+                singleSepRate:document.querySelector("#tr-star")?.value==="sep" && !document.querySelector("#tr-star option[value=atl]"),
+                matchesRelease:matched&&document.querySelector("#tr-range").textContent.includes(label(now+1)+" – "+label(now+8))};
+    }
     function matchesBaseGap() {
         const q=Number(okun.querySelector("#ok-start").value);
         const date=Math.floor(q/4)+"-"+String((q%4+1)*3).padStart(2,"0");
@@ -41,11 +95,8 @@ SNAPSHOT = """async text => {
              value.length===2 && value.every(Number.isFinite))));
     return {
         message: reply.message || "", error: reply.error || "",
-        calculator: document.querySelector("#taylor")?.getClientRects().length ? {
-            type:"taylor", quarters:document.querySelectorAll("#tr-values thead th").length-1,
-            ruleLines:document.querySelectorAll("#tr-figure polyline").length,
-            endRates:[...document.querySelectorAll("#tr-results tr td:last-child")].map(cell=>Number(cell.textContent))
-        } : okun?.getClientRects().length && okun.querySelectorAll("#ok-kind option").length===2 ? {
+        calculator: document.querySelector("#taylor")?.getClientRects().length ? await checkTaylor() :
+          okun?.getClientRects().length && okun.querySelectorAll("#ok-kind option").length===2 ? {
             type: "okun", coefficient: okun.querySelector("#ok-coefficient").value,
             gap: matchesBaseGap() ? "BEA/CBO" : "unexpected gap"
         } : path?.getClientRects().length && path.querySelector("svg polyline") ? {

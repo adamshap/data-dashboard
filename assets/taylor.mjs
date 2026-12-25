@@ -1,70 +1,161 @@
-// US policy rules, December 2026 vintage. Annual percentage points. Round only for display.
-// Inputs are a dated scenario. Changing the vintage also requires new starting values,
-// lead periods, source notes, labels and independently verified reference paths.
-const cbo = {"u": [4.55085031783, 4.54119988768, 4.53038665528, 4.51976178305, 4.50713989388, 4.49010462142, 4.46967707992, 4.44687487359, 4.42272871642, 4.39826690171, 4.37451530182, 4.35250080887], "x": [0.8989253510891969, 0.8098327313345254, 0.7393479575448003, 0.6710103482204355, 0.609252487698897, 0.5319071725120139, 0.4437480560312456, 0.3655791796542962, 0.3008753940064057, 0.2365831643207583, 0.1746318305106742, 0.1139328235274295], "core": [2.6101449327126103, 2.471965688521549, 2.378442769035738, 2.3197539101621256, 2.2693855966288368, 2.2261258766563152, 2.1889213423126774, 2.1569006340769636, 2.129335318165415, 2.1056062372630358, 2.0851814207193398, 2.067602595418361], "headline": [2.557749442252799, 2.441014875765646, 2.3497000053902983, 2.29244679888152, 2.245952808402296, 2.20590059864354, 2.1709067928672887, 2.1404641765115473, 2.1141466967649514, 2.092019723979699, 2.0733163148959566, 2.057574321989075], "qoq": [2.3706440646213967, 2.312858093923764, 2.2644943702558873, 2.221850768121447, 2.1846527869842314, 2.152638594732492, 2.1245108135487634, 2.10007402609107, 2.079378021835776, 2.0641261152327672, 2.0496939305356676, 2.0371041168376847]};
-const lagU = [(4.3+4.4+4.3)/3,(4.3+4.3+4.2)/3,(4.1+4.1+4.2)/3,4.1];
-const q4mid = (70*3.875+22*4.125)/92;
-const sepDots=[null,null,null,4.6,null,null,null,4.1];
-const dates=Array.from({length:12},(_,i)=>(2027+Math.floor(i/4))+" Q"+(i%4+1));
-const lin=a=>dates.map((_,j)=>{const i=Math.floor(j/4);return +(a[i]+(a[i+1]-a[i])*(j%4+1)/4).toFixed(4)});
-const sep={core:lin([3.3,2.7,2.3,2.0]),headline:lin([3.7,2.4,2.2,2.0]),u:lin([4.1,4.2,4.2,4.2]),
-  qoq:dates.map((_,i)=>[2.4,2.2,2][Math.floor(i/4)])};
-const baselines={sep,cbo};
-const estimates={
-  sep:['SEP implied',1.4,'Dec 2026','3.4% longer-run funds rate less the 2% PCE goal.'],
-  lw:['Laubach–Williams',1.53691630198655,'2026 Q3','New York Fed estimate for the US.'],
-  hlw:['Holston–Laubach–Williams',1.09393197686152,'2026 Q3','New York Fed estimate for the US.'],
-  lm:['Lubik–Matthes',1.84979484122078,'2026 Q2','Richmond Fed median estimate.'],
-  zaman:['Cleveland · Zaman',1.45566145249959,'Nov 2026','Smoothed mean from the Cleveland Fed policy rules workbook.'],
-  atl:['Atlanta SEP',1.375,'2026 Q4','Atlanta Fed utility’s quarterly SEP-based real rate, carried forward from December 23.'],
+
+// Only the historical Fed comparisons have fixed dates. All rates are percentage points.
+const TARGET=2;
+const qid=iso=>4*Number(iso.slice(0,4))+Math.floor((Number(iso.slice(5,7))-1)/3);
+const qkey=n=>`${Math.floor(n/4)}-Q${1+n%4}`;
+const label=n=>qkey(n).replace('-',' ');
+const isoDay=d=>new Date(d).toISOString().slice(0,10);
+const startDay=q=>Date.UTC(Math.floor(q/4),3*(q%4),1);
+const nyDate=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const stamp=(s,detail=false)=>new Date(s+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:detail?'numeric':undefined,year:'numeric',timeZone:'UTC'});
+function quarterlyAverage(series,q,idx){
+ const m=isoDay(startDay(q)),first=Number(m.slice(5,7));
+ const values=[0,1,2].map(i=>series[m.slice(0,5)+String(first+i).padStart(2,'0')]).map(item=>idx===undefined?item:item?.[idx]);
+ return values.every(Number.isFinite)?values.reduce((a,b)=>a+b)/3:null;
+}
+function dailyMean(values,q){
+ const rows=Object.entries(values).sort(([a],[b])=>a.localeCompare(b));
+ if(!rows.length)throw Error('Missing rate history');
+ let sum=0,n=0,j=0;
+ for(let day=startDay(q);day<startDay(q+1);day+=86400000){
+  const stamp=isoDay(day);
+  while(j+1<rows.length&&rows[j+1][0]<=stamp)j++;
+  sum+=rows[j][1];n++;
+ }
+ return sum/n;
+}
+function point(rows,key){
+ const keys=Object.keys(rows).sort();
+ return rows[key]??rows[keys.findLast(k=>k<=key)??keys[0]];
+}
+const liveKeys=['sep','lw','hlw','lm','zaman','taylor','dsge','custom'];
+function buildWindow(v,today=nyDate()){
+ const q=qid(today),quarters=Array.from({length:12},(_,i)=>q+i+1);
+ const dates=quarters.map(label),range=dates[0]+' – '+dates[7],release=v.sep;
+ const years=Object.keys(release.years).map(Number).sort((a,b)=>a-b);
+ if(years.length<3||!Number.isInteger(q))throw Error('Missing release dates');
+ const anchor=Math.min(years.at(-1),Math.max(years[0]-1,Math.floor(q/4)-1)),annual={...v.priorYears,...release.years},prior=4*anchor+3;
+ const base={...(annual[anchor]||annual[years[0]])},prices=v.prices.months;
+ const emp=quarterlyAverage(v.unemployment.months,prior);
+ if(emp!==null)base.u=emp;
+ for(const [index,key] of ['headline','core'].entries()){
+  const end=quarterlyAverage(prices,prior,index),start=quarterlyAverage(prices,prior-4,index);
+  if(end!==null&&start>0)base[key]=100*(end/start-1);
+ }
+ annual[anchor]=base;
+ const last=years.at(-1),yr=y=>annual[Math.min(last,Math.max(anchor,y))];
+ const annualPath=(n,key)=>{
+   const y=Math.floor(n/4),fraction=(1+n%4)/4;
+   const a=yr(y-1)[key],b=yr(y)[key];
+   return +(a+(b-a)*fraction).toFixed(8);
+ };
+ const sep={};
+ for(const k of ['core','headline','u'])sep[k]=quarters.map(n=>annualPath(n,k));
+ sep.qoq=quarters.map(n=>yr(Math.floor(n/4)).headline);
+ const sepDots=quarters.slice(0,8).map(n=>n%4===3?release.years[Math.floor(n/4)]?.dot??null:null);
+
+ const lagDates=Array.from({length:4},(_,i)=>q+i-3),estimated=[];
+ const lagU=lagDates.map(n=>{
+   const observed=quarterlyAverage(v.unemployment.months,n);
+   if(observed!==null)return observed;
+   estimated.push(label(n));return annualPath(n,'u');
+ });
+ const avg=dailyMean(v.midpoint.changes,q),mid=point(v.midpoint.changes,today),effr=dailyMean(v.effr.observations,q);
+ const star=+(release.longRate-release.target).toFixed(6);
+ const dsge=quarters.slice(0,8).map(n=>point(v.dsge.quarters,qkey(n)));
+ const qstamp=k=>label(qid(v[k].date));
+ const estimates={
+  sep:['SEP-implied',star,stamp(release.date),`${release.longRate}% longer-run funds rate less the ${release.target}% PCE goal.`],
+  lw:['Laubach–Williams',v.lw.value,qstamp('lw'),'New York Fed estimate for the US.'],
+  hlw:['Holston–Laubach–Williams',v.hlw.value,qstamp('hlw'),'New York Fed estimate for the US.'],
+  lm:['Lubik–Matthes',v.lm.value,qstamp('lm'),'Richmond Fed median estimate.'],
+  zaman:['Cleveland · Zaman',v.zaman.value,stamp(v.zaman.date),'Smoothed mean from the Cleveland Fed policy rules workbook.'],
   taylor:['Taylor benchmark',2,'1993','Fixed real rate in Taylor’s original rule.'],
-  dsge:['NY Fed DSGE',[3.06400705,3.01314974,2.95425153,2.88930071,2.83196724,2.7683329,2.71166043,2.6518346],'Dec 2026','Short-run real natural rate forecast. This varies by quarter.'],
+  dsge:['NY Fed DSGE',dsge,qstamp('dsge')+' onward','Short-run real natural rate forecast. This varies by quarter.'],
   custom:['Custom r*',null,'User input','Constant real rate over the two years.']
-};
+ };
+ for(const key of ['sep','prices','unemployment','midpoint','effr','lw','hlw','lm','zaman','dsge']){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v[key].date))throw Error('Invalid source vintage');
+ }
+ const numbers=[...Object.values(sep).flat(),avg,mid,effr,release.target,release.longU,release.longRate,
+  ...lagU,...Object.values(estimates).filter(([name,n])=>n!==null).flatMap(a=>a[1]),...sepDots.filter(x=>x!=null)];
+ if(!numbers.every(n=>Number.isFinite(n)&&Math.abs(n)<500))throw Error('Invalid Taylor scenario');
+ const carried=[];
+ if(quarters[10]>last*4+3)carried.push('SEP after '+last+' Q4');
+ const dsgeEnd=Object.keys(v.dsge.quarters).sort().at(-1);
+ if(dsgeEnd<qkey(quarters[7]))carried.push('New York Fed DSGE after '+dsgeEnd.replace('-',' '));
+ const fallback=carried.length?`The final published values are held constant for ${carried.join(' and ')}.`:'';
+ const yearsOnChart=[];
+ quarters.slice(0,8).forEach((n,i)=>{
+  const year=Math.floor(n/4);
+  if(yearsOnChart.at(-1)?.year===year)yearsOnChart.at(-1).end=i;
+  else yearsOnChart.push({year,start:i,end:i});
+ });
+ return {q,range,dates,quarters,sepDots,lagU,estimates,avg,mid,effr,estimated,yearsOnChart,lagDates,fallback,
+   baselines:{sep},longU:release.longU,star,
+   sepName:stamp(release.date),sepDate:stamp(release.date,true),asof:v};
+}
+let live,dates,lagU,sepDots,baselines,estimates;
+function configure(v,today=nyDate()){
+ const next=buildWindow(v,today);
+ live=next;({dates,lagU,sepDots,baselines,estimates}=next);
+ return next;
+}
+async function getRelease(){
+ const embedded=document.getElementById('taylor-data');
+ if(embedded)return JSON.parse(embedded.textContent);
+ const response=await fetch(new URL('./taylor-data.json',import.meta.url),{cache:'no-store',signal:AbortSignal.timeout(16000)});
+ if(!response.ok)throw Error('Taylor data unavailable');
+ return response.json();
+}
+
+export {configure,buildWindow};
 const rules={
-  t99:['Taylor (1999)','B + x','Balanced approach. The weight on the output gap is twice that in Taylor (1993).'],
-  t93:['Taylor (1993)','B + 0.5 x','Half the output-gap response of Taylor (1999). This version uses the selected PCE measure and r*. Taylor’s original used the GDP deflator and a 2% real rate.'],
-  smooth:['Smoothed 1999','ρ i₋₁ + (1 − ρ) (B + x)','The Board’s inertial rule smooths Taylor (1999) with ρ = 0.85. The Cleveland Fed uses a smoothing weight of 0.80.'],
+  t99:['Taylor (1999)','B + 2(u* − u)','Balanced approach. The weight on the unemployment gap is twice that in Taylor (1993).'],
+  t93:['Taylor (1993)','B + (u* − u)','Half the unemployment-gap response of Taylor (1999). This version uses the selected PCE measure and r*. Taylor’s original used the GDP deflator and a 2% real rate.'],
+  smooth:['Smoothed 1999','ρ i₋₁ + (1 − ρ) (B + 2(u* − u))','The Board’s inertial rule smooths Taylor (1999) with ρ = 0.85. The Cleveland Fed uses a smoothing weight of 0.80.'],
   fd:['First difference','i₋₁ + 0.5 (π − π*) − (u − u₋₄)','Fed Monetary Policy Report specification. The rate changes with inflation and the four-quarter change in unemployment, independently of r* and u*.'],
-  short:['Shortfalls only','B + min(x, 0)','Balanced approach with no increase for employment above its longer-run level.'],
-  elb:['ELB-adjusted Taylor','max(0.125, B + 0.5 x − Z)','Reifschneider–Williams adjustment with a weight of 1 on past shortfalls and the Fed’s 0.125% floor. Start with Z = 0. Add the adjusted rate less the raw Taylor (1993) rate each quarter, keeping Z nonnegative.'],
-  smooth93:['Smoothed 1993','ρ i₋₁ + (1 − ρ) (B + 0.5 x)','Calculator variant applying the same partial adjustment to Taylor (1993).'],
-  forward:['Forward-looking','r* + P₊₃ + 0.5 (P₊₃ − π*) + 0.5 x','Cleveland Fed implementation of Bernanke’s forward-looking rule. P₊₃ is four-quarter headline PCE inflation three quarters ahead.'],
+  short:['Shortfalls only','B + 2 min(u* − u, 0)','Balanced approach with no increase for employment above its longer-run level.'],
+  elb:['ELB-adjusted Taylor','max(0.125, B + (u* − u) − Z)','Reifschneider–Williams adjustment with a weight of 1 on past shortfalls and the Fed’s 0.125% floor. Start with Z = 0. Add the adjusted rate less the raw Taylor (1993) rate each quarter, keeping Z nonnegative.'],
+  smooth93:['Smoothed 1993','ρ i₋₁ + (1 − ρ) (B + (u* − u))','Calculator variant applying the same partial adjustment to Taylor (1993).'],
+  forward:['Forward-looking','r* + P₊₃ + 0.5 (P₊₃ − π*) + (u* − u)','Cleveland Fed implementation of Bernanke’s forward-looking rule. P₊₃ is four-quarter headline PCE inflation three quarters ahead.'],
   ow:['Orphanides–Williams','i₋₁ + 1.74 (P₊₃ − π*) − 1.19 (u₋₁ − u₋₂)','Cleveland Fed forward first difference. Uses future headline inflation and the previous quarter’s change in unemployment. Independent of r* and u*.'],
-  cgg:['Low output weight','0.91 i₋₁ + 0.09 [r* + π* + 1.58 (q₊₁ − π*) + 0.14 x₊₁]','Cleveland Fed adaptation of Clarida–Galí–Gertler (2000), Table V. q₊₁ is next quarter’s annualized headline PCE inflation.'],
-  custom:['Custom rule','ρ i₋₁ + (1 − ρ) [r* + π + α (π − π*) + β x]','Set the inflation-gap weight α, output-gap weight β and smoothing ρ in the assumptions.']
+  cgg:['Low unemployment weight','0.91 i₋₁ + 0.09 [r* + π* + 1.58 (q₊₁ − π*) + 0.28 (u* − u₊₁)]','Cleveland Fed adaptation of Clarida–Galí–Gertler (2000), Table V. q₊₁ is next quarter’s annualized headline PCE inflation.'],
+  custom:['Custom rule','ρ i₋₁ + (1 − ρ) [r* + π + α (π − π*) + β (u* − u)]','Set the inflation-gap weight α, unemployment-gap weight β and smoothing ρ in the assumptions.']
 };
 const colors={t99:'#135ab5',smooth:'#008273',fd:'#c35019',t93:'#984495',short:'#976400',elb:'#b62b68',smooth93:'#53647a',forward:'#007a9f',ow:'#8b4026',cgg:'#526d20',custom:'#4c55a2',
- sep:'#135ab5',lw:'#007d70',hlw:'#8753ae',lm:'#c35019',taylor:'#946000',dsge:'#b62b68',atl:'#526d20',zaman:'#9a4974'};
-const initial=()=>({mode:'rules',outlook:'sep',measure:'core',gap:'okun',star:'sep',real:1.4,uStar:4.2,target:2,rho:.85,
- seed:'avg',rate:4.125,alpha:.5,beta:1,inertia:.5,rule:'t99',selected:['t99','t93','smooth','fd'],stars:['sep','lw','hlw','lm'],dots:true,edit:{},otherEdit:{}});
+ sep:'#135ab5',lw:'#007d70',hlw:'#8753ae',lm:'#c35019',taylor:'#946000',dsge:'#b62b68',zaman:'#9a4974'};
+const initial=()=>({mode:'rules',measure:'core',star:'sep',real:live.star,uStar:live.longU,baseU:live.longU,originQuarter:live.q,rho:.85,
+ seed:'avg',rate:live.mid,alpha:.5,beta:2,inertia:.5,rule:'t99',selected:['t99','t93','smooth','fd'],stars:['sep','lw','hlw','lm'],dots:true,edit:{},unemploymentWeights:true,customU:false});
 const per=(x,d=2)=>x.toFixed(d)+'%';
 function neutral(s,k,i){const v=estimates[k][1];return v===null?s.real:Array.isArray(v)?v[i]:v}
 function inputs(s){
- const b=baselines[s.outlook];
+ const b=baselines.sep;
  const row=(key,fallback=b[key])=>fallback.map((v,i)=>s.edit[key]?.[i]??v);
- const u=row('u'),okun=u.map(v=>2*(s.uStar-v));
- return {core:row('core'),headline:row('headline'),u,x:s.gap==='okun'?okun:row('x',s.gap==='cbo'?cbo.x:okun),qoq:row('qoq')};
+ const u=row('u');
+ return {core:row('core'),headline:row('headline'),u,qoq:row('qoq')};
 }
-const seed=s=>s.seed==='avg'?q4mid:s.seed==='mid'?4.125:s.seed==='effr'?3.9437:s.rate;
-function calculate(s,key,star=s.star,history=lagU){
+const seed=s=>s.seed==='avg'?live.avg:s.seed==='mid'?live.mid:s.seed==='effr'?live.effr:s.rate;
+function calculate(s,key,star=s.star,history=lagU,referenceSlack=null){
  const d=inputs(s),U=history.concat(d.u),series=[];
+ // Only archived Fed replications supply their own slack, converted to unemployment units.
+ const slack=referenceSlack??d.u.map(u=>s.uStar-u);
  let last=seed(s),Z=0;
  for(let i=0;i<8;i++){
-   const r=neutral(s,star,i),p=d[s.measure][i],g=p-s.target,x=d.x[i],B=r+p+.5*g,T=B+.5*x,F=d.headline[i+3];
+   const r=neutral(s,star,i),p=d[s.measure][i],g=p-TARGET,h=slack[i],B=r+p+.5*g,T=B+h,F=d.headline[i+3];
    const blend=(v,rho)=>rho*last+(1-rho)*v;
    switch(key){
-     case 't99': last=B+x;break;
+     case 't99': last=B+2*h;break;
      case 't93': last=T;break;
-     case 'smooth': last=blend(B+x,s.rho);break;
+     case 'smooth': last=blend(B+2*h,s.rho);break;
      case 'smooth93': last=blend(T,s.rho);break;
-     case 'short': last=B+Math.min(0,x);break;
+     case 'short': last=B+2*Math.min(0,h);break;
      case 'fd': last+=.5*g-(d.u[i]-U[i]);break;
      case 'elb': last=Math.max(.125,T-Z); Z=Math.max(0,Z+last-T);break;
-     case 'forward':last=r+F+.5*(F-s.target)+.5*x;break;
-     case 'ow':last+=1.74*(F-s.target)-1.19*(U[i+3]-U[i+2]);break;
-     case 'cgg':last=blend(r+s.target+1.58*(d.qoq[i+1]-s.target)+.14*d.x[i+1],.91);break;
-     case 'custom':last=blend(r+p+s.alpha*g+s.beta*x,s.inertia);break;
+     case 'forward':last=r+F+.5*(F-TARGET)+h;break;
+     case 'ow':last+=1.74*(F-TARGET)-1.19*(U[i+3]-U[i+2]);break;
+     case 'cgg':last=blend(r+TARGET+1.58*(d.qoq[i+1]-TARGET)+.28*slack[i+1],.91);break;
+     case 'custom':last=blend(r+p+s.alpha*g+s.beta*h,s.inertia);break;
      default: throw new Error('Unknown rule');
    }
    series.push(last);
@@ -76,27 +167,36 @@ function lines(s){
  return (mode?s.selected:s.stars).map(k=>({k,name:(mode?rules:estimates)[k][0],color:colors[k],
    values:calculate(s,mode?k:s.rule,mode?s.star:k)}));
 }
-const bounds={real:[-10,15],uStar:[0,30],target:[-10,20],rho:[0,.99],rate:[-10,50],alpha:[-2,5],beta:[-2,5],inertia:[0,.99],
-   core:[-30,50],headline:[-30,50],qoq:[-80,100],u:[0,40],x:[-50,50]};
+const bounds={real:[-10,15],uStar:[0,30],rho:[0,.99],rate:[-10,50],alpha:[-2,5],beta:[-4,10],inertia:[0,.99],
+   core:[-30,50],headline:[-30,50],qoq:[-80,100],u:[0,40]};
 const valid=(k,v)=>Number.isFinite(v)&&v>=bounds[k][0]&&v<=bounds[k][1];
-const rKeys=Object.keys(rules),starKeys=Object.keys(estimates),realRules=rKeys.filter(k=>!['fd','ow'].includes(k));
+const rKeys=Object.keys(rules),starKeys=liveKeys,realRules=rKeys.filter(k=>!['fd','ow'].includes(k));
 function restore(saved){
  const s=initial(),o=saved?.state;
  if(!o)return s;
  for(const k in s)if(bounds[k]&&valid(k,o[k]))s[k]=o[k];
- for(const [k,choices] of Object.entries({mode:['rules','stars'],star:starKeys,rule:realRules,outlook:['sep','cbo'],gap:['okun','cbo'],measure:['core','headline'],seed:['avg','mid','effr','user'],dots:[true,false]}))
+ for(const [k,choices] of Object.entries({mode:['rules','stars'],star:starKeys,rule:realRules,measure:['core','headline'],seed:['avg','mid','effr','user'],dots:[true,false]}))
   if(choices.includes(o[k]))s[k]=o[k];
  for(const [k,choices] of [['selected',rKeys],['stars',starKeys]]){
   const a=Array.isArray(o[k])?[...new Set(o[k].filter(x=>choices.includes(x)))]:[];
   if(a.length)s[k]=a;
  }
- for(const set of ['edit','otherEdit'])for(const k of ['core','headline','u','qoq','x'])for(let i=0;i<8;i++)
-   if(valid(k,o[set]?.[k]?.[i]))(s[set][k]??={})[i]=o[set][k][i];
+ // Older saved charts began in 2027 Q1. Only move edits whose calendar quarter is still visible.
+ const offset=live.q-(Number.isInteger(o.originQuarter)?o.originQuarter:qid('2026-12'));
+ s.customU=valid('uStar',o.uStar)&&(o.customU===true||o.uStar!==(o.baseU??4.2));
+ if(!s.customU)s.uStar=live.longU;
+ // Preserve a prior custom response when migrating from twice the unemployment gap.
+ if(!o.unemploymentWeights&&valid('beta',2*o.beta))s.beta=2*o.beta;
+ const edits=o.outlook==='cbo'?o.otherEdit:o.edit;
+ for(const k of ['core','headline','u','qoq'])for(let i=0;i<8;i++){
+   const j=i-offset;
+   if(j>=0&&j<8&&valid(k,edits?.[k]?.[i]))(s.edit[k]??={})[j]=edits[k][i];
+ }
  return s;
 }
 export {initial,calculate,lines,inputs,restore,neutral,seed};
 
-const keyNames={hlw:'HLW',lw:'LW',lm:'Lubik–Matthes',sep:'SEP implied',smooth:'Smoothed ’99',fd:'First difference',t99:'Taylor (1999)',t93:'Taylor (1993)',elb:'ELB adjusted',forward:'Forward',short:'Shortfalls',ow:'O–W',cgg:'Low weight',taylor:'Taylor 2%',dsge:'NY Fed DSGE',atl:'Atlanta SEP',zaman:'Zaman',custom:'Custom',smooth93:'Smoothed ’93'};
+const keyNames={hlw:'HLW',lw:'LW',lm:'Lubik–Matthes',sep:'SEP-implied',smooth:'Smoothed ’99',fd:'First difference',t99:'Taylor (1999)',t93:'Taylor (1993)',elb:'ELB adjusted',forward:'Forward',short:'Shortfalls',ow:'O–W',cgg:'Low weight',taylor:'Taylor 2%',dsge:'NY Fed DSGE',zaman:'Zaman',custom:'Custom',smooth93:'Smoothed ’93'};
 const f2=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const p2=x=>f2.format(x)+'%';
 const dash=k=>({t93:'6 8',short:'3 4',elb:'1 4',smooth93:'8 3',cgg:'3 3',custom:'8 4',taylor:'5 3',ow:'10 3'})[k]||'none';
@@ -104,7 +204,7 @@ function plot(s,series,w,{height=0,mini=false,focus=''}={}){
  const mobile=w<555,W=Math.max(w,235),L=mobile?32:44,R=W-(mobile?60:179),T=mini?13:24;
  const H=height||Math.max(mobile?274:362,series.length*24+79),D=H-(mini?41:54);
  const spacing=Math.min(mini?17:22,(D-T)/Math.max(1,series.length-1)),labelEnds=spacing>=13;
- const data=series.flatMap(l=>l.values).concat(s.dots?[4.1,4.6]:[]);
+ const data=series.flatMap(l=>l.values).concat(s.dots?sepDots.filter(Number.isFinite):[]);
  let lo=Math.min(...data),hi=Math.max(...data);
  const step=[.1,.2,.25,.5,1,2,2.5,5,10,20,25,50,100,200,500].find(v=>(hi-lo)/v<=6)||1000;
  lo=Math.floor((lo-.20*step)/step)*step;hi=Math.ceil((hi+.20*step)/step)*step;
@@ -116,9 +216,11 @@ function plot(s,series,w,{height=0,mini=false,focus=''}={}){
  for(let v=lo;v<hi+.01*step;v+=step){
   out+=line(L,Y(v),R,Y(v))+text(L-8,Y(v)+4,Math.abs(v)<1e-8?'0':String(+v.toFixed(2)),'','end');
  }
- out+=line(X(3.5),T-5,X(3.5),D+23,'stroke="#ccdae5" stroke-dasharray="3 4"');
- for(let j=0;j<8;j++)out+=text(X(j),D+20,'Q'+(j%4+1));
- for(let j=0;j<2;j++)out+=text(X(1.5+4*j),D+(mini?36:43),2027+j,'font-weight="650" fill="#223e56"');
+ for(let j=0;j<8;j++)out+=text(X(j),D+20,dates[j].slice(5));
+ for(const {year,start,end} of live.yearsOnChart){
+   if(start)out+=line(X(start-.5),T-5,X(start-.5),D+23,'stroke="#ccdae5" stroke-dasharray="3 4"');
+   out+=text(X((start+end)/2),D+(mini?36:43),year,'font-weight="650" fill="#223e56"');
+ }
  const ends=series.map((l,j)=>({...l,y:Y(l.values[7]),j})).sort((a,b)=>a.y-b.y);
  let previous=0;
  for(const e of ends){e.label=Math.max(previous+spacing,e.y);previous=e.label}
@@ -143,18 +245,19 @@ function plot(s,series,w,{height=0,mini=false,focus=''}={}){
 }
 const icon=(name)=>`<svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${({reset:'M3 11a9 9 0 1 1 2 7M3 4v7h7',down:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',back:'M20 12H4m6-6-6 6 6 6',edit:'m15 5 4 4M3 21l5-1L21 7l-4-4L4 16z',add:'M5 12h14M12 5v14',info:'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18M12 11v5M12 7.8v.2',settings:'M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',hide:'M3 5h18v14H3zM15 5v14M8 9l3 3-3 3'})[name]}"/></svg>`;
 const link=(href,name)=>`<a target="_blank" rel="noopener noreferrer" href="${href}">${name} ↗</a>`;
-const citations=`<div class="tr-notes"><h4>Equations</h4>
-<p>Each row gives the nominal funds rate in percent. B = r* + π + 0.5 (π − π*). π is four-quarter inflation, π* is its target, u is quarterly unemployment, and u* is longer-run unemployment. The output gap x is 2(u* − u) by default. A positive gap indicates an economy above potential. Subscripts count quarters relative to the quarter being calculated. For example, u₋₄ is unemployment one year earlier. The rate i₋₁ is the previous quarter’s rate.</p>
+const citations=()=>`<div class="tr-notes"><h4>Equations</h4>
+<p>Each row gives the nominal funds rate in percent. B = r* + π + 0.5 (π − π*). π is four-quarter inflation, π* is fixed at 2%, u is quarterly unemployment, and u* is longer-run unemployment. When unemployment is below u*, the Taylor rules prescribe a higher rate. Subscripts count quarters relative to the quarter being calculated. For example, u₋₄ is unemployment one year earlier. The rate i₋₁ is the previous quarter’s rate.</p>
 ${Object.values(rules).map(([name,formula,note])=>`<div class="tr-eqn"><strong>${name}</strong><div><b>${formula}</b><p>${note}</p></div></div>`).join('')}
 <h4>How the paths work</h4>
-<p>The lines show what each rule prescribes under your assumptions. They do not predict policy decisions or feed rate changes back into the outlook. Each recursive rule uses its own previous prescription at full precision. The default starting rate is the estimated 2026 Q4 average target midpoint, (70 × 3.875 + 22 × 4.125) / 92 = 3.935%, assuming no further change in December. You can also start with the December 10 target midpoint, Atlanta’s December 23 estimate of the Q4 average effective rate (3.9437%, assuming an unchanged target), or a custom rate. Only the ELB-adjusted rule enforces a floor.</p>
-<p>The default Taylor rules follow the Federal Reserve Board’s unemployment-gap versions. The original rules used GDP-based slack, GDP deflator inflation and a fixed 2% real rate. Here you can choose the inflation measure, the output gap and r*. The default uses the December 2026 SEP for longer-run values. The Board’s July 2026 historical chart uses the New York Fed’s Survey of Market Expectations.</p>
-<p>The first-difference rule uses 2026 unemployment of 4.333%, 4.267%, 4.133% and 4.100%. The first three quarters average monthly BLS data. Q4 uses the December SEP estimate. These lags and the starting rate stay the same when switching outlooks. The default first-difference equation follows the July 2026 report, which differs from the older output-growth version on the Board’s website.</p>
-<p>The December 2026 Summary of Economic Projections (SEP) scenario linearly interpolates four-quarter PCE inflation and unemployment between Q4 medians. The alternative uses CBO’s February 2026 quarterly forecasts, including price-index growth over four quarters. Switching to the CBO output gap changes only the activity input. First-difference rules still use unemployment. The year-end diamonds mark separate FOMC rate medians from Table 1, rounded to tenths. The FOMC publishes no intervening quarterly dots.</p>
-<p>The three forward-looking rules use headline PCE. For leads beyond 2028, the selected outlook supplies the 2029 values, including the SEP’s 2% year-end PCE and 4.2% unemployment. For the low-weight rule only, the SEP’s annual headline inflation is assigned as a constant annualized quarterly rate within each year. This approximation and the interpolation of four-quarter inflation need not imply the same quarterly price index. CBO quarterly rates use the fourth power of the quarterly price ratio. Quarterly edits change the indicated series only.</p>
+<p>The eight projected quarters begin after ${label(live.q)}, the current quarter in New York. These paths use your assumptions. Each recursive rule uses its own prior rate, with no rounding or feedback into inflation or unemployment.</p>
+<p>The initial rate defaults to the calendar-day average target midpoint for ${label(live.q)} (${per(live.avg,3)}). The latest target midpoint is ${per(live.mid,3)}, effective ${stamp(live.asof.midpoint.date,true)}. The alternative effective funds rate averages the New York Fed’s daily readings through ${stamp(live.asof.effr.date,true)}. The most recent reading carries through weekends and the rest of the quarter.</p>
+<p>The default Taylor rules use the Federal Reserve Board’s unemployment-gap equations. The original rules used GDP-based slack, GDP deflator inflation and a fixed 2% real rate. The default u* comes from the latest SEP. Edit it in Assumptions to hold your own rate fixed. The forward-looking variants use twice the unemployment gap in place of the original output gap. The Board’s historical July 2026 chart uses the New York Fed’s Survey of Market Expectations.</p>
+<p>First difference uses ${lagU.map((v,i)=>label(live.lagDates[i])+' at '+per(v,3)).join(', ')}. Complete quarters use monthly BLS unemployment through ${stamp(live.asof.unemployment.date)}.${live.estimated.length?' Missing quarters use the SEP path for '+live.estimated.join(', ')+'.':''} The equation follows the July 2026 report.</p>
+<p>The ${live.sepDate} Summary of Economic Projections (SEP) provides fourth-quarter medians. We interpolate between them, using the prior December SEP or observed fourth-quarter data as the starting point. The diamonds show published year-end funds rate medians only.</p>
+<p>Forward-looking rules use headline PCE up to ${dates[10]}. The low unemployment weight rule uses next-quarter annualized inflation. For the SEP we assume equal quarterly growth within each year for this input. This approximation can differ from the interpolated four-quarter series. Editing a blue cell changes only that input and quarter. ${live.fallback}</p>
 <h4>Neutral real rate</h4>
-<p>Each estimate stays fixed over eight quarters except the NY Fed DSGE short-run forecast. The longer-run SEP proxy subtracts the published 2% objective from the published 3.4% longer-run nominal rate. Changing your inflation target leaves that historical calculation intact. The New York Fed’s LW and HLW values are one-sided estimates from the November 2026 vintage. The models have different horizons and publication lags.</p>
-${Object.entries(estimates).filter(([k])=>k!=='custom').map(([k,[name,v,date,desc]])=>`<div class="tr-eqn"><strong>${name}</strong><div>${date} · ${Array.isArray(v)?per(v[0])+' to '+per(v[7]):per(v,k==='atl'?3:2)}. ${desc}</div></div>`).join('')}
+<p>Estimates stay fixed except the NY Fed’s DSGE forecast. The SEP proxy uses the Table 1 median longer-run federal funds rate (${live.asof.sep.longRate}%) less longer-run inflation (${live.asof.sep.target}%). The LW and HLW observations are one-sided estimates.</p>
+${Object.entries(estimates).filter(([k])=>k!=='custom').map(([k,[name,v,date,desc]])=>`<div class="tr-eqn"><strong>${name}</strong><div>${date} · ${Array.isArray(v)?per(v[0])+' to '+per(v[7]):per(v)}. ${desc}</div></div>`).join('')}
 <h4>Literature and data</h4>
 <p>${[
  ['https://web.stanford.edu/~johntayl/Papers/Discretion.PDF','Taylor (1993), Eq. 1'],
@@ -169,17 +272,17 @@ ${Object.entries(estimates).filter(([k])=>k!=='custom').map(([k,[name,v,date,des
  ['https://www.frbsf.org/economic-research/files/wp10-12bk.pdf#page=32','Orphanides and Williams, Eq. 16'],
  ['https://doi.org/10.1162/003355300554692','Clarida, Galí and Gertler, Table V'],
  ['https://www.atlantafed.org/research-and-data/data/taylor-rule','Atlanta Fed Taylor Rule Utility'],
- ['https://www.federalreserve.gov/monetarypolicy/fomcprojtabl20261209.htm','December 2026 SEP'],
- ['https://www.cbo.gov/data/budget-economic-data','CBO economic projections'],
- ['https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm','October FOMC'],
- ['https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a1.htm','December FOMC'],
+ ['https://www.federalreserve.gov/monetarypolicy/fomcprojtabl'+live.asof.sep.date.replaceAll('-','')+'.htm',live.sepDate+' SEP'],
+
+ ['https://www.federalreserve.gov/monetarypolicy/openmarket.htm','Federal funds target range'],
+ ['https://www.newyorkfed.org/markets/reference-rates/effr','New York Fed effective funds rate'],
+ ['https://fred.stlouisfed.org/series/PCEPILFE','Core PCE'],['https://fred.stlouisfed.org/series/PCEPI','Headline PCE'],
  ['https://fred.stlouisfed.org/series/UNRATE','BLS unemployment via FRED'],
  ['https://www.newyorkfed.org/research/policy/rstar','New York Fed LW and HLW'],
  ['https://www.richmondfed.org/research/national_economy/natural_rate_interest','Richmond Fed Lubik–Matthes'],
- ['https://libertystreeteconomics.newyorkfed.org/2026/12/the-new-york-fed-dsge-model-forecast-december-2026/','NY Fed DSGE'],
+ ['https://www.newyorkfed.org/research/policy/dsge','NY Fed DSGE'],
  ['https://www.newyorkfed.org/medialibrary/research/interactives/data/dsge/Percent_NaturalRate.csv','DSGE data']
  ].map(a=>link(...a)).join(' &nbsp; · &nbsp; ')}</p></div>`;
-
 
 // The Atlanta chart uses the observed EFFR in each prior quarter. These are
 // eight one-step checks, distinct from the recursive eight-quarter scenario.
@@ -202,8 +305,8 @@ export function atlantaCheck(){
    const values=publishedATL[j].map((_,i)=>{
      const gap=(j===2?a.CBOGDPgap:j===0?a.U3gapFOMC:a.altSettings1U3gapFOMC)[i];
      const state={...initial(),seed:'user',rate:a.FedFundsRateLag1[i],star:'custom',
-       real:(j===2?a.LWRstar1side:a.RstarFOMCMedian)[i],gap:'cbo',edit:{x:{0:gap},core:{0:a.CorePCEInflation[i]}}};
-     return calculate(state,rule)[0];
+       real:(j===2?a.LWRstar1side:a.RstarFOMCMedian)[i],rho:.85,edit:{core:{0:a.CorePCEInflation[i]}}};
+     return calculate(state,rule,state.star,lagU,[gap/2,...Array(7).fill(0)])[0];
    });
    return {alt,name,color:colors[paint],values,source:publishedATL[j]};
  });
@@ -214,8 +317,8 @@ export function clevelandCheck(){
  const labels=[['Taylor (1993)','Headline PCE','t93','t93'],['Taylor (1999)','Core PCE','t99','t99'],['Inertial','ρ = 0.80','smooth','smooth'],['Alternative r*','Zaman · ρ = 0.80','smooth','custom'],['Forward-looking','Three quarters ahead','forward','forward'],['First difference','Orphanides–Williams','ow','fd'],['Low output weight','Clarida–Galí–Gertler','cgg','cgg']];
  return labels.map(([alt,name,rule,paint],j)=>{
   const state={...initial(),star:'custom',real:j===3?c.alt:c.real,measure:j===0?'headline':'core',seed:'user',
-    rate:c.path[j][0],outlook:'cbo',target:c.target,rho:c.rho,gap:'cbo',edit:c.macro};
-  return {alt,name,color:colors[paint],values:calculate(state,rule,state.star,[0,0,...c.lags]),source:c.path[j].slice(1)};
+    rate:c.path[j][0],rho:c.rho,edit:c.macro};
+  return {alt,name,color:colors[paint],values:calculate(state,rule,state.star,[0,0,...c.lags],c.macro.x.map(value=>value/2)),source:c.path[j].slice(1)};
  });
 }
 const clevelandLink='https://www.clevelandfed.org/our-research/indicators-and-data/simple-monetary-policy-rules';
@@ -231,7 +334,7 @@ function benchmarkHTML(){
  <label class="tr-field"><span>Compare a quarter</span><select id="tr-hist">${quarters(2025)}</select></label></div>
  <div class="tr-compare"><div id="tr-atl-plot"></div><div id="tr-match"></div></div>
  <div data-bank="atl"><p>Alternatives 1 and 2 use Atlanta’s SEP-based r* and twice the difference between the SEP central-tendency midpoint for longer-run unemployment and current unemployment. Alternative 3 uses Laubach–Williams and the CBO output gap. All three use four-quarter core PCE. We also ran Alternative 2 with 85% weight on the prior quarter’s average effective funds rate. The December 23, 2026 release includes nowcasts for Q4.</p>
- <p>Atlanta’s chart ends in 2026 Q4. The eight future quarters above use your assumptions and each recursive rule’s own previous rate. The Fed’s unemployment-based first-difference rule is separate from Atlanta’s Taylor rules.</p></div>
+ <p>This historical check ends in 2026 Q4. The eight future quarters above use your assumptions and each recursive rule’s own previous rate. The Fed’s unemployment-based first-difference rule is separate from Atlanta’s Taylor rules.</p></div>
  <div data-bank="cle" hidden><p>This comparison uses Cleveland’s November 20 vintage, including its Q4 starting rates, output gaps, rounded unemployment series and forward inputs through 2029 Q3. The standard real rate is 1.25%. The alternative uses Zaman’s 1.456% estimate. Cleveland uses a forward-looking first-difference rule. The main chart defaults to the Board’s contemporaneous version.</p></div>
  <p>These checks use fixed inputs and a tolerance of 0.001 basis point. They stay unchanged when you edit your scenario.</p></details>`;
 }
@@ -251,62 +354,60 @@ function drawBenchmark(root){
 }
 function worked(s,paths,i){
  const d=inputs(s),U=lagU.concat(d.u),num=v=>v<0?'('+Number(v.toFixed(5))+')':String(+v.toFixed(5));
- const p=num(d[s.measure][i]),t=num(s.target),g=num(d.x[i]),ahead=num(d.headline[i+3]);
+ const p=num(d[s.measure][i]),t=num(TARGET),g=`(${num(s.uStar)} − ${num(d.u[i])})`,ahead=num(d.headline[i+3]);
  return paths.map(l=>{
   const k=s.mode==='rules'?l.k:s.rule,r=num(neutral(s,s.mode==='rules'?s.star:l.k,i)),lag=num(i===0?seed(s):l.values[i-1]);
   const raw=`${r} + ${p} + 0.5 × (${p} − ${t})`;
   const smooth=(str,w=s.rho)=>`${num(w)} × ${lag} + ${num(1-w)} × [${str}]`;
   let expr;
   switch(k){
-   case 't99':expr=raw+' + '+g;break;
-   case 't93':expr=raw+' + 0.5 × '+g;break;
-   case 'smooth':expr=smooth(raw+' + '+g);break;
-   case 'smooth93':expr=smooth(raw+' + 0.5 × '+g);break;
+   case 't99':expr=raw+' + 2 × '+g;break;
+   case 't93':expr=raw+' + '+g;break;
+   case 'smooth':expr=smooth(raw+' + 2 × '+g);break;
+   case 'smooth93':expr=smooth(raw+' + '+g);break;
    case 'fd':expr=`${lag} + 0.5 × (${p} − ${t}) − (${num(d.u[i])} − ${num(U[i])})`;break;
-   case 'short':expr=raw+' + min('+g+', 0)';break;
+   case 'short':expr=raw+' + 2 × min('+g+', 0)';break;
    case 'elb':{
     const free=calculate(s,'t93',s.mode==='rules'?s.star:l.k);
     const debt=l.values.slice(0,i).reduce((v,a,j)=>Math.max(0,v+a-free[j]),0);
     expr=`max(0.125, ${num(free[i])} − ${num(debt)})`;break;
    }
-   case 'forward':expr=`${r} + ${ahead} + 0.5 × (${ahead} − ${t}) + 0.5 × ${g}`;break;
+   case 'forward':expr=`${r} + ${ahead} + 0.5 × (${ahead} − ${t}) + ${g}`;break;
    case 'ow':expr=`${lag} + 1.74 × (${ahead} − ${t}) − 1.19 × (${num(U[i+3])} − ${num(U[i+2])})`;break;
-   case 'cgg':expr=smooth(`${r} + ${t} + 1.58 × (${num(d.qoq[i+1])} − ${t}) + 0.14 × ${num(d.x[i+1])}`,.91);break;
+   case 'cgg':expr=smooth(`${r} + ${t} + 1.58 × (${num(d.qoq[i+1])} − ${t}) + 0.28 × (${num(s.uStar)} − ${num(d.u[i+1])})`,.91);break;
    case 'custom':expr=smooth(`${r} + ${p} + ${num(s.alpha)} × (${p} − ${t}) + ${num(s.beta)} × ${g}`,s.inertia);break;
   }
   return `<div class="tr-eqn"><strong style="color:${l.color}">${l.name}</strong><div>${expr} ≈ <b>${per(l.values[i],4)}</b></div></div>`;
  }).join('');
 }
 
-
-
 const percent=v=>Math.round(v*100)+'%';
 const bp=v=>{const n=+Math.abs(100*v).toFixed(1);return n===1?'1 basis point':(n||v===0?n:'less than 0.1')+' basis points'};
 function ruleGuide(s,k){
- const b='r* + π + 0.5(π − π*)',gap=s.gap==='okun',x=gap?'2(u* − u)':'x',half=gap?'(u* − u)':'0.5x';
+ const b='r* + π + 0.5(π − π*)',twice='2(u* − u)',half='(u* − u)';
  const smooth=(formula,rho)=>`${+rho.toFixed(4)} iₜ₋₁ + ${+(1-rho).toFixed(4)} [${formula}]`;
  const partial=(year)=>`Each quarter the rate moves ${percent(1-s.rho)} of the way from the previous rate toward Taylor (${year}). The initial rate is ${per(seed(s),3)}.`;
  const spec={
-  t99:[`${b} + ${x}`,'A one-point increase in the output gap raises the prescribed rate by one percentage point. Taylor (1993) responds half as much.'],
-  t93:[`${b} + ${half}`,'A one-point increase in the output gap raises the rate by half a point. The original rule used the GDP deflator and a 2% neutral rate. This version uses your PCE and r* selections.'],
-  smooth:[smooth(`${b} + ${x}`,s.rho),partial(1999)],
+  t99:[`${b} + ${twice}`,'When unemployment falls one percentage point below u*, the prescribed rate rises two points. Taylor (1993) responds half as much.'],
+  t93:[`${b} + ${half}`,'When unemployment falls one percentage point below u*, the prescribed rate rises one point. The original rule used the GDP deflator and a 2% neutral rate. This version uses your PCE and r* selections.'],
+  smooth:[smooth(`${b} + ${twice}`,s.rho),partial(1999)],
   smooth93:[smooth(`${b} + ${half}`,s.rho),partial(1993)],
   fd:['iₜ₋₁ + 0.5(π − π*) − (u − uₜ₋₄)','This rule adds to the previous rate when inflation exceeds target. A year-over-year rise in unemployment offsets that increase. The rule uses no r*.'],
-  short:[`${b} + min(${x}, 0)`,'A negative output gap lowers the prescribed rate relative to the inflation-only calculation. A positive gap adds nothing.'],
+  short:[`${b} + min(${twice}, 0)`,'Unemployment above u* lowers the rate. Unemployment below u* leaves it unchanged.'],
   elb:[`max(0.125, ${b} + ${half} − Z)`,'The floor is 0.125%. Z tracks past cuts prevented by the floor. The rule makes up those cuts by keeping rates lower later.'],
   forward:[`r* + Pₜ₊₃ + 0.5(Pₜ₊₃ − π*) + ${half}`,'This variant of Taylor (1993) uses projected four-quarter headline PCE inflation three quarters ahead (Pₜ₊₃).'],
   ow:['iₜ₋₁ + 1.74(Pₜ₊₃ − π*) − 1.19(uₜ₋₁ − uₜ₋₂)','The rate responds to projected four-quarter headline PCE inflation three quarters ahead (Pₜ₊₃) and the prior quarterly change in unemployment. The rule uses no r*.'],
-  cgg:[smooth('r* + π* + 1.58(qₜ₊₁ − π*) + 0.14xₜ₊₁',.91),'This rule moves 9% toward a target based on next quarter’s annualized headline PCE inflation (qₜ₊₁) and output gap (xₜ₊₁).'],
-  custom:[smooth(`r* + π + (${s.alpha})(π − π*) + (${s.beta})x`,s.inertia),'Your weights determine how strongly the rate responds to inflation and the output gap. Each quarter closes '+percent(1-s.inertia)+' of the distance to the target.']
+  cgg:[smooth('r* + π* + 1.58(qₜ₊₁ − π*) + 0.28(u* − uₜ₊₁)',.91),'This rule moves 9% toward a target based on next quarter’s annualized headline PCE inflation (qₜ₊₁) and unemployment (uₜ₊₁).'],
+  custom:[smooth(`r* + π + (${s.alpha})(π − π*) + (${s.beta})(u* − u)`,s.inertia),'Your weights determine how strongly the rate responds to inflation and the unemployment gap. Each quarter closes '+percent(1-s.inertia)+' of the distance to the target.']
  };
  const [expr,why]=spec[k];
  const keys=[];
  if(expr.includes('r*'))keys.push('r* is the neutral real rate');
  if(expr.includes('π '))keys.push('π is four-quarter '+(s.measure==='core'?'core':'headline')+' PCE inflation');
- keys.push('π* is the '+per(s.target)+' target');
- if(expr.includes('u*'))keys.push('u* − u is long-run minus current unemployment');
+ keys.push('π* is the '+per(TARGET)+' target');
+ if(expr.includes('u*'))keys.push('u* is longer-run unemployment ('+per(s.uStar)+'), u is quarterly unemployment');
  else if(expr.includes('u'))keys.push('u is unemployment');
- if(expr.includes('x'))keys.push(gap?'x = 2(u* − u)':'x is the output gap');
+
  if(expr.includes('iₜ₋₁'))keys.push('iₜ₋₁ is last quarter’s rate');
  return `<div class="tr-math">iₜ = ${expr}</div><p>${why}</p><small>${keys.join(' · ')}</small>`;
 }
@@ -316,39 +417,39 @@ function insight(s,paths){
  if(s.mode==='stars'){
    const sorted=[...paths].sort((a,b)=>a.values[7]-b.values[7]),low=sorted[0],high=sorted.at(-1);
    const diff=high.values[7]-low.values[7];
-   if(paths.length===1)return `With ${low.name}, ${rules[s.rule][0]} implies ${p2(low.values[7])} in 2028 Q4. Select another r* estimate to compare.`;
-   if(diff<1e-8)return `All selected estimates give the same ${p2(low.values[7])} rate in 2028 Q4 under ${rules[s.rule][0]}.`;
-   return `With ${rules[s.rule][0]}, changing r* from ${low.name} to ${high.name} raises the 2028 Q4 rate by ${bp(diff)}, from ${p2(low.values[7])} to ${p2(high.values[7])}.`;
+   if(paths.length===1)return `With ${low.name}, ${rules[s.rule][0]} implies ${p2(low.values[7])} in ${dates[7]}. Select another r* estimate to compare.`;
+   if(diff<1e-8)return `All selected estimates give the same ${p2(low.values[7])} rate in ${dates[7]} under ${rules[s.rule][0]}.`;
+   return `With ${rules[s.rule][0]}, changing r* from ${low.name} to ${high.name} raises the ${dates[7]} rate by ${bp(diff)}, from ${p2(low.values[7])} to ${p2(high.values[7])}.`;
  }
  if(by.t99&&by.t93){
-  const last=d.x.slice(0,8).findLastIndex(x=>Math.abs(x)>1e-9);
-  if(last<0)parts.push('The Taylor rules agree throughout because the output gap is zero.');
-  else if(last<7)parts.push(`Both Taylor rules reach ${p2(by.t99[last+1])} in ${dates[last+1]} and agree thereafter because the output gap is zero.`);
-  else parts.push(`Taylor (1993) responds half as much to the output gap as Taylor (1999), so the two rates finish ${bp(by.t99[7]-by.t93[7])} apart.`);
+  const last=d.u.slice(0,8).findLastIndex(u=>Math.abs(u-s.uStar)>1e-9);
+  if(last<0)parts.push('The Taylor rules agree throughout because unemployment equals u*.');
+  else if(last<7)parts.push(`Both Taylor rules reach ${p2(by.t99[last+1])} in ${dates[last+1]} and agree thereafter because unemployment equals u*.`);
+  else parts.push(`Taylor (1993) responds half as much to the unemployment gap as Taylor (1999), so the two rates finish ${bp(by.t99[7]-by.t93[7])} apart.`);
  }
  if(by.fd){
-   const cumulative=d[s.measure].slice(0,8).reduce((total,v)=>total+.5*(v-s.target),0);
+   const cumulative=d[s.measure].slice(0,8).reduce((total,v)=>total+.5*(v-TARGET),0);
    const u=by.fd[7]-seed(s)-cumulative;
    const effect=(val,subject)=>Math.abs(val)<1e-8?`${subject} has no net effect`:`${subject} ${val>0?'raises':'lowers'} the rate by ${bp(val)}`;
-   if(d[s.measure].slice(0,8).every(v=>v>s.target)&&by.fd.every((v,i)=>v>(i?by.fd[i-1]:seed(s))))parts.push(`Above-target inflation pushes the first-difference rate up each quarter, reaching ${p2(by.fd[7])} by 2028 Q4.`);
+   if(d[s.measure].slice(0,8).every(v=>v>TARGET)&&by.fd.every((v,i)=>v>(i?by.fd[i-1]:seed(s))))parts.push(`Above-target inflation pushes the first-difference rate up each quarter, reaching ${p2(by.fd[7])} by ${dates[7]}.`);
    else parts.push(`Under first difference, ${effect(cumulative,'the inflation gap')} over eight quarters and ${effect(u,'unemployment')}.`);
  }
  if(!parts.length&&by.smooth&&by.t99)parts.push(`With ${percent(s.rho)} smoothing, the rate closes ${percent(1-s.rho)} of the gap to Taylor (1999) each quarter. The two rates finish ${bp(by.smooth[7]-by.t99[7])} apart.`);
  if(!parts.length&&paths.length>1){
   const high=paths[end.indexOf(Math.max(...end))],low=[...paths].reverse().find(l=>l.values[7]===Math.min(...end));
-  parts.push(`The 2028 Q4 spread is ${bp(Math.max(...end)-Math.min(...end))}.`);
+  parts.push(`The ${dates[7]} spread is ${bp(Math.max(...end)-Math.min(...end))}.`);
   for(const item of [high,low]){if(parts.length>2)break;parts.push(`${item.name} (${p2(item.values[7])}) uses ${reason(item.k,s)}.`)}
  }
- if(!parts.length)parts.push(`${paths[0].name} uses ${reason(paths[0].k,s)}. The implied rate ends at ${p2(end[0])} in 2028 Q4.`);
+ if(!parts.length)parts.push(`${paths[0].name} uses ${reason(paths[0].k,s)}. The implied rate ends at ${p2(end[0])} in ${dates[7]}.`);
  return parts.join(' ');
 }
 function reason(k,s){
- return ({t99:'a full response to the output gap',t93:'half the output-gap response of Taylor (1999)',smooth:percent(s.rho)+' smoothing on Taylor (1999)',smooth93:percent(s.rho)+' smoothing on Taylor (1993)',short:'only negative output gaps',elb:'a 0.125% floor and makes up missed cuts later',forward:'inflation three quarters ahead',ow:'expected inflation and the previous change in unemployment',cgg:'a 91% weight on the prior rate',custom:'your chosen weights on inflation, slack and the prior rate'})[k];
+ return ({t99:'twice the difference between u* and unemployment',t93:'half the unemployment-gap response of Taylor (1999)',smooth:percent(s.rho)+' smoothing on Taylor (1999)',smooth93:percent(s.rho)+' smoothing on Taylor (1993)',short:'only unemployment above u*',elb:'a 0.125% floor and makes up missed cuts later',forward:'inflation three quarters ahead',ow:'expected inflation and the previous change in unemployment',cgg:'a 91% weight on the prior rate',custom:'your chosen weights on inflation, slack and the prior rate'})[k];
 }
 
 function saveBlob(blob,ext){
  const url=URL.createObjectURL(blob),a=document.createElement('a');
- a.href=url;a.download='chart-genie-taylor-2027-2028.'+ext;
+ a.href=url;a.download='chart-genie-taylor-'+qkey(live.q+1)+'-'+qkey(live.q+8)+'.'+ext;
  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),45000);
 }
 function exportSVG(s,paths,caption){
@@ -357,7 +458,7 @@ function exportSVG(s,paths,caption){
  const chart=plot(s,paths,1130,{height:425}),H=y0+chart.H+78;
  const text=(x,y,value,size=15,weight=500,color='#465566')=>`<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${color}">${value}</text>`;
  let body=text(40,50,'Implied federal funds rate',30,700,'#192330')+text(1042,47,'Chart Genie',20,650,'#0066cf');
- body+=text(41,81,'2027 Q1 – 2028 Q4   ·   '+caption,16);
+ body+=text(41,81,live.range+'   ·   '+caption,16);
  paths.forEach((l,j)=>{
    const x=42+j%cols*(1120/cols),y=117+Math.floor(j/cols)*27;
    const label=(s.mode==='stars'&&l.k==='hlw'&&cols===3?'HLW':l.name)+(s.mode==='stars'?' · '+(l.k==='dsge'?'variable':per(neutral(s,l.k,0)))+'':'');
@@ -384,7 +485,11 @@ async function exportChart(s,paths,caption,format){
 }
 
 // The offline document embeds the same stylesheet. The dashboard loads it on demand.
-export function prepareLayout(){
+export async function prepareLayout(){
+ const data=await Promise.all([getRelease().catch(error=>{if(live)return live.asof;throw error}),loadStyle()]);
+ configure(data[0]);
+}
+function loadStyle(){
  const existing=document.getElementById('taylor-layout');
  if(existing)return existing.ready;
  const sheet=document.createElement('link');
@@ -408,18 +513,19 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  const rulesView=()=>s.mode==='rules';
  const active=()=>rulesView()?s.selected:[s.rule];
  const stars=()=>rulesView()?[s.star]:s.stars;
- const summary=(k,short=false)=>{const [name,v]=estimates[k];return (short&&k==='hlw'?'HLW':name)+'  ·  '+(Array.isArray(v)?'path':per(v??s.real,k==='atl'?3:2))};
- const outlookName=()=>s.outlook==='sep'?'Dec 2026 SEP':'Feb 2026 CBO';
+ const summary=(k,short=false)=>{const [name,v]=estimates[k];return (short&&k==='hlw'?'HLW':name)+'  ·  '+(Array.isArray(v)?'path':per(v??s.real))};
+ const outlookName=()=>live.sepName+' SEP';
  const selectedKey=()=>rulesView()?'selected':'stars';
  const edited=()=>Object.values(s.edit).some(obj=>Object.keys(obj).length);
  const field=(key,title,options)=>`<label class="tr-field"><span>${title}</span><select id="tr-${key}" data-key="${key}">${Object.entries(options).map(([v,t])=>`<option value="${v}" ${v===s[key]?'selected':''}>${t}</option>`).join('')}</select></label>`;
  const number=(k,label,step=.1,suffix='%')=>`<label class="tr-field"><span>${label}</span><span class="tr-num"><input data-key="${k}" id="tr-${k}" type="number" step="${step}" min="${bounds[k][0]}" max="${bounds[k][1]}" value="${s[k]}">${suffix}</span></label>`;
 
- root.innerHTML=`<div class="tr-head"><div class="tr-title"><h2>Taylor rule calculator</h2><p>2027 Q1 – 2028 Q4 <span>·</span> Dec 2026 data</p></div>
+ root.innerHTML=`<div class="tr-head"><div class="tr-title"><h2>Taylor rule calculator</h2><p id="tr-range"></p></div>
  <div class="tr-actions">${request?.portable?'':`<button type="button" data-do="back" aria-label="Back to chart" title="Back to chart">${icon('back')}<span>Back to chart</span></button>`}
- <button type="button" data-do="reset" aria-label="Reset" title="Reset all assumptions and edits for both outlooks">${icon('reset')}<span>Reset</span></button></div>
+ <button type="button" data-do="reset" aria-label="Reset" title="Reset all assumptions and edits">${icon('reset')}<span>Reset</span></button></div>
  <div class="tr-buttons"><button type="button" data-do="assumptions">${icon('settings')}Assumptions</button>
  <button type="button" data-do="edit" aria-haspopup="dialog">${icon('edit')}Edit economic outlook</button></div></div>
+ <div id="tr-update" role="status" hidden></div>
  <div class="tr-grid">
  <div class="tr-main">
  <div class="tr-chart-top"><h3>Implied federal funds rate</h3>
@@ -439,13 +545,13 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  <div id="tr-dialog-header"><h3 id="tr-dialog-title">Edit economic outlook</h3><button type="button" data-do="finish" autofocus>Done</button></div>
  <div class="tr-live-wrap"><div id="tr-live"></div><div id="tr-live-names"></div></div>
  <div id="tr-panel-body"><section class="tr-sheet"><div class="tr-sheethead"><div><h3>Quarterly values</h3><p id="tr-quarter-hint"></p></div><button type="button" data-do="clear">Restore inputs</button></div>
- <div class="tr-years tr-seg" role="group" aria-label="Table year"><button data-do="y27" type="button" aria-pressed="true">2027</button><button data-do="y28" type="button" aria-pressed="false">2028</button></div>
+ <div class="tr-years tr-seg" role="group" aria-label="Four-quarter window"><button data-do="early" type="button" aria-pressed="true"></button><button data-do="later" type="button" aria-pressed="false"></button></div>
  <div class="tr-scroll"><table id="tr-values"><thead><tr><th scope="col">Percent</th>${dates.slice(0,8).map(q=>`<th scope="col"><span>${q.slice(0,5)}</span>${q.slice(5)}</th>`).join('')}</tr></thead><tbody id="tr-inputs"></tbody><tbody id="tr-results"></tbody></table></div></section></div></dialog>
  ${benchmarkHTML()}
  <details class="tr-method"><summary>Formulas and sources</summary>
  <div class="tr-bench"><div><h4>Check the calculation</h4><p>Each line shows the inputs used for that quarter. The chart uses unrounded values.</p></div>
  <label class="tr-field"><span>Quarter</span><select id="tr-calc-q">${dates.slice(0,8).map((q,i)=>`<option value="${i}">${q}</option>`).join('')}</select></label></div>
- <div id="tr-worked"></div>${citations}</details>`;
+ <div id="tr-worked"></div><div id="tr-citations">${citations()}</div></details>`;
  container.classList.add('show-taylor');container.append(root);
  const plotBox=$('#tr-plot'),tip=$('#tr-tip');
 
@@ -504,14 +610,14 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  function describe(k){
    if(rulesView())return ruleGuide(s,k);
    const [name,v,date,details]=estimates[k];
-   return `<p>${date} · ${Array.isArray(v)?per(v[0])+' to '+per(v[7]):per(v??s.real,k==='atl'?3:2)}. ${details}</p><b class="tr-caption">${rules[s.rule][0]}</b>`+ruleGuide(s,s.rule);
+   return `<p>${date} · ${Array.isArray(v)?per(v[0])+' to '+per(v[7]):per(v??s.real)}. ${details}</p><b class="tr-caption">${rules[s.rule][0]}</b>`+ruleGuide(s,s.rule);
  }
  function explain(){
    const selected=paths.find(l=>l.k===focused),box=$('#tr-explain');
    box.hidden=!selected;
    if(!selected){focused='';box.innerHTML='';return}
    box.style.setProperty('--accent',selected.color);
-   box.innerHTML=`<header><strong>${selected.name}</strong><span>2028 Q4 · ${p2(selected.values[7])}</span><button type="button" data-do="unfocus" aria-label="Close explanation">×</button></header>${describe(focused)}`;
+   box.innerHTML=`<header><strong>${selected.name}</strong><span>${dates[7]} · ${p2(selected.values[7])}</span><button type="button" data-do="unfocus" aria-label="Close explanation">×</button></header>${describe(focused)}`;
  }
  function chooseFocus(key){
    focused=focused===key?'':key;
@@ -530,9 +636,10 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  function scenario(){
   const keys=active(),items=[outlookName()+(edited()?' · Edited':'')];
   if(!rulesView())items.push(rules[s.rule][0]);
-  else if(keys.some(k=>realRules.includes(k)))items.push(s.star==='sep'?'r* '+per(estimates.sep[1])+' (SEP)':'r* '+summary(s.star,true).replace(/ *· */g,' '));
+  else if(keys.some(k=>realRules.includes(k)))items.push(s.star==='sep'?'r*\u00a0'+per(estimates.sep[1])+'\u00a0(SEP)':'r* '+summary(s.star,true).replace(/ *· */g,' '));
+  if(keys.some(k=>realRules.includes(k)))items.push('u*\u00a0'+per(s.uStar));
   if(keys.some(k=>!['cgg','ow','forward'].includes(k)))items.push(s.measure==='core'?'Core PCE':'Headline PCE');
-  if(keys.some(k=>['smooth','smooth93'].includes(k)))items.push(percent(s.rho)+' smoothing');
+  if(keys.some(k=>['smooth','smooth93'].includes(k)))items.push(percent(s.rho)+'\u00a0smoothing');
   return items.join('  ·  ');
  }
 
@@ -543,17 +650,16 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
   const anyReal=f.some(k=>realRules.includes(k)),pceOnly=f.every(k=>['cgg','ow','forward'].includes(k));
   const fixed=!r||!anyReal?null:estimates[s.star];
   $('#tr-controls').innerHTML=`<div class="tr-controls-top"><h3>Assumptions</h3><span id="tr-status"></span><button type="button" data-do="collapse" aria-label="Hide assumptions" title="Hide assumptions">${icon("hide")}</button></div>
-  ${r?anyReal?field('star','Neutral real rate (r*)',Object.fromEntries(starKeys.map(k=>[k,k==='custom'?'Custom rate':summary(k,true)]))):'<p>These rate changes are independent of r*.</p>':field('rule','Policy rule',Object.fromEntries(realRules.map(k=>[k,rules[k][0]])))}
-  ${fixed&&s.star!=='custom'?`<div class="tr-small">${s.star==='sep'?'3.4% longer-run rate less 2% inflation':fixed[2]+' · '+(s.star==='dsge'?'Short-run forecast':s.star==='hlw'?fixed[0]:'Held constant')}</div>`:''}
+  ${r?anyReal?field('star','Neutral real rate (r*)',Object.fromEntries(starKeys.map(k=>[k,k==='custom'?'Custom rate':summary(k,true)]))):'<p>These rate changes are independent of r* and u*.</p>':field('rule','Policy rule',Object.fromEntries(realRules.map(k=>[k,rules[k][0]])))}
+  ${fixed&&s.star!=='custom'?`<div class="tr-small">${s.star==='sep'?fixed[3]:fixed[2]+' · '+(s.star==='dsge'?'Short-run forecast':s.star==='hlw'?fixed[0]:'Held constant')}</div>`:''}
   ${hasRate&&anyReal?number('real','Custom real rate',.05):''}
-  ${field('outlook','Economic outlook',{sep:'FOMC · December 2026',cbo:'CBO · February 2026'})}
+  ${anyReal?`<div class="tr-natural">${number('uStar','Long-run unemployment (u*)',.05)}<button type="button" data-do="use-sep-u" id="tr-use-u" aria-label="Use the latest SEP unemployment rate"></button></div>`:''}
   ${!pceOnly?field('measure','Inflation measure',{core:'Core PCE',headline:'Headline PCE'}):'<p>Uses headline PCE inflation.</p>'}
   ${sm?`<label class="tr-rho"><span>Smoothing <output id="tr-weight" for="tr-rho"></output></span><input data-key="rho" id="tr-rho" aria-label="Smoothing" aria-describedby="tr-speed" type="range" value="${s.rho}" min="0" max=".99" step=".01"><small id="tr-speed"></small></label>`:''}
-  ${f.includes('custom')?`<div class="tr-pair">${number('alpha','Inflation α',.05,'')}${number('beta','Output β',.05,'')}</div>${number('inertia','Custom smoothing ρ',.01,'')}`:''}
-  <details id="tr-advanced" ${advanced?'open':''}><summary>More settings</summary>
-  <div class="tr-pair">${number('target','Target (π*)')}${anyReal&&s.gap==='okun'?number('uStar','Long-run u*'):''}</div>
-  ${anyReal?field('gap','Output gap proxy',{okun:'2 × (u* − unemployment)',cbo:'CBO gap · February 2026'}):''}
-  ${needsSeed?field('seed','Starting funds rate',{avg:'Q4 average · 3.935%',mid:'Dec 10 midpoint · 4.125%',effr:'Atlanta EFFR · 3.944%',user:'Custom starting rate'}):''}
+  ${f.includes('custom')?`<div class="tr-pair">${number('alpha','Inflation α',.05,'')}${number('beta','u* − u weight β',.05,'')}</div>${number('inertia','Custom smoothing ρ',.01,'')}`:''}
+  <details id="tr-advanced" ${needsSeed?'':'hidden'} ${advanced?'open':''}><summary>More settings</summary>
+
+  ${needsSeed?field('seed','Starting funds rate',{avg:label(live.q)+' mean · '+per(live.avg,3),mid:'Latest midpoint · '+per(live.mid,3),effr:'EFFR mean · '+per(live.effr,3),user:'Custom starting rate'}):''}
   ${needsSeed&&s.seed==='user'?number('rate','Starting rate',.125):''}
   </details>`;
 
@@ -584,14 +690,14 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
    pop.style.top=(anchor.bottom-box.top+6)+'px';
   }
  }
- const labels={core:'Core PCE · 4Q',headline:'Headline PCE · 4Q',x:'Output gap',u:'Unemployment',qoq:'PCE · Q/Q ann.'};
+ const labels={core:'Core PCE · 4Q',headline:'Headline PCE · 4Q',u:'Unemployment',qoq:'PCE · Q/Q ann.'};
  function used(){
   const f=active(),keys=new Set();
   if(f.some(k=>!['forward','ow','cgg'].includes(k)))keys.add(s.measure);
   if(f.some(k=>['forward','ow'].includes(k)))keys.add('headline');
   if(f.includes('cgg'))keys.add('qoq');
-  if(f.some(k=>!realRules.includes(k))||s.gap==='okun')keys.add('u');
-  if(f.some(k=>realRules.includes(k))&&s.gap==='cbo')keys.add('x');
+  keys.add('u');
+
   return [...keys];
  }
  function grid(){
@@ -607,11 +713,14 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
     (s.dots?`<tr><th scope="row">FOMC year-end</th>${sepDots.map(v=>`<td>${v===null?'—':f2.format(v)}</td>`).join('')}</tr>`:'');
  }
  function update(){
+  $('#tr-range').innerHTML=live.range+' <span>·</span> SEP '+live.sepDate;
+  const useU=$('#tr-use-u');
+  if(useU){useU.disabled=!s.customU;useU.textContent=useU.disabled?'SEP default':'Use SEP '+per(live.longU)}
   paths=lines(s);renderValues(paths);
   $('#tr-worked').innerHTML=worked(s,paths,Number($('#tr-calc-q').value));
   $('#tr-status').textContent=edited()?'Edited inputs':'';
   $('[data-do="clear"]').hidden=!edited();
-  $('#tr-quarter-hint').textContent=(s.outlook==='sep'?'December 2026 SEP medians, interpolated between fourth quarters.':'February 2026 CBO projections.')+' Edit the blue cells to try your own outlook.';
+  $('#tr-quarter-hint').textContent=live.sepDate+' SEP medians, interpolated between fourth quarters. Edit the blue cells to try your own outlook.';
   $('#tr-why').textContent=paths.length===1?'Reading the chart':rulesView()?'Why the paths differ':'How r* affects the rate';
   $('#tr-note').textContent=insight(s,paths);
   $('#tr-scenario').textContent=scenario();
@@ -637,9 +746,9 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  function csv(){
   const d=inputs(s),real=stars(),f=active(),lags=lagU.concat(d.u);
   const basis=[...(f.some(k=>!['ow','forward','cgg'].includes(k))?[s.measure+' 4Q']:[]),...(f.some(k=>['ow','forward'].includes(k))?['headline 4Q t+3']:[]),...(f.includes('cgg')?['headline QoQ annualized t+1']:[])].join(' / ');
-  const rows=[['Quarter','Outlook','Inflation measures','Core PCE 4Q','Headline PCE 4Q','Headline PCE QoQ annualized','Unemployment','Unemployment lag 4','Output gap','Gap source','u*','Inflation target','Smoothing','Initial rate','Custom alpha','Custom beta','Custom inertia','Unemployment t-1','Unemployment t-2','Headline PCE 4Q t+3','Annualized headline PCE QoQ t+1','Output gap t+1',
+  const rows=[['Quarter','Outlook','Inflation measures','Core PCE 4Q','Headline PCE 4Q','Headline PCE QoQ annualized','Unemployment','Unemployment lag 4','u*','Inflation target','Smoothing','Initial rate','Custom alpha','Custom unemployment beta','Custom inertia','Unemployment t-1','Unemployment t-2','Headline PCE 4Q t+3','Annualized headline PCE QoQ t+1','Unemployment t+1',
     ...real.map(k=>'r* '+estimates[k][0]),...paths.map(l=>rulesView()?l.name:rules[s.rule][0]+' '+l.name),'SEP funds median']];
-  for(let i=0;i<8;i++)rows.push([dates[i],outlookName()+(edited()?' edited':''),basis,d.core[i],d.headline[i],d.qoq[i],d.u[i],lagU.concat(d.u)[i],d.x[i],s.gap,s.uStar,s.target,s.rho,seed(s),s.alpha,s.beta,s.inertia,lags[i+3],lags[i+2],d.headline[i+3],d.qoq[i+1],d.x[i+1],...real.map(k=>neutral(s,k,i)),...paths.map(l=>l.values[i]),sepDots[i]]);
+  for(let i=0;i<8;i++)rows.push([dates[i],outlookName()+(edited()?' edited':''),basis,d.core[i],d.headline[i],d.qoq[i],d.u[i],lagU.concat(d.u)[i],s.uStar,TARGET,s.rho,seed(s),s.alpha,s.beta,s.inertia,lags[i+3],lags[i+2],d.headline[i+3],d.qoq[i+1],d.u[i+1],...real.map(k=>neutral(s,k,i)),...paths.map(l=>l.values[i]),sepDots[i]]);
   saveBlob(new Blob(['\ufeff'+rows.map(r=>r.map(x=>typeof x==='number'?+x.toFixed(8):x).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'csv');
  }
  function toggle(k){
@@ -684,13 +793,14 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
     if(a==='collapse')$('[data-do=assumptions]').focus({preventScroll:true});return;
   }
   if(a==='back')return onClose(true);
-  if(a==='y27'||a==='y28'||a==='reset'){
-   root.classList.toggle('tr-year28',a==='y28');
-   for(const b of root.querySelectorAll('.tr-years button'))b.setAttribute('aria-pressed',String(b.dataset.do===(a==='y28'?'y28':'y27')));
+  if(a==='early'||a==='later'||a==='reset'){
+   root.classList.toggle('tr-later',a==='later');
+   for(const b of root.querySelectorAll('.tr-years button'))b.setAttribute('aria-pressed',String(b.dataset.do===(a==='later'?'later':'early')));
    if(a!=='reset')return;
-   focused='';collapsed=false;s=initial();$('#tr-advanced').open=false;drawer=false;$('#tr-alert').hidden=true;
+   focused='';collapsed=false;s=initial();$('#tr-update').hidden=true;$('#tr-advanced').open=false;drawer=false;$('#tr-alert').hidden=true;
   }
   if(a==='rules'||a==='stars'){s.mode=a;focused='';drawer=false;$('#tr-alert').hidden=true}
+  if(a==='use-sep-u'){s.uStar=live.longU;s.customU=false}
   if(a==='clear')s.edit={};
   rebuild();onChange?.();
  });
@@ -702,14 +812,13 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
    if(!valid(key,v)){el.value=k?s[k]:+inputs(s)[key][+el.dataset.idx].toFixed(3);
     $('#tr-alert').textContent='Use a value between '+bounds[key][0]+' and '+bounds[key][1]+'. The previous value was restored.';$('#tr-alert').hidden=false;return}
    $('#tr-alert').hidden=true;
-   if(k){s[k]=v;if(k==='real')chips()}else{
+   if(k){s[k]=v;if(k==='uStar')s.customU=true;if(k==='real')chips()}else{
     (s.edit[key]??={})[el.dataset.idx]=v;el.classList.add('tr-changed');
    }
    update();onChange?.();return
   }
   if(!k||el.type==='range')return;
-  // The two baselines keep separate edits, including during a saved-chart restore.
-  if(k==='outlook'&&el.value!==s.outlook)[s.edit,s.otherEdit]=[s.otherEdit,s.edit];
+
   s[k]=el.type==='checkbox'?el.checked:el.value;
   rebuild();if(k!=='dots')$('#tr-'+k)?.focus({preventScroll:true});onChange?.();
  });
@@ -740,8 +849,66 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  $('#tr-calc-q').onchange=()=>{$('#tr-worked').innerHTML=worked(s,paths,Number($('#tr-calc-q').value))};
  $('#tr-hist').onchange=()=>drawBenchmark(root);
  $('#tr-atl').ontoggle=()=>drawBenchmark(root);
- rebuild();const observer=new ResizeObserver(()=>{draw();drawBenchmark(root)});observer.observe(plotBox);observer.observe($('#tr-dialog'));observer.observe($('#tr-atl-plot'));
- return {snapshot:()=>({type:'taylor',state:structuredClone(s)}),close(){
+
+ function alignDates(){
+   const heads=$('#tr-values thead tr').cells,sel=$('#tr-calc-q');
+   dates.slice(0,8).forEach((date,i)=>{
+     heads[i+1].innerHTML=`<span>${date.slice(0,5)}</span>${date.slice(5)}`;
+     sel.options[i].textContent=date;
+   });
+   for(const [k,i] of [['early',0],['later',4]]){
+     const a=dates[i],b=dates[i+3];
+     $('[data-do='+k+']').textContent=a.slice(5)==='Q1'?a.slice(0,4):a.slice(5)+' '+a.slice(2,4)+' – '+b.slice(5)+' '+b.slice(2,4);
+   }
+   $('#tr-citations').innerHTML=citations();
+ }
+ // Recheck on return to the tab, after a dashboard refresh and at the quarter boundary.
+ // A pending release waits for the user to finish editing so keyboard input is safe.
+ let closed=false,checking=false,checkedAt=Date.now(),pending=null;
+ function adopt(){
+   if(closed||!pending||drawer||sheet.open||root.contains(document.activeElement)&&document.activeElement.matches('input,select'))return;
+   const prev=live,v=pending;pending=null;
+   const next=buildWindow(v);
+   if(next.q===prev.q&&JSON.stringify(v)===JSON.stringify(prev.asof)){
+    if($('#tr-update').textContent.startsWith('Refresh unavailable'))$('#tr-update').hidden=true;
+    return;
+   }
+   configure(v);
+   s=restore({state:s});alignDates();rebuild();onChange?.();
+   const status=$('#tr-update');
+   status.textContent=(prev.q!==live.q?'Window advanced to '+live.range+'. ': '')+
+     (prev.asof.sep.date!==v.sep.date?'New SEP · '+live.sepDate+'. ':'')+
+     'Updated with published data.'+(edited()?' Your quarterly edits were retained.':'');
+   status.hidden=false;
+ }
+ async function synchronize(force=false){
+   if(closed||checking||document.hidden)return;
+   const roll=qid(nyDate())!==live.q;
+   if(roll){pending=pending||live.asof;adopt()}
+   if(!force&&!roll&&Date.now()-checkedAt<15*60*1000){adopt();return}
+   checking=true;checkedAt=Date.now();
+   try{
+     const v=await getRelease();
+     if(closed)return;
+     buildWindow(v);
+     if(v.sep.date>=live.asof.sep.date){pending=v;adopt()}
+   }catch{
+     if(!closed){
+       $('#tr-update').textContent='Refresh unavailable. Using the last verified data.';
+       $('#tr-update').hidden=false;
+     }
+   }finally{checking=false}
+ }
+ const visible=()=>synchronize(Date.now()-checkedAt>60000);
+ const resume=()=>setTimeout(adopt,0);
+ const timer=setInterval(()=>synchronize(),60000);
+ document.addEventListener('visibilitychange',visible);
+ root.addEventListener('focusout',resume);
+ sheet.addEventListener('close',resume);
+
+ alignDates();rebuild();const observer=new ResizeObserver(()=>{draw();drawBenchmark(root)});observer.observe(plotBox);observer.observe($('#tr-dialog'));observer.observe($('#tr-atl-plot'));
+ return {refresh:()=>synchronize(),snapshot:()=>({type:'taylor',state:structuredClone(s)}),close(){
+   closed=true;clearInterval(timer);document.removeEventListener('visibilitychange',visible);
    observer.disconnect();compact.removeEventListener('change',sideBar);
    window.visualViewport?.removeEventListener('resize',resizeSheet);window.visualViewport?.removeEventListener('scroll',resizeSheet);
    if(sheet.open)sheet.close();

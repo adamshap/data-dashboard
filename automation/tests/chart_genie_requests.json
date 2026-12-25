@@ -1,6 +1,6 @@
 [
-  {"group":"Taylor rule calculator","request":"Taylor rule calculator","toolButton":"Taylor rule calculator","toolSection":"Calculators","checkDirectPreset":true,"result":{"calculator":{"type":"taylor","quarters":8,"ruleLines":4,"endRates":[3.85,3.85,4.2,6.72,4.1]}}},
-  {"group":"Taylor rule calculator","request":"Show me the Taylor rule","result":{"calculator":{"type":"taylor","quarters":8,"ruleLines":4,"endRates":[3.85,3.85,4.2,6.72,4.1]}}},
+  {"group":"Taylor rule calculator","request":"Taylor rule calculator","toolButton":"Taylor rule calculator","toolSection":"Calculators","checkDirectPreset":true,"result":{"calculator":{"type":"taylor","quarters":8,"ruleLines":4,"matchesRelease":true,"singleSepRate":true,"unemploymentInput":true,"fixedTarget":true}}},
+  {"group":"Taylor rule calculator","request":"Show me the Taylor rule","result":{"calculator":{"type":"taylor","quarters":8,"ruleLines":4,"matchesRelease":true,"singleSepRate":true,"unemploymentInput":true,"fixedTarget":true}}},
   {"group":"Chart control recovery","request":"show headline PCE","result":{"series":["headline"]},"checkReleaseFallback":true},
   {"group":"Chart control recovery","request":"headline PCE vs core PCE","result":{"series":["headline","core"]},"checkDateHistoryKeys":true},
   {"group":"Chart control recovery","request":"Treasury-implied rate path","toolButton":"Treasury-implied rate path","toolSection":"Interactive charts","result":{"impliedPath":"month"},"checkDirectPreset":true,"checkPathColorDrag":true},

@@ -149,8 +149,8 @@ body[data-dashboard="genie"]:has(.show-taylor) .dashboard-tabs{background:#eaedf
  #taylor .tr-years{display:grid;width:fit-content;margin-top:12px;grid-template-columns:1fr 1fr}
  #taylor .tr-years button{min-width:70px}
  #taylor #tr-values{min-width:0;width:100%}
- #taylor:not(.tr-year28) #tr-values tr>*:nth-child(n+6),
- #taylor.tr-year28 #tr-values tr>*:nth-child(n+2):nth-child(-n+5){display:none}
+ #taylor:not(.tr-later) #tr-values tr>*:nth-child(n+6),
+ #taylor.tr-later #tr-values tr>*:nth-child(n+2):nth-child(-n+5){display:none}
  #taylor #tr-values th:first-child{width:27%;min-width:0;word-break:normal;overflow-wrap:anywhere;font-size:12px}
  #taylor #tr-values tbody td:nth-child(n+6),#taylor #tr-values thead th:nth-child(n+6){background:white;border-left:0}
  #taylor #tr-values thead th>span{display:none}
@@ -415,3 +415,33 @@ html:has(#tr-dialog[open]){overflow:hidden}
 @media(prefers-reduced-motion:reduce){
  #taylor button{transition:none}
 }
+
+#taylor #tr-update {font-size:13px;color:#1d557d;background:#eaf3ff;padding:10px 15px;border-radius:13px;margin-bottom:13px}
+#taylor .tr-method>summary {font-size:14px}
+#taylor .tr-head h2 {letter-spacing:-.043em}
+#taylor .tr-seg {padding:3px;border-radius:11px;background:#edeff3}
+#taylor .tr-seg button {border-radius:8px}
+#taylor .tr-later .tr-seg {min-width:0}
+#taylor .tr-years button {font-size:13px}
+#taylor .tr-key [data-focus] {font-weight:570}
+#taylor .tr-side .tr-field select {border-color:#e9ebef;background-color:#f5f6f8}
+#taylor .tr-insight {margin-top:10px;background:#f6f8fc;border-radius:14px}
+#taylor .tr-insight strong {color:#193550}
+#taylor #tr-note {font-size:14px;line-height:1.5}
+#taylor .tr-title p {font-size:13.5px;margin-top:4px}
+#taylor .tr-controls-top {margin-bottom:3px}
+@media(max-width:600px){
+ #taylor .tr-title p{font-size:12px}
+ #taylor #tr-note {font-size:13px}
+ #taylor #tr-live-names{font-size:12px}
+ #taylor .tr-years button{font-size:12px;min-width:0;padding-inline:9px}
+}
+#taylor .tr-natural{position:relative;min-width:0}
+#taylor .tr-natural .tr-num{padding-right:118px}
+#taylor .tr-natural input{min-width:42px;flex:0 1 6ch}
+#taylor .tr-natural .tr-num{justify-content:flex-start;padding-left:6px}
+#taylor #tr-scenario{text-wrap:balance}
+#taylor #tr-use-u{position:absolute;right:6px;bottom:6px;min-height:31px;border-radius:7px;font-size:12px;font-weight:550;padding:3px 8px;color:var(--blue);background:#e4efff}
+#taylor #tr-use-u:disabled{background:none;color:var(--secondary);opacity:1;font-weight:450;cursor:default}
+#taylor #tr-use-u:enabled:hover{background:#dce9fc}
+#tr-dialog #tr-controls .tr-natural .tr-field{margin-top:14px}

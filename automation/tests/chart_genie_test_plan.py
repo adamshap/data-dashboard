@@ -89,6 +89,8 @@ def load_cases(path, *, quick=False, base="HEAD^", groups=()):
         if "assets/series-search.mjs" in files or "assets/chart-command-parser.mjs" in files:
             affected.update(("Series lookup", "Catalog comparison recovery", "Avoid unnecessary clarifications",
                              "plain-language comparisons", "Spelling and shorthand"))
+        if re.search(r"^(assets/taylor[.-]|tools/\w*taylor|\.github/workflows/update-taylor\.yml)", files, re.M):
+            affected.add("Taylor rule calculator")
         areas = {
             r"interactiveChartOpen|standardSeriesView|seriesOrigin|syncCommandBox|runChartPreset|return-to-series|restoreChartEdit":
                 ("Interactive chart transitions", "Review navigation"),

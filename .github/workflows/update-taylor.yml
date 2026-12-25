@@ -1,0 +1,72 @@
+name: Update Chart Genie Taylor inputs
+on:
+  schedule:
+    # Morning releases, FOMC projections, and an afternoon retry.
+    - cron: '12 9,14,17 * * 1-5'
+      timezone: America/New_York
+    - cron: '37 14 * * 3'
+      timezone: America/New_York
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: genie-taylor-series
+      queue: max
+      cancel-in-progress: false
+    timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python -m pip install openpyxl==3.1.5 lxml==6.1.1 requests==2.34.2
+      - name: Test release readers
+        run: python -m unittest discover -b -s tools -p 'test_*taylor*.py'
+      - name: Refresh SEP, neutral rates and economic releases
+        id: refresh
+        continue-on-error: true
+        run: python -u tools/update_taylor.py
+      - name: Verify rolling paths and Fed comparisons
+        run: node automation/tests/test_taylor.mjs
+      - name: Restore authenticated dashboard inputs for publication checks
+        env:
+          ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs restore
+      - name: Save only validated changes
+        id: commit
+        run: |
+          git add assets/taylor-data.json
+          if git diff --cached --quiet; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Refresh public Taylor rule inputs'
+            python automation/push_updates.py
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Flag any source still using its prior release
+        if: steps.refresh.outcome != 'success'
+        run: exit 1
+  deploy:
+    needs: update
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && needs.update.outputs.changed == 'true'
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/publish.yml
+    secrets:
+      ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
