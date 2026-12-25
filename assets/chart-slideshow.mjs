@@ -499,7 +499,12 @@ function playDeck(root,$,deck) {
     const labels=m.labels;
     let out="";
     const limit=Math.max(2,Math.floor((right-left)/(small?65:76)));
-    if(curve){
+    if(m.edges){
+      const stride=limit>=10?1:limit>=5?2:5;
+      m.edges.forEach((years,i)=>{
+        if(years%stride===0)out+=text(x(i-.5),bottom+19,years?years+"y":"Now","var(--sub)",small?11:12);
+      });
+    }else if(curve){
       // Delivery months vary by futures vintage. Leave the same clearance
       // between endpoint labels and their neighbors as between inner ticks.
       const stride=Math.ceil(n/limit);
@@ -752,7 +757,12 @@ function playDeck(root,$,deck) {
     for(const id of ["title","month","total","readout","key","compare"])$(id).style.opacity=alpha;
     if(columns){columnsPlot(a,b,m,t);return}
     const n=m.labels.length,step=(right-left)/n;
-    const x=i=>left+step*(i+.5);
+    // Treasury steps have different lengths. Use elapsed time for both drawing and hit testing.
+    const x=m.edges ? i=>{
+      const j=Math.floor(i+.5);
+      const years=i===j ? (m.edges[j]+m.edges[j+1])/2 : m.edges[j];
+      return left+(right-left)*years/m.edges.at(-1);
+    } : i=>left+step*(i+.5);
     if(stack)stackPlot(a,b,n,x,step,t);else linePlot(a,b,n,x,t);
     const i=inspect<0?(m.reference??m.end):Math.min(inspect,m.end);
     $("readout").innerHTML=readout(m,i,x,step,alpha);
@@ -837,7 +847,9 @@ function playDeck(root,$,deck) {
   function sample(e){
     keyboardReading=false;
     const rect=hit.getBoundingClientRect(),frame=frames[index];
-    const i=Math.min(frame.end,Math.max(0,Math.floor((e.clientX-rect.left)/rect.width*frame.labels.length)));
+    const fraction=(e.clientX-rect.left)/rect.width;
+    const slot=frame.edges ? frame.edges.findLastIndex(v=>v<=fraction*frame.edges.at(-1)) : Math.floor(fraction*frame.labels.length);
+    const i=Math.min(frame.end,Math.max(0,slot));
     if(i!==inspect){inspect=i;draw()}
   }
   hit.onpointermove=e=>{if(progress===1&&!playing&&(e.pointerType==="mouse"||holding))sample(e)};

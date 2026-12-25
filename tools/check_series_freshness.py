@@ -158,6 +158,7 @@ def supplemental_issues(root, today):
     issues = []
     stamps = [(key, curves[key]["rows"][-1][0], 7) for key in ("nominal", "real")]
     stamps += [("Treasury implied path", path["daily"][-1][0], 10),
+               ("Adjusted T-bill rates", path["bills"][-1][0], 10),
                ("effective funds rate", path["effr"][0], 7),
                ("WTI futures", futures["asOf"], 50)]
     for key, stamp, limit in stamps:

@@ -202,14 +202,22 @@ SNAPSHOT = """async text => {
             if (!$("chart-export").getClientRects().length) return "missing export menu";
             const source=await DashboardData.download("assets/implied-path.json","no-store");
             const lines=treasuryCurveChart.data.datasets.filter(d=>d.stepped);
-            const latest=source.daily.at(-1);
+            const bills=new Map(source.bills.map(r=>[r[0],r]));
+            const latest=source.daily.findLast(r=>bills.has(r[0]));
             if (treasuryCurveQuery.history) return !document.querySelector("#path-dates input") && treasuryCurveChart.data.labels[0].startsWith("1961") &&
                 treasuryCurveChart.data.datasets.length===2 &&
                 treasuryCurveChart.data.datasets.every((line,i)=>line.data.length===source.monthly.length &&
                     line.data.every((value,j)=>value===source.monthly[j][i+1])) ? "history" : null;
             if (lines.length<2 || lines[0].label!==latest[0] || !lines.every(line=>{
                 const row=source.daily.find(r=>r[0]===line.label);
-                return row && line.stepped==="before" && line.data.length===11 && line.data.every((p,i)=>p.x===i && p.y===row[Math.min(10,i+1)]);
+                if (!row || line.stepped!=="before") return false;
+                const quote=bills.get(line.label);
+                if (!quote) return line.data.length===11 && line.data.every((p,i)=>p.x===i && p.y===row[Math.min(10,i+1)]);
+                const [first,second,third,...rest]=line.data;
+                return first.x===0 && second.x===.25 && third.x===.5 && first.y===quote[1] &&
+                    Math.abs((first.y+second.y)/2-quote[2])<1e-10 &&
+                    Math.abs((first.y+second.y+2*third.y)/4-row[1])<1e-10 &&
+                    rest.length===10 && rest.every((p,i)=>p.x===i+1 && p.y===row[Math.min(10,i+2)]);
             }) || treasuryCurveChart.data.datasets[lines.length].data[0].x!==0 ||
                 treasuryCurveChart.data.datasets[lines.length].data[0].y!==source.effr[1] ||
                 treasuryCurveChart.options.plugins.legend.display===$("path-labels").checked ||
@@ -218,7 +226,7 @@ SNAPSHOT = """async text => {
                 const labels=lines.slice(1).map(line=>line.label);
                 const dates=[...document.querySelectorAll("#path-dates input")].map(i=>i.value);
                 if (dates.join()!==labels.join() || new Set(labels).size!==labels.length ||
-                    pathCSVRows(treasuryCurveChart,false).length!==10*lines.length+2+(treasuryCurveQuery.sep?
+                    pathCSVRows(treasuryCurveChart,false).length!==labels.concat(latest[0]).reduce((n,d)=>n+(bills.has(d)?12:10),2)+(treasuryCurveQuery.sep?
                     treasuryCurveChart.data.datasets[lines.length+1].data.length:0)) return null;
                 const periods=treasuryCurveQuery.comparisons.map(d=>d.months);
                 if (!periods.every(Boolean)) return labels.join();
@@ -3757,7 +3765,7 @@ def check_market_export(page, check):
         for value in [caption," ".join(text)]:
             if "New York Fed ACM model" not in value or "FOMC" in value or "Effective fed funds rate" in value:
                 return "Hidden path markers remain in source caption or PNG "+value
-        if not page.evaluate("""pathCSVRows(treasuryCurveChart,false).length===21 &&
+        if not page.evaluate("""pathCSVRows(treasuryCurveChart,false).length===25 &&
             treasuryCurveChart.getVisibleDatasetCount()===2"""):
             return "Expected only two dated paths in CSV and chart"
 
@@ -5104,7 +5112,7 @@ def check_review_curves(page, scenario):
                 return fill.call(this,text,x,...args);
             };
             try { c.draw(); } finally { ctx.fillText=fill; }
-            const expected='Fed funds '+date+' · '+rate.toFixed(1)+'%';
+            const expected='Fed funds '+date+' · '+rate.toFixed(2)+'%';
             if (!captions.some(([text,right])=>text===expected && right<=c.width))
                 return 'Expected '+expected+' on the chart, saw '+JSON.stringify(captions);
             const datasetIndex=c.data.datasets.findIndex(d=>d.pathKey===2);
@@ -5113,7 +5121,7 @@ def check_review_curves(page, scenario):
             const tip=[...c.tooltip.title,...c.tooltip.body.flatMap(r=>r.lines)].join(' ');
             c.tooltip.setActiveElements([],pos);
             c.draw();
-            if (!tip.includes(date) || !tip.includes(rate.toFixed(1)+'%') || /today|now/i.test(tip))
+            if (!tip.includes(date) || !tip.includes(rate.toFixed(2)+'%') || /today|now/i.test(tip))
                 return 'Incorrect fed funds tooltip: '+tip;
             const proto=CanvasRenderingContext2D.prototype, draw=proto.drawImage;
             let copied=false;
@@ -7501,6 +7509,33 @@ def run_case(page, case, url, *, live=False):
         page.evaluate(SNAPSHOT,"undo")
         page.evaluate(SNAPSHOT,"undo")
         page.wait_for_function(await_dates, arg="2025-06-13,2024-02-29")
+    if case.get("checkBillRates"):
+        picker = page.locator("#path-date")
+        picker.fill("2025-06-15")
+        page.wait_for_function("treasuryCurveChart.data.datasets[1].label==='2025-06-13'")
+        if not page.evaluate("""async () => {
+            const {daily,bills}=await presetFile("implied-path"), plot=treasuryCurveChart;
+            const csv=pathCSVRows(plot,false), lines=plot.data.datasets.filter(d=>d.stepped);
+            const latest=bills.findLast(r=>daily.some(row=>row[0]===r[0]));
+            const painted=[], ctx=plot.ctx, draw=ctx.fillText;
+            ctx.fillText=function(s,...args){painted.push(s);return draw.call(this,s,...args);};
+            try {plot.draw();} finally {ctx.fillText=draw;}
+            return [1,2].every(i=>painted.some(s=>String(s).includes(latest[i].toFixed(2)+"%"))) &&
+                $("treasury-curve-source").querySelector('a[href*="frbsf.org"]') &&
+                $("treasury-curve-source").querySelector('a[href*="daily_treasury_bill_rates"]') &&
+                lines.length===2 && lines[0].label===latest[0] && csv.length===26 &&
+                [latest,bills.find(r=>r[0]==="2025-06-13")].every(([date,q,h],i)=>{
+                    const year=daily.find(r=>r[0]===date)[1];
+                    return [[0,.25,q],[.25,.5,2*h-q],[.5,1,2*year-h]].every(([start,end,rate],j)=>
+                        csv[1+i*12+j].join()===[date,start,end,rate].join() && lines[i].data[j].y===rate);
+                }) && (await createChartPNG()).size>1000;
+        }"""):
+            return "miss", "Wrong bill forwards, comparison date, source or export", picker.input_value()
+        picker.fill("2001-06-13")
+        page.wait_for_function("treasuryCurveChart.data.datasets[1].label==='2001-06-13'")
+        if not page.evaluate("""treasuryCurveChart.data.datasets[1].data.length===11 &&
+            treasuryCurveChart.data.datasets[1].data[1].x===1 && pathCSVRows(treasuryCurveChart,false).length===24"""):
+            return "miss", "Invented rates before Treasury bill history", picker.input_value()
     if case.get("checkPathDate"):
         picker = page.locator("#path-date")
         if not picker.is_visible() or picker.input_value() != "2025-06-10":
@@ -7508,10 +7543,12 @@ def run_case(page, case, url, *, live=False):
         picker.fill("2025-06-15")
         page.wait_for_function("() => treasuryCurveChart.data.datasets[1].label==='2025-06-13'")
         if not page.evaluate("""async () => {
-            const [latest,prior]=treasuryCurveChart.data.datasets, rows=(await presetFile("implied-path")).daily;
-            const expected=rows.find(r=>r[0]==="2025-06-13");
-            return latest.label===rows.at(-1)[0] && prior.borderDash.join()==="8,5" &&
-                $("path-date").value===expected[0] && prior.data.every((p,i)=>p.y===expected[Math.min(10,i+1)]);
+            const [latest,prior]=treasuryCurveChart.data.datasets, {daily,bills}=await presetFile("implied-path");
+            const expected=daily.find(r=>r[0]==="2025-06-13");
+            const [,q,h]=bills.find(r=>r[0]===expected[0]);
+            return latest.label===daily.findLast(row=>bills.some(r=>r[0]===row[0]))[0] && prior.borderDash.join()==="8,5" &&
+                $("path-date").value===expected[0] && prior.data[0].y===q && prior.data[1].y===2*h-q &&
+                prior.data[2].y===2*expected[1]-h && prior.data.slice(3).every((p,i)=>p.y===expected[Math.min(10,i+2)]);
         }"""):
             return "miss", "Wrong comparison date, data or style", picker.input_value()
         page.evaluate(SNAPSHOT, "undo")
@@ -7522,7 +7559,7 @@ def run_case(page, case, url, *, live=False):
             const plot=treasuryCurveChart, lines=plot?.data.datasets;
             return !!plot && lines[0].borderColor==="#ad4a48" && lines[1].borderDash.join()==="8,5" &&
                 plot.scales.y.min===3 && plot.scales.y.max===6 && plot.scales.y.options.title.text==="Rate" &&
-                $("treasury-curve-title").textContent==="Rates ahead" && pathCSVRows(plot,false).length===22 &&
+                $("treasury-curve-title").textContent==="Rates ahead" && pathCSVRows(plot,false).length===26 &&
                 (await createChartPNG("Rates ahead")).size>1000;
         }""")
         if not edited:
@@ -8002,15 +8039,15 @@ def run_case(page, case, url, *, live=False):
             for (const [datasetIndex,dataset] of plot.data.datasets.entries()) {
                 for (const [index,raw] of dataset.data.entries()) {
                     const text=title([{dataset,datasetIndex,dataIndex:index,raw}]);
-                    const start=Math.min(index,9);
-                    const period=start===0 ? "Next 12 months" :
+                    const start=Math.min(raw.x,9);
+                    const period=start<1 ? ["Months 1–3","Months 4–6","Months 7–12"][index] :
                         "Year "+(start+1)+" · Months "+(12*start+1)+"–"+(12*start+12);
                     const expected=dataset.pathMarker ? (raw.year||dataset.label) :
                         [innerWidth<=640 ? mobileTitle : "Expected average short-term rate",period];
                     if (JSON.stringify(text)!==JSON.stringify(expected)) return [index,text,expected];
-                    if (dataset.pathMarker || index===10) continue;
+                    if (dataset.pathMarker || index===dataset.data.length-1) continue;
                     // Near the end of a step, the next vertex is closer in x only.
-                    const event={native:{},type:"mousemove",x:x.getPixelForValue(index+.85),y:y.getPixelForValue(raw.y)};
+                    const event={native:{},type:"mousemove",x:x.getPixelForValue(start+.85*(dataset.data[index+1].x-start)),y:y.getPixelForValue(raw.y)};
                     const hit=plot.getElementsAtEventForMode(event,plot.options.interaction.mode,plot.options.interaction,false)[0];
                     if (hit?.index!==index) return [index,hit?.index];
                 }

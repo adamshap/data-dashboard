@@ -4931,7 +4931,7 @@ function slideshowButton(host,kind,before=null,partial=false) {
       if (!button.isConnected || snapshot!==data || view!==briefingView) return;
       const range={start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()};
       const show=()=>models.slides(kind,{
-        $,snapshot,range,view,selected:selected.slice(),presetFile,partial,
+        $,snapshot,range,view,selected:selected.slice(),presetFile,partial,impliedPathData,
         ensure:ids=>DashboardData.ensure(snapshot,ids),
         find:id=>seriesWithIds([id])[0],
         scopes:inflationBaskets,definitions:contributionBreakdowns,contributionGroup,inflationStackOrder,
@@ -7132,7 +7132,8 @@ function pathCSVRows(instance,history) {
     if (dataset.hidden) return;
     dataset.data.forEach((point,j)=>{
       if (history) rows.push([dataset.label,instance.data.labels[j],point ?? ""]);
-      else if (!dataset.stepped || j<10) rows.push([dataset.label,point.x,dataset.stepped?j+1:point.x,point.y]);
+      else if (!dataset.stepped || j<dataset.data.length-1)
+        rows.push([dataset.label,point.x,dataset.stepped?dataset.data[j+1].x:point.x,point.y]);
     });
   });
   return rows;
@@ -13266,6 +13267,11 @@ async function pathCommand(input,prepared) {
   }
   const q=input.toLowerCase().trim().replace(/[?!.]+$/,"").replace(/[-‐‑–—]/g," ")
     .replace(/^(?:please |(?:can|could) you |(?:show|plot|graph|chart)(?: me)? |the )+/,"").trim();
+  // Leave ordinary T-bill yield requests to the series catalog.
+  const billRequest=q.replace(/\b(?:3|6) ?(?:m|mo|months?)\b(?:\s*(?:and|&|\/))?/g,"").replace(/\s+/g," ").trim();
+  if (/^(?:(?:term )?premium adjusted|(?:treasury |market )?implied) (?:treasury bills?|t ?bills?)(?: rates?| yields?| path)?$/.test(billRequest) ||
+      (active && /^(?:switch to )?t ?bills?$/.test(q)))
+    return active && !treasuryCurveQuery.history ? treasuryCurveQuery : {mode:"impliedPath",months:1};
   if (/^(?:treasury implied rate path|market implied (?:(?:fed|policy|fed funds|interest rate) )?path|(?:fed |federal )?funds path|implied policy path|where do markets expect rates to go|market rate expectations|fed funds futures|what are futures pricing|how many cuts are priced in|expected fed funds rate)$/.test(q))
     return {mode:"impliedPath",months:1,futures:/futures|priced in/.test(q)};
   if (treasuryCurveQuery?.mode!=="impliedPath") return;
@@ -13303,6 +13309,12 @@ function pathStyleButtons() {
   const sources=[];
   if (visible.some(d=>!d.pathMarker)) sources.push('Expected average short-term rates from Treasury yields, with the term premium removed. '+
     '<a href="https://www.newyorkfed.org/research/data_indicators/term-premia-tabs" target="_blank" rel="noopener">New York Fed ACM model</a>');
+  if (visible.some(d=>d.billRates)) {
+    sources.push('We convert <a href="https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_bill_rates" target="_blank" rel="noopener">13- and 26-week T-bill yields</a> '+
+      'to continuously compounded rates and subtract <a href="https://www.frbsf.org/research-and-insights/data-and-indicators/treasury-yield-premiums/" target="_blank" rel="noopener">SF Fed premium estimates</a>. '+
+      'The first three steps average to the one-year ACM rate.');
+    if (visible.some(d=>d.stepped && !d.billRates)) sources.push('Annual steps only where bill data are unavailable.');
+  }
   if (visible.some(d=>d.pathKey===2)) sources.push('<a href="https://www.newyorkfed.org/markets/reference-rates/effr" target="_blank" rel="noopener">Effective fed funds rate</a>');
   if (visible.some(d=>d.pathKey===3)) sources.push('<a href="https://fred.stlouisfed.org/series/FEDTARMD" target="_blank" rel="noopener">FOMC year-end medians</a>');
   $("treasury-curve-source").innerHTML=sources.join(" · ");
@@ -13576,10 +13588,32 @@ function presetFile(name) {
   return request;
 }
 // Each horizontal step is a one-year average. The last point only closes the last step.
+// Adjusted bills give averages from today to maturity. Difference cumulative
+// rates to get non-overlapping forwards and preserve the one-year ACM average.
+function impliedPathData(source) {
+  const quotes=new Map((source.bills||[]).map(row=>[row[0],row]));
+  // Only use the same trading date for both models. Older dates without bill
+  // estimates retain the original one-year step.
+  const last=source.daily.findLastIndex(row=>quotes.has(row[0]));
+  const daily=last<0 ? source.daily : source.daily.slice(0,last+1);
+  function points(row) {
+    const quote=quotes.get(row[0]);
+    const data=row.slice(1).map((y,x)=>({x,y}));
+    if (quote) {
+      const [,three,six]=quote;
+      data.splice(0,1,{x:0,y:three},{x:.25,y:2*six-three},{x:.5,y:2*row[1]-six});
+    }
+    data.push({x:10,y:row[10]});
+    return data;
+  }
+  return {daily,quotes,points};
+}
+
 function pathTooltipTitle([point]) {
   if (point.dataset.pathMarker) return point.raw.year || point.dataset.label;
-  const start=Math.min(point.raw.x,point.dataset.data.length-2);
-  const period=start===0 ? "Next 12 months" : "Year "+(start+1)+" · Months "+(start*12+1)+"–"+((start+1)*12);
+  const start=Math.min(point.raw.x,9);
+  const period=start<1 && point.dataset.billRates ? (start===0?"Months 1–3":start===.25?"Months 4–6":"Months 7–12") :
+    start===0 ? "Next 12 months" : "Year "+(start+1)+" · Months "+(start*12+1)+"–"+((start+1)*12);
   return [window.innerWidth<=640?"Implied avg. short rate":"Expected average short-term rate",period];
 }
 
@@ -13588,11 +13622,11 @@ function pathStepHit(chart,event) {
   if (!chart.isPointInArea({x,y})) return [];
   const axis=chart.scales.x;
   // Use the step under the pointer, even when the next vertex is closer.
-  const year=Math.max(0,Math.floor(axis.getValueForPixel(x+0.5)));
+  const horizon=axis.getValueForPixel(x+0.5);
   let best=Infinity, hit;
   for (const meta of chart.getSortedVisibleDatasetMetas()) {
-    const datasetIndex=meta.index, marker=chart.data.datasets[datasetIndex].pathMarker;
-    const first=marker ? 0 : Math.min(year,meta.data.length-2);
+    const datasetIndex=meta.index, {pathMarker:marker,data}=chart.data.datasets[datasetIndex];
+    const first=marker ? 0 : Math.max(0,Math.min(data.findLastIndex(p=>p.x<=horizon),data.length-2));
     const end=marker ? meta.data.length : first+1;
     for (let index=first;index<end;index++) {
       const element=meta.data[index];
@@ -13611,9 +13645,10 @@ async function recentImpliedPath() {
   if ($("genie-path-inputs")) {
     try {
       const recent=await presetFile("implied-path-recent");
-      const {daily}=recent;
+      const {daily}=impliedPathData(recent);
       // Row zero retains the date picker's minimum. Never use it to bridge a gap.
-      if (daily.length>2 && daily[1][0]<=pathCutoff({months:1},daily.at(-1)[0])) return recent;
+      const cutoff=daily.length>2 && pathCutoff({months:1},daily.at(-1)[0]);
+      if (cutoff && daily[1][0]<=cutoff && recent.bills?.[1]?.[0]<=cutoff) return recent;
     } catch { /* A release edge may not have the smaller file yet. */ }
   }
   return presetFile("implied-path");
@@ -13629,8 +13664,8 @@ async function showImpliedPath(query) {
     const standard=!query.history && (!dates.length || dates.length===1 && prior.months===1 && !prior.asOf && !prior.days);
     source=await (standard ? recentImpliedPath() : presetFile("implied-path"));
     if (query.sep && !query.history) sep=await DashboardData.download("assets/sep-dots.json","no-store");
-  } catch { return {error:"I couldn't load the New York Fed path or requested comparison.",keepChart:true}; }
-  const {daily,monthly,effr}=source, latest=daily.at(-1), day=latest[0];
+  } catch { return {error:"I couldn't load the requested Treasury rates.",keepChart:true}; }
+  const {monthly,effr}=source, {daily,quotes,points}=impliedPathData(source), latest=daily.at(-1), day=latest[0];
   const dates=pathDates(query), previous=[];
   if (dates.length>comparisonKeys.length)
     return {error:"Choose up to five earlier paths.",keepChart:true,noSuggestions:true};
@@ -13648,13 +13683,13 @@ async function showImpliedPath(query) {
   const history=Boolean(query.history), direct=query.directLabels ?? !history;
   const title=history?"Expected short-term rates over time":"Treasury-implied rate path";
   const lines=history?[1,2].map(i=>({label:i+" year"+(i===1?"":"s")+" ahead",data:monthly.map(r=>r[i])})):
-    [latest,...previous].map(row=>({label:row[0],stepped:"before",data:[...row.slice(1),row[10]]}));
+    [latest,...previous].map(row=>({label:row[0],stepped:"before",billRates:quotes.get(row[0]),data:points(row)}));
   const pathColors=history ? colors : [colors[0],...dates.map(d=>{
     const slot=comparisonKeys.indexOf(d.key);
     return colors[slot===0?1:slot+2];
   })];
   const datasets=lines.map((line,i)=>({...line,
-    data:history?line.data:line.data.map((y,x)=>({x,y})),borderColor:pathColors[i],backgroundColor:pathColors[i],
+    borderColor:pathColors[i],backgroundColor:pathColors[i],
     borderWidth:history?1.6:2.6,pointRadius:0,pointHitRadius:6}));
   if (!history) {
     datasets.push({label:"Fed funds "+effr[0],data:[{x:0,y:effr[1]}],backgroundColor:"#171717",pointRadius:4,clip:false});
@@ -13671,6 +13706,10 @@ async function showImpliedPath(query) {
   if (datasets.every(d=>d.hidden))
     return {error:"Keep at least one series on the chart.",keepChart:true,noSuggestions:true};
   const labels=history?monthly.map(r=>r[0].slice(0,7)):undefined;
+  const endRate=line=>history?line.data.at(-1):line.data.at(-1).y;
+  const showBills=()=>!history && !datasets[0].hidden && !!datasets[0].billRates;
+  const showFunds=()=>direct && !history && !datasets[lines.length].hidden;
+  const headerHeight=width=>(showFunds() || showBills() ? 25 : 0)+(showFunds() && showBills() && width<520 ? 18 : 0);
   const annotations={id:"pathLabels",beforeDatasetsDraw(c) {
     if (!history) return;
     const {ctx,chartArea:a,scales:{x}}=c;
@@ -13683,10 +13722,17 @@ async function showImpliedPath(query) {
     }
     ctx.restore();
   },afterDatasetsDraw(c) {
-    if (!direct) return;
     const {ctx,chartArea:a,scales:{y}}=c;
     ctx.save();ctx.font="12px sans-serif";ctx.fillStyle="#222";ctx.textBaseline="middle";
-    const ends=lines.map((l,i)=>({i,y:y.getPixelForValue(l.data.at(-1))}))
+    if (showBills()) {
+      const [,three,six]=datasets[0].billRates;
+      const stacked=showFunds() && c.width<520;
+      ctx.fillStyle=datasets[0].borderColor;
+      ctx.fillText("3M avg "+three.toFixed(2)+"%    6M avg "+six.toFixed(2)+"%",
+        a.left+(showFunds() && !stacked ? 208 : 0),stacked?28:10);
+    }
+    if (!direct) {ctx.restore();return;}
+    const ends=lines.map((l,i)=>({i,y:y.getPixelForValue(endRate(l))}))
       .filter(p=>!datasets[p.i].hidden && p.y>=a.top-4 && p.y<=a.bottom+4).sort((a,b)=>a.y-b.y);
     // Stack close labels within the plot, including coincident long-run rates.
     const gap=Math.min(17,(a.height-12)/Math.max(1,ends.length-1));
@@ -13700,7 +13746,7 @@ async function showImpliedPath(query) {
       const date=history ? label : new Date(label).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"2-digit",timeZone:"UTC"});
       ctx.strokeStyle=ctx.fillStyle=datasets[p.i].borderColor;
       ctx.beginPath();
-      ctx.moveTo(a.right,y.getPixelForValue(lines[p.i].data.at(-1)));
+      ctx.moveTo(a.right,y.getPixelForValue(endRate(lines[p.i])));
       ctx.lineTo(a.right+10,p.y);
       ctx.stroke();
       ctx.fillText(history || c.width<560 ? label : prefix+" ("+date+")",a.right+13,p.y);
@@ -13709,7 +13755,7 @@ async function showImpliedPath(query) {
     const dot=y.getPixelForValue(effr[1]);
     if (datasets[lines.length].hidden || dot<a.top || dot>a.bottom) {ctx.restore();return;}
     // Keep the point in the plot and the key above it, clear of every path.
-    const text=datasets[lines.length].label+" · "+effr[1].toFixed(1)+"%";
+    const text=datasets[lines.length].label+" · "+effr[1].toFixed(2)+"%";
     ctx.fillStyle=datasets[lines.length].backgroundColor;
     ctx.beginPath();ctx.arc(a.left+4,10,3,0,2*Math.PI);ctx.fill();
     ctx.fillText(text,a.left+13,10);
@@ -13764,7 +13810,7 @@ async function showImpliedPath(query) {
   Chart.Interaction.modes.treasuryStep=pathStepHit;
   treasuryCurveChart=new Chart(canvas,{type:"line",plugins:[annotations,chartAxisEditPlugin],data:{labels,datasets},
     options:{animation:false,responsive:true,maintainAspectRatio:false,
-      layout:{padding:{top:direct && !history && !datasets[lines.length].hidden ? 25 : 0,
+      layout:{padding:{top:({chart})=>headerHeight(chart.width),
         right:({chart})=>!direct?0:history?100:chart.width<560?84:166}},
       interaction:{intersect:false,mode:history?"nearest":"treasuryStep"},
       onClick:(event,items)=>{
@@ -13776,7 +13822,7 @@ async function showImpliedPath(query) {
         labels:{filter:(item,data)=>!data.datasets[item.datasetIndex].hidden},
         onClick:(_,item)=>{if (desktopChartStyling()) $("path-styles").querySelector('[data-path-index="'+item.datasetIndex+'"]')?.click();}},tooltip:{callbacks:{
         title:history ? ([p])=>p.label : pathTooltipTitle,
-        label:p=>(p.dataset.pathKey===2 ? "Effective rate" : (history || p.dataset.pathMarker ? "" : "As of ")+p.dataset.label)+" · "+p.parsed.y.toFixed(1)+"%"}}},
+        label:p=>(p.dataset.pathKey===2 ? "Effective rate" : (history || p.dataset.pathMarker ? "" : "As of ")+p.dataset.label)+" · "+p.parsed.y.toFixed(p.dataset.stepped || p.dataset.pathKey===2 ? 2 : 1)+"%"}}},
       scales:applyAuxiliaryAxisStyles(applyGridlineMode({x:history?{ticks:{maxTicksLimit:9,autoSkipPadding:12,maxRotation:0,callback:i=>labels[i].slice(0,4)}}:
         {type:"linear",grid:{display:false},min:0,max:10,title:{display:true,text:"Years ahead"},ticks:{
           stepSize:1,autoSkip:false,maxRotation:0,font:ctx=>({size:ctx.chart.width<420?10:12}),
@@ -13797,7 +13843,7 @@ async function showImpliedPath(query) {
   const summary=[];
   if (query.futures) summary.push("Futures data is licensed. This path uses Treasury yields with the term premium removed.");
   if (visible.length) summary.push("Showing "+visible.join(", ")+".");
-  if (!datasets[lines.length].hidden) summary.push("Effective fed funds on "+effr[0]+": "+effr[1].toFixed(1)+"%.");
+  if (!datasets[lines.length].hidden) summary.push("Effective fed funds on "+effr[0]+": "+effr[1].toFixed(2)+"%.");
   return {message:summary.join(" ")};
 }
 

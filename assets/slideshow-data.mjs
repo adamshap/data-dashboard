@@ -272,12 +272,14 @@ function curveFrame(rows,oil) {
     label:(estimated?"≈ ":"")+shortDate(id),color:lines[i]
   }));
   // Start at a comparable tenor. Longer contracts remain inspectable.
-  const labels=Array.from({length:n},(_,i)=>oil?(i+1)+"M":i+"–"+(i+1)+"y");
+  const edges=rows[0].edges;
+  const labels=Array.from({length:n},(_,i)=>oil?(i+1)+"M":edges && edges[i]<1 ?
+    (edges[i]*12)+"–"+(edges[i+1]*12)+"m" : (edges?.[i]??i)+"–"+(edges?.[i+1]??i+1)+"y");
   const common=labels.findLastIndex((_,i)=>series.every(s=>finite(s.values[i])));
   const values=series.at(-1).values;
-  return {key:last,name,series,labels,values,end:n-1,reference:common>=0?common:n-1,step:!oil,
+  return {key:last,name,series,labels,values,edges,end:n-1,reference:common>=0?common:n-1,step:!oil,
     unit:oil?"WTI · USD per barrel":"Treasury-implied rate (%)",
-    note:oil?"Months to delivery"+(rows.some(r=>r.estimated)?" · ≈ estimated":""):"Years ahead · Monthly snapshots"};
+    note:oil?"Months to delivery"+(rows.some(r=>r.estimated)?" · ≈ estimated":""):"Time ahead · Monthly snapshots"};
 }
 
 async function curves(c,oil) {
@@ -296,10 +298,15 @@ async function curves(c,oil) {
       return {id:row.asOf,values,estimated:row.estimated};
     });
   } else {
-    const {daily}=await c.presetFile("implied-path");
+    const source=await c.presetFile("implied-path");
+    const path=source.bills?.length ? c.impliedPathData(source) : null;
     const byMonth=new Map();
-    for(const row of daily)byMonth.set(row[0].slice(0,7),row);
-    rows=lastTwelve([...byMonth.values()]).map(row=>({id:row[0],values:row.slice(1,11)}));
+    for(const row of path?.daily??source.daily)if(!path || path.quotes.has(row[0]))byMonth.set(row[0].slice(0,7),row);
+    rows=lastTwelve([...byMonth.values()]).map(row=>{
+      if(!path)return {id:row[0],values:row.slice(1,11)};
+      const points=path.points(row);
+      return {id:row[0],values:points.slice(0,-1).map(p=>p.y),edges:points.map(p=>p.x)};
+    });
     focus=rows.at(-1)?.id;
   }
   const frames=curveGroups(rows).map(group=>curveFrame(group,oil));

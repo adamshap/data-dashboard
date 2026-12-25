@@ -44,6 +44,10 @@ jobs:
         id: path
         continue-on-error: true
         run: python tools/update_implied_path.py
+      - name: Refresh San Francisco Fed term-premium-adjusted bill rates
+        id: bills
+        continue-on-error: true
+        run: python tools/update_implied_path.py --bills
       - name: Refresh public series
         id: catalog
         continue-on-error: true
@@ -72,7 +76,7 @@ jobs:
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Check refresh status
-        if: steps.path.outcome != 'success' || steps.catalog.outcome != 'success'
+        if: steps.path.outcome != 'success' || steps.bills.outcome != 'success' || steps.catalog.outcome != 'success'
         run: exit 1
   deploy:
     needs: update

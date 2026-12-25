@@ -51,9 +51,10 @@ fs.writeFileSync(file(page),html.replace(/<script type="application\/json" id="g
 
 // Preserve the calendar's earliest selectable date as well as recent daily
 // observations. Explicit dates and historical charts use the complete archive.
-const {daily,effr}=json("assets/implied-path.json");
+const {daily,effr,bills}=json("assets/implied-path.json");
 assert.ok(daily.length>48 && effr?.length===2);
 const recent={daily:[daily[0],...daily.slice(-48)],effr};
+if (bills?.length>48) recent.bills=[bills[0],...bills.slice(-48)];
 fs.writeFileSync(file("assets/implied-path-recent.json"),JSON.stringify(recent));
 console.log("Prepared four inflation calibrations and the latest Treasury comparison.");
 
