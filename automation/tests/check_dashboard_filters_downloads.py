@@ -26,6 +26,20 @@ def swipe(page, session, x, y, dx, dy):
     session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
 
 
+def resize_history(page, width, height):
+    page.set_viewport_size({"width": width, "height": height})
+    page.evaluate("() => new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")
+
+
+def check_latest_month(table):
+    assert table.evaluate("""s=>{
+        const rows=[...s.querySelectorAll('.heatmap-row')];
+        const head=[...s.querySelectorAll('thead .heatmap-history-column')];
+        const last=head.findLastIndex((_,i)=>rows.some(r=>r.cells[i+3].innerText.trim()!=='—'));
+        return last>=0 && Math.abs(head[last].getBoundingClientRect().right-s.getBoundingClientRect().right)<3;
+    }""")
+
+
 def check_page_scroll(page, session, table, history=False):
     # The whole table should be part of the document, even away from its edges.
     assert table.evaluate("s=>s.scrollHeight===s.clientHeight && s.clientHeight>innerHeight")
@@ -41,10 +55,20 @@ def check_page_scroll(page, session, table, history=False):
         top = page.evaluate("scrollY")
         left = table.evaluate("s=>s.scrollLeft")
         swipe(page, session, x-135, y, 135, 0)
-        assert table.evaluate("s=>s.scrollLeft") < left-50
+        swiped = table.evaluate("s=>s.scrollLeft")
+        assert swiped < left-50
         assert abs(page.evaluate("scrollY")-top) < 2
         assert table.evaluate("""s=>Math.abs(s.querySelector('.heatmap-row th').getBoundingClientRect().left
             - s.getBoundingClientRect().left)<2""")
+        # Neither a height-only resize nor a rotation should undo a deliberate swipe.
+        portrait = page.viewport_size
+        for width, height in [(portrait["width"], 700), (568, 320), (portrait["width"], portrait["height"])]:
+            resize_history(page, width, height)
+            assert table.evaluate("s=>s.scrollLeft") == swiped
+        # A wider landscape layout can clamp the offset. Restore it when the phone turns back.
+        resize_history(page, portrait["height"], portrait["width"])
+        resize_history(page, portrait["width"], portrait["height"])
+        assert table.evaluate("s=>s.scrollLeft") == swiped
         table.evaluate("(s,x)=>s.scrollLeft=x",left)
     top = page.evaluate("scrollY")
     swipe(page, session, x, y-70, 0, 140)
@@ -106,8 +130,14 @@ def check_mobile_heatmap(page):
     session.send("Emulation.setPageScaleFactor", {"pageScaleFactor": 1})
     expect(page.locator("#heat-start")).to_be_visible()
     page.locator(".filter-done").tap()
+    resize_history(page, 320, 568)
     page.locator('[data-heatmap-view="history"]').tap()
     expect(table.locator(".mobile-reading")).to_have_count(0)
+    # Both orientations use the same compact layout, but the month widths change.
+    check_latest_month(table)
+    for width, height in [(568, 320), (320, 568), (portrait["width"], portrait["height"])]:
+        resize_history(page, width, height)
+        check_latest_month(table)
     check_page_scroll(page, session, table, history=True)
     session.detach()
 
@@ -154,21 +184,52 @@ def check(browser, root, width, origin):
             expect(page.locator(".skip-heatmap")).to_be_focused()
             page.keyboard.press("Enter")
             expect(page.locator("#after-heatmap")).to_be_focused()
+            # Native focus scrolling must leave the measure visible under the sticky header.
+            table = page.locator(".heatmap-scroll")
+            table.evaluate("s=>s.scrollIntoView({block:'start'})")
+            measures = table.locator(".measure-name")
+            # Include the real/nominal selector partway through Real activity.
+            start = measures.count()-1 if stem=="spending" else min(26, measures.count()-1)
+            measures.nth(start).focus()
+            visited_basis = False
+            for _ in range(start):
+                page.keyboard.press("Shift+Tab")
+                assert table.evaluate("""async s=>{
+                    // Data cells complete their focus scroll on the next frame.
+                    await new Promise(requestAnimationFrame);
+                    const el=document.activeElement, r=el.getBoundingClientRect();
+                    return s.contains(el) && r.top>=s.querySelector('thead th').getBoundingClientRect().bottom-1 &&
+                        el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+                }"""), (width, stem)
+                if stem=="spending" and not visited_basis:
+                    visited_basis = table.locator("select.manufacturing-basis:focus").count()>0
+            if stem=="spending":
+                assert visited_basis, "Manufacturing selector missing from keyboard navigation"
+            table.evaluate("s=>s.scrollTop=0")
         if touch:
             check_mobile_heatmap(page)
             if stem == "labor":
                 activate(page.locator("#heat-filters summary"))
                 page.select_option("#labor-heatmap-family", "Unemployment")
                 table = page.locator(".heatmap-scroll")
-                assert table.evaluate("""s=>{
-                    const rows=[...s.querySelectorAll('.heatmap-row')];
-                    const head=[...s.querySelectorAll('thead .heatmap-history-column')];
-                    const last=head.findLastIndex((_,i)=>rows.some(r=>r.cells[i+3].innerText.trim()!=='—'));
-                    return last>=0 && Math.abs(head[last].getBoundingClientRect().right-s.getBoundingClientRect().right)<3;
-                }""")
+                check_latest_month(table)
                 page.select_option("#labor-heatmap-family", "Overview")
+                activate(page.locator(".filter-done"))
         if width < 1024:
             table = page.locator(".heatmap-scroll")
+            # The definition and its links should stay beside the newest months.
+            table.evaluate("s=>s.scrollLeft=s.scrollWidth")
+            measure = table.locator(".heatmap-row .measure-name").first
+            activate(measure)
+            expect(table.locator(".brief-definition > p").first).to_be_visible()
+            assert table.evaluate("""s=>{
+                const left=s.getBoundingClientRect().left, right=left+s.clientWidth;
+                return s.scrollLeft>0 && [...s.querySelectorAll('.brief-definition > *, .definition-meta a')].every(el=>{
+                    const r=el.getBoundingClientRect();
+                    return r.left>=left-1 && r.right<=right+1;
+                });
+            }"""), (width, stem)
+            activate(measure)
             # A deliberate swipe away from the newest month must survive every
             # filter change, including ones that change the latest available month.
             table.evaluate("s=>s.scrollLeft=150")

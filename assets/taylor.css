@@ -449,7 +449,8 @@ html:has(#tr-dialog[open]){overflow:hidden}
  #taylor .tr-period{align-self:stretch}
  #taylor .tr-period button{min-height:30px}
  #taylor .tr-now,#taylor .tr-picker{font-size:11px}
- #taylor #tr-chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 5px;width:100%}
+ #taylor #tr-chips{display:flex;flex-wrap:wrap;gap:0 5px;width:100%}
+ #taylor .tr-key{flex:1 0 calc(50% - 2.5px);min-width:max-content}
  #taylor .tr-key [data-focus]{padding-block:5px}
  #taylor [data-pick]{font-size:15px}
  #taylor .tr-key [data-toggle]{flex-shrink:0}

@@ -820,11 +820,17 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
   });
   saveBlob(new Blob(['\ufeff'+rows.map(r=>r.map(x=>typeof x==='number'?+x.toFixed(8):x).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'csv');
  }
- function toggle(k){
-  const a=s[selectedKey()];if(a.includes(k)){if(a.length===1)return;a.splice(a.indexOf(k),1)}else a.push(k);
+ function toggle(k,keyboardRemove=false){
+  const a=s[selectedKey()],index=a.indexOf(k);
+  if(index>=0){if(a.length===1)return;a.splice(index,1)}else a.push(k);
   if(k===focused)focused='';
   const y=$('#tr-pop').scrollTop;rebuild();$('#tr-pop').scrollTop=y;
   if(drawer)$('#tr-pop input[data-toggle="'+k+'"]').focus({preventScroll:true});
+  else if(keyboardRemove&&index>=0){
+   // Rebuilding removed the focused button. Prefer the next label, then the previous one.
+   const neighbor=a[index]??a[index-1];
+   $('[data-focus="'+neighbor+'"]').focus();
+  }
   onChange?.();
  }
  root.addEventListener('click',e=>{
@@ -836,7 +842,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
     if(!help.hidden){help.innerHTML=describe(k);help.scrollIntoView({block:'nearest'})}
     return;
   }
-  if(b.dataset.toggle)return toggle(b.dataset.toggle);
+  if(b.dataset.toggle)return toggle(b.dataset.toggle,e.detail===0);
   const a=b.dataset.do;
   if(a==='choose'||a==='done'){showDrawer(a==='choose'&&!drawer);if(!drawer)$('[data-do="choose"]').focus();return}
   if(a==='prevDate'||a==='nextDate'){pick(selectedDate+(a==='nextDate'?1:-1));return}

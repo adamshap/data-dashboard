@@ -16,7 +16,8 @@
   }
   const selectedMeasure = () => selector?.value || "headline";
   const measureName = () => selector?.selectedOptions[0]?.textContent || "Headline PCE";
-  const inflationReference = () => selectedMeasure() === "headline" ? "2% target" : "2% reference";
+  const inflationReference = (monthly=false) =>
+    "2% " + (monthly ? "annual " : "") + (selectedMeasure() === "headline" ? "target" : "reference");
   // Older cached histories have only the compounded annual rate.
   const monthlyRate = annual => 100*Math.expm1(Math.log1p(annual/100)/12);
   function monthlyHistory(rows) {
@@ -840,7 +841,7 @@
       period.textContent = available ? formatMonth(estimate.period, "long") : "";
       root.querySelector("h3").textContent = "Monthly nowcast";
       displayedMeasureName = measureName();
-      const reference = inflationReference();
+      const reference = inflationReference(true);
       root.querySelector(".barometer-reference").textContent = reference;
       const monthlyReading=available ? displayValue(estimate.monthly) : "";
       instrument.title=available ? monthlyReading+" m/m" : "";
@@ -852,7 +853,7 @@
         instrument.setAttribute("data-reading-ready","");
         root.querySelector(".barometer-dial").setAttribute("aria-label",
           displayedMeasureName + " monthly nowcast, " + period.textContent + ", " + monthlyReading +
-          " month over month, relative to the annual " + reference + ".");
+          " month over month, relative to the " + reference + ".");
       } else {
         instrument.removeAttribute("data-reading-ready");
         root.querySelector(".barometer-reading").textContent="";

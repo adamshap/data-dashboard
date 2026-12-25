@@ -310,7 +310,7 @@ function chartViewSnapshot() {
   const flow=chartGenie && $("job-flows"), labor=chartGenie && $("labor-outcomes");
   const basket=chartGenie && $("inflation-builder");
   return {schema:1,selected:[...selected],
-    seriesOrigin:chartGenie && standardSeriesView && interactiveChartOpen() ? standardSeriesView : undefined,
+    seriesOrigin:chartGenie && standardSeriesView && interactiveChartOpen({underCalculator:true}) ? standardSeriesView : undefined,
     basket:basket && !basket.hidden ? basket.historyState?.() : undefined,
     flow:flow && !flow.hidden ? {codes:flow.codes,measure:flow.dataset.measure} : undefined,
     labor:labor && !labor.hidden ? {...labor.dataset,codes:laborStatePicker().codes} : undefined,
@@ -6534,25 +6534,42 @@ function syncHeatmapView() {
     active.closest("tr").querySelector(".heatmap-cell").tabIndex = 0;
   }
   // Align the newest month on opening or changing page width. Filters retain the scroll position.
-  const history = compact && !currentOnly && $("heatmap-body").childElementCount > 0;
+  const continuing = scroller.classList.contains("heatmap-history-scroll");
+  const history = !fullDesktop && !currentOnly && (compact || continuing) && $("heatmap-body").childElementCount > 0;
   const months = String(columns - 3);
-  // End on the latest populated month for this group, without hiding later
-  // empty columns or overriding an explicit date range or a user's swipe.
-  const last=Number($("heatmap-table").dataset.lastReported);
-  const end=heatRange || !(last>1) ? columns-1 : last+1;
-  const opening = history && (!scroller.classList.contains("heatmap-history-scroll") ||
-    scroller.style.getPropertyValue("--heatmap-months") !== months ||
-    (scroller.dataset.historyEnd!==String(end) &&
-      Math.abs(scroller.scrollLeft-Number(scroller.dataset.historyLeft))<2));
+  const opening = !continuing ||
+    scroller.style.getPropertyValue("--heatmap-months") !== months;
   scroller.classList.toggle("heatmap-history-scroll", history);
-  if (opening) {
-    scroller.style.setProperty("--heatmap-months", months);
-    scroller.dataset.historyEnd=String(end);
-    const cell=$("heatmap-head").querySelector("tr").cells[end];
-    scroller.scrollLeft+=cell.getBoundingClientRect().right-scroller.getBoundingClientRect().right;
-    scroller.dataset.historyLeft=String(scroller.scrollLeft);
+  if (history) {
+    if (opening) scroller.style.setProperty("--heatmap-months", months);
+    alignHeatmapHistory(scroller,opening);
   }
   syncHeatmapHeader();
+}
+function alignHeatmapHistory(scroller,opening=false) {
+  // End on the latest populated month for this group, without hiding later
+  // empty columns or overriding an explicit date range or a user's swipe.
+  const cells=$("heatmap-head").querySelector("tr").cells;
+  const last=Number($("heatmap-table").dataset.lastReported);
+  const end=heatRange || !(last>1) ? cells.length-1 : last+1;
+  const width=scroller.clientWidth;
+  if (opening) heatmapHistory.swipe=null;
+  else if (heatmapHistory.width===width) {
+    rememberHeatmapSwipe(scroller);
+    if (heatmapHistory.end===end) return;
+  }
+  const target=scroller.scrollLeft+cells[end].getBoundingClientRect().right-scroller.getBoundingClientRect().right;
+  const latest=Math.max(0,Math.min(scroller.scrollWidth-width,target));
+  scroller.scrollLeft=heatmapHistory.swipe ?? latest;
+  Object.assign(heatmapHistory,{end,width,latest,left:scroller.scrollLeft});
+}
+function rememberHeatmapSwipe(scroller) {
+  // Rotation can clamp the offset before resize fires. Keep the user's original
+  // position so it can be restored when the screen narrows again.
+  const left=scroller.scrollLeft;
+  if (scroller.clientWidth!==heatmapHistory.width || left===heatmapHistory.left) return;
+  heatmapHistory.swipe=Math.abs(left-heatmapHistory.latest)<2 ? null : left;
+  heatmapHistory.left=left;
 }
 document.querySelectorAll("[data-heatmap-view]").forEach(button => button.addEventListener("click", () => {
   heatmapMobileView = button.dataset.heatmapView;
@@ -6657,6 +6674,10 @@ function laborHeatmapVisible(s) {
 }
 if (isLaborView()) $("labor-heatmap-family").addEventListener("change",showHeatmapRanking);
 const heatmapScroller = $("heatmap-table")?.closest(".heatmap-scroll");
+const heatmapHistory={};
+heatmapScroller?.addEventListener("scroll",()=>{
+  if (heatmapScroller.classList.contains("heatmap-history-scroll")) rememberHeatmapSwipe(heatmapScroller);
+},{passive:true});
 // With sideways scrolling, sticky headings are relative to the table's scroller.
 // Offset only those headings as the page moves. Current values use native sticky.
 const mobileTimeline = window.matchMedia("(max-width:640px), (any-pointer:coarse) and (max-width:1023px)");
@@ -6674,7 +6695,11 @@ if (heatmapScroller) {
   window.addEventListener("scroll", () => {
     if (mobileTimeline.matches && !heatmapScroller.classList.contains("heatmap-current-scroll")) syncHeatmapHeader();
   }, {passive:true});
-  window.addEventListener("resize",syncHeatmapHeader);
+  window.addEventListener("resize",()=>{
+    if (heatmapScroller.classList.contains("heatmap-history-scroll") && !window.matchMedia("(min-width: 1024px)").matches)
+      alignHeatmapHistory(heatmapScroller);
+    syncHeatmapHeader();
+  });
   mobileTimeline.addEventListener("change",syncHeatmapHeader);
 }
 heatmapScroller?.addEventListener("wheel", event => {
@@ -15609,6 +15634,7 @@ async function mountCalculator({engine,ids,request},saved) {
   closeCalculator();
   calculatorView=engine.mount(document.querySelector(".chart-section"),snapshot,request,closeCalculator,
     {saved,onChange:rememberViewPreferences});
+  document.querySelector(".chart-commands .command-result").textContent="";
   // Okun saves the draft locally. Only the open calculator belongs to the tab.
   if (ids===okunIds) calculatorView.snapshot=()=>({type:"okun"});
   rememberViewPreferences();
@@ -15677,7 +15703,7 @@ async function calculatorRequest(input) {
   if (calculatorView && /^(?:back(?: to (?:the )?(?:chart|time series))?|(?:exit|close)(?: the)? (?:calculator|calibrator))[.!]?$/i.test(input.trim()))
     return {action:"closeCalculator"};
   if (/^(?:(?:open|show|launch|run)(?: me)? (?:the )?)?taylor(?:['’]s)?[- ]rule(?:s)?(?: calc(?:ulator)?)?[.!?]*$/i.test(input.trim().replace(/\s+/g," "))) {
-    const engine=await import("./assets/taylor.mjs?v=df00a6ec1e0f");
+    const engine=await import("./assets/taylor.mjs?v="+chartCommandParserVersion);
     await engine.prepareLayout();
     return {action:"openCalculator",engine,ids:[],request:{}};
   }
@@ -17223,7 +17249,7 @@ async function runChartCommand(input,prepared) {
   const outcome=prepared?.action==="preset" ? await runChartPreset(prepared.key,prepared) : await runChartRequest(input,prepared);
   // A briefing or rate path can be the first tool in a sequence. Its own
   // close button may be showing even when the toolbar return button is hidden.
-  if ((plain || prepared?.action==="preset") && !outcome?.error && interactiveChartOpen()) {
+  if ((plain || prepared?.action==="preset") && !outcome?.error && interactiveChartOpen({underCalculator:true})) {
     if (plain) standardSeriesView=before;
     // Custom inflation only reveals its controls after the initial chart draw.
     rememberViewPreferences();
@@ -20015,8 +20041,9 @@ function reportChartSubmission(text,outcome,reason,failedStep) {
     headers:{"Content-Type":"application/json"},body:JSON.stringify(row)
   }).catch(()=>{});
 }
-function interactiveChartOpen() {
-  if (calculatorView || recessionQuery || scatterView) return false;
+// A calculator covers the chart without replacing its Back to time series destination.
+function interactiveChartOpen({underCalculator=false}={}) {
+  if ((calculatorView && !underCalculator) || recessionQuery || scatterView) return false;
   if (treasuryCurveQuery) return treasuryCurveQuery.mode==="impliedPath";
   if (briefingView) return ["headline","components","waterfall","oilCurve"].includes(briefingView.command.kind);
   return ["inflation-builder","inflation-bands","cyclical-pce","basket-control","job-flows","labor-outcomes"]

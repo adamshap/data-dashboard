@@ -1224,6 +1224,8 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   /* The page owns vertical scrolling. Only the timeline scrolls sideways. */
   .heatmap-scroll { max-height: none; overscroll-behavior-y: auto; }
 }
+/* Focus can scroll either the table or the page behind the sticky header. */
+#heatmap-body :is(button, select, a, summary) { scroll-margin-top: 4rem; }
 #heatmap-table {
   border-collapse: separate;
   border-spacing: 0;
@@ -1325,6 +1327,15 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
 .mobile-reading strong { font-size:14px; }
 .mobile-reading span { color:#075d9e; font-weight:600; }
 .mobile-reading small { color:#456176; font-size:12px; }
+@media (width < 1024px) {
+  /* The cell spans the entire timeline. Pin its contents inside the scroller. */
+  .heatmap-scroll:not(.heatmap-current-scroll) .brief-definition > * {
+    position: sticky;
+    left: 0;
+    width: calc(100cqi - 2px);
+    padding-inline: 6px;
+  }
+}
 @media (max-width: 640px) {
   .mobile-reading div { justify-content:space-between; column-gap:8px; }
   .mobile-reading small { flex-basis:100%; }
@@ -1342,13 +1353,6 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   @container (max-width: 327px) {
     .heatmap-history-scroll .heatmap-cell { font-size: 13px; }
     .heatmap-history-scroll #heatmap-table .heatmap-row td:nth-child(4) { padding-left: 1px; }
-  }
-  /* The cell spans the entire timeline. Pin its contents inside the scroller. */
-  .heatmap-history-scroll .brief-definition > * {
-    position: sticky;
-    left: 0;
-    width: calc(100cqi - 2px);
-    padding-inline: 6px;
   }
   #heatmap-table .definition-meta :is(a, summary) { padding-block: 6px; }
   .heatmap-key { gap: 10px; font-size: 11px; }

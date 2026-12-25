@@ -783,7 +783,10 @@ function playDeck(root,$,deck) {
     prior=index;index=(next+count)%count;elapsed=0;inspect=-1;holding=false;
     progress=reduced.matches||prior===index?1:0;
     cueScale(scaleAt(prior),scaleAt(index));
-    draw();
+    // A slide change can arrive before ResizeObserver delivers the new plot size.
+    const plot=$("plot");
+    if(plot.clientWidth!==width||plot.clientHeight!==height)layout();
+    else draw();
     controls();schedule();
   }
   function schedule(){

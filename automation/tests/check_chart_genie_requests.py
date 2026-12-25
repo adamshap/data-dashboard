@@ -1036,6 +1036,16 @@ def check_official_totals(page, spec):
             return problem
 
 
+def series_signature(page):
+    return page.evaluate("[selected,$('start').value,$('end').value,chartText.title,chart.data.datasets[0].borderColor]")
+
+
+def open_taylor_calculator(page):
+    page.locator("#menu-calculators summary").click()
+    page.get_by_role("button", name="Taylor rule calculator", exact=True).click()
+    page.wait_for_function("() => !$('chart-command').readOnly && !!$('taylor')")
+
+
 def check_tool_transitions(page, spec, initial):
     """Each menu entry must work after every other tool, including a repeated choice."""
     if initial[0]!=spec["returnTo"] or initial[3:]!=[spec["title"],spec["color"]]:
@@ -2509,6 +2519,21 @@ def check_slide_readability(page, spec):
                         return f"Horizon values missing or misaligned at {width}px on slide {i+1}"
                 if spec["stableNext"] and max(positions)-min(positions)>1:
                     return f"Playback controls shift at {width}px: {positions}"
+            if "resizeOnPick" in spec:
+                # Resize and select in one task, before ResizeObserver can correct a stale layout.
+                stale=view.evaluate("""(el,width)=>{
+                    el.style.width=width+"px";
+                    const picker=el.querySelector('#ic-picker');
+                    picker.selectedIndex=0;
+                    picker.dispatchEvent(new Event('change'));
+                    const plot=el.querySelector('#ic-plot'),box=el.querySelector('#ic-view').viewBox.baseVal;
+                    const rows=el.querySelector('#ic-mobile');
+                    const values=rows.offsetWidth ? rows.querySelectorAll('span').length : 0;
+                    if(box.width!==plot.clientWidth || box.height!==plot.clientHeight || values!==10)
+                        return {plot:[plot.clientWidth,plot.clientHeight],view:[box.width,box.height],values};
+                }""",spec["resizeOnPick"])
+                if stale:
+                    return f"First slide used stale dimensions or missing compact values after resize: {stale}"
         elif "compare" in spec:
             if picker.locator("option").count()!=spec["measures"]:
                 return "Expected all education measures"
@@ -4597,6 +4622,39 @@ def check_iterate_custom(page, spec):
         raise ValueError("Unknown custom interaction "+scenario)
 
 
+def check_taylor_rule_chips(page, spec, defaults):
+    if spec.get("checkVersion") and not page.evaluate("""()=>
+        new URL($('taylor-layout').href).searchParams.get('v')===chartCommandParserVersion"""):
+        return "Taylor layout is not using the packaged application version"
+    chooser = page.locator('#taylor [data-do="choose"]')
+    chooser.click()
+    for rule in spec["add"]:
+        page.locator(f'#tr-pop input[data-toggle="{rule}"]').check()
+    page.keyboard.press("Escape")
+    expect(chooser).to_be_focused()
+    chips = page.locator("#tr-chips [data-focus]")
+    if chips.evaluate_all("buttons => buttons.map(b => b.dataset.focus)") != defaults + spec["add"]:
+        return "Taylor calculator did not show all selected rules"
+    original = page.viewport_size
+    try:
+        for width in spec["widths"]:
+            page.set_viewport_size({**original, "width": width})
+            overflow = chips.evaluate_all("""buttons => buttons.filter(b => {
+                const remove = b.parentElement.querySelector("[data-toggle]")?.getBoundingClientRect();
+                const box = b.getBoundingClientRect();
+                return !remove?.width || !box.width || b.scrollWidth > b.clientWidth + 1 ||
+                    box.right > remove.left + 1 || box.left < 0 || remove.right > innerWidth;
+            }).map(b => b.dataset.focus)""")
+            if overflow:
+                return f"Taylor rule labels or remove buttons overlap or overflow at {width}px: {overflow}"
+    finally:
+        page.set_viewport_size(original)
+    for step in spec["keyboardRemove"]:
+        page.locator(f'#tr-chips [data-toggle="{step["rule"]}"]').press("Enter")
+        expect(page.locator(f'#tr-chips [data-focus="{step["rule"]}"]')).to_have_count(0)
+        expect(page.locator(f'#tr-chips [data-focus="{step["focus"]}"]')).to_be_focused()
+
+
 def check_taylor_edit(page, spec):
     edit = page.locator('#taylor [data-do="edit"]')
     dialog = page.locator("#tr-dialog")
@@ -6077,11 +6135,13 @@ def run_case(page, case, url, *, live=False):
         if (submitted["text"]!=case["request"] or submitted["status"]!="worked"
                 or page.locator(".command-guide[open]").count()):
             return "miss", "Help did not run the expected command", submitted
-    if case.get("checkToolTransitions"):
-        prior_series=page.evaluate("[selected,$('start').value,$('end').value,chartText.title,chart.data.datasets[0].borderColor]")
+    if case.get("checkToolTransitions") or case.get("checkCalculatorReturn"):
+        prior_series=series_signature(page)
     if case.get("toolButton"):
         if not page.locator(".canvas-wrap canvas").first.is_visible():
             return "miss", "Missing chart before Tools preset", ""
+        if case.get("checkCalculatorReturn")=="before":
+            open_taylor_calculator(page)
         if case.get("checkPresetSwitches"):
             page.evaluate("""() => {
                 window.originalDraw=draw;
@@ -6976,6 +7036,23 @@ def run_case(page, case, url, *, live=False):
     if spec := case.get("checkIndexContext"):
         if problem := check_index_context(page, spec):
             return "miss", problem, case["request"]
+    if route := case.get("checkCalculatorReturn"):
+        if route=="reload":
+            open_taylor_calculator(page)
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_selector("body:not([data-chart-loading]) #taylor")
+            note=page.locator(".chart-commands .command-result").inner_text()
+            page.locator("#taylor [data-do=back]").click()
+            if not page.locator("#cyclical-pce").is_visible():
+                return "miss", "Back to chart lost the interactive view after reload", None
+        page.locator("#return-to-series").click()
+        page.wait_for_function("""() => !$('return-to-series').disabled && $('return-to-series').hidden &&
+            !historyBusy && !pendingChartLoad()""")
+        restored=series_signature(page)
+        if restored!=prior_series:
+            return "miss", f"Calculator ({route}) lost the original chart {prior_series}", restored
+        if route=="reload" and note:
+            return "miss", "Restored calculator showed the hidden chart's message", note
     if spec := case.get("checkToolTransitions"):
         if problem := check_tool_transitions(page,spec,prior_series):
             return "miss", problem, case["request"]
@@ -8053,6 +8130,9 @@ def run_case(page, case, url, *, live=False):
         page.locator('#taylor [data-do="reset"]').click()
         if page.evaluate(SNAPSHOT, None)["calculator"] != defaults:
             return "miss", "Reset did not restore the default Taylor rules", optional
+    if not problem and (spec := case.get("checkTaylorRuleChips")):
+        if issue := check_taylor_rule_chips(page, spec, case["result"]["calculator"]["ruleIds"]):
+            return "miss", issue, case["request"]
     if not problem and (spec := case.get("checkTaylorEdit")):
         if issue := check_taylor_edit(page, spec):
             return "miss", issue, case["request"]

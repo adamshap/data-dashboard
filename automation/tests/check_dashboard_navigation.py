@@ -405,6 +405,9 @@ def check_measure_motion(browser, root):
             page.locator('#inflation-measure').select_option(measure)
             expect(page.locator('.barometer-grid')).not_to_have_attribute('aria-busy', 'true')
             assert page.evaluate('window.dialBlanks') == 0, (width, measure, 'dial disappeared')
+            label = 'target' if measure == 'headline' else 'reference'
+            expect(page.locator('#pce-nowcast-barometer .barometer-reference')).to_have_text(f'2% annual {label}')
+            expect(page.locator('#inflation-3-barometer .barometer-reference')).to_have_text(f'2% {label}')
             return snapshot()
 
         def close(actual, expected):
