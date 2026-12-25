@@ -1043,7 +1043,7 @@ def check_tool_transitions(page, spec, initial):
         const controls={
             inflation:"contribution-basket","inflation-timing":"contribution-basket","inflation-bands":"band-index",
             "custom-inflation":"basket-index",waterfall:"waterfall-measure",trend:"trend-category",
-            "job-flows":"flow-grid","labor-outcomes":"labor-measure",path:"treasury-curve-canvas",oil:"oil-months"
+            "job-flows":"flow-grid","labor-outcomes":"labor-measure","cyclical-pce":"cyclical-pce",path:"treasury-curve-canvas",oil:"oil-months"
         };
         const visible=el=>!!el?.getBoundingClientRect().width;
         async function settle(test) {
@@ -6079,7 +6079,7 @@ def run_case(page, case, url, *, live=False):
             }""")
             try:
                 for preset in ("trend","oil","labor-outcomes","inflation","path","custom-inflation",
-                               "waterfall","inflation-bands","job-flows","inflation-timing"):
+                               "waterfall","inflation-bands","job-flows","cyclical-pce","inflation-timing"):
                     page.locator("#menu-interactive summary").click()
                     expand_chart_topic(page, page.locator(f'button[data-preset="{preset}"]'))
                     page.evaluate("window.drawCount=0")
@@ -6091,6 +6091,7 @@ def run_case(page, case, url, *, live=False):
                             waterfall:briefingView?.model.kind==="waterfall" && $("waterfall-to").offsetWidth>0,
                             "inflation-bands":$("band-index").offsetWidth>0 && selected[0]?.startsWith("bands_"),
                             "job-flows":$("flow-measure").offsetWidth>0 && selected[0]==="lns17100000_rate",
+                            "cyclical-pce":$("cyclical-pce").offsetWidth>0 && selected[0]==="pce_contrib_cyclical",
                             "inflation-timing":$("contribution-basket").offsetWidth>0 && selected[0]==="timing_headline_total",
                             oil:briefingView?.model.kind==="oilCurve",
                             "labor-outcomes":!briefingView && !$("labor-outcomes").hidden &&
@@ -6153,8 +6154,8 @@ def run_case(page, case, url, *, live=False):
                 group.querySelector("h3").textContent,
                 [...group.querySelectorAll("[data-preset]")].map(b=>b.dataset.preset)
             ]))""")
-            if actual!=topics or menu.locator("input").count() or menu.locator("[data-preset] svg use").count()!=10:
-                return "miss", "Expected all ten charts grouped by topic with thumbnails and no search field", actual
+            if actual!=topics or menu.locator("input").count() or menu.locator("[data-preset] svg use").count()!=sum(map(len,topics.values())):
+                return "miss", "Expected all charts grouped by topic with thumbnails and no search field", actual
             if not menu.evaluate("""menu=>{
                 const topics=[...menu.querySelectorAll(".chart-topic")];
                 const [a,b,c]=topics.map(t=>t.getBoundingClientRect());
@@ -7618,6 +7619,40 @@ def run_case(page, case, url, *, live=False):
                     chart.data.datasets[0].data.some(Number.isFinite);
             }""", keep):
                 return "miss", "Breadth lost the share threshold or rate", [key, value]
+    if not problem and case.get("checkCyclicalPce"):
+        panel = page.locator("#cyclical-pce")
+        if not panel.is_visible() or page.locator("#series-picker > summary").is_visible():
+            return "miss", "Missing cyclical PCE controls or unexpected series picker", None
+        page.locator('.presets [data-years="5"]').click()
+        dates = page.evaluate("[$('start').value,$('end').value]")
+        for view, rate, action in [
+            ("contributions", "year", None), ("rates", "year", "data-view=rates"),
+            ("rates", "annualized", "data-rate=annualized"),
+            ("contributions", "annualized", "data-view=contributions"),
+            ("contributions", "year", "data-rate=year"),
+        ]:
+            if action:
+                panel.locator(f"button[{action}]").click()
+            page.wait_for_function("!pendingChartLoad()")
+            correct = page.evaluate("""([view,rate,dates])=>{
+                const bars=view==="contributions", sets=chart.data.datasets, panel=$("cyclical-pce");
+                const ids=bars?["pce_contrib_cyclical","pce_contrib_acyclical"]:["cyclical_pce","acyclical_pce"];
+                const visible=visibleDates(), last=visible.findLastIndex((_,i)=>sets.every(d=>Number.isFinite(d.data[i])));
+                const pressed=[...panel.querySelectorAll('button[aria-pressed=true]')];
+                return panel.offsetWidth>0 && panel.scrollWidth<=panel.clientWidth+1 &&
+                    interactiveExportSuffix()===["cyclical-pce",view,rate==="year"?"12m":"1m-ann",dates[0],"to",dates[1]].join("-") &&
+                    pressed.length===2 && pressed[0].dataset.view===view && pressed[1].dataset.rate===rate &&
+                    $("start").value===dates[0] && $("end").value===dates[1] &&
+                    sets.length===2 && last>=0 && $("cycle-date").textContent.includes(month(visible[last].d)) &&
+                    ids.every(id=>{
+                        const d=sets.find(d=>d.seriesId===id), source=data.series.find(s=>s.id===id).rates[rate];
+                        return d?.type===(bars?"bar":"line") && (d.stack==="contributions")===bars &&
+                            visible.every(({i},k)=>d.data[k]===source[i]) &&
+                            $("legend").textContent.includes(d.data[last].toFixed(2)+(bars?" pp":"%"));
+                    });
+            }""", [view, rate, dates])
+            if not correct:
+                return "miss", "Cyclical PCE controls, dates, unit labels or SF Fed observations", [view, rate]
     if not problem and case.get("checkInflationBands"):
         if case.get("checkBandContrast") and not page.evaluate("""()=>{
             const colors=stackedChartDatasets().map(d=>d.backgroundColor);

@@ -77,7 +77,7 @@
               <div class="command-tools-panel tool-group">
                 <section class="chart-topic">
                   <h3>Inflation</h3>
-                  <button class="topic-toggle" type="button" aria-controls="topic-inflation" aria-expanded="false">Inflation<span aria-hidden="true">6</span></button>
+                  <button class="topic-toggle" type="button" aria-controls="topic-inflation" aria-expanded="false">Inflation<span aria-hidden="true">7</span></button>
                   <div class="topic-charts" id="topic-inflation">
                     <button data-preset="inflation" type="button" data-request="Contributions to headline PCE"><svg aria-hidden="true"><use href="assets/genie-menu.svg#inflation"/></svg>Inflation contributions</button>
                     <button data-preset="waterfall" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#waterfall"/></svg>Inflation change by category</button>
@@ -85,6 +85,7 @@
                     <button data-preset="custom-inflation" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#custom-inflation"/></svg>Custom inflation</button>
                     <button data-preset="trend" type="button" data-request="Show me the CPI trend bar chart"><svg aria-hidden="true"><use href="assets/genie-menu.svg#trend"/></svg>Inflation rates by horizon</button>
                     <button data-preset="inflation-timing" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#inflation-timing"/></svg>12-month inflation by 3-month period</button>
+                    <button data-preset="cyclical-pce" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#cyclical-pce"/></svg>Cyclical and acyclical inflation</button>
                   </div>
                 </section>
                 <section class="chart-topic">
@@ -219,6 +220,20 @@
             Slideshow
           </button>
         </template>
+        <section id="cyclical-pce" aria-label="Cyclical and acyclical core PCE" hidden>
+          <div class="cycle-heading">
+            <h2>Core PCE inflation</h2>
+            <span id="cycle-date"></span>
+          </div>
+          <div class="cycle-switch" role="group" aria-label="Measure">
+            <button type="button" data-view="contributions" aria-pressed="true">Contributions</button>
+            <button type="button" data-view="rates" aria-pressed="false">Inflation rates</button>
+          </div>
+          <div class="cycle-switch" role="group" aria-label="Inflation period">
+            <button type="button" data-rate="year" aria-pressed="true">12-month</button>
+            <button type="button" data-rate="annualized" aria-pressed="false">1-month annualized</button>
+          </div>
+        </section>
         <section id="inflation-bands" aria-label="Inflation breadth" hidden>
           <div class="flow-options interactive-controls">
             <label>Index <select id="band-index">
@@ -612,7 +627,7 @@
             <a href="https://www.atlantafed.org/en/research-and-data/data/sticky-price-cpi">Atlanta Fed flexible-price CPI</a>: Prices that change relatively frequently.
           </p>
           <p data-source-series="cyclical_pce acyclical_pce pce_contrib_cyclical pce_contrib_acyclical" hidden>
-            <a href="https://www.frbsf.org/research-and-insights/data-and-indicators/cyclical-and-acyclical-core-pce-inflation/">SF Fed cyclical/acyclical core PCE</a>: Core inflation in categories more or less sensitive to economic conditions. Mahedy and Shapiro (2017).
+            <a href="https://www.frbsf.org/research-and-insights/data-and-indicators/cyclical-and-acyclical-core-pce-inflation/">SF Fed cyclical/acyclical core PCE</a>: Cyclical prices are more sensitive to economic conditions. Acyclical prices depend more on industry-specific factors. The SF Fed publishes inflation rates for each group in percent and contributions to core PCE in percentage points. Contributions may not sum exactly to BEA core inflation. Mahedy and Shapiro (2017).
           </p>
           <p data-source-series="ismi ismi_core_pce ismi_cpi ismi_core_cpi" hidden>
             <span class="companion-links"><a href="https://econheatmap.org/ismi/">ISMI</a></span>: Inflation-shock momentum, expressed as a share on the right axis—not an inflation rate.

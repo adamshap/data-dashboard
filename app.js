@@ -171,6 +171,7 @@ function linkedDefinitionView() {
   const valid=validViewId(id) && ["year","monthly","reported"].includes(rate);
   return {fromDefinition:true,selected:valid ? [id] : [],rates:valid ? {[id]:rate} : {}};
 }
+const linkedCycle=chartGenie && window.location?.search && new URLSearchParams(window.location.search).get("chart")==="cyclical-pce";
 const savedView=linkedDefinitionView() || readViewPreferences();
 if(savedView) {
   const original=savedView.seriesOrigin;
@@ -230,6 +231,7 @@ if(savedView) {
     if (typeof savedView.chartText.sfPreviousShading==="boolean") chartText.sfPreviousShading=savedView.chartText.sfPreviousShading;
   }
   if (savedView.chartText?.hideGridlines===true) chartText.hideGridlines=true;
+  if (chartGenie && savedView.chartText?.cyclicalPce===true) chartText.cyclicalPce=true;
   const presetWidth=savedView.chartText?.presetBarWidth;
   if (Number.isFinite(presetWidth) && presetWidth>=.15 && presetWidth<=1) chartText.presetBarWidth=presetWidth;
   for (const [key,max] of [["seriesLabelSize",28],["headingSize",32]]) {
@@ -334,12 +336,13 @@ function rememberViewPreferences() {
       failedMarketRestore=undefined;
     }
     sessionStorage.setItem(viewStorageKey,raw);
-    if (savedView?.fromDefinition && !linkedEntry) {
+    if ((savedView?.fromDefinition || linkedCycle) && !linkedEntry) {
       // Leave a fresh link copyable until the first edit. Replacing this
       // entry keeps Back pointed at the dashboard that opened the chart.
       initialLinkedView ??= raw;
       if (raw===initialLinkedView) return;
       const url=new URL(window.location.href);
+      if (linkedCycle) url.searchParams.delete("chart");
       url.searchParams.delete("series");
       url.searchParams.delete("rate");
       const id=Date.now().toString(36);
@@ -4775,6 +4778,63 @@ function inflationRateGroup(series) {
   const group=items.filter(item=>item.contribution_scope===scope || isContributionTotal(item,scope));
   return group.some(item=>item.id===series.id) ? group : null;
 }
+const cycleNote="Cyclical prices respond more to the business cycle. Acyclical prices depend more on industry-specific factors.";
+const cycleSeries={
+  contributions:["pce_contrib_cyclical","pce_contrib_acyclical"],
+  rates:["cyclical_pce","acyclical_pce"]
+};
+function cycleView() {
+  if (!chartText.cyclicalPce || selected.length!==2) return;
+  return Object.keys(cycleSeries).find(view=>cycleSeries[view].every(id=>selected.includes(id)));
+}
+// Both measures come directly from the SF Fed. Never infer shares or rates
+// from the contributions, which are independently rounded in the workbook.
+async function showCyclicalPce(view="contributions",rate="year",range) {
+  const ids=cycleSeries[view], bars=view==="contributions";
+  if (!contributionBreakdowns.cyclicalCore.rates.includes(rate))
+    return {error:"Choose 12-month or 1-month annualized for SF Fed inflation.",keepChart:true};
+  if (range && cycleView()===view) {
+    for (const id of ids) chartRates[id]=rate;
+  } else {
+    const prior=range && cycleView();
+    const colors=ids.map((_,i)=>prior && chartStyles[cycleSeries[prior][i]]?.color);
+    if (seriesWithIds(ids).length!==2 ||
+        !await changeSelection(ids.slice(),{newChart:true,standalone:!range,deferRender:true}))
+      return {error:"Could not load the SF Fed inflation series.",keepChart:true};
+    chartText.cyclicalPce=true;
+    replaceStackAnalysis();
+    ids.forEach((id,i)=>{
+      chartRates[id]=rate;
+      chartAxes[id]="left";
+      chartStyles[id]={type:bars?"bar":"line",color:colors[i] || ["#135ea9","#169b83"][i]};
+    });
+    contributionStack=bars ? {key:contributionStackKey(seriesWithIds(ids)),enabled:true,manualOrder:true} : undefined;
+  }
+  restoreInflationRange(range);
+  draw();
+  renderSources();
+  return {message:cycleNote};
+}
+function syncCyclicalPce() {
+  const panel=$("cyclical-pce");
+  if (!panel) return;
+  const view=cycleView(), rate=chartRates[selected[0]];
+  panel.hidden=!view || Boolean(briefingView || scatterView || treasuryCurveQuery || recessionQuery) ||
+    !contributionBreakdowns.cyclicalCore.rates.includes(rate) || chartRates[selected[1]]!==rate;
+  if (panel.hidden) return;
+  for (const button of panel.querySelectorAll("button")) {
+    const option=button.dataset;
+    button.setAttribute("aria-pressed",String(option.view===view || option.rate===rate));
+    button.onclick=async()=>{
+      if (pendingChartLoad() || historyBusy || button.getAttribute("aria-pressed")==="true") return;
+      const {before,commit}=beginPanelEdit();
+      const reply=await showCyclicalPce(option.view || view,option.rate || rate,before.range);
+      if (!reply.error) commit();
+      document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
+    };
+  }
+  return view;
+}
 function timingSeriesIds(scope) {
   return ["total",...timingMonths].map(key=>"timing_"+scope.toLowerCase()+"_"+key);
 }
@@ -5066,6 +5126,7 @@ function draw() {
   if (chartGenie && $("labor-outcomes") && !$("labor-outcomes").hidden &&
       (scatterView ||
        selected.join()!==$("labor-outcomes").dataset.ids)) $("labor-outcomes").hidden=true;
+  const cycle=chartGenie && syncCyclicalPce();
   const menu=chartGenie && $("contribution-basket");
   if (menu) updateContributionMenu(menu);
   const labelToggle=$("series-label-toggle");
@@ -5104,6 +5165,8 @@ function draw() {
   const dates = visibleDates(), items = chartSeries(), chartType = selectedChartType(),
     rate = $("rate").value;
   const datasets=chartDatasets(items,dates,rate,chartType);
+  const cycleIndex=cycle ? dates.findLastIndex((_,i)=>datasets.every(d=>Number.isFinite(d.data[i]))) : -1;
+  if (cycle) $("cycle-date").textContent=(cycleIndex<0?"":month(dates[cycleIndex].d)+" · ")+"SF Fed";
   if (coverage) syncInflationCoverage(items,rate,dates);
   if (chartGenie) syncLaborWindow(datasets);
   const directLabels=chartText.seriesLabels==="direct";
@@ -5217,6 +5280,7 @@ function draw() {
     if (chartText.seriesLabelSize) name.style.fontSize=chartText.seriesLabelSize+"px";
     name.textContent=(d.stack==="contributions" ? pickerSeriesName(s) : legendSeriesName(s))+
       (s.seasonal_adjustment === "NSA" && !(s.timing_scope && s.contribution_scope) ? " (NSA)" : "");
+    if (cycle) name.textContent=s.id===cycleSeries[cycle][0]?"Cyclical":"Acyclical";
     const laborPanel=chartGenie && ($("job-flows") && !$("job-flows").hidden ? $("job-flows") : $("labor-outcomes"));
     const brief=laborPanel && !laborPanel.hidden && laborPanel.shortLabels?.get(s.id);
     if (d.laborLabel || d.shareLabel) {
@@ -5230,9 +5294,11 @@ function draw() {
     }
     chip.className="series-choice";
     if (d.stack==="contributions") chip.dataset.stackPart="";
-    const fixed=s.timing_scope || (s.measure_type==="inflation_band" && chartGenie && !$("inflation-bands").hidden);
+    const fixed=Boolean(cycle) || s.timing_scope || (s.measure_type==="inflation_band" && chartGenie && !$("inflation-bands").hidden);
     if (compact) {
-      compactSeriesChip(chip,swatch,name,remove,s,d,fixed);
+      const reading=cycleIndex>=0 ? d.data[cycleIndex].toFixed(2)+(cycle==="rates"?"%":" pp") : cycle ? "—" : "";
+      if (cycle) remove.hidden=remove.disabled=true;
+      compactSeriesChip(chip,swatch,name,remove,s,d,fixed,reading);
       legend.append(chip);
       return;
     }
@@ -5247,7 +5313,7 @@ function draw() {
     else chip.append(swatch,heading,controls);
     $("legend").append(chip);
   });
-  if (chartGenie) enableStackLegend($("legend"),datasets,items);
+  if (chartGenie && !cycle) enableStackLegend($("legend"),datasets,items);
   const styleHint=$("chart-style-hint");
   $("legend").hidden=directLabels;
   styleHint.textContent=directLabels && chartGenie ? "Tap or click a label to edit it. Drag to move it." : "Click a series to change its style.";
@@ -6727,7 +6793,7 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
     const ids=new Set(next.series.map(s=>s.id)),hadSelection=selected.length>0;
     selected=selected.filter(id=>ids.has(id));
     if(hadSelection && !selected.length && !savedView?.fromDefinition) selected=defaultSeries.filter(id=>ids.has(id));
-    if(chartGenie && savedView && !savedView.fromDefinition) resetReopenedContributionColors(savedView,next.series);
+    if(chartGenie && savedView && !savedView.fromDefinition && !cycleView()) resetReopenedContributionColors(savedView,next.series);
   }
   // A selection can change while the new release is downloading.
   const required=()=>[...new Set([...chartInputIds(pendingSelection || selected,next.series),
@@ -6792,7 +6858,10 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   renderSources();
   if (initial) {
     restoreViewRange(savedView);
-    if (chartGenie && window.location?.search && new URLSearchParams(window.location.search).get("calculator")==="taylor") {
+    if (linkedCycle) {
+      const reply=await runChartCommand("",{action:"preset",key:"cyclical-pce"});
+      document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
+    } else if (chartGenie && window.location?.search && new URLSearchParams(window.location.search).get("calculator")==="taylor") {
       // A direct calculator link keeps the user's underlying chart available on Back.
       const calculator=savedView?.calculator?.type==="taylor" ? savedView.calculator : {type:"taylor"};
       await restoreOpenChartGenieView({...savedView,calculator});
@@ -7108,6 +7177,7 @@ function interactiveExportSuffix() {
   if (!$("job-flows").hidden) kind="job-flows-"+$("flow-measure").value;
   else if (!$("labor-outcomes").hidden) kind="labor-"+$("labor-measure").value+"-"+$("labor-compare").value;
   else if (!$("inflation-builder").hidden) kind=$("basket-index").value+"-custom-"+$("basket-rate").value;
+  else if ($("cyclical-pce")?.hidden===false) kind="cyclical-pce-"+cycleView()+"-"+(chartRates[selected[0]]==="year"?"12m":"1m-ann");
   else if (!$("inflation-bands").hidden) kind=$("band-index").value+"-breadth-"+$("band-view").value;
   else if (!$("basket-control").hidden) {
     const type=$("timing-key").hidden ? "contributions" : "horizons";
@@ -7143,6 +7213,7 @@ function saveChartCSV(rows,suffix="chart") {
 // been a style edit, and a generic chart title can omit the whole comparison.
 function restoredChartMessage() {
   if (!briefingView && !displayedScatter && !treasuryCurveQuery) {
+    if (cycleView()) return cycleNote;
     const labor=$("labor-outcomes"),flows=$("job-flows"),builder=$("inflation-builder");
     if (labor && !labor.hidden && labor.caption)
       return [labor.caption,labor.coverageNotice].filter(Boolean).join(" ");
@@ -7161,6 +7232,9 @@ function chartTitle() {
   // An interactive chart can cover a saved time series until the user goes back.
   if (typeof briefingView!=="undefined" && briefingView) return briefingView.model.title;
   if (displayedScatter) return displayedScatter.title;
+  const cycle=chartText.cyclicalPce && cycleView();
+  if (cycle) return cycle==="rates" ?
+    "Cyclical and Acyclical Core PCE Inflation" : contributionBreakdowns.cyclicalCore.title;
   if (selected.length>1 && selected[0]?.startsWith("above_") && !briefingView && !scatterView) {
     const shares=breadthSelection();
     if (shares) {
@@ -8137,18 +8211,18 @@ function closeSeriesEditor(restoreFocus=false) {
   editor.replaceChildren();
   if (restoreFocus) trigger?.focus({preventScroll:true});
 }
-function compactSeriesChip(chip,swatch,name,remove,series,dataset,fixed) {
+function compactSeriesChip(chip,swatch,name,remove,series,dataset,fixed,reading) {
   const trigger=document.createElement("button");
   trigger.type="button";
   trigger.className="series-options";
   trigger.setAttribute("aria-controls","series-editor");
   trigger.setAttribute("aria-expanded",String(editingSeries===series.id));
   // Dragging a contribution name must never open its settings.
-  if (dataset.stack==="contributions") {
+  if (dataset.stack==="contributions" && !reading) {
     chip.append(swatch,name);
     swatch.onclick=()=>trigger.click();
   } else trigger.append(swatch,name);
-  const info=[];
+  const info=reading ? [reading] : [];
   if (!fixed && hasSeriesRates(series)) {
     const item=quarterlyChart() ? {...series,frequency:"Quarterly"} : series;
     const rate=seriesRateSummary(item,selectedSeriesRate(item,"series"));
@@ -15549,6 +15623,7 @@ async function restoreOpenChartGenieView(saved) {
     const {briefing,treasuryCurveQuery:curve,recessionQuery:recession}=saved;
     // Rebuild the time-series controls first, including when Back is the
     // only way to reach them from a comparison or an oil curve.
+    if (cycleView()) document.querySelector(".chart-commands .command-result").textContent=cycleNote;
     if (saved.basket) await customInflationPreset(saved.basket);
     else if (saved.flow || saved.labor) {
       const controls=await restoreLaborControls(saved);
@@ -17071,6 +17146,7 @@ async function runChartPreset(key,request) {
     case "path":
       outcome=await showImpliedPath({mode:"impliedPath",months:1,futures:false});
       break;
+    case "cyclical-pce":
     case "inflation-bands":
     case "job-flows":
     case "labor-outcomes":
@@ -17083,6 +17159,7 @@ async function runChartPreset(key,request) {
       const previous=briefingView;
       briefingView=undefined;
       try {
+        if (key==="cyclical-pce") outcome=await showCyclicalPce();
         if (key==="inflation-bands") outcome=await inflationBandsPreset(true,undefined,request);
         if (key==="job-flows") outcome=await jobFlowsPreset();
         if (key==="labor-outcomes") outcome=await laborOutcomesPreset(true);
@@ -17142,7 +17219,7 @@ async function runChartCommand(input,prepared) {
   const revision=historyRevision, before=chartGenie && captureChartEdit();
   const plain=before && !before.briefing && !before.basket && !before.flow && !before.labor &&
     !before.treasuryCurveQuery && !before.recessionQuery && !before.scatterView &&
-    $("basket-control")?.hidden && $("inflation-bands")?.hidden;
+    $("basket-control")?.hidden && $("inflation-bands")?.hidden && $("cyclical-pce")?.hidden!==false;
   const outcome=prepared?.action==="preset" ? await runChartPreset(prepared.key,prepared) : await runChartRequest(input,prepared);
   // A briefing or rate path can be the first tool in a sequence. Its own
   // close button may be showing even when the toolbar return button is hidden.
@@ -17768,6 +17845,12 @@ async function editInteractiveControl(input,prepared) {
     if (date) return editImpliedPath({action:"deselect",series:date});
     return;
   }
+  if ($("cyclical-pce")?.hidden===false && cycleView() && !briefingView) {
+    const choice=text.match(/^(?:(?:show(?: me)?|switch to|use|plot|display) )?(?:the )?((?:inflation )?rates|contributions)$/);
+    const rate=interactiveRate(text,prepared);
+    if (choice || rate) return showCyclicalPce(choice ? (choice[1]==="contributions"?"contributions":"rates") :
+      cycleView(),rate || chartRates[selected[0]],chartRangeSnapshot());
+  }
   const inflation=briefingView ? ["headline","components","waterfall"].includes(briefingView.command.kind) :
     !$("inflation-builder").hidden || !$("basket-control").hidden || !$("inflation-bands").hidden;
   if (!briefingView && !$("basket-control").hidden && !$("contribution-rate-control").hidden && $("timing-key").hidden) {
@@ -17942,6 +18025,8 @@ async function runChartRequest(input,prepared) {
   const font=prepared?.action==="seriesLabelFont" ? prepared : seriesLabelFontRequest(input);
   if (font) return setSeriesLabelFont(font);
   // Both generations of the menu labels also work as standalone requests.
+  if (/^(?:(?:show(?: me)?|open|plot) )?(?:(?:the |an? )?interactive chart (?:of |for )?)?cyclical(?:\s*(?:and|&|vs\.?|\/|,)\s*|\s+)acyclical(?: (?:core )?pce)?(?: inflation)?(?: (?:interactive )?chart)?[.!?]?$/i.test(input.trim()))
+    return runChartPreset("cyclical-pce");
   if (/^(?:show (?:me )?)?inflation (?:rates )?by horizon[.!?]?$/i.test(input.trim()))
     return runChartPreset("trend");
   if (/^(?:show (?:me )?)?12[- ]month inflation (?:stacked by horizon|by 3[- ]month period)[.!?]?$/i.test(input.trim()))
@@ -19934,7 +20019,7 @@ function interactiveChartOpen() {
   if (calculatorView || recessionQuery || scatterView) return false;
   if (treasuryCurveQuery) return treasuryCurveQuery.mode==="impliedPath";
   if (briefingView) return ["headline","components","waterfall","oilCurve"].includes(briefingView.command.kind);
-  return ["inflation-builder","inflation-bands","basket-control","job-flows","labor-outcomes"]
+  return ["inflation-builder","inflation-bands","cyclical-pce","basket-control","job-flows","labor-outcomes"]
     .some(id=>$(id)?.hidden===false);
 }
 function initChartCommands() {
@@ -19995,7 +20080,7 @@ function initChartCommands() {
       const nested=active && overlay && (
         (treasuryCurveQuery && briefingView) || briefingView?.command.previousTool ||
         ["inflation-builder","job-flows","labor-outcomes"].some(id=>!$(id).hidden) ||
-        selected.some(id=>/^(?:bands_|above_|timing_)/.test(id)) ||
+        cycleView() || selected.some(id=>/^(?:bands_|above_|timing_)/.test(id)) ||
         chartSeries().some(s=>contributionBreakdowns[s.contribution_scope]));
       const lines=Boolean(active && !treasuryCurveQuery && !nested && briefingView?.model.rateSeriesIds?.length);
       if (overlay) {
@@ -20402,6 +20487,7 @@ function initChartCommands() {
     const ids=key==="inflation-bands" ? inflationBandColors.map((_,i)=>"bands_pce_weighted_"+i) :
       key==="job-flows" ? Object.keys(flowSeries).map(c=>flowId(c,"rate")) :
       key==="labor-outcomes" ? laborComparisonLines("lfp","sex","all").map(([id])=>id) :
+      key==="cyclical-pce" ? Object.values(cycleSeries).flat() :
       key==="inflation-timing" ? timingSeriesIds("headline") :
       key==="inflation" ? ["headline",...contributionBreakdowns.headline.groups.map(g=>"pce_contrib_headline_"+g)] :
       key==="trend" ? ["cpi","core_cpi"] : null;

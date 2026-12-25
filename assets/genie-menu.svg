@@ -36,6 +36,10 @@
     <path stroke="#21a491" d="M6 24V7M22 24V5M38 24V15"/>
     <path stroke="#7b71bc" d="M10 24V11M26 24V2M42 24V17"/>
   </symbol>
+  <symbol id="cyclical-pce" viewBox="0 0 44 26" fill="none" stroke-width="2.8" stroke-linecap="round">
+    <path stroke="#126ac0" d="M2 15Q7 15 11 7T21 9T30 19T42 4"/>
+    <path stroke="#128474" d="M2 21Q9 16 15 18T27 14T42 14"/>
+  </symbol>
   <symbol id="inflation-timing" viewBox="0 0 44 26">
     <path fill="#247eb3" d="M0 25V16L8 13 24 1 44 11V25Z"/>
     <path fill="#8fd5ed" d="M0 25V18L8 15 24 6 44 15V25Z"/>
