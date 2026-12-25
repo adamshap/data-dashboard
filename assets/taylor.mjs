@@ -29,6 +29,47 @@ function point(rows,key){
  return rows[key]??rows[keys.findLast(k=>k<=key)??keys[0]];
 }
 const liveKeys=['sep','lw','hlw','lm','zaman','taylor','dsge','custom'];
+
+// Keep the rules at their published quarterly frequency. A partial current
+// quarter gets its own prescription if it has a decision still to come.
+function decisionsForDay(calendar,today){
+ const hour=Number(new Intl.DateTimeFormat('en-US',{hourCycle:'h23',hour:'numeric',timeZone:'America/New_York'}).format(new Date()));
+ return (calendar?.decisions??[]).filter(day=>day>today||(day===today&&hour<14));
+}
+function meetingData(v,today,q,annualPath,lagU){
+ const decisions=decisionsForDay(v.meetings,today).filter(day=>qid(day)<=q+8);
+ const current=decisions.some(day=>qid(day)===q);
+ const frame={u:lagU[3],core:annualPath(q,'core'),headline:annualPath(q,'headline'),
+   qoq:annualPath(4*Math.floor(q/4)+3,'headline'),dsge:point(v.dsge.quarters,qkey(q)),
+   yearAgo:quarterlyAverage(v.unemployment.months,q-4)??annualPath(q-4,'u')};
+ return {today,decisions,current,frame};
+}
+function timeline(s,paths){
+ const meeting=s.frequency==='meeting';
+ const ticks=[{kind:'today',date:live.today,title:'Today',short:'Today',quarter:label(live.q),dot:null}];
+ const tracks=paths.map(l=>({...l,values:[live.mid]}));
+ for(let i=live.current?-1:0;i<8;i++){
+   const q=live.q+1+i,quarter=label(q),year=Math.floor(q/4);
+   const events=meeting?live.decisions.filter(day=>qid(day)===q):[];
+   // A lone January in a footnote does not establish the rest of Q1.
+   if(!events.length||year>live.asof.meetings?.completeThrough)events.push(null);
+   const from=tracks.map(l=>l.values.at(-1));
+   events.forEach((day,j)=>{
+     const final=j===events.length-1;
+     const title=day?stamp(day,true):quarter;
+     const dot=final&&q%4===3?(live.asof.sep.years[year]?.dot??null):null;
+     ticks.push({kind:day?'meeting':'quarter',date:day,title,short:day?title.split(',')[0]:quarter.slice(5),
+       quarter,year,dot,index:i,part:j+1,count:events.length});
+     tracks.forEach((l,k)=>{
+       const to=i<0?paths[k].current:paths[k].values[i];
+       l.values.push(final?to:from[k]+(to-from[k])*(j+1)/events.length);
+     });
+   });
+ }
+ return {ticks,tracks,meeting,firstQuarter:ticks.findIndex(t=>t.kind==='quarter')};
+}
+
+export {timeline};
 function buildWindow(v,today=nyDate()){
  const q=qid(today),quarters=Array.from({length:12},(_,i)=>q+i+1);
  const dates=quarters.map(label),range=dates[0]+' – '+dates[7],release=v.sep;
@@ -91,7 +132,7 @@ function buildWindow(v,today=nyDate()){
   if(yearsOnChart.at(-1)?.year===year)yearsOnChart.at(-1).end=i;
   else yearsOnChart.push({year,start:i,end:i});
  });
- return {q,range,dates,quarters,sepDots,lagU,estimates,avg,mid,effr,estimated,yearsOnChart,lagDates,fallback,
+ return {...meetingData(v,today,q,annualPath,lagU),q,range,dates,quarters,sepDots,lagU,estimates,avg,mid,effr,estimated,yearsOnChart,lagDates,fallback,
    baselines:{sep},longU:release.longU,star,
    sepName:stamp(release.date),sepDate:stamp(release.date,true),asof:v};
 }
@@ -126,22 +167,30 @@ const rules={
 const colors={t99:'#135ab5',smooth:'#008273',fd:'#c35019',t93:'#984495',short:'#976400',elb:'#b62b68',smooth93:'#53647a',forward:'#007a9f',ow:'#8b4026',cgg:'#526d20',custom:'#4c55a2',
  sep:'#135ab5',lw:'#007d70',hlw:'#8753ae',lm:'#c35019',taylor:'#946000',dsge:'#b62b68',zaman:'#9a4974'};
 const initial=()=>({mode:'rules',measure:'core',star:'sep',real:live.star,uStar:live.longU,baseU:live.longU,originQuarter:live.q,rho:.85,
- seed:'avg',rate:live.mid,alpha:.5,beta:2,inertia:.5,rule:'t99',selected:['t99','t93','smooth','fd'],stars:['sep','lw','hlw','lm'],dots:true,edit:{},unemploymentWeights:true,customU:false});
+ frequency:'meeting',seed:'mid',rate:live.mid,alpha:.5,beta:2,inertia:.5,rule:'t99',selected:['t99','t93','smooth','fd'],stars:['sep','lw','hlw','lm'],dots:true,edit:{},unemploymentWeights:true,customU:false});
 const per=(x,d=2)=>x.toFixed(d)+'%';
-function neutral(s,k,i){const v=estimates[k][1];return v===null?s.real:Array.isArray(v)?v[i]:v}
+function neutral(s,k,i){const v=estimates[k][1];return v===null?s.real:Array.isArray(v)?(i<0?live.frame.dsge:v[i]):v}
 function inputs(s){
  const b=baselines.sep;
- const row=(key,fallback=b[key])=>fallback.map((v,i)=>s.edit[key]?.[i]??v);
+ const row=key=>{
+   const series=b[key].map((v,i)=>s.edit[key]?.[i]??v);
+   if(live.current)series[-1]=s.edit[key]?.[-1]??live.frame[key];
+   return series;
+ };
  const u=row('u');
  return {core:row('core'),headline:row('headline'),u,qoq:row('qoq')};
 }
 const seed=s=>s.seed==='avg'?live.avg:s.seed==='mid'?live.mid:s.seed==='effr'?live.effr:s.rate;
-function calculate(s,key,star=s.star,history=lagU,referenceSlack=null){
+function calculate(s,key,star=s.star,history=lagU,referenceSlack=null,detail=false){
  const d=inputs(s),U=history.concat(d.u),series=[];
  // Only archived Fed replications supply their own slack, converted to unemployment units.
  const slack=referenceSlack??d.u.map(u=>s.uStar-u);
- let last=seed(s),Z=0;
- for(let i=0;i<8;i++){
+ const partial=live.current&&!referenceSlack;
+ if(partial){
+   U[-1]=live.frame.yearAgo;U[3]=d.u[-1];slack[-1]=s.uStar-d.u[-1];
+ }
+ let last=seed(s),Z=0,current=null,debt=0;
+ for(let i=partial?-1:0;i<8;i++){
    const r=neutral(s,star,i),p=d[s.measure][i],g=p-TARGET,h=slack[i],B=r+p+.5*g,T=B+h,F=d.headline[i+3];
    const blend=(v,rho)=>rho*last+(1-rho)*v;
    switch(key){
@@ -158,14 +207,14 @@ function calculate(s,key,star=s.star,history=lagU,referenceSlack=null){
      case 'custom':last=blend(r+p+s.alpha*g+s.beta*h,s.inertia);break;
      default: throw new Error('Unknown rule');
    }
-   series.push(last);
+   if(i<0){current=last;debt=Z}else series.push(last);
  }
- return series;
+ return detail?{values:series,current,debt}:series;
 }
 function lines(s){
  const mode=s.mode==='rules';
  return (mode?s.selected:s.stars).map(k=>({k,name:(mode?rules:estimates)[k][0],color:colors[k],
-   values:calculate(s,mode?k:s.rule,mode?s.star:k)}));
+   ...calculate(s,mode?k:s.rule,mode?s.star:k,lagU,null,true)}));
 }
 const bounds={real:[-10,15],uStar:[0,30],rho:[0,.99],rate:[-10,50],alpha:[-2,5],beta:[-4,10],inertia:[0,.99],
    core:[-30,50],headline:[-30,50],qoq:[-80,100],u:[0,40]};
@@ -175,12 +224,14 @@ function restore(saved){
  const s=initial(),o=saved?.state;
  if(!o)return s;
  for(const k in s)if(bounds[k]&&valid(k,o[k]))s[k]=o[k];
- for(const [k,choices] of Object.entries({mode:['rules','stars'],star:starKeys,rule:realRules,measure:['core','headline'],seed:['avg','mid','effr','user'],dots:[true,false]}))
+ for(const [k,choices] of Object.entries({mode:['rules','stars'],frequency:['meeting','quarter'],star:starKeys,rule:realRules,measure:['core','headline'],seed:['avg','mid','effr','user'],dots:[true,false]}))
   if(choices.includes(o[k]))s[k]=o[k];
  for(const [k,choices] of [['selected',rKeys],['stars',starKeys]]){
   const a=Array.isArray(o[k])?[...new Set(o[k].filter(x=>choices.includes(x)))]:[];
   if(a.length)s[k]=a;
  }
+ // Charts saved before meeting mode used the quarterly mean by default.
+ if(!o.frequency&&s.seed==='avg')s.seed='mid';
  // Older saved charts began in 2027 Q1. Only move edits whose calendar quarter is still visible.
  const offset=live.q-(Number.isInteger(o.originQuarter)?o.originQuarter:qid('2026-12'));
  s.customU=valid('uStar',o.uStar)&&(o.customU===true||o.uStar!==(o.baseU??4.2));
@@ -188,9 +239,9 @@ function restore(saved){
  // Preserve a prior custom response when migrating from twice the unemployment gap.
  if(!o.unemploymentWeights&&valid('beta',2*o.beta))s.beta=2*o.beta;
  const edits=o.outlook==='cbo'?o.otherEdit:o.edit;
- for(const k of ['core','headline','u','qoq'])for(let i=0;i<8;i++){
+ for(const k of ['core','headline','u','qoq'])for(let i=-1;i<8;i++){
    const j=i-offset;
-   if(j>=0&&j<8&&valid(k,edits?.[k]?.[i]))(s.edit[k]??={})[j]=edits[k][i];
+   if(j>=(live.current?-1:0)&&j<8&&valid(k,edits?.[k]?.[i]))(s.edit[k]??={})[j]=edits[k][i];
  }
  return s;
 }
@@ -200,59 +251,97 @@ const keyNames={hlw:'HLW',lw:'LW',lm:'Lubik–Matthes',sep:'SEP-implied',smooth:
 const f2=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const p2=x=>f2.format(x)+'%';
 const dash=k=>({t93:'6 8',short:'3 4',elb:'1 4',smooth93:'8 3',cgg:'3 3',custom:'8 4',taylor:'5 3',ow:'10 3'})[k]||'none';
-function plot(s,series,w,{height=0,mini=false,focus=''}={}){
+function plot(s,quarterly,w,{height=0,mini=false,focus=''}={}){
+ const {ticks,tracks:series,meeting,firstQuarter}=timeline(s,quarterly);
  const mobile=w<555,W=Math.max(w,235),L=mobile?32:44,R=W-(mobile?60:179),T=mini?13:24;
  const H=height||Math.max(mobile?274:362,series.length*24+79),D=H-(mini?41:54);
  const spacing=Math.min(mini?17:22,(D-T)/Math.max(1,series.length-1)),labelEnds=spacing>=13;
- const data=series.flatMap(l=>l.values).concat(s.dots?sepDots.filter(Number.isFinite):[]);
+ const data=series.flatMap(l=>l.values).concat(s.dots?ticks.map(t=>t.dot).filter(Number.isFinite):[]);
  let lo=Math.min(...data),hi=Math.max(...data);
- const step=[.1,.2,.25,.5,1,2,2.5,5,10,20,25,50,100,200,500].find(v=>(hi-lo)/v<=6)||1000;
- lo=Math.floor((lo-.20*step)/step)*step;hi=Math.ceil((hi+.20*step)/step)*step;
+ const step=[.1,.2,.25,.5,1,2,2.5,5,10,20,25,50,100,200,500].find(v=>(hi-lo)/v<=6.5)||1000;
+ lo=Math.floor((lo-.12*step)/step)*step;hi=Math.ceil((hi+.12*step)/step)*step;
  if(hi-lo<step*3){lo-=step;hi+=step}
- const X=i=>L+(R-L)*i/7,Y=v=>T+(D-T)*(hi-v)/(hi-lo);
+ const X=i=>L+(R-L)*i/(ticks.length-1),Y=v=>T+(D-T)*(hi-v)/(hi-lo);
  const text=(x,y,str,style='',anchor='middle')=>`<text x="${x}" y="${y}" text-anchor="${anchor}" ${style}>${str}</text>`;
  const line=(a,b,c,d,style='stroke="#dce6ed"')=>`<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" ${style}/>`;
- let out=`<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Eight quarterly federal funds rate prescriptions, in percent. Open Edit economic outlook for quarterly values." viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Arial, sans-serif" font-size="${mobile||mini?12:15}" fill="#53697a" style="font-variant-numeric:tabular-nums"><rect x="0" y="0" width="100%" height="100%" fill="white"/>`;
+ let out=`<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Current midpoint ${per(live.mid,3)} and implied rates by ${meeting?'decision date and quarter':'quarter'}." viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Arial, sans-serif" font-size="${mobile||mini?12:15}" fill="#53697a" style="font-variant-numeric:tabular-nums"><rect x="0" y="0" width="100%" height="100%" fill="white"/>`;
  for(let v=lo;v<hi+.01*step;v+=step){
   out+=line(L,Y(v),R,Y(v))+text(L-8,Y(v)+4,Math.abs(v)<1e-8?'0':String(+v.toFixed(2)),'','end');
  }
- for(let j=0;j<8;j++)out+=text(X(j),D+20,dates[j].slice(5));
- for(const {year,start,end} of live.yearsOnChart){
-   if(start)out+=line(X(start-.5),T-5,X(start-.5),D+23,'stroke="#ccdae5" stroke-dasharray="3 4"');
-   out+=text(X((start+end)/2),D+(mini?36:43),year,'font-weight="650" fill="#223e56"');
+
+ const slot=(R-L)/(ticks.length-1);
+ const stepLabels=Math.max(1,Math.ceil((meeting?51:30)/slot));
+ const fallback=meeting&&firstQuarter>1;
+ if(fallback){
+   const left=X(firstQuarter-.5);
+   out+=`<rect x="${left}" y="${T-6}" width="${R-left}" height="${D-T+7}" fill="#627e9f" opacity=".055"/>`;
  }
- const ends=series.map((l,j)=>({...l,y:Y(l.values[7]),j})).sort((a,b)=>a.y-b.y);
+ const labelSize=mobile||mini?11:13;
+ const groups=[];
+ ticks.forEach((t,j)=>{
+   if(j){
+     if(groups.at(-1)?.year===t.year)groups.at(-1).end=j;
+     else groups.push({year:t.year,start:j,end:j});
+   }
+   const nearToday=j>0&&j*slot<38;
+   const last=j===ticks.length-1;
+   if(j&&nearToday)return;
+   if(!j||last||((ticks.length-1-j)%stepLabels===0&&j*slot>35)){
+     out+=text(X(j),D+19,t.short,`font-size="${labelSize}" font-weight="${j?500:650}" fill="${j?'#516174':'#182b45'}"`);
+   }
+ });
+ for(const {year,start,end} of groups){
+   if(start>1)out+=line(X(start-.5),T-5,X(start-.5),D+4,'stroke="#c5d1df" stroke-dasharray="3 4"');
+   if(slot*(end-start+1)>=31||!mobile)out+=text(X((start+end)/2),D+(mini?35:41),year,`font-size="${labelSize}" font-weight="650" fill="#223e56"`);
+ }
+ if(!mini&&!height)out+=`<g class="tr-selected" transform="translate(${X(1)},0)"><rect x="${-Math.min(14,slot*.34)}" y="${T-6}" width="${Math.min(28,slot*.68)}" height="${D-T+10}" rx="6" fill="#1778e8" opacity=".075"/></g>`;
+ const ends=series.map((l,j)=>({...l,y:Y(l.values.at(-1)),j})).sort((a,b)=>a.y-b.y);
  let previous=0;
  for(const e of ends){e.label=Math.max(previous+spacing,e.y);previous=e.label}
  let ceiling=D+5;
  for(const e of [...ends].reverse()){e.label=Math.min(ceiling,e.label);ceiling=e.label-spacing;}
  // Draw the dashed path over the solid one when both rules prescribe the same rate.
  for(const {k,color,values} of [...series].sort((a,b)=>2*(Number(a.k===focus)-Number(b.k===focus))+Number(a.k==='t93')-Number(b.k==='t93'))){
-  const pts=values.map((v,i)=>X(i)+','+Y(v)).join(' ');
+  const pts=values.map((v,i)=>{
+    const hold=meeting&&i>0&&ticks[i].kind==='meeting'?X(i)+','+Y(values[i-1])+' ':'';
+    return hold+X(i)+','+Y(v);
+  }).join(' ');
   out+=`<g data-line="${k}" opacity="${focus&&focus!==k ? .21:1}"><polyline points="${pts}" stroke="${color}" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-width="${focus===k?4:mobile?2.5:3}" stroke-dasharray="${dash(k)}"/>`;
-  out+=values.map((v,i)=>`<circle cx="${X(i)}" cy="${Y(v)}" r="${mobile?2.7:3.4}" fill="${color}" stroke="#fff" stroke-width="1"/>`).join('')+'</g>';
+  out+=values.map((v,i)=>!i?'':`<circle data-point="${i}" data-rate="${v}" cx="${X(i)}" cy="${Y(v)}" r="${mobile?2.7:3.4}" fill="${color}" stroke="#fff" stroke-width="1"/>`).join('')+'</g>';
  }
- if(s.dots)sepDots.forEach((v,i)=>{if(v!==null)out+=`<path d="M${X(i)} ${Y(v)-6.5} l6.5,6.5 -6.5,6.5 -6.5,-6.5 z" fill="#1e3043" stroke="white" stroke-width="1.3"/>`});
+
+ out+=`<g data-today="${live.mid}"><circle cx="${X(0)}" cy="${Y(live.mid)}" r="8" fill="#172e4c" opacity=".12"/><circle cx="${X(0)}" cy="${Y(live.mid)}" r="5.5" fill="#162a46" stroke="white" stroke-width="2"/></g>`;
+ if(!mini){
+   const near=series.flatMap(l=>l.values.slice(1,1+Math.ceil(48/slot))).map(Y);
+   const y=Y(live.mid);
+   const under=near.every(v=>v>=0&&v<=y+6)&&y+21<D+4;
+   const above=near.every(v=>v>=y-6)&&y-13>=T-12;
+   if(under||above)out+=text(L,y+(under?19:-12),per(live.mid,3),'font-size="12" font-weight="650" fill="#172e4c" stroke="#fff" stroke-width="3" paint-order="stroke"','start');
+ }
+ if(s.dots)ticks.forEach(({dot:v},i)=>{if(v!=null)out+=`<path d="M${X(i)} ${Y(v)-6.5} l6.5,6.5 -6.5,6.5 -6.5,-6.5 z" fill="#1e3043" stroke="white" stroke-width="1.3"/>`});
  if(labelEnds)for(const e of ends){
    out+='<g opacity="'+(focus&&focus!==e.k ? .45:1)+'">';
    const st=`fill="${e.color}" font-weight="650"`;
    out+=line(R+4,e.y,R+13,e.label,`stroke="${e.color}" opacity=".65"`);
    if(!mobile)out+=text(R+17,e.label+4,keyNames[e.k],st+' font-size="14"','start');
-   out+=text(W-1,e.label+4,p2(e.values[7]),st,'end')+'</g>';
+   out+=text(W-1,e.label+4,p2(e.values.at(-1)),st,'end')+'</g>';
  }
  out+=`<g class="tr-hair" visibility="hidden"><line x1="0" x2="0" y1="${T-4}" y2="${D}" stroke="#607688" stroke-width="1" stroke-dasharray="3 3"/></g></svg>`;
- return {out,L,R,W,H,X,Y};
+ return {out,L,R,W,H,X,Y,ticks,tracks:series,meeting,firstQuarter};
 }
 const icon=(name)=>`<svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${({reset:'M3 11a9 9 0 1 1 2 7M3 4v7h7',down:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',back:'M20 12H4m6-6-6 6 6 6',edit:'m15 5 4 4M3 21l5-1L21 7l-4-4L4 16z',add:'M5 12h14M12 5v14',info:'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18M12 11v5M12 7.8v.2',settings:'M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',hide:'M3 5h18v14H3zM15 5v14M8 9l3 3-3 3'})[name]}"/></svg>`;
 const link=(href,name)=>`<a target="_blank" rel="noopener noreferrer" href="${href}">${name} ↗</a>`;
 const citations=()=>`<div class="tr-notes"><h4>Equations</h4>
 <p>Each row gives the nominal funds rate in percent. B = r* + π + 0.5 (π − π*). π is four-quarter inflation, π* is fixed at 2%, u is quarterly unemployment, and u* is longer-run unemployment. When unemployment is below u*, the Taylor rules prescribe a higher rate. Subscripts count quarters relative to the quarter being calculated. For example, u₋₄ is unemployment one year earlier. The rate i₋₁ is the previous quarter’s rate.</p>
 ${Object.values(rules).map(([name,formula,note])=>`<div class="tr-eqn"><strong>${name}</strong><div><b>${formula}</b><p>${note}</p></div></div>`).join('')}
+<h4>From quarters to policy decisions</h4>
+<p>We run each rule once per quarter and treat the result as the quarter-end rate. The meeting view divides the change from the previous rate into equal steps across the remaining decision dates in that quarter. For example, if two meetings remain, the first reaches the halfway point and the second reaches the full rate. These are illustrative estimates, without rounding to 25 basis points. The Fed does not publish these paths.</p>
+<p>Dates come from the ${link('https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm','FOMC calendar')}. We exclude meetings devoted to strategy. Dates may change. After the last announced date, the chart uses quarter ends. For an incomplete calendar, the final step goes to quarter end. Points are evenly spaced by decision or quarter.</p>
 <h4>How the paths work</h4>
-<p>The eight projected quarters begin after ${label(live.q)}, the current quarter in New York. These paths use your assumptions. Each recursive rule uses its own prior rate, with no rounding or feedback into inflation or unemployment.</p>
-<p>The initial rate defaults to the calendar-day average target midpoint for ${label(live.q)} (${per(live.avg,3)}). The latest target midpoint is ${per(live.mid,3)}, effective ${stamp(live.asof.midpoint.date,true)}. The alternative effective funds rate averages the New York Fed’s daily readings through ${stamp(live.asof.effr.date,true)}. The most recent reading carries through weekends and the rest of the quarter.</p>
+<p>The next eight full quarters begin after ${label(live.q)}, the current quarter in New York. ${live.current?'There are also decisions left in the current quarter. We calculate that quarter’s rate first, then use it as the prior rate for the next full quarter.':''} These paths use your assumptions. Each recursive rule uses its own prior rate, with no rounding or feedback into inflation or unemployment.</p>
+<p>The chart starts at the current federal funds target midpoint of ${per(live.mid,3)}, effective ${stamp(live.asof.midpoint.date,true)}. Rules that use a prior rate start there by default. More settings lets you use a different prior rate without moving today’s marker. The alternative effective funds rate averages the New York Fed’s daily readings through ${stamp(live.asof.effr.date,true)}. The most recent reading carries through weekends and the rest of the quarter.</p>
 <p>The default Taylor rules use the Federal Reserve Board’s unemployment-gap equations. The original rules used GDP-based slack, GDP deflator inflation and a fixed 2% real rate. The default u* comes from the latest SEP. Edit it in Assumptions to hold your own rate fixed. The forward-looking variants use twice the unemployment gap in place of the original output gap. The Board’s historical July 2026 chart uses the New York Fed’s Survey of Market Expectations.</p>
-<p>First difference uses ${lagU.map((v,i)=>label(live.lagDates[i])+' at '+per(v,3)).join(', ')}. Complete quarters use monthly BLS unemployment through ${stamp(live.asof.unemployment.date)}.${live.estimated.length?' Missing quarters use the SEP path for '+live.estimated.join(', ')+'.':''} The equation follows the July 2026 report.</p>
+<p>First difference starts with these unemployment assumptions before any edits. ${lagU.map((v,i)=>label(live.lagDates[i])+' at '+per(v,3)).join(', ')}. Complete quarters use monthly BLS unemployment through ${stamp(live.asof.unemployment.date)}.${live.estimated.length?' Missing quarters use the SEP path for '+live.estimated.join(', ')+'.':''} The equation follows the July 2026 report.</p>
 <p>The ${live.sepDate} Summary of Economic Projections (SEP) provides fourth-quarter medians. We interpolate between them, using the prior December SEP or observed fourth-quarter data as the starting point. The diamonds show published year-end funds rate medians only.</p>
 <p>Forward-looking rules use headline PCE up to ${dates[10]}. The low unemployment weight rule uses next-quarter annualized inflation. For the SEP we assume equal quarterly growth within each year for this input. This approximation can differ from the interpolated four-quarter series. Editing a blue cell changes only that input and quarter. ${live.fallback}</p>
 <h4>Neutral real rate</h4>
@@ -286,9 +375,10 @@ ${Object.entries(estimates).filter(([k])=>k!=='custom').map(([k,[name,v,date,des
 
 function worked(s,paths,i){
  const d=inputs(s),U=lagU.concat(d.u),num=v=>v<0?'('+Number(v.toFixed(5))+')':String(+v.toFixed(5));
+ if(live.current){U[3]=d.u[-1];U[-1]=live.frame.yearAgo}
  const p=num(d[s.measure][i]),t=num(TARGET),g=`(${num(s.uStar)} − ${num(d.u[i])})`,ahead=num(d.headline[i+3]);
  return paths.map(l=>{
-  const k=s.mode==='rules'?l.k:s.rule,r=num(neutral(s,s.mode==='rules'?s.star:l.k,i)),lag=num(i===0?seed(s):l.values[i-1]);
+  const k=s.mode==='rules'?l.k:s.rule,r=num(neutral(s,s.mode==='rules'?s.star:l.k,i)),lag=num(i<0?seed(s):i===0?(l.current??seed(s)):l.values[i-1]);
   const raw=`${r} + ${p} + 0.5 × (${p} − ${t})`;
   const smooth=(str,w=s.rho)=>`${num(w)} × ${lag} + ${num(1-w)} × [${str}]`;
   let expr;
@@ -300,16 +390,16 @@ function worked(s,paths,i){
    case 'fd':expr=`${lag} + 0.5 × (${p} − ${t}) − (${num(d.u[i])} − ${num(U[i])})`;break;
    case 'short':expr=raw+' + 2 × min('+g+', 0)';break;
    case 'elb':{
-    const free=calculate(s,'t93',s.mode==='rules'?s.star:l.k);
-    const debt=l.values.slice(0,i).reduce((v,a,j)=>Math.max(0,v+a-free[j]),0);
-    expr=`max(0.125, ${num(free[i])} − ${num(debt)})`;break;
+    const rawPath=calculate(s,'t93',s.mode==='rules'?s.star:l.k,lagU,null,true),free=rawPath.values;
+    const debt=i<0?0:l.values.slice(0,i).reduce((v,a,j)=>Math.max(0,v+a-free[j]),l.debt);
+    expr=`max(0.125, ${num(i<0?rawPath.current:free[i])} − ${num(debt)})`;break;
    }
    case 'forward':expr=`${r} + ${ahead} + 0.5 × (${ahead} − ${t}) + ${g}`;break;
    case 'ow':expr=`${lag} + 1.74 × (${ahead} − ${t}) − 1.19 × (${num(U[i+3])} − ${num(U[i+2])})`;break;
    case 'cgg':expr=smooth(`${r} + ${t} + 1.58 × (${num(d.qoq[i+1])} − ${t}) + 0.28 × (${num(s.uStar)} − ${num(d.u[i+1])})`,.91);break;
    case 'custom':expr=smooth(`${r} + ${p} + ${num(s.alpha)} × (${p} − ${t}) + ${num(s.beta)} × ${g}`,s.inertia);break;
   }
-  return `<div class="tr-eqn"><strong style="color:${l.color}">${l.name}</strong><div>${expr} ≈ <b>${per(l.values[i],4)}</b></div></div>`;
+  return `<div class="tr-eqn"><strong style="color:${l.color}">${l.name}</strong><div>${expr} ≈ <b>${per(i<0?l.current:l.values[i],4)}</b></div></div>`;
  }).join('');
 }
 
@@ -353,7 +443,7 @@ function exportSVG(s,paths,caption){
  const chart=plot(s,paths,1130,{height:425}),H=y0+chart.H+78;
  const text=(x,y,value,size=15,weight=500,color='#465566')=>`<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${color}">${value}</text>`;
  let body=text(40,50,'Implied federal funds rate',30,700,'#192330')+text(1042,47,'Chart Genie',20,650,'#0066cf');
- body+=text(41,81,live.range+'   ·   '+caption,16);
+ body+=text(41,81,'Today '+per(live.mid,3)+'   ·   Through '+dates[7]+'   ·   '+caption,16);
  paths.forEach((l,j)=>{
    const x=42+j%cols*(1120/cols),y=117+Math.floor(j/cols)*27;
    const label=(s.mode==='stars'&&l.k==='hlw'&&cols===3?'HLW':l.name)+(s.mode==='stars'?' · '+(l.k==='dsge'?'variable':per(neutral(s,l.k,0)))+'':'');
@@ -361,7 +451,7 @@ function exportSVG(s,paths,caption){
  });
  body+=chart.out.replace('<svg ','<svg x="35" y="'+y0+'" ');
  body+=`<path stroke="#e4e8ee" d="M40 ${H-53}H1160"/>`;
- body+=text(40,H-24,'Conditional policy rule paths in percent. '+(s.dots?'Diamonds show FOMC year-end medians.':''),14);
+ body+=text(40,H-24,(chart.meeting?'Quarterly moves split evenly across decisions. Q labels mark quarter ends. ':'Quarterly rule estimates. ')+(s.dots?'Diamonds show year-end medians.':''),14);
  body+=text(930,H-24,'EconHeatmap   /   Chart Genie',14,600);
  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${H}" viewBox="0 0 1200 ${H}" font-family="Arial, sans-serif"><title>Chart Genie · Implied federal funds rate</title><rect width="100%" height="100%" fill="white"/>${body}</svg>`;
 }
@@ -402,7 +492,7 @@ function loadStyle(){
 }
 
 export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
- let s=restore(saved),paths=[],geometry,hover=-1,advanced=false,drawer=false,collapsed=false,focused='';
+ let s=restore(saved),paths=[],geometry,selectedDate=1,hover=-1,advanced=false,drawer=false,collapsed=false,focused='';
  const root=document.createElement('section');root.id='taylor';root.setAttribute('aria-label','Taylor rule calculator');
  const $=sel=>root.querySelector(sel);
  const rulesView=()=>s.mode==='rules';
@@ -426,8 +516,20 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  <div class="tr-chart-top"><h3>Implied federal funds rate</h3>
  <div class="tr-seg" role="group" aria-label="Comparison"><button type="button" data-do="rules">Compare rules</button><button type="button" data-do="stars">Compare r*</button></div></div>
  <p id="tr-scenario"></p>
+ <div class="tr-timing">
+  <div class="tr-calendar">
+    <div class="tr-now"><span>Today · midpoint</span><strong id="tr-now"></strong></div>
+    <span class="tr-arrow" aria-hidden="true">→</span>
+    <label class="tr-picker"><span id="tr-when">Next decision</span><select id="tr-date" aria-label="Inspect a date"></select></label>
+    <div class="tr-arrows"><button data-do="prevDate" type="button" aria-label="Previous date">‹</button><button data-do="nextDate" type="button" aria-label="Next date">›</button></div>
+  </div>
+  <div class="tr-seg tr-period" role="group" aria-label="Time scale">
+    <button type="button" data-do="meeting">By meeting</button><button type="button" data-do="quarter">Quarterly</button>
+  </div>
+ </div>
  <div id="tr-toolbar"><div id="tr-chips"></div><div class="tr-choose"><button data-do="choose" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="tr-pop"></button><div id="tr-pop" hidden></div></div></div>
- <div id="tr-plot" tabindex="0" role="group" aria-label="Quarterly rate paths. Use left and right arrow keys for values."><div id="tr-figure"></div><div hidden id="tr-tip" aria-live="polite"></div></div>
+ <div id="tr-plot" tabindex="0" role="group" aria-label="Implied policy rates. Use left and right arrow keys for values."><div id="tr-figure"></div><div hidden id="tr-tip" aria-live="polite"></div></div>
+ <p id="tr-calendar-note"></p>
  <div id="tr-explain" hidden aria-live="polite"></div>
  <div class="tr-guide"><label><input type="checkbox" data-key="dots"><span class="tr-dia"></span>FOMC year-end median</label>
  <div class="tr-export" role="group" aria-label="Download chart or data">${icon('down')}<button type="button" data-do="png" title="Download a high-resolution PNG" aria-label="Download PNG">PNG</button><button type="button" data-do="svg" title="Download a vector chart" aria-label="Download SVG">SVG</button><button type="button" data-do="csv" title="Download inputs and rates" aria-label="Download CSV">CSV</button></div></div>
@@ -439,6 +541,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  <div id="tr-dialog-header"><h3 id="tr-dialog-title">Edit economic outlook</h3><button type="button" data-do="finish" autofocus>Done</button></div>
  <div class="tr-live-wrap"><div id="tr-live"></div><div id="tr-live-names"></div></div>
  <div id="tr-panel-body"><section class="tr-sheet"><div class="tr-sheethead"><div><h3>Quarterly values</h3><p id="tr-quarter-hint"></p></div><button type="button" data-do="clear">Restore inputs</button></div>
+ <div id="tr-current-inputs"></div>
  <div class="tr-years tr-seg" role="group" aria-label="Four-quarter window"><button data-do="early" type="button" aria-pressed="true"></button><button data-do="later" type="button" aria-pressed="false"></button></div>
  <div class="tr-scroll"><table id="tr-values"><thead><tr><th scope="col">Percent</th>${dates.slice(0,8).map(q=>`<th scope="col"><span>${q.slice(0,5)}</span>${q.slice(5)}</th>`).join('')}</tr></thead><tbody id="tr-inputs"></tbody><tbody id="tr-results"></tbody></table></div></section></div></dialog>
  <details class="tr-method"><summary>Formulas and sources</summary>
@@ -560,7 +663,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
   ${f.includes('custom')?`<div class="tr-pair">${number('alpha','Inflation α',.05,'')}${number('beta','u* − u weight β',.05,'')}</div>${number('inertia','Custom smoothing ρ',.01,'')}`:''}
   <details id="tr-advanced" ${needsSeed?'':'hidden'} ${advanced?'open':''}><summary>More settings</summary>
 
-  ${needsSeed?field('seed','Starting funds rate',{avg:label(live.q)+' mean · '+per(live.avg,3),mid:'Latest midpoint · '+per(live.mid,3),effr:'EFFR mean · '+per(live.effr,3),user:'Custom starting rate'}):''}
+  ${needsSeed?field('seed','Prior rate for recursive rules',{mid:'Current midpoint · '+per(live.mid,3),avg:label(live.q)+' mean · '+per(live.avg,3),effr:'EFFR mean · '+per(live.effr,3),user:'Custom starting rate'}):''}
   ${needsSeed&&s.seed==='user'?number('rate','Starting rate',.125):''}
   </details>`;
 
@@ -571,7 +674,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
 
  function chips(){
   const r=rulesView(),list=s[selectedKey()],all=r?rules:estimates;
-  $('#tr-chips').innerHTML=list.map(k=>`<span class="tr-key" style="--line:${colors[k]}"><button type="button" data-focus="${k}" aria-pressed="${focused===k}" aria-controls="tr-explain" title="Explain ${all[k][0]}"><i></i>${r?all[k][0]:summary(k,true)}${icon('info')}</button>
+  $('#tr-chips').innerHTML=list.map(k=>`<span class="tr-key" style="--line:${colors[k]}"><button type="button" data-focus="${k}" aria-pressed="${focused===k}" aria-controls="tr-explain" title="Explain ${all[k][0]}"><i></i>${r?all[k][0]:summary(k,true)}${icon('info')}<b data-pick="${k}"></b></button>
    ${list.length>1?`<button type="button" data-toggle="${k}" title="Remove ${all[k][0]}" aria-label="Remove ${all[k][0]}">×</button>`:''}</span>`).join('');
   const button=$('[data-do="choose"]');button.innerHTML=icon('add')+(r?'Rules':'Estimates');
   $('#tr-pop').innerHTML=`<div class="tr-pophead">${r?'Policy rules':'Real rate estimates'}<button data-do="done" type="button">Done</button></div>`+
@@ -603,18 +706,51 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  }
  function grid(){
   const d=inputs(s);
+  $('#tr-current-inputs').innerHTML=live.current?`<strong>${label(live.q)} · Current quarter</strong>`+
+    used().map(k=>`<label>${labels[k]}<input data-path="${k}" data-idx="-1" type="number" step="any" min="${bounds[k][0]}" max="${bounds[k][1]}" aria-label="${label(live.q)+' '+labels[k]}" value="${+d[k][-1].toFixed(3)}" class="${s.edit[k]?.[-1]!=null?'tr-changed':''}"></label>`).join(''):'';
   $('#tr-inputs').innerHTML=used().map(k=>`<tr><th scope="row">${labels[k]}</th>${d[k].slice(0,8).map((v,i)=>`<td><input type="number" min="${bounds[k][0]}" max="${bounds[k][1]}" step="any" aria-label="${dates[i]+' '+labels[k]}" value="${v.toFixed(3).replace(/(\.\d\d)0$/,'$1')}" data-idx="${i}" data-path="${k}" class="${s.edit[k]?.[i]!=null?'tr-changed':''}"></td>`).join('')}</tr>`).join('');
  }
+
+ function pick(index){
+   if(!geometry)return;
+   const {ticks,tracks,X}=geometry;
+   selectedDate=Math.min(ticks.length-1,Math.max(1,index));
+   const t=ticks[selectedDate];
+   $('#tr-date').value=String(selectedDate);
+   $('#tr-when').textContent=t.kind==='meeting'?(selectedDate===1?'Next decision':'Decision date'):'Quarter end';
+   $('[data-do=prevDate]').disabled=selectedDate===1;
+   $('[data-do=nextDate]').disabled=selectedDate===ticks.length-1;
+   for(const l of tracks){
+     const badge=$(`[data-pick="${l.k}"]`);
+     if(badge)badge.textContent=p2(l.values[selectedDate]);
+   }
+   const spot=$('#tr-figure .tr-selected');
+   spot?.setAttribute('transform',`translate(${X(selectedDate)},0)`);
+ }
+ function scaleControls(){
+   const {ticks,meeting,firstQuarter}=geometry;
+   const list=ticks.slice(1).map((t,i)=>`<option value="${i+1}"${t.date?' data-decision="'+t.date+'"':''}>${t.title}</option>`).join('');
+   if($('#tr-date').innerHTML!==list)$('#tr-date').innerHTML=list;
+   $('#tr-now').textContent=per(live.mid,3);
+   for(const k of ['meeting','quarter'])$(`[data-do="${k}"]`).setAttribute('aria-pressed',String(k===s.frequency));
+   const tip=$('#tr-calendar-note');
+   tip.hidden=!meeting;
+   tip.textContent=firstQuarter===1?'No future decision dates published. Showing quarterly estimates.':
+    'Estimates split each quarter’s rate change evenly across decisions.'+(firstQuarter>1?' Shading marks quarter ends after '+ticks[firstQuarter-1].title+'.':'');
+   pick(selectedDate);
+ }
+ $('#tr-date').onchange=()=>pick(Number($('#tr-date').value));
+
  function draw(){
   const w=Math.floor(plotBox.getBoundingClientRect().width); if(!w)return;
-  geometry=plot(s,paths,w,{focus:focused});$('#tr-figure').innerHTML=geometry.out; hideTip();previewChart();
+  geometry=plot(s,paths,w,{focus:focused});$('#tr-figure').innerHTML=geometry.out; scaleControls();hideTip();previewChart();
  }
  function renderValues(shown){
   $('#tr-results').innerHTML=shown.map(l=>`<tr><th scope="row" style="color:${l.color}">${l.name}</th>${l.values.map(v=>`<td>${f2.format(v)}</td>`).join('')}</tr>`).join('')+
     (s.dots?`<tr><th scope="row">FOMC year-end</th>${sepDots.map(v=>`<td>${v===null?'—':f2.format(v)}</td>`).join('')}</tr>`:'');
  }
  function update(){
-  $('#tr-range').innerHTML=live.range+' <span>·</span> SEP '+live.sepDate;
+  $('#tr-range').innerHTML='Today – '+dates[7]+' <span>·</span> SEP '+live.sepDate;
   const useU=$('#tr-use-u');
   if(useU){useU.disabled=!s.customU;useU.textContent=useU.disabled?'SEP default':'Use SEP '+per(live.longU)}
   paths=lines(s);renderValues(paths);
@@ -629,25 +765,59 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  }
  function rebuild(){controls();chips();grid();update()}
  function hideTip(){hover=-1;tip.hidden=true;$('#tr-figure .tr-hair')?.setAttribute('visibility','hidden')}
+
  function inspect(i){
   if(!geometry)return;
+  const {tracks,ticks}=geometry,t=ticks[i];
+  if(!t)return;
   hover=i;
   const x=geometry.X(i);
-  const hair=$('.tr-hair'); hair.setAttribute('visibility','visible');hair.setAttribute('transform','translate('+x+' 0)');
-  tip.innerHTML=`<b>${dates[i]}</b>`+paths.map(l=>`<div><span style="color:${l.color}">${l.name}</span><b>${p2(l.values[i])}</b></div>`).join('')+
-   (s.dots&&sepDots[i]!=null?`<div><span>FOMC median</span><b>${p2(sepDots[i])}</b></div>`:'');
-  tip.hidden=false; tip.style.left=Math.max(0,Math.min(geometry.W-tip.offsetWidth,x<geometry.W/2?x+12:x-tip.offsetWidth-12))+'px';
+  const hair=$('.tr-hair');hair.setAttribute('visibility','visible');hair.setAttribute('transform','translate('+x+' 0)');
+  tip.innerHTML=i===0?`<b>Today · ${stamp(live.today,true)}</b><div>Target midpoint <b>${per(live.mid,3)}</b></div>`:
+    `<b>${t.title} · ${t.kind==='meeting'?'FOMC estimate':'Quarter end'}</b>`+
+    tracks.map(l=>`<div><span style="color:${l.color}">${l.name}</span><b>${p2(l.values[i])}</b></div>`).join('')+
+    (s.dots&&t.dot!=null?`<div><span>FOMC median</span><b>${p2(t.dot)}</b></div>`:'');
+  tip.hidden=false;tip.style.left=Math.max(0,Math.min(geometry.W-tip.offsetWidth,x<geometry.W/2?x+12:x-tip.offsetWidth-12))+'px';
  }
- function pointer(e){if(!geometry)return;const x=e.clientX-plotBox.getBoundingClientRect().left;
-  const i=Math.max(0,Math.min(7,Math.round(7*(x-geometry.L)/(geometry.R-geometry.L))));if(i!==hover)inspect(i)}
+ function pointer(e){
+  if(!geometry)return;
+  const x=e.clientX-plotBox.getBoundingClientRect().left,end=geometry.ticks.length-1;
+  const i=Math.max(0,Math.min(end,Math.round(end*(x-geometry.L)/(geometry.R-geometry.L))));
+  if(e.type==='pointerdown'&&i>0)pick(i);
+  if(i!==hover)inspect(i);
+ }
  plotBox.onpointermove=pointer;plotBox.onpointerdown=pointer;plotBox.onpointerleave=hideTip;plotBox.onblur=hideTip;
- plotBox.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();inspect(Math.min(7,Math.max(0,hover+(e.key==='ArrowLeft'?-1:1))))}};
+ plotBox.onkeydown=e=>{
+  if(geometry&&['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
+   e.preventDefault();
+   const end=geometry.ticks.length-1;
+   const i=e.key==='Home'?0:e.key==='End'?end:Math.min(end,Math.max(0,(hover<0?selectedDate:hover)+(e.key==='ArrowLeft'?-1:1)));
+   if(i>0)pick(i);
+   inspect(i);
+  }
+ };
+
  function csv(){
   const d=inputs(s),real=stars(),f=active(),lags=lagU.concat(d.u);
+  if(live.current)lags[3]=d.u[-1];
   const basis=[...(f.some(k=>!['ow','forward','cgg'].includes(k))?[s.measure+' 4Q']:[]),...(f.some(k=>['ow','forward'].includes(k))?['headline 4Q t+3']:[]),...(f.includes('cgg')?['headline QoQ annualized t+1']:[])].join(' / ');
-  const rows=[['Quarter','Outlook','Inflation measures','Core PCE 4Q','Headline PCE 4Q','Headline PCE QoQ annualized','Unemployment','Unemployment lag 4','u*','Inflation target','Smoothing','Initial rate','Custom alpha','Custom unemployment beta','Custom inertia','Unemployment t-1','Unemployment t-2','Headline PCE 4Q t+3','Annualized headline PCE QoQ t+1','Unemployment t+1',
-    ...real.map(k=>'r* '+estimates[k][0]),...paths.map(l=>rulesView()?l.name:rules[s.rule][0]+' '+l.name),'SEP funds median']];
-  for(let i=0;i<8;i++)rows.push([dates[i],outlookName()+(edited()?' edited':''),basis,d.core[i],d.headline[i],d.qoq[i],d.u[i],lagU.concat(d.u)[i],s.uStar,TARGET,s.rho,seed(s),s.alpha,s.beta,s.inertia,lags[i+3],lags[i+2],d.headline[i+3],d.qoq[i+1],d.u[i+1],...real.map(k=>neutral(s,k,i)),...paths.map(l=>l.values[i]),sepDots[i]]);
+
+  const {tracks,ticks}=timeline(s,paths);
+  const names=tracks.map(l=>rulesView()?l.name:rules[s.rule][0]+' '+l.name);
+  const rows=[['Date','Period','Quarter','Outlook','Inflation measures','Core PCE 4Q','Headline PCE 4Q','Headline PCE QoQ annualized','Unemployment','Unemployment lag 4','u*','Inflation target','Smoothing','Initial rate','Custom alpha','Custom unemployment beta','Custom inertia','Unemployment t-1','Unemployment t-2','Headline PCE 4Q t+3','Annualized headline PCE QoQ t+1','Unemployment t+1',
+   ...real.map(k=>'r* '+estimates[k][0]),...names,'SEP funds median']];
+  ticks.forEach((tick,j)=>{
+    const i=tick.index;
+    const values=tracks.map(l=>l.values[j]);
+    if(!j){
+      rows.push([live.today,'Current midpoint',label(live.q),...Array(rows[0].length-4-values.length).fill(null),...values,null]);
+      return;
+    }
+    const input=k=>d[k][i];
+    rows.push([tick.date??isoDay(startDay(qid(live.today)+i+2)-86400000),tick.kind==='meeting'?'Meeting estimate':'Quarter end',tick.quarter,
+     outlookName()+(edited()?' edited':''),basis,input('core'),input('headline'),input('qoq'),input('u'),i<0?live.frame.yearAgo:lags[i],
+     s.uStar,TARGET,s.rho,seed(s),s.alpha,s.beta,s.inertia,lags[i+3],lags[i+2],d.headline[i+3],d.qoq[i+1],d.u[i+1],...real.map(k=>neutral(s,k,i)),...values,tick.dot]);
+  });
   saveBlob(new Blob(['\ufeff'+rows.map(r=>r.map(x=>typeof x==='number'?+x.toFixed(8):x).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'csv');
  }
  function toggle(k){
@@ -669,6 +839,8 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
   if(b.dataset.toggle)return toggle(b.dataset.toggle);
   const a=b.dataset.do;
   if(a==='choose'||a==='done'){showDrawer(a==='choose'&&!drawer);if(!drawer)$('[data-do="choose"]').focus();return}
+  if(a==='prevDate'||a==='nextDate'){pick(selectedDate+(a==='nextDate'?1:-1));return}
+  if(a==='meeting'||a==='quarter'){s.frequency=a;selectedDate=1;update();onChange?.();return}
   if(a==='csv')return csv();
   if(a==='png'||a==='svg'){
     const err=$('#tr-export-error');err.hidden=true;
@@ -689,7 +861,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
    root.classList.toggle('tr-later',a==='later');
    for(const b of root.querySelectorAll('.tr-years button'))b.setAttribute('aria-pressed',String(b.dataset.do===(a==='later'?'later':'early')));
    if(a!=='reset')return;
-   focused='';collapsed=false;s=initial();$('#tr-update').hidden=true;$('#tr-advanced').open=false;drawer=false;$('#tr-alert').hidden=true;
+   focused='';collapsed=false;selectedDate=1;s=initial();$('#tr-update').hidden=true;$('#tr-advanced').open=false;drawer=false;$('#tr-alert').hidden=true;
   }
   if(a==='rules'||a==='stars'){s.mode=a;focused='';drawer=false;$('#tr-alert').hidden=true}
   if(a==='use-sep-u'){s.uStar=live.longU;s.customU=false}
@@ -747,10 +919,15 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
 
  function alignDates(){
    const heads=$('#tr-values thead tr').cells,sel=$('#tr-calc-q');
+   sel.querySelector('option[value="-1"]')?.remove();
    dates.slice(0,8).forEach((date,i)=>{
      heads[i+1].innerHTML=`<span>${date.slice(0,5)}</span>${date.slice(5)}`;
      sel.options[i].textContent=date;
    });
+   if(live.current){
+     sel.prepend(new Option(label(live.q)+' · current','-1'));
+     sel.value='-1';
+   }
    for(const [k,i] of [['early',0],['later',4]]){
      const a=dates[i],b=dates[i+3];
      $('[data-do='+k+']').textContent=a.slice(5)==='Q1'?a.slice(0,4):a.slice(5)+' '+a.slice(2,4)+' – '+b.slice(5)+' '+b.slice(2,4);
@@ -764,13 +941,15 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
    if(closed||!pending||drawer||sheet.open||root.contains(document.activeElement)&&document.activeElement.matches('input,select'))return;
    const prev=live,v=pending;pending=null;
    const next=buildWindow(v);
-   if(next.q===prev.q&&JSON.stringify(v)===JSON.stringify(prev.asof)){
+   if(next.today===prev.today&&next.decisions[0]===prev.decisions[0]&&JSON.stringify(v)===JSON.stringify(prev.asof)){
     if($('#tr-update').textContent.startsWith('Refresh unavailable'))$('#tr-update').hidden=true;
     return;
    }
    configure(v);
+   if(prev.q!==live.q||prev.decisions.join()!==live.decisions.join())selectedDate=1;
    s=restore({state:s});alignDates();rebuild();onChange?.();
    const status=$('#tr-update');
+   if(prev.q===live.q&&prev.decisions[0]===live.decisions[0]&&JSON.stringify(prev.asof)===JSON.stringify(v))return;
    status.textContent=(prev.q!==live.q?'Window advanced to '+live.range+'. ': '')+
      (prev.asof.sep.date!==v.sep.date?'New SEP · '+live.sepDate+'. ':'')+
      'Updated with published data.'+(edited()?' Your quarterly edits were retained.':'');
@@ -778,7 +957,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  }
  async function synchronize(force=false){
    if(closed||checking||document.hidden)return;
-   const roll=qid(nyDate())!==live.q;
+   const roll=live.today!==nyDate()||live.decisions[0]===live.today&&!decisionsForDay(live.asof.meetings,live.today).includes(live.today);
    if(roll){pending=pending||live.asof;adopt()}
    if(!force&&!roll&&Date.now()-checkedAt<15*60*1000){adopt();return}
    checking=true;checkedAt=Date.now();

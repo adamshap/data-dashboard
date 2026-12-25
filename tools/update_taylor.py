@@ -110,6 +110,15 @@ def validate(key, record):
     def check(flag):
         if not flag:
             raise ValueError('Unexpected or incomplete ' + key + ' series')
+    if key == 'meetings':
+        # Date is the last published decision day, not a data vintage.
+        days = record['decisions']
+        check(days == sorted(set(days)) and len(days) >= 4 and days[-1] == record['date'])
+        check(not set(days).intersection(record['strategy']))
+        for day in days + record['strategy']:
+            check(date.fromisoformat(day).year <= TODAY.year + 4)
+        check(2026 <= record['completeThrough'] <= int(days[-1][:4]))
+        return record
     as_of = date.fromisoformat(record['date'])
     check(date(2000,1,1) <= as_of <= TODAY + timedelta(days=100 if key == 'dsge' else 0))
     if key == 'sep':
@@ -155,7 +164,10 @@ def refresh(path, sources, get=fetch):
                 record = validate(key, task.result())
                 if key in before:
                     prev = before[key]
-                    if record['date'] < prev['date']:
+                    if key == 'meetings':
+                        if record['completeThrough'] < prev['completeThrough'] or record['date'][:4] < prev['date'][:4]:
+                            raise ValueError('Shorter meeting calendar')
+                    elif record['date'] < prev['date']:
                         raise ValueError('Older than saved vintage')
                     if key == 'dsge' and record['date'] == prev['date']:
                         if prev['quarters'].keys() - record['quarters'].keys():
@@ -192,8 +204,8 @@ def refresh(path, sources, get=fetch):
 
 def main():
     from taylor_stars import SOURCES
-    from taylor_outlooks import sep
-    sources = {'sep':sep,'unemployment':macro,'prices':prices,'midpoint':policy,'effr':effective,**SOURCES}
+    from taylor_outlooks import sep, meetings
+    sources = {'sep':sep,'meetings':meetings,'unemployment':macro,'prices':prices,'midpoint':policy,'effr':effective,**SOURCES}
     failures = refresh(OUTPUT,sources)
     if failures:
         sys.exit('Some sources did not refresh. Their previous values were retained: '+', '.join(failures))

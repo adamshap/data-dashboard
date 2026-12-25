@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {initial,calculate,inputs,neutral,lines,restore,seed,configure,buildWindow} from '../../assets/taylor.mjs';
+import {initial,calculate,inputs,neutral,lines,restore,seed,configure,timeline,buildWindow} from '../../assets/taylor.mjs';
 import {readFileSync} from 'node:fs';
 const published=JSON.parse(readFileSync(new URL('../../assets/taylor-data.json',import.meta.url)));
 // The December regression stays fixed while the production vintage rolls.
@@ -10,7 +10,8 @@ function close(actual,expected){
   assert.ok(Math.abs(actual-expected)<1e-9,actual+' ≠ '+expected); n++;
 }
 const s=initial(),d=inputs(s);
-close(seed(s),3.9347826086956523);
+close(seed(s),4.125);
+close(seed({...s,seed:'avg'}),3.9347826086956523);
 close(d.u[0],4.125);close(d.core[0],3.15);close(s.uStar-d.u[0],.075);
 const t=calculate(s,'t99'),sm=calculate(s,'smooth'),fd=calculate(s,'fd');
 [5.275,5,4.725,4.45,4.3,4.15,4,3.85].forEach((v,i)=>close(t[i],v));
@@ -18,8 +19,10 @@ assert.deepEqual(s.selected,['t99','t93','smooth','fd']);
 const t93=calculate(s,'t93');
 [5.2,4.95,4.7,4.45,4.3,4.15,4,3.85].forEach((v,i)=>close(t93[i],v));
 for (let i=0;i<8;i++) close(t[i]-t93[i],s.uStar-d.u[i]);
-close(sm[0],4.1358152173913);
-close(fd[0],4.71811594202899); close(fd.at(-1),6.71811594202899);
+close(sm[0],4.2975);
+close(calculate({...s,seed:'avg'},'smooth')[0],4.1358152173913);
+close(fd[0],4.908333333333333); close(fd.at(-1),6.908333333333333);
+close(calculate({...s,seed:'avg'},'fd')[0],4.71811594202899);
 for(let i=0;i<8;i++) {
  close(sm[i],.85*(i===0?seed(s):sm[i-1])+.15*t[i]);
  close(calculate({...s,rho:0},'smooth')[i],t[i]);
@@ -183,6 +186,49 @@ for(let year=2027;year<=2031;year++)for(let part=0;part<4;part++){
 const manual=restore({state:{...draft,uStar:4.3,customU:true}});
 configure(fixture,'2027-04-01');
 close(restore({state:manual}).uStar,4.3);
+
+const scheduled=structuredClone(fixture);
+scheduled.meetings={completeThrough:2027,decisions:['2027-01-27','2027-03-17','2027-04-28','2027-06-09','2027-07-28','2027-09-15','2027-11-17','2028-01-26'],strategy:['2027-10-27']};
+configure(scheduled,'2026-12-25');
+const meetingState=initial(),arr=lines(meetingState);
+const agenda=timeline(meetingState,arr);
+assert.equal(agenda.ticks[1].date,'2027-01-27');
+assert.equal(agenda.ticks[8].date,'2028-01-26');
+assert.equal(agenda.ticks[9].title,'2028 Q1');
+assert.equal(agenda.ticks.at(-1).title,'2028 Q4');
+assert.equal(agenda.ticks.some(t=>t.date==='2027-10-27'),false);
+assert.equal(agenda.ticks[7].dot,4.6);
+const quarterView=timeline({...meetingState,frequency:'quarter'},arr);
+for(const [j,track] of agenda.tracks.entries()){
+ close(track.values[0],4.125);
+ close(track.values[1],(4.125+arr[j].values[0])/2);
+ close(track.values[2],arr[j].values[0]);
+ assert.deepEqual(quarterView.tracks[j].values,[4.125,...arr[j].values]);
+ for(const [idx,tick] of agenda.ticks.entries())if(idx&&tick.part===tick.count)close(track.values[idx],arr[j].values[tick.index]);
+}
+close(agenda.tracks[2].values[1],4.21125);
+close(agenda.tracks[3].values[1],4.516666666666667);
+assert.equal(restore({state:{seed:'avg'}}).seed,'mid');
+assert.equal(restore({state:{frequency:'meeting',seed:'avg'}}).seed,'avg');
+for(const [day,next] of [['2027-01-01','2027-01-27'],['2027-01-28','2027-03-17'],['2027-03-18','2027-04-28'],['2027-09-16','2027-11-17'],['2027-11-18','2028-01-26']]){
+ const win=configure(scheduled,day),state=initial(),path=timeline(state,lines(state));
+ assert.equal(path.ticks[1].date,next);
+ assert.equal(path.ticks.at(-1).quarter,win.dates[7]);
+ for(const k of ['t99','t93','smooth','fd','ow','cgg','forward','short','smooth93','elb','custom']){
+   const chart=timeline(state,lines({...state,selected:[k],star:'dsge'}));
+   assert.ok(chart.tracks[0].values.every(Number.isFinite));
+ }
+}
+configure(scheduled,'2027-01-01');
+const rolled=timeline(initial(),lines(initial()));
+for(const [idx,l] of rolled.tracks.entries())close(l.values[2],arr[idx].values[0]);
+const savedQuarter=restore({state:{...meetingState,edit:{core:{0:3.35},u:{0:4.1}}}});
+close(inputs(savedQuarter).core[-1],3.35);
+close(lines(savedQuarter)[0].current,5.625);
+configure(scheduled,'2027-03-18');
+assert.deepEqual(restore({state:savedQuarter}).edit,{});
+console.log('Meeting timing, current midpoint, quarterly anchors and calendar transitions passed.');
+
 const current=configure(published);
 assert.equal(current.sepDots.filter(Number.isFinite).length,2);
 assert.ok(lines(initial()).flatMap(l=>l.values).every(Number.isFinite));

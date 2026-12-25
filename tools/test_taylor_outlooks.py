@@ -25,6 +25,23 @@ def table(year_count):
 
 
 class SEPTests(unittest.TestCase):
+    def test_policy_decision_dates(self):
+        rows = [('Jan/Feb','31-1',''), ('March','16-17*',''), ('June','8-9',''),
+                ('September','14-15*',''), ('October','26-27','Monetary Policy Strategy Meeting'),
+                ('November','16-17*','')]
+        raw = '<div class="panel panel-default"><h4>2027 FOMC Meetings</h4>'
+        for month, day, note in rows:
+            raw += (f'<div><div class="fomc-meeting__month">{month}</div>'
+                    f'<div class="fomc-meeting__date">{day}</div><p>{note}</p></div>')
+        raw += '</div><p>A two-day meeting is scheduled for January 25-26, 2028.</p>'
+        schedule = t.meetings(lambda _: raw.encode())
+        self.assertEqual(schedule['completeThrough'], 2027)
+        self.assertEqual(schedule['decisions'], ['2027-02-01', '2027-03-17', '2027-06-09',
+                                                 '2027-09-15', '2027-11-17', '2028-01-26'])
+        self.assertEqual(schedule['strategy'], ['2027-10-27'])
+        with self.assertRaises(ValueError):
+            t.meetings(lambda _: b'<html></html>')
+
     def test_discover_and_read(self):
         calendar = b"""
         <a href="fomcprojtabl20260916.htm"></a>

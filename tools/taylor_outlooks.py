@@ -77,3 +77,45 @@ def sep(fetch):
     """Latest published Table 1 medians, keyed by projection year."""
     day, url = _sep_link(fetch(FED_CALENDAR))
     return _sep_table(fetch(url), day)
+
+
+def meetings(fetch):
+    """Read scheduled policy announcements, excluding non-voting strategy sessions."""
+    doc = html.fromstring(fetch(FED_CALENDAR))
+    dates = set()
+    years = set()
+    strategy = set()
+    extra = set()
+    for panel in doc.xpath("//div[contains(@class,'panel-default')]"):
+        title = " ".join(panel.xpath("string(.//h4)").split())
+        year_match = re.fullmatch(r"(\d{4}) FOMC Meetings", title)
+        if not year_match or int(year_match[1]) < 2026:
+            continue
+        year = int(year_match[1])
+        block = set()
+        for month in panel.xpath(".//*[contains(@class,'fomc-meeting__month')]"):
+            row = month.getparent()
+            name = month.text_content().strip().split("/")[-1].strip().rstrip(".")
+            raw = row.xpath("string(.//*[contains(@class,'fomc-meeting__date')])").strip()
+            if re.search(r"unscheduled|conference call|notation vote|cancelled", row.text_content(), re.I):
+                continue
+            days = re.findall(r"\d{1,2}", raw)
+            m = datetime.strptime(name[:3], "%b").month
+            end = datetime(year, m, int(days[-1])).date().isoformat()
+            if re.search(r"strategy meeting|strategy discussion|no policy decision", row.text_content(), re.I):
+                strategy.add(end)
+            else:
+                block.add(end)
+        if not 4 <= len(block) <= 12:
+            raise ValueError(f"Incomplete {year} FOMC calendar")
+        years.add(year)
+        dates.update(block)
+    # The Fed usually gives the first date of the next year in a footnote.
+    for m, day, y in re.findall(r"meeting is scheduled for ([A-Za-z]+) \d+\s*[-–]\s*(\d+), (\d{4})",
+                                " ".join(doc.text_content().split()), re.I):
+        extra.add(datetime.strptime(f"{m} {day} {y}", "%B %d %Y").date().isoformat())
+    if not years:
+        raise ValueError("FOMC calendar not found")
+    dates.update(day for day in extra if int(day[:4]) > max(years))
+    return dict(date=max(dates), completeThrough=max(years), decisions=sorted(dates - strategy),
+                strategy=sorted(strategy))

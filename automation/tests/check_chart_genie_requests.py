@@ -41,11 +41,11 @@ SNAPSHOT = """async text => {
         const headers=[...document.querySelectorAll("#tr-values thead th")].slice(1);
         const start=q=>Date.UTC(Math.floor(q/4),q%4*3,1);
         const iso=d=>new Date(d).toISOString().slice(0,10);
-        let sum=0,days=0;
         const changes=Object.keys(v.midpoint.changes).sort();
-        for(let d=start(now);d<start(now+1);d+=86400000){
-            sum+=v.midpoint.changes[changes.filter(x=>x<=iso(d)).at(-1)];days++;
-        }
+        const mid=v.midpoint.changes[changes.filter(x=>x<=day).at(-1)];
+        const hour=Number(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hourCycle:"h23",hour:"numeric"}).format(new Date()));
+        const decisions=v.meetings.decisions.filter(d=>(d>day||(d===day&&hour<14))&&d<iso(start(now+9)));
+        const partial=decisions.some(d=>d<iso(start(now+1)));
         const mean=(q,key,index)=>{
             const vals=[0,1,2].map(i=>v[key].months[iso(start(q)+i*32*86400000).slice(0,7)]);
             if(vals.some(row=>row==null))return null;
@@ -61,7 +61,12 @@ SNAPSHOT = """async text => {
         }
         const rows=[...document.querySelectorAll("#tr-results tr")];
         const past=Array.from({length:4},(_,i)=>mean(now-3+i,"unemployment")??interpolate(now-3+i,"u"));
-        let smooth=sum/days,fd=smooth;
+        let smooth=mid,fd=mid;
+        if(partial){
+            const p=interpolate(now,"core"),u=past.at(-1);
+            smooth+=.15*(sep.longRate-sep.target+p+.5*(p-2)+2*(sep.longU-u)-smooth);
+            fd+=.5*(p-2)-(u-(mean(now-4,"unemployment")??interpolate(now-4,"u")));
+        }
         const matched=range.every((q,i)=>{
             const p=interpolate(q,"core"),u=interpolate(q,"u");
             const gap=sep.longU-u,neutral=+(sep.longRate-sep.target).toFixed(6);
@@ -77,13 +82,17 @@ SNAPSHOT = """async text => {
                 && (dot==null?dots==="—":Number(dots)===dot);
         });
         return {type:"taylor",quarters:headers.length,ruleLines:document.querySelectorAll("#tr-figure polyline").length,
+                currentMidpoint:document.querySelector("#tr-now")?.textContent===mid.toFixed(3)+"%" &&
+                    Number(document.querySelector("#tr-figure [data-today]")?.dataset.today)===mid,
+                decisionCalendar:document.querySelector('#taylor [data-do="meeting"]')?.getAttribute("aria-pressed")==="true" &&
+                    [...document.querySelectorAll("#tr-date option[data-decision]")].map(el=>el.dataset.decision).join("|")===decisions.join("|"),
                 unemploymentInput:document.querySelector("#tr-uStar")?.valueAsNumber===sep.longU &&
                     !document.querySelector("#tr-gap,#tr-outlook,#tr-inputs [data-path=x]"),
                 fixedTarget:!document.querySelector("#tr-target"),
                 formulasOnly:!document.querySelector("#taylor #tr-atl,#taylor .tr-insight,#taylor #tr-why,#taylor #tr-note") &&
                     [...document.querySelectorAll("#taylor details.tr-method > summary")].map(el=>el.textContent.trim()).join("|")==="Formulas and sources",
                 singleSepRate:document.querySelector("#tr-star")?.value==="sep" && !document.querySelector("#tr-star option[value=atl]"),
-                matchesRelease:matched&&document.querySelector("#tr-range").textContent.includes(label(now+1)+" – "+label(now+8))};
+                matchesRelease:matched&&document.querySelector("#tr-range").textContent.includes("Today – "+label(now+8))};
     }
     function matchesBaseGap() {
         const q=Number(okun.querySelector("#ok-start").value);
