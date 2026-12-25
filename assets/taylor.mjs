@@ -1,5 +1,5 @@
 
-// Only the historical Fed comparisons have fixed dates. All rates are percentage points.
+// All rates are percentage points.
 const TARGET=2;
 const qid=iso=>4*Number(iso.slice(0,4))+Math.floor((Number(iso.slice(5,7))-1)/3);
 const qkey=n=>`${Math.floor(n/4)}-Q${1+n%4}`;
@@ -284,74 +284,6 @@ ${Object.entries(estimates).filter(([k])=>k!=='custom').map(([k,[name,v,date,des
  ['https://www.newyorkfed.org/medialibrary/research/interactives/data/dsge/Percent_NaturalRate.csv','DSGE data']
  ].map(a=>link(...a)).join(' &nbsp; · &nbsp; ')}</p></div>`;
 
-// The Atlanta chart uses the observed EFFR in each prior quarter. These are
-// eight one-step checks, distinct from the recursive eight-quarter scenario.
-const atlantaInputs={"RstarFOMCMedian":[1,1,1,1,1.083333,1.083333,1.1875,1.375],"U3gapFOMC":[-0.06666667,-0.1333333,-0.3666667,-0.6,-0.3666667,-0.2333333,0.03333333,0.2048121],"CorePCEInflation":[2.731998,2.762941,2.837052,2.766107,3.001169,3.095569,3.078563,3.369112],"LWRstar1side":[1.3562,1.5158,1.5894,1.4179,1.6212,1.5875,1.5369,1.5369],"CBOGDPgap":[0.6450391,1.06481,1.463814,0.9579622,1.013044,1.038287,1.548991,1.207813],"FedFundsRateLag1":[4.65,4.33,4.33,4.293334,3.896667,3.64,3.633333,3.67],"altSettings1U3gapFOMC":[-0.06666667,-0.1333333,-0.3666667,-0.6,-0.3666667,-0.2333333,0.03333334,0.2048121]};
-const publishedATL=[
- [4.064663665,4.07774485,4.07224465,3.8491605,4.40175315,4.61001985,4.822011165,5.53107405],
- [4.03133033,4.0110782,3.8889113,3.5491605,4.2184198,4.4933532,4.83867784,5.6334801],
- [4.77671655,5.1926165,5.576885,5.0460416,5.6294755,5.749997,5.92924,6.1944745],
- [4.5571995495,4.28216173,4.263836695,4.181707975,3.94492992,3.76800298,3.814134726,3.964522015]
-];
-const atlantaRows=[
- ['Alternative 1','Taylor (1993) · SEP gap','t93','t93'],
- ['Alternative 2','Taylor (1999) · SEP gap','t99','t99'],
- ['Alternative 3','Taylor (1993) · CBO gap','t93','fd'],
- ['Smoothed Alt. 2','Taylor (1999) · ρ = 0.85','smooth','smooth']
-];
-export function atlantaCheck(){
- const a=atlantaInputs;
- return atlantaRows.map(([alt,name,rule,paint],j)=>{
-   const values=publishedATL[j].map((_,i)=>{
-     const gap=(j===2?a.CBOGDPgap:j===0?a.U3gapFOMC:a.altSettings1U3gapFOMC)[i];
-     const state={...initial(),seed:'user',rate:a.FedFundsRateLag1[i],star:'custom',
-       real:(j===2?a.LWRstar1side:a.RstarFOMCMedian)[i],rho:.85,edit:{core:{0:a.CorePCEInflation[i]}}};
-     return calculate(state,rule,state.star,lagU,[gap/2,...Array(7).fill(0)])[0];
-   });
-   return {alt,name,color:colors[paint],values,source:publishedATL[j]};
- });
-}
-const clevelandInputs={"macro":{"headline":[2.5583430797710305,2.441632370475788,2.349398511181411,2.2926858913974835,2.2460539234196775,2.2054682396053016,2.1707637623584963,2.1403003252781216,2.113986881758567,2.0924867382775325,2.0734817976509667],"qoq":[2.372765216161743,2.312668467741563,2.2627154537390393,2.2226560815302276,2.186218931034678,2.150316662415319,2.1238905184830514,2.10079495901645,2.0809585232495653,2.0643126585238036,2.047868603186598],"core":[2.6098452445757703,2.471604728555876,2.3779388639588728,2.3199786528418365,2.2698679762933383,2.2266260775212654,2.1893380286966524,2.1563543156890796,2.1290786343661328,2.1051545327898324,2.0852427284125286],"x":[0.8989930786935689,0.8100590464726676,0.7394612612102378,0.6708195507480854,0.6088992974238817,0.531679749572864,0.44376295134059995,0.36582096847948925,0.30083740267890696,0.23651180217309284,0.17475456691934882],"u":[4.6,4.5,4.5,4.5,4.5,4.5,4.5,4.4,4.4,4.4,4.4]},"lags":[4.6,4.6],"target":2,"real":1.25,"alt":1.45566145249959,"rho":0.8,"path":[[4.804093734171525,4.537011159003329,4.317478078950016,4.143828397377235,4.024438612470268,3.9235305338414572,3.8240422341943843,3.7280271192080443,3.643360972156927],[5.453261307327874,5.063760945557225,4.767466139306482,4.556369557148547,4.40078753001084,4.263701261863889,4.121618865854762,3.9777699943855787,3.850352442013109],[4.024470443283754,4.232328543738448,4.339356062852055,4.3827587617113535,4.386364515371251,4.361831864669778,4.313789264906775,4.246585410802536,4.167338817044651],[4.065602733783672,4.306366666638301,4.439718851671855,4.504181283267111,4.5246348231157745,4.513580401365315,4.476320384763123,4.417742597187532,4.345396856652565],[4.273062025477274,4.13852537644301,4.02411040836585,3.9279329900130713,3.841555418911787,3.7649001366291235,3.6868201974242827,3.6106115830865986,3.5431331807161945],[4.275226136728379,4.78449958776,5.212633414510239,5.689148151423463,5.986277097927247,6.230399663911179,6.428736838171085,6.589663762773991,6.717522090686673],[3.6940527083479173,3.7087561646950107,3.7141434592854004,3.7124845690827386,3.7050134210059644,3.692136407355504,3.67555277560869,3.6561954131788883,3.634940679272631]]};
-export function clevelandCheck(){
- const c=clevelandInputs;
- const labels=[['Taylor (1993)','Headline PCE','t93','t93'],['Taylor (1999)','Core PCE','t99','t99'],['Inertial','ρ = 0.80','smooth','smooth'],['Alternative r*','Zaman · ρ = 0.80','smooth','custom'],['Forward-looking','Three quarters ahead','forward','forward'],['First difference','Orphanides–Williams','ow','fd'],['Low output weight','Clarida–Galí–Gertler','cgg','cgg']];
- return labels.map(([alt,name,rule,paint],j)=>{
-  const state={...initial(),star:'custom',real:j===3?c.alt:c.real,measure:j===0?'headline':'core',seed:'user',
-    rate:c.path[j][0],rho:c.rho,edit:c.macro};
-  return {alt,name,color:colors[paint],values:calculate(state,rule,state.star,[0,0,...c.lags],c.macro.x.map(value=>value/2)),source:c.path[j].slice(1)};
- });
-}
-const clevelandLink='https://www.clevelandfed.org/our-research/indicators-and-data/simple-monetary-policy-rules';
-function benchmarkHTML(){
- const future=clevelandCheck(),count=a=>a.reduce((n,row)=>n+row.values.filter((v,i)=>Math.abs(v-row.source[i])<.00001).length,0);
- const quarters=year=>dates.slice(0,8).map((q,i)=>`<option value="${i}" ${i===7?'selected':''}>${year+Math.floor(i/4)} Q${1+i%4}</option>`).join('');
- return `<details class="tr-method" id="tr-atl"><summary>Atlanta and Cleveland Fed comparisons</summary>
- <div class="tr-seg tr-reference"><button type="button" data-ref="atl" aria-pressed="true">Atlanta Fed</button><button type="button" data-ref="cle" aria-pressed="false">Cleveland Fed</button></div>
- <div class="tr-bench"><div data-bank="atl"><h4>${count(atlantaCheck())} of 32 rates match</h4>
- <p>We used the inputs from the ${link('https://www.atlantafed.org/research-and-data/data/taylor-rule','Atlanta Fed’s Taylor Rule Utility')} from 2025 Q1 through 2026 Q4. Circles show Atlanta’s chart values. Lines show Chart Genie’s calculations.</p></div>
- <div data-bank="cle" hidden><h4>${count(future)} of 56 rates match</h4>
- <p>We used the CBO forecasts in the ${link(clevelandLink,'Cleveland Fed’s November 2026 workbook')} from 2027 Q1 through 2028 Q4. Circles show Cleveland’s rates. Lines show Chart Genie’s calculations.</p></div>
- <label class="tr-field"><span>Compare a quarter</span><select id="tr-hist">${quarters(2025)}</select></label></div>
- <div class="tr-compare"><div id="tr-atl-plot"></div><div id="tr-match"></div></div>
- <div data-bank="atl"><p>Alternatives 1 and 2 use Atlanta’s SEP-based r* and twice the difference between the SEP central-tendency midpoint for longer-run unemployment and current unemployment. Alternative 3 uses Laubach–Williams and the CBO output gap. All three use four-quarter core PCE. We also ran Alternative 2 with 85% weight on the prior quarter’s average effective funds rate. The December 23, 2026 release includes nowcasts for Q4.</p>
- <p>This historical check ends in 2026 Q4. The eight future quarters above use your assumptions and each recursive rule’s own previous rate. The Fed’s unemployment-based first-difference rule is separate from Atlanta’s Taylor rules.</p></div>
- <div data-bank="cle" hidden><p>This comparison uses Cleveland’s November 20 vintage, including its Q4 starting rates, output gaps, rounded unemployment series and forward inputs through 2029 Q3. The standard real rate is 1.25%. The alternative uses Zaman’s 1.456% estimate. Cleveland uses a forward-looking first-difference rule. The main chart defaults to the Board’s contemporaneous version.</p></div>
- <p>These checks use fixed inputs and a tolerance of 0.001 basis point. They stay unchanged when you edit your scenario.</p></details>`;
-}
-function drawBenchmark(root){
- const box=root.querySelector('#tr-atl-plot'),w=Math.floor(box.getBoundingClientRect().width);
- if(!w)return;
- const cle=root.querySelector('[data-ref="cle"]').getAttribute('aria-pressed')==='true';
- const a=cle?clevelandCheck():atlantaCheck(),i=Number(root.querySelector('#tr-hist').value);
- const x=j=>34+j*(w-47)/7,y=v=>16+((cle?7:6.5)-v)*(cle?50:58);
- let svg=`<svg viewBox="0 0 ${w} 232" width="100%" font-size="12" fill="#60666f" role="img" aria-label="Federal Reserve reference rates and calculated paths"><rect x="${x(i)-11}" y="10" width="22" height="194" rx="6" fill="#e8f2ff"/>`;
- for(let v=3.5;v<=(cle?7:6.5);v+=.5)svg+=`<text x="25" y="${y(v)+4}" text-anchor="end">${v}</text><path d="M32 ${y(v)}H${w-10}" stroke="#e3e6eb"/>`;
- for(let j=0;j<8;j++)svg+=`<text x="${x(j)}" y="210" text-anchor="middle">Q${j%4+1}</text>`;
- svg+=`<text x="${x(1.5)}" y="230" text-anchor="middle">${cle?2027:2025}</text><text x="${x(5.5)}" y="230" text-anchor="middle">${cle?2028:2026}</text>`;
- for(const l of a)svg+=`<polyline stroke="${l.color}" stroke-width="2" fill="none" points="${l.values.map((v,j)=>x(j)+','+y(v)).join(' ')}"/>${l.source.map((v,j)=>`<circle fill="white" stroke="${l.color}" stroke-width="2" cx="${x(j)}" cy="${y(v)}" r="${j===i?4.5:3}"/>`).join('')}`;
- box.innerHTML=svg+'</svg>';
- root.querySelector('#tr-match').innerHTML='<div><b>Rule</b><b>'+(cle?'Cleveland':'Atlanta')+'</b><b>Chart Genie</b></div>'+a.map(row=>`<div><span style="color:${row.color}"><b>${row.alt}</b><small>${row.name}</small></span><span>${per(row.source[i],3)}</span><span>${per(row.values[i],3)}</span></div>`).join('');
-}
 function worked(s,paths,i){
  const d=inputs(s),U=lagU.concat(d.u),num=v=>v<0?'('+Number(v.toFixed(5))+')':String(+v.toFixed(5));
  const p=num(d[s.measure][i]),t=num(TARGET),g=`(${num(s.uStar)} − ${num(d.u[i])})`,ahead=num(d.headline[i+3]);
@@ -382,7 +314,6 @@ function worked(s,paths,i){
 }
 
 const percent=v=>Math.round(v*100)+'%';
-const bp=v=>{const n=+Math.abs(100*v).toFixed(1);return n===1?'1 basis point':(n||v===0?n:'less than 0.1')+' basis points'};
 function ruleGuide(s,k){
  const b='r* + π + 0.5(π − π*)',twice='2(u* − u)',half='(u* − u)';
  const smooth=(formula,rho)=>`${+rho.toFixed(4)} iₜ₋₁ + ${+(1-rho).toFixed(4)} [${formula}]`;
@@ -411,42 +342,6 @@ function ruleGuide(s,k){
  if(expr.includes('iₜ₋₁'))keys.push('iₜ₋₁ is last quarter’s rate');
  return `<div class="tr-math">iₜ = ${expr}</div><p>${why}</p><small>${keys.join(' · ')}</small>`;
 }
-function insight(s,paths){
- const by=Object.fromEntries(paths.map(l=>[l.k,l.values]));
- const d=inputs(s),end=paths.map(l=>l.values[7]),parts=[];
- if(s.mode==='stars'){
-   const sorted=[...paths].sort((a,b)=>a.values[7]-b.values[7]),low=sorted[0],high=sorted.at(-1);
-   const diff=high.values[7]-low.values[7];
-   if(paths.length===1)return `With ${low.name}, ${rules[s.rule][0]} implies ${p2(low.values[7])} in ${dates[7]}. Select another r* estimate to compare.`;
-   if(diff<1e-8)return `All selected estimates give the same ${p2(low.values[7])} rate in ${dates[7]} under ${rules[s.rule][0]}.`;
-   return `With ${rules[s.rule][0]}, changing r* from ${low.name} to ${high.name} raises the ${dates[7]} rate by ${bp(diff)}, from ${p2(low.values[7])} to ${p2(high.values[7])}.`;
- }
- if(by.t99&&by.t93){
-  const last=d.u.slice(0,8).findLastIndex(u=>Math.abs(u-s.uStar)>1e-9);
-  if(last<0)parts.push('The Taylor rules agree throughout because unemployment equals u*.');
-  else if(last<7)parts.push(`Both Taylor rules reach ${p2(by.t99[last+1])} in ${dates[last+1]} and agree thereafter because unemployment equals u*.`);
-  else parts.push(`Taylor (1993) responds half as much to the unemployment gap as Taylor (1999), so the two rates finish ${bp(by.t99[7]-by.t93[7])} apart.`);
- }
- if(by.fd){
-   const cumulative=d[s.measure].slice(0,8).reduce((total,v)=>total+.5*(v-TARGET),0);
-   const u=by.fd[7]-seed(s)-cumulative;
-   const effect=(val,subject)=>Math.abs(val)<1e-8?`${subject} has no net effect`:`${subject} ${val>0?'raises':'lowers'} the rate by ${bp(val)}`;
-   if(d[s.measure].slice(0,8).every(v=>v>TARGET)&&by.fd.every((v,i)=>v>(i?by.fd[i-1]:seed(s))))parts.push(`Above-target inflation pushes the first-difference rate up each quarter, reaching ${p2(by.fd[7])} by ${dates[7]}.`);
-   else parts.push(`Under first difference, ${effect(cumulative,'the inflation gap')} over eight quarters and ${effect(u,'unemployment')}.`);
- }
- if(!parts.length&&by.smooth&&by.t99)parts.push(`With ${percent(s.rho)} smoothing, the rate closes ${percent(1-s.rho)} of the gap to Taylor (1999) each quarter. The two rates finish ${bp(by.smooth[7]-by.t99[7])} apart.`);
- if(!parts.length&&paths.length>1){
-  const high=paths[end.indexOf(Math.max(...end))],low=[...paths].reverse().find(l=>l.values[7]===Math.min(...end));
-  parts.push(`The ${dates[7]} spread is ${bp(Math.max(...end)-Math.min(...end))}.`);
-  for(const item of [high,low]){if(parts.length>2)break;parts.push(`${item.name} (${p2(item.values[7])}) uses ${reason(item.k,s)}.`)}
- }
- if(!parts.length)parts.push(`${paths[0].name} uses ${reason(paths[0].k,s)}. The implied rate ends at ${p2(end[0])} in ${dates[7]}.`);
- return parts.join(' ');
-}
-function reason(k,s){
- return ({t99:'twice the difference between u* and unemployment',t93:'half the unemployment-gap response of Taylor (1999)',smooth:percent(s.rho)+' smoothing on Taylor (1999)',smooth93:percent(s.rho)+' smoothing on Taylor (1993)',short:'only unemployment above u*',elb:'a 0.125% floor and makes up missed cuts later',forward:'inflation three quarters ahead',ow:'expected inflation and the previous change in unemployment',cgg:'a 91% weight on the prior rate',custom:'your chosen weights on inflation, slack and the prior rate'})[k];
-}
-
 function saveBlob(blob,ext){
  const url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download='chart-genie-taylor-'+qkey(live.q+1)+'-'+qkey(live.q+8)+'.'+ext;
@@ -537,7 +432,6 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  <div class="tr-guide"><label><input type="checkbox" data-key="dots"><span class="tr-dia"></span>FOMC year-end median</label>
  <div class="tr-export" role="group" aria-label="Download chart or data">${icon('down')}<button type="button" data-do="png" title="Download a high-resolution PNG" aria-label="Download PNG">PNG</button><button type="button" data-do="svg" title="Download a vector chart" aria-label="Download SVG">SVG</button><button type="button" data-do="csv" title="Download inputs and rates" aria-label="Download CSV">CSV</button></div></div>
  <p id="tr-export-error" role="alert" hidden></p>
- <div class="tr-insight"><strong id="tr-why">Why the paths differ</strong><p id="tr-note"></p></div>
  </div>
  <aside class="tr-side" id="tr-side"><div id="tr-controls"></div><div id="tr-alert" role="alert" hidden></div></aside>
  </div>
@@ -547,7 +441,6 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  <div id="tr-panel-body"><section class="tr-sheet"><div class="tr-sheethead"><div><h3>Quarterly values</h3><p id="tr-quarter-hint"></p></div><button type="button" data-do="clear">Restore inputs</button></div>
  <div class="tr-years tr-seg" role="group" aria-label="Four-quarter window"><button data-do="early" type="button" aria-pressed="true"></button><button data-do="later" type="button" aria-pressed="false"></button></div>
  <div class="tr-scroll"><table id="tr-values"><thead><tr><th scope="col">Percent</th>${dates.slice(0,8).map(q=>`<th scope="col"><span>${q.slice(0,5)}</span>${q.slice(5)}</th>`).join('')}</tr></thead><tbody id="tr-inputs"></tbody><tbody id="tr-results"></tbody></table></div></section></div></dialog>
- ${benchmarkHTML()}
  <details class="tr-method"><summary>Formulas and sources</summary>
  <div class="tr-bench"><div><h4>Check the calculation</h4><p>Each line shows the inputs used for that quarter. The chart uses unrounded values.</p></div>
  <label class="tr-field"><span>Quarter</span><select id="tr-calc-q">${dates.slice(0,8).map((q,i)=>`<option value="${i}">${q}</option>`).join('')}</select></label></div>
@@ -729,8 +622,6 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
   $('#tr-status').textContent=edited()?'Edited inputs':'';
   $('[data-do="clear"]').hidden=!edited();
   $('#tr-quarter-hint').textContent=live.sepDate+' SEP medians, interpolated between fourth quarters. Edit the blue cells to try your own outlook.';
-  $('#tr-why').textContent=paths.length===1?'Reading the chart':rulesView()?'Why the paths differ':'How r* affects the rate';
-  $('#tr-note').textContent=insight(s,paths);
   $('#tr-scenario').textContent=scenario();
   $('#tr-scenario').hidden=!collapsed&&!compact.matches&&!edited();
   explain();
@@ -768,13 +659,6 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  }
  root.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.ref){
-   const bank=b.dataset.ref;
-   root.querySelectorAll('[data-ref]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.ref===bank)));
-   root.querySelectorAll('[data-bank]').forEach(el=>el.hidden=el.dataset.bank!==bank);
-   Array.from($('#tr-hist').options).forEach((el,i)=>el.textContent=((bank==='atl'?2025:2027)+Math.floor(i/4))+' Q'+(i%4+1));
-   drawBenchmark(root);return;
-  }
   if(b.dataset.focus)return chooseFocus(b.dataset.focus);
   if(b.dataset.help){
     const k=b.dataset.help,help=$('#tr-help-'+k);
@@ -860,8 +744,6 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  const escape=e=>{if(e.key!=='Escape'||sheet.open)return;if(drawer){showDrawer(false);$('[data-do="choose"]').focus()}else if(hover>=0)hideTip();else if(focused)chooseFocus('');else if(!request?.portable&&root.contains(e.target))onClose(true)};
  document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);
  $('#tr-calc-q').onchange=()=>{$('#tr-worked').innerHTML=worked(s,paths,Number($('#tr-calc-q').value))};
- $('#tr-hist').onchange=()=>drawBenchmark(root);
- $('#tr-atl').ontoggle=()=>drawBenchmark(root);
 
  function alignDates(){
    const heads=$('#tr-values thead tr').cells,sel=$('#tr-calc-q');
@@ -919,7 +801,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  root.addEventListener('focusout',resume);
  sheet.addEventListener('close',resume);
 
- alignDates();rebuild();const observer=new ResizeObserver(()=>{draw();drawBenchmark(root)});observer.observe(plotBox);observer.observe($('#tr-dialog'));observer.observe($('#tr-atl-plot'));
+ alignDates();rebuild();const observer=new ResizeObserver(draw);observer.observe(plotBox);observer.observe($('#tr-dialog'));
  return {refresh:()=>synchronize(),snapshot:()=>({type:'taylor',state:structuredClone(s)}),close(){
    closed=true;clearInterval(timer);document.removeEventListener('visibilitychange',visible);
    observer.disconnect();compact.removeEventListener('change',sideBar);

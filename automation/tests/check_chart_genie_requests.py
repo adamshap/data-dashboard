@@ -80,6 +80,8 @@ SNAPSHOT = """async text => {
                 unemploymentInput:document.querySelector("#tr-uStar")?.valueAsNumber===sep.longU &&
                     !document.querySelector("#tr-gap,#tr-outlook,#tr-inputs [data-path=x]"),
                 fixedTarget:!document.querySelector("#tr-target"),
+                formulasOnly:!document.querySelector("#taylor #tr-atl,#taylor .tr-insight,#taylor #tr-why,#taylor #tr-note") &&
+                    [...document.querySelectorAll("#taylor details.tr-method > summary")].map(el=>el.textContent.trim()).join("|")==="Formulas and sources",
                 singleSepRate:document.querySelector("#tr-star")?.value==="sep" && !document.querySelector("#tr-star option[value=atl]"),
                 matchesRelease:matched&&document.querySelector("#tr-range").textContent.includes(label(now+1)+" – "+label(now+8))};
     }

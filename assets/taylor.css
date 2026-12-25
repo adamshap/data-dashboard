@@ -178,28 +178,11 @@ body[data-dashboard="genie"]:has(.show-taylor) .dashboard-tabs{background:#eaedf
 #taylor .tr-bench{display:grid;grid-template-columns:minmax(0,1fr) 145px;align-items:center;gap:16px;margin:17px 0}
 #taylor .tr-bench h4{margin:0 0 5px}
 #taylor .tr-bench label{margin:0}
-#taylor .tr-compare{display:grid;grid-template-columns:1.2fr 1fr;gap:30px;align-items:center;margin-bottom:15px}
-#taylor #tr-atl-plot{min-width:0}
-#taylor #tr-atl-plot svg{display:block;width:100%}
-#taylor #tr-match>div{display:grid;grid-template-columns:minmax(0,1fr) 70px 80px;gap:5px;align-items:center;padding:9px 0;border-bottom:1px solid var(--edge);font-size:13px}
-#taylor #tr-match>div>*:not(:first-child){text-align:right}
-#taylor #tr-match small{display:block;color:var(--secondary);font-size:12px}
-#taylor #tr-atl p{margin-top:8px}
-#taylor #tr-atl a{color:var(--blue)}
 #taylor #tr-worked{background:#f6f8fa;border-radius:12px;padding:6px 14px}
 #taylor #tr-worked>div:first-child{border-top:0}
-@media(max-width:850px){
- #taylor .tr-compare{grid-template-columns:minmax(0,1fr);gap:10px}
-}
 @media(max-width:600px){
  #taylor .tr-bench{grid-template-columns:minmax(0,1fr)}
- #taylor #tr-match>div{font-size:12px;grid-template-columns:minmax(0,1fr) 57px 66px}
- #taylor #tr-match small{font-size:11px}
 }
-
-#taylor .tr-reference{margin-top:18px}
-#taylor #tr-match>div{grid-template-columns:minmax(0,1fr) 80px 88px}
-@media(max-width:600px){#taylor #tr-match>div{grid-template-columns:minmax(0,1fr) 62px 70px}}
 
 /* Comparison controls */
 #taylor .tr-title{margin-right:auto}
@@ -237,9 +220,6 @@ body[data-dashboard="genie"]:has(.show-taylor) .dashboard-tabs{background:#eaedf
 #taylor .tr-export button:last-child{padding-right:4px}
 #taylor .tr-export button+button{position:relative}
 #taylor .tr-export button+button:before{content:'';position:absolute;left:-2px;top:11px;bottom:11px;width:1px;background:var(--edge)}
-#taylor .tr-insight{margin-top:10px;border-radius:12px;background:#f5f7fb;padding:13px 16px}
-#taylor .tr-insight strong{font-size:14px;letter-spacing:-.015em;font-weight:650;color:#192e46}
-#taylor #tr-note{color:#43566a;line-height:1.48;font-size:14px;margin-top:3px}
 #taylor #tr-speed,#taylor #tr-explain small,#tr-pop .tr-help small{font-size:13px;line-height:1.5;color:var(--secondary);display:block}
 #taylor #tr-speed{margin:1px 0 0}
 #taylor #tr-explain{margin-top:12px;scroll-margin-bottom:12px;padding:12px 16px 15px;border-radius:13px;background:color-mix(in srgb,var(--accent) 5%,#fff);border:1px solid color-mix(in srgb,var(--accent) 16%,white)}
@@ -292,8 +272,6 @@ body[data-dashboard="genie"]:has(.show-taylor) .dashboard-tabs{background:#eaedf
  #taylor .tr-guide{font-size:13px;gap:0 4px}
  #taylor .tr-export{margin-left:auto}
  #taylor .tr-export button{font-size:12px;padding:9px 6px}
- #taylor .tr-insight{padding:11px 13px;margin-top:7px}
- #taylor #tr-note{font-size:13px}
  #taylor #tr-explain{padding:11px}
  #taylor #tr-explain header{flex-wrap:wrap;gap:6px}
  #taylor #tr-explain header span{font-size:12px}
@@ -425,14 +403,10 @@ html:has(#tr-dialog[open]){overflow:hidden}
 #taylor .tr-years button {font-size:13px}
 #taylor .tr-key [data-focus] {font-weight:570}
 #taylor .tr-side .tr-field select {border-color:#e9ebef;background-color:#f5f6f8}
-#taylor .tr-insight {margin-top:10px;background:#f6f8fc;border-radius:14px}
-#taylor .tr-insight strong {color:#193550}
-#taylor #tr-note {font-size:14px;line-height:1.5}
 #taylor .tr-title p {font-size:13.5px;margin-top:4px}
 #taylor .tr-controls-top {margin-bottom:3px}
 @media(max-width:600px){
  #taylor .tr-title p{font-size:12px}
- #taylor #tr-note {font-size:13px}
  #taylor #tr-live-names{font-size:12px}
  #taylor .tr-years button{font-size:12px;min-width:0;padding-inline:9px}
 }
