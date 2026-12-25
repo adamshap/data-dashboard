@@ -60,6 +60,7 @@ SNAPSHOT = """async text => {
             return +((n*annual[y][k]+(4-n)*annual[y-1][k])/4).toFixed(8);
         }
         const rows=[...document.querySelectorAll("#tr-results tr")];
+        const ruleIds=[...document.querySelectorAll("#tr-chips [data-focus]")].map(b=>b.dataset.focus);
         const past=Array.from({length:4},(_,i)=>mean(now-3+i,"unemployment")??interpolate(now-3+i,"u"));
         let smooth=mid,fd=mid;
         if(partial){
@@ -75,13 +76,13 @@ SNAPSHOT = """async text => {
             smooth+=.15*(t99-smooth);
             fd+=.5*(p-2)-(u-past[i]);
             past.push(u);
-            const projections=[t99,t93,smooth,fd];
+            const projections=ruleIds.map(key=>({t99,t93,smooth,fd})[key]);
             const dot=q%4===3?sep.years[Math.floor(q/4)]?.dot:null;
-            const dots=rows[4]?.cells[i+1]?.textContent;
+            const dots=rows[ruleIds.length]?.cells[i+1]?.textContent;
             return headers[i].textContent===label(q)&&projections.every((rate,j)=>Math.abs(Number(rows[j].cells[i+1].textContent)-rate)<=.005000001)
                 && (dot==null?dots==="—":Number(dots)===dot);
         });
-        return {type:"taylor",quarters:headers.length,ruleLines:document.querySelectorAll("#tr-figure polyline").length,
+        return {type:"taylor",quarters:headers.length,ruleIds,ruleLines:document.querySelectorAll("#tr-figure polyline").length,
                 dashboardColors:getComputedStyle(document.body).backgroundColor==="rgb(255, 255, 255)" &&
                     getComputedStyle(document.querySelector(".dashboard-tabs")).backgroundColor==="rgb(241, 244, 248)" &&
                     getComputedStyle(document.querySelector("#taylor")).backgroundColor==="rgb(239, 244, 248)",
@@ -8038,6 +8039,20 @@ def run_case(page, case, url, *, live=False):
             return "miss", "Date edit did not restore the requested rolling window", case["request"]
     if not problem and case.get("checkTargetUnit") and page.locator("#qi-unit").input_value() != case["checkTargetUnit"]:
         return "miss", "Quarterly calculator misread the target units", case["request"]
+    if not problem and (optional := case.get("checkTaylorOptionalRule")):
+        defaults = case["result"]["calculator"]
+        page.locator('#taylor [data-do="choose"]').click()
+        choice = page.locator(f'#tr-pop input[data-toggle="{optional}"]')
+        expect(choice).not_to_be_checked()
+        choice.click()
+        expect(choice).to_be_checked()
+        page.locator('#tr-pop [data-do="done"]').click()
+        added = {**defaults, "ruleIds": [*defaults["ruleIds"], optional], "ruleLines": defaults["ruleLines"] + 1}
+        if page.evaluate(SNAPSHOT, None)["calculator"] != added:
+            return "miss", "Optional Taylor rule or its eight-quarter path is incorrect", optional
+        page.locator('#taylor [data-do="reset"]').click()
+        if page.evaluate(SNAPSHOT, None)["calculator"] != defaults:
+            return "miss", "Reset did not restore the default Taylor rules", optional
     if not problem and (spec := case.get("checkTaylorEdit")):
         if issue := check_taylor_edit(page, spec):
             return "miss", issue, case["request"]

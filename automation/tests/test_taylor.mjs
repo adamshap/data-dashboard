@@ -15,7 +15,10 @@ close(seed({...s,seed:'avg'}),3.9347826086956523);
 close(d.u[0],4.125);close(d.core[0],3.15);close(s.uStar-d.u[0],.075);
 const t=calculate(s,'t99'),sm=calculate(s,'smooth'),fd=calculate(s,'fd');
 [5.275,5,4.725,4.45,4.3,4.15,4,3.85].forEach((v,i)=>close(t[i],v));
-assert.deepEqual(s.selected,['t99','t93','smooth','fd']);
+assert.deepEqual(s.selected,['t99','t93','smooth']);
+const withFirstDifference=restore({state:{selected:[...s.selected,'fd']}});
+assert.deepEqual(withFirstDifference.selected,['t99','t93','smooth','fd']);
+assert.deepEqual(lines(withFirstDifference)[3].values,fd);
 const t93=calculate(s,'t93');
 [5.2,4.95,4.7,4.45,4.3,4.15,4,3.85].forEach((v,i)=>close(t93[i],v));
 for (let i=0;i<8;i++) close(t[i]-t93[i],s.uStar-d.u[i]);
@@ -207,7 +210,9 @@ for(const [j,track] of agenda.tracks.entries()){
  for(const [idx,tick] of agenda.ticks.entries())if(idx&&tick.part===tick.count)close(track.values[idx],arr[j].values[tick.index]);
 }
 close(agenda.tracks[2].values[1],4.21125);
-close(agenda.tracks[3].values[1],4.516666666666667);
+assert.equal(agenda.tracks.length,3);
+const optional={...meetingState,selected:[...meetingState.selected,'fd']};
+close(timeline(optional,lines(optional)).tracks[3].values[1],4.516666666666667);
 assert.equal(restore({state:{seed:'avg'}}).seed,'mid');
 assert.equal(restore({state:{frequency:'meeting',seed:'avg'}}).seed,'avg');
 for(const [day,next] of [['2027-01-01','2027-01-27'],['2027-01-28','2027-03-17'],['2027-03-18','2027-04-28'],['2027-09-16','2027-11-17'],['2027-11-18','2028-01-26']]){

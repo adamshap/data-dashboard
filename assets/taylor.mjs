@@ -167,7 +167,7 @@ const rules={
 const colors={t99:'#135ab5',smooth:'#008273',fd:'#c35019',t93:'#984495',short:'#976400',elb:'#b62b68',smooth93:'#53647a',forward:'#007a9f',ow:'#8b4026',cgg:'#526d20',custom:'#4c55a2',
  sep:'#135ab5',lw:'#007d70',hlw:'#8753ae',lm:'#c35019',taylor:'#946000',dsge:'#b62b68',zaman:'#9a4974'};
 const initial=()=>({mode:'rules',measure:'core',star:'sep',real:live.star,uStar:live.longU,baseU:live.longU,originQuarter:live.q,rho:.85,
- frequency:'meeting',seed:'mid',rate:live.mid,alpha:.5,beta:2,inertia:.5,rule:'t99',selected:['t99','t93','smooth','fd'],stars:['sep','lw','hlw','lm'],dots:true,edit:{},unemploymentWeights:true,customU:false});
+ frequency:'meeting',seed:'mid',rate:live.mid,alpha:.5,beta:2,inertia:.5,rule:'t99',selected:['t99','t93','smooth'],stars:['sep','lw','hlw','lm'],dots:true,edit:{},unemploymentWeights:true,customU:false});
 const per=(x,d=2)=>x.toFixed(d)+'%';
 function neutral(s,k,i){const v=estimates[k][1];return v===null?s.real:Array.isArray(v)?(i<0?live.frame.dsge:v[i]):v}
 function inputs(s){
