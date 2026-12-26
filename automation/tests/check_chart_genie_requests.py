@@ -484,11 +484,11 @@ def check_view_resume(page, case):
                      if before.get(key)!=after.get(key)}
         return f"view changed after tab reload: {differences!r}"
     if kind in ("monthly","target"):
-        calculator.locator("#qi-close").click()
+        return_to_series(page, calculator.locator("#qi-close"))
         page.reload(wait_until="domcontentloaded")
         page.wait_for_selector("body:not([data-chart-loading])", timeout=20_000)
         if calculator.count() or page.evaluate("selected")!=before["series"]:
-            return "Back to chart did not clear the calculator and keep its chart"
+            return "Returning to time series did not clear the calculator and keep its chart"
     return None
 
 
@@ -847,7 +847,7 @@ def check_phone_basket(page, size):
         page.set_viewport_size(size)
         page.evaluate("window.scrollTo(0,0)")
         menu = page.locator("#menu-interactive")
-        menu.locator("summary").click()
+        open_genie_menu(page, menu)
         if not menu.evaluate("""menu=>{
             const panel=menu.querySelector(".command-tools-panel").getBoundingClientRect();
             const buttons=[...menu.querySelectorAll(".topic-toggle")];
@@ -997,7 +997,7 @@ def check_stack_edit_sweep(page, mode):
 
 
 def check_goods_stack(page, family, labels):
-    page.locator("#stack-show").check()
+    set_stack_average(page)
     for rate in ("monthly", "three", "year"):
         page.select_option("#contribution-rate", rate, timeout=5000)
         page.wait_for_function("!document.querySelector('#contribution-rate').disabled")
@@ -1010,7 +1010,7 @@ def check_goods_stack(page, family, labels):
         }""", rate)
         if actual != labels:
             return "miss", "Incorrect goods labels, order, or comparison", [family, rate, actual]
-    page.locator("#stack-show").uncheck()
+    set_stack_average(page, checked=False)
     page.locator(".slideshow-launch:visible").click()
     dialog = page.locator("#chart-slideshow[open]")
     dialog.locator("#ic-columns path").first.wait_for(timeout=15000)
@@ -1028,26 +1028,23 @@ def check_official_totals(page, spec):
         page.select_option("#" + field, value)
         page.wait_for_function("id => !document.getElementById(id).disabled", arg=field)
 
-    def pick(side, month):
-        page.locator("#stack-" + side).click()
-        page.locator("#stack-picker select").select_option(month[:4])
-        page.locator('#stack-picker [data-month="' + month + '"]').click()
-
-    page.locator("#stack-show").check()
+    set_stack_average(page)
     start = spec.get("switchFrom", spec["start"])
     if start > page.evaluate("chart.data.stackAverage.to"):
-        pick("to", spec["end"])
-        pick("from", start)
+        pick_stack_month(page, "to", spec["end"])
+        pick_stack_month(page, "from", start)
     else:
-        pick("from", start)
-        pick("to", spec["end"])
+        pick_stack_month(page, "from", start)
+        pick_stack_month(page, "to", spec["end"])
     if spec["mode"] == "breadth":
         select("band-index", ("core_" if spec["basket"] == "Core" else "") + spec["index"].lower())
         if "switchFrom" in spec:
             if not page.evaluate("""date=>chart.data.stackAverage?.from===date &&
                     !$("stack-notice").hidden""", spec["firstAvailable"]):
                 return "A partial comparison should identify the first available CPI month"
-            pick("from", spec["start"])
+            open_stack_options(page)
+            expect(page.locator("#stack-notice")).to_be_visible()
+            pick_stack_month(page, "from", spec["start"])
         if page.is_visible("#band-weight"):
             return "Unexpected contribution weight selector"
         choices = None, ["weighted"]
@@ -1107,8 +1104,9 @@ def series_signature(page):
 
 
 def open_taylor_calculator(page):
-    page.locator("#menu-calculators summary").click()
-    page.get_by_role("button", name="Taylor rule calculator", exact=True).click()
+    menu=page.locator("#menu-calculators")
+    open_genie_menu(page, menu)
+    menu.get_by_role("button", name="Taylor rule calculator", exact=True).click()
     page.wait_for_function("() => !$('chart-command').readOnly && !!$('taylor')")
 
 
@@ -1218,6 +1216,9 @@ def check_tool_transitions(page, spec, initial):
             return test();
         }
         const open=key=>runChartCommand("",{action:"preset",key});
+        const phone=matchMedia("(max-width: 640px), (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches;
+        const panel=document.querySelector(".chart-commands"), ask=$("genie-ask");
+        const run=panel.querySelector('form button[type="submit"]');
         for(const [i,key] of spec.next.entries()) {
             const route=spec.first+" then "+key;
             if (i && (await open(spec.first))?.error) return "Could not reopen "+spec.first;
@@ -1232,11 +1233,20 @@ def check_tool_transitions(page, spec, initial):
                 return route+" has a missing plot or horizontal overflow";
             const exits=["return-to-series","briefing-exit","treasury-curve-close"].map($)
                 .filter(el=>visible(el) && el.textContent==="Back to time series");
-            if (exits.length!==1) return route+" has "+exits.length+" return actions";
-            exits[0].click();
-            if ($("return-to-series").disabled && !exits[0].disabled)
+            if (phone) {
+                if (panel.dataset.mobileSection!=="charts" || !visible($("mobile-chart-title")) ||
+                    visible($("chart-command")) || visible(run))
+                    return route+" did not switch to the interactive chart layout";
+                if (!visible(ask) || ask.disabled || exits.length)
+                    return route+" needs Ask Genie as its only return to time series";
+            } else if (exits.length!==1) return route+" has "+exits.length+" return actions";
+            const exit=phone ? ask : exits[0];
+            exit.click();
+            if ($("return-to-series").disabled && !(phone ? panel.getAttribute("aria-busy")==="true" : exit.disabled))
                 return route+" allows a second return while restoring the first";
-            if (!await settle(()=>!$("return-to-series").disabled && !historyBusy && !pendingChartLoad() && visible($("chart"))))
+            if (!await settle(()=>!$("return-to-series").disabled && !historyBusy && !pendingChartLoad() && visible($("chart")) &&
+                (!phone || (!panel.hasAttribute("aria-busy") && panel.dataset.mobileSection==="ask" && !visible($("mobile-chart-title")) &&
+                    visible($("chart-command")) && visible(run)))))
                 return route+" did not finish returning";
             const restored=[selected,$("start").value,$("end").value,chartText.title,chart.data.datasets[0].borderColor];
             if (JSON.stringify(restored)!==JSON.stringify(initial) || Object.values(controls).some(id=>visible($(id))))
@@ -1476,12 +1486,9 @@ def check_label_resize(page, spec):
 
 def check_stack_download(page, spec):
     page.locator('[data-years="1"]').first.click()
-    page.locator("#stack-show").check()
+    set_stack_average(page)
     for side in ["to","from"]:
-        month=spec[side]
-        page.locator("#stack-"+side).click()
-        page.locator("#stack-picker select").select_option(month[:4])
-        page.locator(f'#stack-picker [data-month="{month}"]').click()
+        pick_stack_month(page, side, spec[side])
     return page.evaluate("""async spec=>{
         const model=chart.data.stackAverage;
         const save=saveChartCSV;
@@ -2144,7 +2151,7 @@ def check_path_toggle(page,spec):
 
 def check_average_tap(page,spec):
     page.locator('[data-years="2"]').first.click()
-    page.locator("#stack-show").check()
+    set_stack_average(page)
     page.wait_for_function("!!chart.data.stackAverage")
     page.locator("#chart").scroll_into_view_if_needed()
     points=page.evaluate("""()=>{
@@ -2287,7 +2294,7 @@ def check_mobile_totals(page,spec):
             page.select_option("#contribution-rate","three")
             page.wait_for_function("!$('contribution-rate').disabled")
         page.locator('[data-years="5"]').first.click()
-        page.locator("#stack-show").check()
+        set_stack_average(page)
         page.wait_for_function("!!chart.data.stackAverage")
         for w in (320,390):
             page.set_viewport_size({"width":w,"height":810})
@@ -2361,7 +2368,7 @@ def check_residual_label(page,spec):
                 columns.some(n=>n.includes("Core durables")) && !selected.includes("cpi_contrib_cpiGoods_other")));
     }""",[series,expected,residual]):
         return "Unexpected category or residual in "+series+" label, CSV or tooltip"
-    page.locator("#stack-show").check()
+    set_stack_average(page)
     page.wait_for_function("!!chart.data.stackAverage")
     if not page.evaluate("""([id,name])=>chart.data.stackAverage.rows.find(r=>r.id===id)?.name===name""",[series,expected]):
         return "Unexpected category or residual in average comparison"
@@ -3249,26 +3256,48 @@ def check_return_chart(page, spec):
         page.evaluate("key=>runChartCommand('',{action:'preset',key})",overlay)
         if page.get_by_role("button",name=spec.get("exit","Previous chart"),exact=True).count()!=1:
             return "Overlay lost its separate exit to the underlying interactive chart"
-    page.get_by_role("button",name="Back to time series",exact=True).click()
-    page.wait_for_function("$('return-to-series').hidden")
+    return_to_series(page, page.get_by_role("button",name="Back to time series",exact=True))
+    if mobile:
+        expect(page.locator(".chart-commands")).to_have_attribute("data-mobile-section", "ask")
+        expect(page.locator("#chart-command")).to_be_visible()
+    else:
+        page.wait_for_function("$('return-to-series').hidden")
     if page.evaluate("selected")!=spec["returnTo"]:
         return "Return action did not restore the previous chart"
     click_chart_history(page)
-    page.wait_for_function("!$('return-to-series').hidden")
+    if mobile:
+        expect(page.locator(".chart-commands")).to_have_attribute("data-mobile-section", "charts")
+        expect(page.locator("#mobile-chart-title")).to_be_visible()
+        expect_hidden_command_box(page)
+    else:
+        page.wait_for_function("!$('return-to-series').hidden")
     if spec["view"]=="parts" and page.input_value("#contribution-index")!="CPI":
         return "Undo after returning dropped the change to CPI"
 
 
 def pick_stack_month(page, side, month):
-    page.click("#stack-" + side)
-    page.select_option("#stack-picker select", month[:4])
-    page.click(f'#stack-picker [data-month="{month}"]')
+    open_stack_options(page)
+    button = page.locator("#stack-" + side)
+    button.click()
+    picker = page.locator("#stack-picker")
+    picker.locator("select").select_option(month[:4])
+    # The picker lives outside Options. Moving focus there must keep the date controls visible.
+    expect(button).to_be_visible()
+    picker.locator(f'[data-month="{month}"]').click()
+    expect(picker).to_be_hidden()
+    expect(button).to_be_visible()
+    close_stack_options(page)
 
 
 def check_quarter_reselection(page, spec, request):
     month, end = spec["month"], spec["end"]
+    open_stack_options(page)
     page.click("#stack-from")
+    expect(page.locator("#stack-picker")).to_be_visible()
     page.keyboard.press("Escape")
+    expect(page.locator("#stack-picker")).to_be_hidden()
+    expect(page.locator("#stack-from")).to_be_focused()
+    close_stack_options(page)
     page.select_option("#contribution-rate", "year")
     if not page.evaluate("""month=>{const m=chart.data.stackAverage;
             return m?.count===1 && m.from===month && m.to===month;
@@ -3298,10 +3327,14 @@ def check_quarter_reselection(page, spec, request):
 
 
 def check_stack_average(page, spec):
+    mobile = page.evaluate('matchMedia("(max-width: 640px), (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches')
     toggle = page.locator("#stack-show")
+    if mobile:
+        expect(toggle).to_be_hidden()
+    open_stack_options(page)
     if not toggle.is_visible() or toggle.is_checked():
-        return "Expected an optional, inline stack comparison"
-    toggle.check()
+        return "Expected an available, unchecked stack comparison"
+    set_stack_average(page)
 
     def correct(start, end, expected_rate=None):
         # The mobile summary changes the canvas height. Wait for Chart.js to
@@ -3390,9 +3423,13 @@ def check_stack_average(page, spec):
                 $("stack-notice").textContent.includes("axis") && $("stack-show").checked;
         }""", bounds):
             return "A fixed scale must not paint a comparison over the date labels"
+        open_stack_options(page)
+        expect(page.locator("#stack-notice")).to_be_visible()
         page.evaluate('setChartYAxisBounds({axis:"left",reset:true})')
+        expect(toggle).to_be_visible()
         if page.locator("#stack-notice").is_visible() or not correct(spec["start"], spec["end"]):
             return "The comparison did not return after resetting the y-axis"
+        close_stack_options(page)
     label = page.locator("#stack-readings button").last
     label.click()
     if label.get_attribute("aria-pressed") != "true":
@@ -3405,9 +3442,14 @@ def check_stack_average(page, spec):
     def periods():
         return page.evaluate("""()=>[$('start').value,$('end').value,chart.data.stackAverage.from,chart.data.stackAverage.to]""")
 
+    open_stack_options(page)
     for side, value in (("from", spec["customStart"]), ("to", spec["customEnd"])):
         before=periods()
-        page.locator("#stack-"+side).click()
+        button=page.locator("#stack-"+side)
+        if mobile:
+            expect(page.locator("#chart-options[open] #stack-"+side)).to_be_visible()
+        button.click()
+        expect(button).to_be_visible()
         if spec.get("independentPickers"):
             picker=page.locator("#stack-picker")
             if not picker.evaluate("""p=>{
@@ -3433,12 +3475,15 @@ def check_stack_average(page, spec):
             page.keyboard.press("Escape")
             if picker.is_visible() or not page.locator("#stack-"+side+":focus").count() or periods()!=before:
                 return "Cancelling the average picker changed dates or lost focus"
-            page.locator("#stack-"+side).click()
+            button.click()
         page.locator("#stack-picker select").select_option(value[:4])
+        expect(button).to_be_visible()
         page.locator('#stack-picker [data-month="'+value+'"]').click()
+        expect(button).to_be_visible()
         before[2 if side=="from" else 3]=value
         if page.locator("#stack-picker").is_visible() or periods()!=before:
             return "Average picker changed another date or stayed open"
+    close_stack_options(page)
     page.locator('[data-years="1"]').click()
     if not correct(spec["customStart"], spec["customEnd"]):
         return "Comparison should use the chosen window even outside the plotted dates"
@@ -3446,8 +3491,12 @@ def check_stack_average(page, spec):
         for key, value in (("index", "core_cpi"), ("view", "above"), ("weight", "equal"), ("view", "bands")):
             page.select_option("#band-"+key, value)
             page.wait_for_function("!$('band-view').disabled")
-            if value == "above" and (toggle.is_visible() or page.evaluate("!!chart.data.stackAverage")):
-                return "Share above is a line and should not display a stacked average"
+            if value == "above":
+                if mobile and page.locator("#chart-options").is_visible():
+                    open_chart_menu(page, "#chart-options")
+                if toggle.is_visible() or page.evaluate("!!chart.data.stackAverage"):
+                    return "Share above is a line and should not display a stacked average"
+                close_stack_options(page)
     else:
         for rate in ("monthly", "three", "year"):
             page.select_option("#contribution-rate", rate)
@@ -3458,11 +3507,15 @@ def check_stack_average(page, spec):
         spec = dict(spec, parts=5)
     if not correct(spec["customStart"], spec["customEnd"]):
         return "Index change lost the period or showed the wrong comparison"
+    open_stack_options(page)
     page.locator("#stack-to").click()
     page.locator("#stack-reset").click()
+    expect(page.locator("#stack-picker")).to_be_hidden()
+    expect(page.locator("#stack-to")).to_be_visible()
+    close_stack_options(page)
     if not correct(spec["start"], spec["end"]):
         return "Average period reset did not restore the pre-pandemic comparison"
-    toggle.uncheck()
+    set_stack_average(page, checked=False)
     if page.locator("#stack-readings").is_visible() or page.evaluate("!!chart.data.stackAverage"):
         return "Disabling the average left comparison labels on the chart"
 
@@ -3561,7 +3614,7 @@ def check_breadth_interaction(page, scenario):
         page.reload(wait_until="domcontentloaded")
         page.wait_for_selector("body:not([data-chart-loading])", timeout=20000)
     elif scenario == "shareUndo":
-        page.locator("#menu-interactive summary").click()
+        open_genie_menu(page, page.locator("#menu-interactive"))
         button = page.locator('[data-preset="inflation-bands"]')
         expand_chart_topic(page, button)
         button.click()
@@ -4167,7 +4220,7 @@ def check_market_export(page, check):
     if check=="oil":
         menu=page.locator("#menu-interactive")
         if not menu.evaluate("el=>el.open"):
-            menu.locator("summary").first.click()
+            open_genie_menu(page, menu)
         item=page.locator('[data-preset="oil"]')
         topic=menu.locator(".chart-topic").filter(has=item)
         toggle=topic.locator(".topic-toggle[aria-expanded=false]")
@@ -4542,7 +4595,7 @@ def check_custom_inflation_controls(page, scenario, expected=None):
             if len(before[1])!=count or len({str(d) for d in before[1]})!=count:
                 return f"Expected {count} distinct custom series before switching charts"
             for key in ("inflation-bands","cyclical-pce"):
-                page.locator("#menu-interactive summary").click()
+                open_genie_menu(page, page.locator("#menu-interactive"))
                 button=page.locator(f'[data-preset="{key}"]')
                 expand_chart_topic(page,button)
                 button.click()
@@ -4896,140 +4949,311 @@ def check_basket_horizons(page):
 
 
 def expect_hidden_command_box(page):
-    # The opt-in belongs in closed Help, never in either Options menu.
-    expect(page.locator("details.command-guide #command-toggle")).to_have_attribute("aria-expanded", "false")
-    expect(page.locator("#command-toggle")).to_be_hidden()
+    expect(page.locator("#command-toggle")).to_have_count(0)
     expect(page.locator("#chart-command:visible, .chart-commands .command-field:visible, "
                         ".chart-commands form button[type=submit]:visible, "
                         ".chart-commands > .command-assist:visible, .chart-commands > .command-examples:visible")).to_have_count(0)
 
 
+def wait_for_genie_section(page):
+    page.locator('.chart-commands[aria-busy="true"]').wait_for(state="detached", timeout=PRESET_COMMAND_TIMEOUT_MS)
+
+
+def open_genie_menu(page, menu):
+    """Open a native picker, allowing one tap to restore a saved phone section."""
+    wait_for_genie_section(page)
+    if not menu.evaluate("el => el.open"):
+        summary = menu.locator(":scope > summary")
+        summary.click()
+        wait_for_genie_section(page)
+        if not menu.evaluate("el => el.open") and page.locator(".chart-commands[data-mobile-section]").count():
+            summary.click()
+    expect(menu).to_have_js_property("open", True)
+    return menu
+
+
+def return_to_series(page, button):
+    panel = page.locator(".chart-commands")
+    if panel.get_attribute("data-mobile-section") in ("charts", "calculators"):
+        page.locator("#genie-ask").click()
+        wait_for_genie_section(page)
+        expect(panel).to_have_attribute("data-mobile-section", "ask")
+    else:
+        button.click()
+
+
 def reveal_command_box(page):
+    """Edit the plotted tool in context. The main Ask tab would restore the old series."""
     field = page.locator("#chart-command")
     if field.is_visible():
         return
-    run = page.locator(".chart-commands form button[type=submit]")
-    guide = page.locator("details.command-guide")
-    if not guide.evaluate("el => el.open"):
-        page.locator("details.command-guide > summary").click()
-    toggle = guide.locator("#command-toggle")
-    expect(toggle).to_have_accessible_name("Type a command")
-    expect(toggle).to_have_attribute("aria-expanded", "false")
-    expect(field).to_be_hidden()
-    expect(run).to_be_hidden()
-    toggle.click()
-    expect(page.locator("details.command-guide[open]")).to_have_count(0)
-    expect(page.locator(".chart-commands form #command-toggle")).to_have_attribute("aria-expanded", "true")
-    expect(field).to_be_focused()
-    expect(run).to_be_visible()
+    panel = page.locator(".chart-commands")
+    if panel.get_attribute("data-mobile-section") == "charts":
+        menu = open_chart_menu(page, ".control-menu:has(.chart-history)")
+        expect_hidden_command_box(page)
+        edit = menu.locator("#edit-in-genie")
+        expect(edit).to_have_accessible_name("Edit in Ask Genie")
+        edit.click()
+        expect(menu.locator(".control-panel")).to_be_hidden()
+        expect(field).to_be_focused()
+    else:
+        # Calculators have no chart Options or editable command context.
+        page.locator("#genie-ask").click()
+        wait_for_genie_section(page)
+    expect(panel).to_have_attribute("data-mobile-section", "ask")
+    expect(field).to_be_visible()
+    expect(field).to_be_editable()
+    expect(page.locator(".chart-commands form button[type=submit]")).to_be_visible()
 
 
 def check_command_box(page, case):
     scenario = case["checkCommandBox"]
-    narrow = page.viewport_size["width"] <= 640
+    panel = page.locator(".chart-commands")
     field = page.locator("#chart-command")
-    toggle = page.locator("#command-toggle")
-    run = page.locator(".chart-commands form button[type=submit]")
+    run = panel.locator("form button[type=submit]")
+    ask = page.locator("#genie-ask")
+    charts = page.locator("#menu-interactive")
+    calculators = page.locator("#menu-calculators")
+    guide = page.locator("details.command-guide")
+    title = page.locator("#mobile-chart-title")
+    ask_title = page.locator("#genie-ask-title")
+    history = ".control-menu:has(.chart-history)"
+    tabs = {"ask": ask, "charts": charts.locator(":scope > summary"),
+            "calculators": calculators.locator(":scope > summary")}
 
-    def layout(compact):
-        calculator = compact and scenario == "calculator"
-        if compact:
+    def phone():
+        return page.evaluate("matchMedia('(max-width:640px), (max-width:960px) and (max-height:500px) and (pointer:coarse)').matches")
+
+    def layout(section, ask_heading="Time series"):
+        wait_for_genie_section(page)
+        mobile = phone()
+        expect(page.locator("#command-toggle")).to_have_count(0)
+        expect(field).to_have_count(1)
+        expect(run).to_have_count(1)
+        expect(page.locator(".chart-history")).to_have_count(1)
+        if mobile:
+            expect(panel).to_have_attribute("data-mobile-section", section)
+            expect(panel.locator(".command-heading [aria-current]")).to_have_count(1)
+            expect(tabs[section]).to_have_attribute("aria-current", "page")
+            expect(ask).to_have_accessible_name("Ask Genie")
+            expect(page.locator("#return-to-series")).to_be_hidden()
+            expect(page.get_by_role("button", name=re.compile(r"^Back to (chart|time series)$", re.I))).to_have_count(0)
+            if not panel.evaluate("""el => {
+                const row = ["#genie-ask","#menu-interactive > summary","#menu-calculators > summary"]
+                    .map(s => el.querySelector(s).getBoundingClientRect());
+                return row.every((b,i) => b.width && b.height >= 40 && b.left >= 0 && b.right <= innerWidth &&
+                    Math.abs(b.top-row[0].top) < 3 && (!i || row[i-1].right <= b.left+1));
+            }"""):
+                return "Ask Genie, Interactive charts and Calculators must fit in one row"
+        else:
+            expect(page.locator(".chart-commands[data-mobile-section], .command-heading [aria-current]")).to_have_count(0)
+            expect(ask).to_be_hidden()
+            expect(page.locator("#edit-in-genie")).to_be_hidden()
+        if mobile and section != "ask":
             expect_hidden_command_box(page)
+            expect(guide).to_be_hidden()
         else:
             expect(field).to_be_visible()
+            expect(field).to_be_editable()
             expect(run).to_be_visible()
-            expect(toggle).to_be_hidden()
-        if calculator:
-            expect(page.locator(".chart-commands > form")).to_be_hidden()
+            expect(run).to_be_enabled()
+            expect(guide.locator(":scope > summary")).to_be_visible()
+        if mobile and section == "ask":
+            expect(ask_title).to_be_visible()
+            expect(ask_title).to_have_text(ask_heading)
+        else:
+            expect(ask_title).to_be_hidden()
+        if mobile and section == "charts":
+            expect(title).to_be_visible()
+            expect(title.locator("button")).to_have_count(0)
+        else:
+            expect(title).to_be_hidden()
+        if mobile and section == "calculators":
+            expect(panel.locator(":scope > form")).to_be_hidden()
             expect(page.locator("#chart-history-options")).to_be_hidden()
             expect(page.locator("#chart-options")).to_be_hidden()
-        # A ResizeObserver moves history between menus after the toolbar changes.
-        summary = page.locator(".control-menu:has(.chart-history) > summary")
-        if narrow and not calculator:
-            expect(summary).to_be_visible()
-        else:
-            expect(summary).to_be_hidden()
-        return (page.locator("#mobile-chart-title").is_visible() == (compact and not calculator)
-                and page.locator("#chart-undo").is_visible() == (not narrow)
-                and page.locator("#chart-redo").is_visible() == (not narrow)
-                and page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"))
+        # History moves between the toolbar and the standalone chart's Options.
+        expect(page.locator(history + " > summary:visible")).to_have_count(int(mobile and section != "calculators"))
+        expect(page.locator("#chart-undo:visible, #chart-redo:visible")).to_have_count(0 if mobile else 2)
+        if not page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"):
+            return "Horizontal overflow in " + section
 
-    if not layout(narrow):
-        return "Unexpected command box, title or history controls on " + scenario
-    if narrow and case.get("compactTitle"):
-        expect(page.locator("#mobile-chart-title")).to_have_text(case["compactTitle"])
+    def check_active_tab(heading, menu):
+        if case.get("plainHeading"):
+            expect(heading).to_be_visible()
+            expect(heading.locator("button, [role=button], [aria-haspopup], [aria-controls]")).to_have_count(0)
+            if not heading.evaluate("""el => el.matches("h2,h3") && el.textContent.trim().length > 0 &&
+                !el.matches("[role=button],[aria-haspopup],[aria-controls]") && !el.onclick &&
+                getComputedStyle(el).cursor !== "pointer" &&
+                ["none","normal"].includes(getComputedStyle(el,"::after").content)"""):
+                raise AssertionError("Expected a plain heading without a dropdown or chevron")
+            heading.click()
+            expect(menu).to_have_js_property("open", False)
+        # Test a single tap directly. The general menu helper allows a restore tap.
+        menu.locator(":scope > summary").click()
+        expect(menu).to_have_js_property("open", True)
+        expect(menu.locator(".command-tools-panel")).to_be_visible()
+        expect(panel.locator(".command-heading details[open]")).to_have_count(1)
+        page.keyboard.press("Escape")
+        expect(menu).to_have_js_property("open", False)
+
+    def check_options(section):
+        options = open_chart_menu(page, history)
+        expect(options.locator(".chart-history button:visible")).to_have_text(["Undo", "Redo"])
+        if section == "charts":
+            expect_hidden_command_box(page)
+            expect(options.locator("#edit-in-genie")).to_be_visible()
+        else:
+            expect(page.locator("#edit-in-genie")).to_be_hidden()
+        page.keyboard.press("Escape")
+        expect(options.locator("summary")).to_be_focused()
+
+    def check_help():
+        summary = guide.locator(":scope > summary")
+        expect(summary).to_have_accessible_name(re.compile(r"\bHelp\b"))
+        if phone() and not summary.evaluate("""el => {
+            const help=el.getBoundingClientRect(), title=$("genie-ask-title").getBoundingClientRect();
+            return help.left >= title.right-1 && help.right <= innerWidth &&
+                Math.abs(help.top+help.height/2-title.top-title.height/2) < 4;
+        }"""):
+            return "Help must fit beside the Ask Genie heading"
+        summary.press("Enter")
+        expect(guide.locator(".command-guide-panel")).to_be_visible()
+        expect(guide.locator("[role=tabpanel]:visible")).to_have_count(1)
+        page.keyboard.press("Escape")
+        expect(guide).to_have_js_property("open", False)
+        expect(summary).to_be_focused()
+
+    section = case.get("mobileSection", "calculators" if scenario == "calculator" else "charts")
+    mobile = phone()
+    if issue := layout(section):
+        return issue
+    if scenario == "tabs":
+        spec = case["tabSettings"]
+        original = series_signature(page)
+        if original[0] != ["unrate"] or original[3:] != [spec["title"], spec["color"]]:
+            return "Unexpected starting time series " + str(original)
+        field.fill("unfinished request")
+        if issue := check_help():
+            return issue
+        if not mobile:
+            return
+
+        # On a first visit the very first tap must open the native picker.
+        tabs["charts"].click()
+        expect(charts).to_have_js_property("open", True)
+        expand_chart_topic(page, page.locator('[data-preset="custom-inflation"]'))
+        charts.locator('[data-preset="custom-inflation"]').click()
+        basket = page.locator("#inflation-builder")
+        expect(basket).to_be_visible()
+        expect(basket).to_have_attribute("aria-busy", "false")
+        page.locator("#basket-rate").select_option(spec["chartRate"])
+        expect(basket).to_have_attribute("aria-busy", "false")
+        tabs["calculators"].click()
+        expect(calculators).to_have_js_property("open", True)
+        calculators.get_by_role("button", name="Quarterly inflation calculator", exact=True).click()
+        measure = page.locator("#qi-measure")
+        measure.select_option(spec["calculatorMeasure"])
+        expect(field).to_have_value("unfinished request")
+
+        # Restore the chart underneath a calculator, then both saved views from Ask.
+        for target in ("charts", "calculators", "ask", "charts", "ask", "calculators", "ask"):
+            tabs[target].click()
+            wait_for_genie_section(page)
+            expect(panel.locator(".command-heading details[open]")).to_have_count(0)
+            if issue := layout(target):
+                return issue
+            expect(field).to_have_value("unfinished request")
+            if target == "calculators":
+                expect(measure).to_be_visible()
+                expect(measure).to_have_value(spec["calculatorMeasure"])
+                expect(basket).to_be_hidden()
+            elif target == "charts":
+                expect(measure).to_be_hidden()
+                expect(basket).to_be_visible()
+                expect(page.locator("#basket-rate")).to_have_value(spec["chartRate"])
+                expect(title).to_have_text("Custom inflation")
+            else:
+                expect(basket).to_be_hidden()
+                expect(measure).to_be_hidden()
+                if series_signature(page) != original:
+                    return "Ask Genie lost the time series, dates, title or line color"
+        return
+
+    if mobile and section == "charts":
+        expect(title).to_have_text(case["compactTitle"])
+        check_active_tab(title, charts)
+        check_options(section)
     if scenario == "calculator":
         heading = page.locator(case["calculatorHeading"])
         expect(heading).to_be_visible()
-        if narrow:
+        if mobile:
+            check_active_tab(heading, calculators)
             portrait = page.viewport_size
             try:
                 page.set_viewport_size({"width":844,"height":390})
+                if issue := layout(section):
+                    return issue
                 expect(heading).to_be_visible()
-                if page.evaluate("matchMedia('(pointer: coarse)').matches"):
-                    expect_hidden_command_box(page)
+                expect(heading.locator("button")).to_have_count(0)
             finally:
                 page.set_viewport_size(portrait)
-            if not layout(True):
-                return "Rotating the calculator left the chart controls visible"
+            if issue := layout(section):
+                return issue
             expect(heading).to_be_visible()
-    if narrow and scenario == "menus":
-        options = open_chart_history(page)
-        expect_hidden_command_box(page)
-        expect(options.locator(".chart-history button:visible")).to_have_text(["Undo", "Redo"])
-        page.keyboard.press("Escape")
+        expect(heading.locator("button")).to_have_count(0)
 
-    # Explicit Help opt-in must keep the current tool and the unfinished draft.
-    reveal_command_box(page)
-    if scenario == "contributions":
-        field.fill("LFP of Women · High")
-        page.get_by_role("button",name="LFP of Women · High school, no college",exact=True).wait_for(timeout=7000)
-    elif scenario == "entry":
-        field.fill("unfinished request")
+    # Edit in Ask Genie keeps the tool as the target of suggestions and follow-ups.
+    contextual = scenario in ("contributions", "entry")
+    if contextual:
+        before = series_signature(page)
+        reveal_command_box(page)
+        if issue := layout("ask", case["compactTitle"]):
+            return issue
+        if series_signature(page) != before:
+            return "Edit in Ask Genie replaced the interactive chart"
+        if scenario == "contributions":
+            field.fill("LFP of Women · High")
+            page.get_by_role("button", name="LFP of Women · High school, no college", exact=True).wait_for(timeout=7000)
+        else:
+            expect(page.locator("#treasury-curve")).to_be_visible()
+            field.fill("unfinished request")
     else:
         expect(field).to_have_value("unfinished request")
     draft = field.input_value()
-    if narrow:
-        expect(toggle).to_have_accessible_name("Hide command")
-        toggle.click()
-        if not layout(True) or field.input_value() != draft:
-            return "Collapsing the command box lost the draft or left the form open"
-
-    # Older replay reports predate the explicit Back selector.
-    back = page.locator(case.get("commandReturn", "#treasury-curve-close" if scenario == "entry" else "#return-to-series"))
-    back.click()
+    back = page.locator(case["commandReturn"])
+    if mobile and contextual:
+        # The contextual editor already highlights Ask. Tap it to leave the tool.
+        ask.click()
+        wait_for_genie_section(page)
+    else:
+        return_to_series(page, back)
     expect(back).to_be_hidden()
-    expect(field).to_be_editable()
-    expect(run).to_be_enabled()
+    expect(page.locator("#chart")).to_be_visible()
+    if issue := layout("ask"):
+        return issue
     expect(field).to_have_value(draft)
-    if not layout(False):
-        return "Back did not restore regular chart entry and history"
-    if narrow:
-        options = open_chart_history(page)
-        expect(options.locator(".chart-history button:visible")).to_have_text(["Undo", "Redo"])
-        page.keyboard.press("Escape")
+    if mobile:
+        check_options("ask")
 
     if scenario == "menus":
-        menu = page.locator("#menu-interactive")
-        keys = menu.locator("[data-preset]").evaluate_all("buttons => buttons.map(b=>b.dataset.preset)")
+        keys = charts.locator("[data-preset]").evaluate_all("buttons => buttons.map(b=>b.dataset.preset)")
         for key in keys:
-            reveal_command_box(page)
-            menu.locator("summary").click()
+            open_genie_menu(page, charts)
             button = page.locator(f'[data-preset="{key}"]')
             expand_chart_topic(page, button)
             button.click()
-            page.wait_for_function("!$('chart-command').readOnly")
-            if not layout(narrow) or field.input_value() != "unfinished request":
-                return f"Command box or draft incorrect after opening {key}"
-            if not page.locator(".command-result").is_visible():
-                return f"Hidden reply after opening {key}"
+            page.wait_for_function("!$('chart-command').readOnly", timeout=PRESET_COMMAND_TIMEOUT_MS)
+            if issue := layout("charts"):
+                return f"{key}: {issue}"
+            expect(field).to_have_value(draft)
+            expect(page.locator(".command-result")).to_be_visible()
         return
     if scenario == "entry":
-        # Undo Back to exercise both a refused and a successful typed follow-up.
         click_chart_history(page)
         page.wait_for_function("treasuryCurveQuery?.mode==='impliedPath' && !historyBusy")
-        if not layout(narrow):
-            return "Undo did not restore the standalone rate path"
+        if issue := layout("charts"):
+            return issue
         reveal_command_box(page)
         expect(field).to_have_value(draft)
         field.fill("add CPI")
@@ -5041,23 +5265,21 @@ def check_command_box(page, case):
     field.fill("show unemployment rate")
     field.press("Enter")
     page.wait_for_function("!$('chart-command').readOnly && selected.join()==='unrate' && !treasuryCurveQuery")
-    if not layout(False):
-        return "Regular charts must restore the full command box"
-    if scenario != "entry":
-        return
-    click_chart_history(page)
-    page.wait_for_function("treasuryCurveQuery?.mode==='impliedPath' && !historyBusy")
-    if not layout(narrow):
-        return "Undo did not restore the interactive command layout"
-    click_chart_history(page, "Redo")
-    page.wait_for_function("!treasuryCurveQuery && !historyBusy")
-    if not layout(False):
-        return "Redo did not restore the regular command layout"
+    if issue := layout("ask"):
+        return issue
+    if scenario == "entry":
+        click_chart_history(page)
+        page.wait_for_function("treasuryCurveQuery?.mode==='impliedPath' && !historyBusy")
+        if issue := layout("charts"):
+            return issue
+        click_chart_history(page, "Redo")
+        page.wait_for_function("!treasuryCurveQuery && !historyBusy")
+        return layout("ask")
 
 
 def check_chart_transition(page, scenario, unsupported):
     def preset(key):
-        page.locator("#menu-interactive summary").click()
+        open_genie_menu(page, page.locator("#menu-interactive"))
         button=page.locator(f'[data-preset="{key}"]')
         expand_chart_topic(page,button)
         button.click()
@@ -5143,7 +5365,7 @@ def check_tab_restore(page, kind):
         colors="()=>Object.fromEntries(chart.data.datasets.map(d=>[d.seriesId,d.borderColor]))"
         defaults=page.evaluate(colors)
         page.locator('[data-years="5"]').first.click()
-        page.locator("#stack-show").check()
+        set_stack_average(page)
         page.evaluate("""()=>{
             for (const d of chart.data.datasets)
                 chartStyles[d.seriesId]={...chartStyles[d.seriesId],color:"#ad048e",barWidth:.6};
@@ -6074,9 +6296,13 @@ def check_review_bands_coverage(page, spec):
 
     def pick(side, value, average=False):
         panel = "#stack-picker" if average else "#date-range-picker"
+        if average:
+            open_stack_options(page)
         page.locator("#stack-"+side if average else "#slider-"+side+"-button").click()
         page.locator(panel+" select").select_option(value[:4])
         page.locator(f'{panel} [data-month="{value}"]').click()
+        if average:
+            close_stack_options(page)
 
     def range_matches(a, b):
         return page.evaluate("""([a,b])=> $('start').value===a && $('end').value===b &&
@@ -6091,7 +6317,7 @@ def check_review_bands_coverage(page, spec):
         }""", first)
 
     if spec.get("averageOnly"):
-        page.locator("#stack-show").check()
+        set_stack_average(page)
         pick("from",start,True)
         pick("to",end,True)
         select(index,target)
@@ -6122,7 +6348,7 @@ def check_review_bands_coverage(page, spec):
     }""", {"breadth":breadth,"categories":spec.get("categories")}):
         return "Unexpected chart values before CPI coverage"
 
-    page.locator("#stack-show").check()
+    set_stack_average(page)
     pick("from","2017-03",True)
     pick("to","2019-05",True)
     if breadth:
@@ -6673,7 +6899,7 @@ def check_iterate_prices(page, spec):
 
     scenario = spec["scenario"]
     if scenario == "partialAverage" and spec.get("omit"):
-        page.locator("#stack-show").check()
+        set_stack_average(page)
         click_chart_action(page, "#series-label-toggle")
         open_series_controls(page)
         page.locator('#legend .remove-series[title*="'+spec["omit"]+'"]').click()
@@ -6974,7 +7200,10 @@ def check_iterate_rates(page, spec):
             if page.evaluate(chart_state)!=[original,prior,depth]:
                 return "Undo did not restore the original Treasury path color and date"
             return
-        page.locator("#treasury-curve-close").click()
+        if page.locator("#genie-ask").is_visible():
+            page.locator("#genie-ask").click()
+        else:
+            page.locator("#treasury-curve-close").click()
         expect(page.locator("#chart")).to_be_visible()
         state = """()=>[document.querySelector('.command-result').textContent,
             sessionStorage.getItem(viewStorageKey),chartUndoHistory.length,chartRedoHistory.length]"""
@@ -7022,6 +7251,26 @@ def open_chart_menu(page, selector):
         menu.locator("summary").click()
     expect(menu.locator(".control-panel")).to_be_visible()
     return menu
+
+
+def open_stack_options(page):
+    if page.locator(".chart-commands[data-mobile-section]").count():
+        menu = open_chart_menu(page, "#chart-options")
+        expect(menu.locator("#stack-show")).to_be_visible()
+
+
+def close_stack_options(page):
+    menu = page.locator("#chart-options[open]:has(#stack-show)")
+    if menu.count():
+        menu.locator("summary").click()
+        expect(page.locator("#stack-show")).to_be_hidden()
+
+
+def set_stack_average(page, checked=True):
+    open_stack_options(page)
+    page.locator("#stack-show").set_checked(checked)
+    expect(page.locator("#stack-dates")).to_be_visible(visible=checked)
+    close_stack_options(page)
 
 
 def open_chart_history(page):
@@ -7169,7 +7418,7 @@ def run_case(page, case, url, *, live=False):
     if window := case.get("checkCommandWindow"):
         choose_chart_window(page, window)
     if case.get("checkPartialQuarter") or case.get("checkQuarterReselection") or case.get("checkStackFont"):
-        page.locator("#stack-show").check()
+        set_stack_average(page)
         page.wait_for_function("!!chart.data.stackAverage")
     if spec := case.get("checkQuarterReselection"):
         page.select_option("#contribution-rate", "year")
@@ -7184,7 +7433,7 @@ def run_case(page, case, url, *, live=False):
             return "miss", "Expected two monthly observations before switching rates", case["request"]
     if case.get("checkQuarterStack"):
         page.locator('[data-years="10"]').click()
-        page.locator('#stack-show').check()
+        set_stack_average(page)
     if dashboard := case.get("dashboardDefinition"):
         # Navigate with a saved chart in this tab. Follow the actual definition link.
         genie = page.url.split("?")[0]
@@ -7302,10 +7551,13 @@ def run_case(page, case, url, *, live=False):
                 const rect=q=>document.querySelector(q).getBoundingClientRect();
                 const calc=rect("#menu-calculators summary"),help=rect(".command-guide summary");
                 const panel=rect(".command-guide-panel"),row=rect(".command-heading");
-                return help.left>=calc.right && help.left-calc.right<=30 && Math.abs(help.top-calc.top)<=1 &&
-                    panel.left>=row.left-1 && panel.right<=row.right+1;
+                const title=rect("#genie-ask-title");
+                const adjacent=title.width ? help.left>=title.right-1 && help.top>=calc.bottom-1 &&
+                    Math.abs(help.top+help.height/2-title.top-title.height/2)<=1 :
+                    help.left>=calc.right && help.left-calc.right<=30 && Math.abs(help.top-calc.top)<=1;
+                return adjacent && panel.left>=row.left-1 && panel.right<=row.right+1;
             }"""):
-                return "miss", "Help must sit beside Calculators and stay inside the chart", None
+                return "miss", "Help must sit beside Time series on phones or Calculators on desktop and stay inside the chart", None
             tabs.first.press("ArrowRight")
             if page.locator("#help-edits h3:visible").all_text_contents() != case["helpTopics"]:
                 return "miss", "Missing grouped chart edits", None
@@ -7364,7 +7616,7 @@ def run_case(page, case, url, *, live=False):
             try:
                 for preset in ("trend","oil","labor-outcomes","inflation","path","custom-inflation",
                                "waterfall","inflation-bands","job-flows","cyclical-pce","inflation-timing"):
-                    page.locator("#menu-interactive summary").click()
+                    open_genie_menu(page, page.locator("#menu-interactive"))
                     expand_chart_topic(page, page.locator(f'button[data-preset="{preset}"]'))
                     page.evaluate("window.drawCount=0")
                     page.locator(f'button[data-preset="{preset}"]').click()
@@ -7396,7 +7648,7 @@ def run_case(page, case, url, *, live=False):
                         if picker.is_visible():
                             return "miss", "Unexpected Choose series visibility", preset
                         if preset == "oil":
-                            page.locator("#briefing-exit").click()
+                            return_to_series(page, page.locator("#briefing-exit"))
                             if not picker.is_visible():
                                 return "miss", "Choose series missing after returning to time series", preset
                             picker.click()
@@ -7424,7 +7676,7 @@ def run_case(page, case, url, *, live=False):
                              "Featured charts":".command-guide"}[section])
         if menu.locator("summary").first.text_content().strip() != case.get("toolMenu",section):
             return "miss", "Wrong menu for chart", section
-        menu.locator("summary").first.click()
+        open_genie_menu(page, menu)
         if section=="Featured charts":
             menu.get_by_role("tab",name="Featured",exact=True).click()
             if menu.locator(".featured-charts button:visible").count()!=5 or menu.locator(".featured-charts h3").text_content()!="Featured charts":
@@ -7834,12 +8086,19 @@ def run_case(page, case, url, *, live=False):
             return "miss",issue,restore_kind
     if history_menu := case.get("checkHistoryMenu"):
         if page.viewport_size["width"] <= 640:
-            expect_hidden_command_box(page)
+            def check_entry():
+                if case.get("mobileSection") == "ask":
+                    expect(page.locator("#genie-ask")).to_have_attribute("aria-current", "page")
+                    expect(page.locator("#chart-command")).to_be_visible()
+                    expect(page.locator(".chart-commands form button[type=submit]")).to_be_visible()
+                else:
+                    expect_hidden_command_box(page)
+            check_entry()
             expect(page.locator("#chart-options:visible, #chart-history-options:visible")).to_have_count(1)
             expect(page.locator(".chart-commands form > .chart-history")).to_have_count(0)
             menu = open_chart_history(page)
             expect(menu).to_have_id(history_menu)
-            expect_hidden_command_box(page)
+            check_entry()
             expect(menu.get_by_role("button", name="Type a command", exact=True)).to_have_count(0)
             expect(menu.locator("summary")).to_have_text("Options")
             expect(menu.locator(".chart-history button:visible")).to_have_text(["Undo", "Redo"])
@@ -7856,7 +8115,7 @@ def run_case(page, case, url, *, live=False):
                 page.set_viewport_size({"width":844,"height":390})
                 if page.evaluate("matchMedia('(pointer: coarse)').matches"):
                     # A landscape phone stays compact. Cross to desktop separately.
-                    expect_hidden_command_box(page)
+                    check_entry()
                     expect(page.locator(".control-menu:has(.chart-history) > summary")).to_be_visible()
                     page.set_viewport_size({"width":1280,"height":850})
                 expect(page.locator(".chart-commands form > .chart-history button")).to_have_text(["↶","↷"])
@@ -7872,12 +8131,14 @@ def run_case(page, case, url, *, live=False):
     if scenario := case.get("checkCommandBox"):
         if scenario == "contributions" and page.viewport_size["width"]<=640:
             expect(page.get_by_role("heading", name=case["compactTitle"], exact=True)).to_be_visible()
-            expect(page.locator("#return-to-series")).to_be_visible()
+            expect(page.locator("#return-to-series")).to_be_hidden()
+            expect(page.locator("#genie-ask")).to_be_visible()
             if not page.evaluate("""()=>{
-                const nodes=[".slideshow-launch","#stack-show","#chart-options summary"].map(
+                const nodes=[".slideshow-launch","#chart-options summary"].map(
                     s=>document.querySelector(".chart-tools "+s)?.getBoundingClientRect());
                 return nodes.every(b=>b?.width && b.left>=0 && b.right<=innerWidth &&
                     Math.abs(b.top+b.height/2-nodes[0].top-nodes[0].height/2)<3) &&
+                    !document.querySelector("#chart-options #stack-show").checkVisibility() &&
                     !document.querySelector("#chart-options #edit-series").checkVisibility();
             }"""):
                 return "miss","Expected a single mobile toolbar with series editing under Options",case["request"]
@@ -8379,6 +8640,7 @@ def run_case(page, case, url, *, live=False):
         }""", size):
             return "miss", f"Expected distinct {size}px category labels on the stack comparison", case["request"]
     if spec := case.get("checkPartialQuarter"):
+        open_stack_options(page)
         if not page.evaluate("""s=>!chart.data.stackAverage && !$("stack-notice").hidden &&
                 $("stack-notice").innerText.includes("No complete quarters") &&
                 $("stack-from").innerText===s.labels[0] && $("stack-to").innerText===s.labels[1] &&
@@ -8395,12 +8657,14 @@ def run_case(page, case, url, *, live=False):
                 chart.data.stackAverage.from===end && chart.data.stackAverage.to===end &&
                 $("stack-notice").hidden""", spec["quarter"]):
             return "miss", "Selecting the quarter end should restore the comparison", case["request"]
+        close_stack_options(page)
     if spec := case.get("checkQuarterReselection"):
         if problem := check_quarter_reselection(page, spec, case["request"]):
             return "miss", problem, case["request"]
     if spec := case.get("checkQuarterPicker"):
         page.locator('[data-years="15"]').click()
-        page.locator("#stack-show").check()
+        set_stack_average(page)
+        open_stack_options(page)
         page.wait_for_function("!!chart.data.stackAverage")
         label = spec["quarter"] + " " + spec["year"]
         if page.inner_text("#stack-from") != label or page.evaluate("chart.data.stackAverage.count") != 16:
@@ -8417,6 +8681,7 @@ def run_case(page, case, url, *, live=False):
                 m.rows.every(row=>row.average===chart.data.datasets.find(d=>d.seriesId===row.id).data[chart.data.labels.indexOf(date)]);
         }""", [spec["end"],label]):
             return "miss", "One-quarter average differs from its plotted contributions", case["request"]
+        close_stack_options(page)
         page.select_option("#contribution-rate", "year")
         if not page.evaluate("""([from,end])=>{const m=chart.data.stackAverage;
             return m?.count===3 && m.from===from && m.to===end;
@@ -8473,10 +8738,14 @@ def run_case(page, case, url, *, live=False):
             page.reload(wait_until="domcontentloaded")
             page.wait_for_selector("body:not([data-chart-loading]) #taylor")
             note=page.locator(".chart-commands .command-result").inner_text()
-            page.locator("#taylor [data-do=back]").click()
+            if page.locator("#genie-ask").is_visible():
+                page.locator("#menu-interactive > summary").click()
+                expect(page.locator("#menu-interactive > summary")).to_have_attribute("aria-current", "page")
+            else:
+                page.locator("#taylor [data-do=back]").click()
             if not page.locator("#cyclical-pce").is_visible():
                 return "miss", "Back to chart lost the interactive view after reload", None
-        page.locator("#return-to-series").click()
+        return_to_series(page, page.locator("#return-to-series"))
         page.wait_for_function("""() => !$('return-to-series').disabled && $('return-to-series').hidden &&
             !historyBusy && !pendingChartLoad()""")
         restored=series_signature(page)
@@ -8489,8 +8758,9 @@ def run_case(page, case, url, *, live=False):
             return "miss", problem, case["request"]
     if spec := case.get("checkForecastReturn"):
         button_name = spec.get("buttonName", "Back to time series")
-        expect(page.locator("#briefing-exit")).to_have_accessible_name(button_name)
-        page.get_by_role("button", name=button_name, exact=True).click()
+        if not page.locator("#genie-ask").is_visible():
+            expect(page.locator("#briefing-exit")).to_have_accessible_name(button_name)
+        return_to_series(page, page.get_by_role("button", name=button_name, exact=True))
         page.wait_for_function("!briefingView && !$('return-to-series').disabled && !pendingChartLoad()")
         restored=series_signature(page)
         if restored!=prior_series or page.evaluate("chartRangeSnapshot().years")!=spec["years"]:
@@ -8498,6 +8768,16 @@ def run_case(page, case, url, *, live=False):
     if spec := case.get("checkReturnChart"):
         if problem := check_return_chart(page, spec):
             return "miss", problem, case["request"]
+    if case.get("averageInMobileOptions"):
+        mobile = page.locator("#genie-ask").is_visible()
+        expect(page.locator("#chart-options #stack-show")).to_have_count(int(mobile))
+        if mobile:
+            expect(page.locator("#stack-show")).to_be_hidden()
+            open_stack_options(page)
+            expect(page.locator("#stack-average .stack-check")).to_have_text("Show average")
+            close_stack_options(page)
+        else:
+            expect(page.locator("#stack-show")).to_be_visible()
     if spec := case.get("checkStackAverage"):
         if problem := check_stack_average(page, spec):
             return "miss", problem, case["request"]
@@ -8642,7 +8922,8 @@ def run_case(page, case, url, *, live=False):
                 });
             }""", labels):
                 return "miss", "Expected a single accessible row of quick comparisons beside the dates on desktop", None
-            if not page.get_by_role("button", name="Back to time series", exact=True).is_visible():
+            exit_name = "Ask Genie" if page.locator("#genie-ask").is_visible() else "Back to time series"
+            if not page.get_by_role("button", name=exit_name, exact=True).is_visible():
                 return "miss", "Keep the comparison exit accessible by name", None
             if page.locator("#waterfall-from").inner_text() in page.locator("#briefing-title").inner_text():
                 return "miss", "Comparison dates should not be repeated in the on-screen chart title", None
@@ -9940,7 +10221,7 @@ def run_case(page, case, url, *, live=False):
                 or not all(any(a[k]!=b[k] for a,b in zip(original[:-1],adjusted[:-1])) for k in (0,1))
                 or "Both gaps close" not in box.locator("#ok-check-title").inner_text()):
             return "miss", "Okun adjusted forecast and fitted paths", adjusted
-        box.locator("#ok-close").click()
+        return_to_series(page, box.locator("#ok-close"))
         reopened=page.evaluate(SNAPSHOT, case["request"])
         if reopened["error"] or inputs.evaluate_all(read)!=adjusted:
             return "miss", "Okun should restore local adjustments", reopened["error"]
@@ -10003,7 +10284,7 @@ def run_case(page, case, url, *, live=False):
         if not original or fitted==original or "Balanced fit" not in fit.inner_text():
             return "miss", "Fit should balance the unedited SEP forecast", None
         def reopen_okun():
-            box.locator("#ok-close").click()
+            return_to_series(page, box.locator("#ok-close"))
             reopened=page.evaluate(SNAPSHOT, case["request"])
             if box.locator("#annual").is_visible():
                 box.locator("#quarterly").click()

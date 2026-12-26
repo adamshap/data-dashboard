@@ -1878,6 +1878,7 @@ body[data-dashboard="genie"] .chart-commands {
   padding-top: 0;
   padding-inline: 0;
 }
+#genie-ask, #genie-ask-title { display:none; }
 .command-heading {
   position: relative;
   display: flex;
@@ -2884,13 +2885,6 @@ body[data-dashboard="genie"] .chart-section:has(
   .chart-commands { padding: 6px 10px 10px; margin-bottom: 9px; }
   .chart-commands:has(#mobile-chart-title:not([hidden]), form[hidden]) { padding-bottom: 2px; }
   .chart-commands form[hidden] { display: none; }
-  .chart-commands form:has(#command-toggle[aria-expanded="true"]) { flex-wrap: wrap; }
-  .chart-commands form #command-toggle:not([hidden]) {
-    display: flex; align-items: center; gap: 8px; flex: 1; min-height: 38px;
-    padding: 0 3px; color: var(--dash-accent); background: transparent;
-    font-size: 14px; font-weight: 600; text-align: left;
-  }
-  .chart-commands form #command-toggle[aria-expanded="true"] { flex-basis: 100%; }
   #mobile-chart-title:not([hidden]) ~ :is(.command-field, button[type="submit"]),
   .chart-commands:has(#mobile-chart-title:not([hidden]), form[hidden]) > :is(.command-assist, .command-examples) {
     display: none;
@@ -3843,25 +3837,34 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 #return-to-series:hover, #edit-series:hover { text-decoration:underline; }
 #series-key, #edit-series { display:none; }
 @media (max-width: 640px), (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
-  .chart-commands form:has(#command-toggle[aria-expanded="true"]) #return-to-series { display:none; }
-  .chart-commands form #return-to-series:not([hidden]) {
-    order:-1; min-width:30px; min-height:44px; padding:0; margin-left:-6px; font-size:0;
-  }
-  #return-to-series::before { content:"←"; font-size:19px; }
-  .chart-commands form:has(#return-to-series:not([hidden])) { gap:4px; }
+  .chart-commands[data-mobile-section] form #return-to-series:not([hidden]),
+  .chart-section :is(#briefing-heading #briefing-exit,#treasury-curve-close)[data-restore="series"],
+  .chart-section :is(#cp-close,#qi-close,#ok-close,#taylor [data-do="back"]) { display:none; }
   body[data-dashboard="genie"] .heading,
   .command-heading .menu-long,
   .chart-section:has(#trend-control:not([hidden]), #oil-controls):has(#mobile-chart-title:not([hidden])) #briefing-title,
   .chart-commands:has(#mobile-chart-title:not([hidden])) .command-result.repeats-selection {
     position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap;
   }
-  .chart-commands .command-heading { column-gap:clamp(10px,calc(20vw - 50px),28px); min-height:50px; margin-bottom:0; border-bottom:1px solid #e5ebf1; }
-  .command-heading summary { font-size:clamp(14px,3.85vw,15px); font-weight:530; gap:7px; padding:0 3px 6px 0; }
-  .command-heading summary::after {
-    content:""; width:5px; height:5px; transform:translateY(-1px) rotate(45deg);
-    border:solid #52748e; border-width:0 1.4px 1.4px 0;
+  #genie-ask, #genie-ask-title:not([hidden]) { display:block; }
+  .chart-commands .command-heading {
+    display:grid; grid-template-columns:auto 1fr auto; gap:0; margin-bottom:4px;
+    background:linear-gradient(#dce5ef,#dce5ef) 0 43px / 100% 1px no-repeat;
   }
-  .command-heading details[open] summary::after { transform:rotate(225deg); }
+  .command-heading #menu-interactive { justify-self:center; }
+  .command-heading :is(#genie-ask,summary) {
+    min-height:44px; padding:0; border:0; border-bottom:2px solid transparent; border-radius:0;
+    color:#465e77; background:none; font:500 clamp(13px,3.95vw,16px)/1.2 "Source Sans",sans-serif; cursor:pointer;
+  }
+  .command-heading summary svg { display:none; }
+  .command-heading :is(#genie-ask,summary)[aria-current] {
+    color:var(--dash-accent); font-weight:630; border-color:currentColor;
+  }
+  .command-heading .command-guide { grid-column:3; justify-self:end; }
+  .command-heading .command-guide > summary { color:var(--dash-accent); padding-inline:5px; }
+  #genie-ask-title { grid-column:1/3; margin:0; padding:8px 0; color:var(--dash-ink); font-size:19px; font-weight:610; letter-spacing:-.025em; }
+  .chart-commands[data-mobile-section] .command-tools-panel { top:44px; }
+  #treasury-curve #treasury-view-controls:not([hidden]) ~ #curve-label-control:has(~ #treasury-curve-close[data-restore="series"]) { right:0; }
   #mobile-chart-title:not([hidden]) {
     display:flex; align-items:center; flex:1; margin:0; color:var(--dash-ink); min-height:46px; min-width:0;
     font-size:clamp(16px,4.85vw,19px); font-weight:610; letter-spacing:-.025em; line-height:1.15;
@@ -4067,22 +4070,25 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   /* Keep the old canvas inside its plot while Chart.js redraws after rotation. */
   .chart-section :is(.canvas-wrap,.recession-plot) > canvas { max-width:100%; max-height:100%; }
   body[data-dashboard="genie"] .chart-tools > .toolbar { align-items:center; gap:4px 8px; }
-  .chart-tools .toolbar:has(#stack-average:not([hidden])) { justify-content:space-between; }
-  .toolbar #stack-average:not([hidden]) { display:contents; }
-  .toolbar #stack-average .average-verb { display:none; }
-  .toolbar #stack-average .stack-check { order:1; min-height:44px; flex-basis:auto; color:#175a91; font-size:14px; }
-  .toolbar #stack-average .stack-check > span::first-letter { text-transform:uppercase; }
-  .toolbar #stack-average :is(#stack-dates,#stack-notice) { order:3; flex-basis:100%; }
-  .toolbar:has(#stack-average:not([hidden])) #chart-options { order:2; margin-left:0; }
 }
 @media (max-width: 640px), (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
-  .chart-section:has(#command-toggle[aria-expanded]) #chart-options > summary {
+  #chart-options .control-panel:has(#stack-average:not([hidden])) {
+    max-height:80dvh; overflow:auto; overscroll-behavior:contain;
+  }
+  #chart-options .control-panel:has(#stack-average:not([hidden]) #stack-dates:not([hidden])) { width:260px; }
+  #chart-options #stack-average { order:-1; margin:0; gap:0; }
+  #chart-options #stack-average .stack-check { flex-basis:100%; min-height:44px; color:var(--dash-ink); font-size:14px; }
+  #chart-options #stack-dates { flex-basis:100%; padding-bottom:8px; gap:8px; }
+  #chart-options #stack-dates label { flex:1; min-width:0; gap:3px; font-size:13px; }
+  #chart-options #stack-dates button { width:100%; justify-content:space-between; min-width:0; padding-inline:8px; min-height:44px; }
+  #chart-options #stack-notice { margin-bottom:6px; white-space:normal; }
+  .chart-section:has([data-mobile-section="charts"]) #chart-options > summary {
     border:0; padding-inline:2px; background:none; font-weight:500; font-size:14px;
   }
-  .chart-section:has(#command-toggle[aria-expanded]) #chart-options > summary::after { display:none; }
+  .chart-section:has([data-mobile-section="charts"]) #chart-options > summary::after { display:none; }
   #chart-history-options > summary { min-height:44px; padding-inline:2px; border:0; font-weight:500; }
   #chart-history-options > summary::after { display:none; }
-  .command-guide-panel #command-toggle:not([hidden]) {
+  .chart-section .control-menu #edit-in-genie:not([hidden]) {
     display:flex; align-items:center; justify-content:flex-start; width:100%; min-height:44px; padding:0 4px;
     background:transparent; border:0; color:var(--dash-accent); font:inherit; font-size:14px; cursor:pointer;
   }

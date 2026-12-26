@@ -41,12 +41,23 @@ async () => {
     if (r.x < bounds.x-1 || r.right > bounds.right+1) errors.push('link outside header: '+identify(el));
     return [r.x,r.y,r.width,r.height];
   });
-  // On phones the topic menus take the place of the Chart Genie heading.
-  // Its command row should still start level with the overview dials.
+  // On phones compare the first row below navigation across dashboards.
+  // Ask Genie has a second row for Time series and Help before the input.
   const panel = visible(innerWidth<=640 ? '.barometer-grid, .chart-commands form' : '.barometer-grid, .chart-commands')[0];
   if (panel) {
     const r = rect(panel);
-    anchors.primaryPanel = [r.x, r.y, r.width];
+    const heading = innerWidth<=640 && visible('.inflation-barometer-header, .chart-commands .command-heading')[0];
+    anchors.primaryPanel = [r.x, heading ? rect(heading).top : r.y, r.width];
+    if (panel.matches('form')) anchors.askForm = [r.x, r.y, r.width];
+  }
+  if (innerWidth<=640 && document.body.dataset.dashboard==='genie') {
+    const tabs = group('#genie-ask, #menu-interactive > summary, #menu-calculators > summary', 'Genie tabs').map(rect);
+    const [title,help] = group('#genie-ask-title, .command-guide > summary', 'Ask Genie heading').map(rect);
+    if (tabs.length!==3 || tabs.some((tab,i)=>!near(tab.top,tabs[0].top) || (i && tab.left<tabs[i-1].right)))
+      errors.push('Ask Genie, Interactive charts and Calculators must share one row in order');
+    if (!panel || !title || !help || title.right>help.left+1 || !near(title.top+title.height/2,help.top+help.height/2) ||
+        tabs.some(tab=>tab.bottom>Math.min(title.top,help.top)+1) || Math.max(title.bottom,help.bottom)>rect(panel).top+1)
+      errors.push('Time series and Help must share a row between the tabs and the command field');
   }
   for (const el of visible('footer, .barometer-grid, .chart-commands, .heatmap-scroll, .header-layout, .stats-container, .chart-container, .chart-section, .canvas-wrap')) {
     const r = rect(el);

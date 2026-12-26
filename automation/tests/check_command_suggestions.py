@@ -2,8 +2,9 @@
 import argparse
 from pathlib import Path
 import re
-from playwright.sync_api import sync_playwright
-from check_chart_genie_requests import open_chart,SITE,route_site,wait_for_release,reveal_command_box
+from playwright.sync_api import expect, sync_playwright
+from check_chart_genie_requests import (SITE, expect_hidden_command_box, open_chart, return_to_series,
+                                      reveal_command_box, route_site, wait_for_release)
 
 
 def main():
@@ -15,11 +16,12 @@ def main():
         browser=pw.chromium.launch(channel=args.channel)
         context=browser.new_context(viewport={'width':390 if args.viewport=='mobile' else 1280,'height':900})
         context.add_init_script("localStorage.setItem('skipgc','t')")
-        context.route(re.compile(r'^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)(?:[:/]|$)'),lambda r:r.abort())
+        context.route(re.compile(r'^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)\.?(?:[:/]|$)',re.I),lambda r:r.abort())
         if args.site:route_site(context,args.site.resolve())
         page=context.new_page()
         open_chart(page, SITE+'chart-genie.html', live=bool(args.release))
         page.evaluate("reportChartSubmission=(text,status,reason)=>{window.__uiSubmission={text,status,reason};}")
+        commands=page.locator('.chart-commands')
         field=page.locator('#chart-command')
         def submit(text=None):
             if text is not None:field.fill(text)
@@ -59,7 +61,20 @@ def main():
         page.locator('.featured-charts').get_by_role('button',name=example,exact=True).click()
         page.wait_for_function("briefingView?.model.kind==='spfOutlook' && !document.querySelector('#chart-command').readOnly")
         assert page.evaluate("briefingView?.model.kind==='spfOutlook' && selected.join()==='cpi,headline' && chart.data.datasets.length===4")
-        page.locator('#briefing-exit').click()
+        exit_forecast=page.locator('#briefing-exit')
+        if args.viewport=='mobile':
+            expect(commands).to_have_attribute('data-mobile-section','charts')
+            title=page.locator('#mobile-chart-title')
+            expect(title).to_be_visible()
+            expect(title).to_have_text('Forecasts')
+            expect(title.locator('button, [role=button]')).to_have_count(0)
+            expect(exit_forecast).to_be_hidden()
+            expect(page.locator('.command-guide')).to_be_hidden()
+            expect_hidden_command_box(page)
+        return_to_series(page,exit_forecast)
+        expect(page.locator('.command-guide > summary')).to_be_visible()
+        expect(field).to_be_visible()
+        page.wait_for_function("!briefingView && selected.join()==='unrate,ner_pulse'")
         for lead in ['show','plot','display']:
             submit('show CPI')
             field.fill(lead)
@@ -89,7 +104,13 @@ def main():
         assert page.evaluate("selected.includes('cpi')&&selected.includes('jtsjol')")
         submit('make core PCE contributions')
         assert page.evaluate("selected.includes('core')&&selected.includes('pce_contrib_core_housing')")
+        # Editing in Ask Genie must retain the contributions chart.
+        contributions=page.evaluate("selected")
+        if args.viewport=='mobile':
+            expect(commands).to_have_attribute('data-mobile-section','charts')
+            expect_hidden_command_box(page)
         reveal_command_box(page)
+        assert page.evaluate("selected")==contributions
         field.fill('LFP of Women \u00b7 High');page.wait_for_timeout(300)
         page.get_by_role('button',name='LFP of Women \u00b7 High school, no college',exact=True).click();submit()
         assert page.evaluate("selected.includes('cps_participation_women_high_school')")

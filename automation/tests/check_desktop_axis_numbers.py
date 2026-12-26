@@ -5,7 +5,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-from check_chart_genie_requests import SITE, open_chart, route_site, wait_for_release
+from check_chart_genie_requests import SITE, expect_hidden_command_box, open_chart, route_site, wait_for_release
 
 
 CASES = (
@@ -84,9 +84,17 @@ def check(page, case, url, mobile=False, *, live=False):
 def check_mobile_horizons(page):
     submit(page, "PCE frequency chart April 2020")
     panels = page.locator(".briefing-panel canvas")
+    title = page.locator("#mobile-chart-title")
     # Negative and positive readings must stay labeled, even after rotating twice.
     for width in (390, 844, 320):
         page.set_viewport_size({"width": width, "height": 844 if width < 844 else 390})
+        expect(page.locator(".chart-commands")).to_have_attribute("data-mobile-section", "charts")
+        expect(title).to_be_visible()
+        expect(title).to_have_role("heading")
+        expect(title).to_have_text("PCE by horizon")
+        expect(title.locator("button, [role=button]")).to_have_count(0)
+        expect_hidden_command_box(page)
+        expect(page.locator("#return-to-series")).to_be_hidden()
         if width == 844:
             expect(panels).to_have_count(0)
             assert page.evaluate("chart.data.datasets.length") == 5
@@ -115,9 +123,24 @@ def check_mobile_horizons(page):
         })""")
         assert scales[0] == scales[1] and scales[0][0] < 0 < scales[0][1], scales
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.locator("#briefing-exit").tap()
+    # Only the active tab opens this picker, in a single tap.
+    menu = page.locator("#menu-interactive")
+    tab = menu.locator(":scope > summary")
+    expect(tab).to_have_attribute("aria-current", "page")
+    title.tap()
+    expect(menu).to_have_js_property("open", False)
+    tab.tap()
+    expect(menu.locator(".command-tools-panel")).to_be_visible()
+    tab.press("Escape")
+    expect(menu).to_have_js_property("open", False)
+    # Show as lines keeps the horizon measures. Ask Genie would restore CPI.
+    lines = page.locator("#briefing-exit")
+    expect(lines).to_have_accessible_name("Show as lines")
+    lines.tap()
     expect(panels).to_have_count(0)
     expect(page.locator("#chart")).to_be_visible()
+    expect(page.locator(".chart-commands")).to_have_attribute("data-mobile-section", "ask")
+    assert page.evaluate("!briefingView && selected.join()==='headline,core'")
     print("Touch PCE: all ten readings, shared scale, rotation and exit passed.")
 
 
@@ -136,7 +159,7 @@ def main():
         for mobile, width in ((False, 1366), (True, 390)):
             context = browser.new_context(viewport={"width": width, "height": 850},
                                           is_mobile=mobile, has_touch=mobile)
-            context.route(re.compile(r"^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)(?:[:/]|$)"), lambda r:r.abort())
+            context.route(re.compile(r"^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)\.?(?:[:/]|$)", re.I), lambda r:r.abort())
             context.add_init_script("localStorage.setItem('skipgc','t'); sessionStorage.clear()")
             if args.site:
                 route_site(context, args.site.resolve())
@@ -148,7 +171,7 @@ def main():
             context.close()
         # A real mouse can be present even when the browser reports touch-only capabilities.
         context = browser.new_context(viewport={"width": 1366, "height": 850})
-        context.route(re.compile(r"^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)(?:[:/]|$)"), lambda r:r.abort())
+        context.route(re.compile(r"^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)\.?(?:[:/]|$)", re.I), lambda r:r.abort())
         context.add_init_script("""const media=window.matchMedia.bind(window);
             window.matchMedia=q=>media(q.includes('any-pointer: fine')?'not all':q);
             localStorage.setItem('skipgc','t');""")
