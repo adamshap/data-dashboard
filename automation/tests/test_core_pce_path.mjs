@@ -109,6 +109,14 @@ for (const key of Object.keys(measures)) {
     near(m.line[m.now],data.published.at(-1));
     near(m.delta,endpoint-data.published.at(-1));
     near(m.changes.reduce((a,b)=>a+b,0)+m.adjustment,m.delta);
+    const years=horizon/12;
+    for (let i=0;i<N;i++) {
+      const change=m.goal[i]-data.history.at(-1)[i];
+      near(m.annualRateChanges[i],change/years);
+      near(m.annualContributions[i],change*data.weights[i]/years);
+    }
+    near(m.annualAdjustment,m.adjustment/years);
+    near(m.annualContributions.reduce((a,b)=>a+b,0)+m.annualAdjustment,m.delta/years);
     if (m.shares) near(m.shares.reduce((a,b)=>a+b,0),100);
     near(net(m.benchmark),2);
     near(net(m.goal),endpoint);

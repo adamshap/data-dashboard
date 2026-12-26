@@ -111,12 +111,18 @@ export function calculate(data,{horizon=12,targets=[],base=false}={}) {
   const endpoint=line.at(-1);
   // The category bars omit the initial index gap. Its disappearance contributes -gap.
   const delta=endpoint-published.at(-1);
-  const changes=goal.map((rate,i)=>w[i]*(rate-current[i]));
+  const rateChanges=goal.map((rate,i)=>rate-current[i]);
+  const changes=weighted(rateChanges,w);
+  // Average percentage-point changes across the entire scenario, even when
+  // base effects make the first year's path uneven. Round only for display.
+  const perYear=change=>change*12/horizon;
+  const annualRateChanges=rateChanges.map(perYear);
+  const annualContributions=changes.map(perYear);
   const shares=pct(endpoint)===pct(published.at(-1))?null:[...changes,-gap].map(x=>100*x/delta);
   const mix=endpoint>2+1e-10?goal:benchmark;
   const mixLabel=(Number(endpoint.toFixed(2))>2?pct(endpoint):"2.0%")+" mix";
   return {...data,current,goal,path,line,mix,mixLabel,now:history.length-1,
-    delta,changes,adjustment:-gap,shares,
+    delta,changes,adjustment:-gap,shares,annualRateChanges,annualContributions,annualAdjustment:perYear(-gap),
     end:month(data.date,horizon),horizon};
 }
 
@@ -237,18 +243,28 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
         </details>
         <details id="cp-break">
           <summary id="cp-break-title"></summary>
-          <table aria-labelledby="cp-break-title">
+          <table id="cp-breakdown" aria-labelledby="cp-break-title">
             <thead><tr>
               <th scope="col">Category</th>
               <th scope="col">Current Rate</th>
               <th scope="col" id="cp-final-rate"></th>
+              <th scope="col" title="Average change in the inflation rate, in percentage points per year">Δ Rate (pp/yr)</th>
               <th scope="col">Δ Contribution (pp)</th>
+              <th scope="col" title="Average change in the contribution, in percentage points per year">Δ Contribution (pp/yr)</th>
               <th scope="col" id="cp-share-title"></th>
             </tr></thead>
             <tbody id="cp-changes"></tbody>
-            <tfoot id="cp-reconciliation">
-              <tr><th scope="row" colspan="3">Index gap adjustment</th><td></td><td></td></tr>
-            </tfoot>
+            <tfoot id="cp-reconciliation"></tfoot>
+          </table>
+          <table id="cp-contributions" aria-label="Changes in contributions to inflation">
+            <thead><tr>
+              <th scope="col">Category</th>
+              <th scope="col">Δ Contrib. (pp)</th>
+              <th scope="col">Δ Contrib. (pp/yr)</th>
+              <th scope="col" id="cp-mobile-share"></th>
+            </tr></thead>
+            <tbody id="cp-mobile-changes"></tbody>
+            <tfoot id="cp-mobile-reconciliation"></tfoot>
           </table>
           <div id="cp-adjustment-note" class="cp-caption">The adjustment closes the gap between published inflation and the weighted category rates.</div>
         </details>
@@ -388,7 +404,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       outside.hidden=value>=lo && value<=hi;
       outside.textContent=outside.hidden?"":value<lo?"Below range":"Above range";
     });
-    const {delta,changes,adjustment,shares}=model;
+    const {delta,changes,adjustment,shares,annualRateChanges,annualContributions,annualAdjustment}=model;
     const from=pct(model.line[model.now]),to=pct(model.line.at(-1));
     const unchanged=!shares;
     const move=unchanged?"stays at "+to:(delta<0?"falls":"rises")+" from "+from+" to "+to;
@@ -402,16 +418,22 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     get("break-title").textContent=unchanged?"What keeps inflation at "+endpoint+"?":
       "What brings inflation "+(delta<0?"down":"up")+" to "+endpoint+"?";
     get("final-rate").textContent=stamp(model.end)+" Rate";
-    get("share-title").textContent=unchanged?"Share":delta<0?"Share of decline":"Share of increase";
+    get("mobile-share").textContent=get("share-title").textContent=unchanged?"Share":delta<0?"Share of decline":"Share of increase";
     const share=i=>shares?pct(shares[i],1):"—";
+    const contributions=changes.map((change,i)=>[number(change),number(annualContributions[i]),share(i)]);
     get("changes").innerHTML=names.map((n,i)=>
-      row(square(i)+n,[pct(current[i]),pct(goal[i]),number(changes[i]),share(i)])
+      row(square(i)+n,[pct(current[i]),pct(goal[i]),number(annualRateChanges[i]),...contributions[i]])
     ).join("");
-    const footer=get("reconciliation");
-    const [amount,portion]=footer.querySelectorAll("td");
-    amount.textContent=number(adjustment);
-    portion.textContent=share(names.length);
-    footer.hidden=get("adjustment-note").hidden=amount.textContent==="0.00" && (unchanged || portion.textContent==="0.0%");
+    get("mobile-changes").innerHTML=names.map((n,i)=>row(square(i)+n,contributions[i])).join("");
+    const gap=[number(adjustment),number(annualAdjustment),share(names.length)];
+    const hideGap=gap[0]==="0.00" && gap[1]==="0.00" && (unchanged || gap[2]==="0.0%");
+    get("adjustment-note").hidden=hideGap;
+    for (const key of ["reconciliation","mobile-reconciliation"]) {
+      const footer=get(key);
+      footer.innerHTML=row("Index gap adjustment",gap);
+      footer.querySelector("th").colSpan=key==="reconciliation"?4:1;
+      footer.hidden=hideGap;
+    }
     get("source").innerHTML=isCpi?
       '<a href="https://www.bls.gov/cpi/data.htm" target="_blank" rel="noopener">BLS prices</a> · <a href="https://www.bls.gov/cpi/tables/relative-importance/" target="_blank" rel="noopener">CPI weights</a>':
       '<a href="https://www.bea.gov/itable/national-gdp-and-personal-income" target="_blank" rel="noopener">BEA prices</a> · <a href="https://apps.bea.gov/iTable/?categories=underlying&amp;isuri=1&amp;nipa_table_list=2017&amp;reqid=19&amp;step=3" target="_blank" rel="noopener">PCE spending</a>';

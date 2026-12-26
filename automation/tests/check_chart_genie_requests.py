@@ -4040,6 +4040,28 @@ def check_calculator_consistency(page, case):
             return "Inflation summary, direction, and shares do not reconcile for "+summary
 
 
+def check_path_annual_changes(path, years):
+    return path.evaluate("""(root, years)=>{
+        const rows=id=>Array.from(root.querySelectorAll(id+" tr"),tr=>
+            Array.from(tr.cells,c=>c.textContent));
+        const main=rows("#cp-changes"), small=rows("#cp-mobile-changes");
+        const number=s=>parseFloat(s.replace("−","-"));
+        // Rates and contributions in the table are independently rounded to
+        // hundredths. Check their implied changes within that rounding error.
+        for (const [i,row] of main.entries()){
+            const [start,end,rate,total,annual]=row.slice(1).map(number);
+            if (row.length!==7 || ![start,end,rate,total,annual].every(Number.isFinite) ||
+                Math.abs(end-start-rate*years)>.010001+.005*years ||
+                Math.abs(total-annual*years)>.005001+.005*years ||
+                [row[0],...row.slice(4)].join()!==small[i]?.join()) return row;
+        }
+        const gap=rows("#cp-reconciliation")[0],mobileGap=rows("#cp-mobile-reconciliation")[0];
+        if (!main.length || !gap || gap.join()!==mobileGap?.join() ||
+            !(Math.abs(number(gap[1])-number(gap[2])*years)<=.005001+.005*years)) return "Gap adjustment";
+        return null;
+    }""", years)
+
+
 def check_custom_inflation_controls(page, scenario):
     def ready():
         page.wait_for_function("!$('inflation-builder').busy && !$('inflation-builder').hidden")
@@ -6750,16 +6772,22 @@ def run_case(page, case, url, *, live=False):
                     return "miss", "Ranges must use the selected aggregate's near-2% months", note
                 current = float(path.locator("#cp-chart g[data-index='5']").get_attribute("aria-label").split(" · ")[1].split("%")[0].replace("−", "-"))
                 direction = "down" if current > 2 else "up" if current < 2 else "flat"
-                labels = path.locator("#cp-break summary, #cp-break thead th:last-child").all_inner_texts()
+                labels = path.locator("#cp-break summary, #cp-break thead th:last-child:visible").all_inner_texts()
                 if labels != case["pathBreakdown"][direction]:
                     return "miss", "Unexpected inflation breakdown labels", [key, current, labels]
-                for months in ("6","24","12"):
+                for months, years in case["pathYears"].items():
                     horizon.select_option(months)
                     end = horizon.locator("option:checked").inner_text().split(" · ")[-1]
                     expected = [col.format(end=end, share=labels[1]) for col in case["pathBreakdownColumns"]]
-                    headers = path.locator("#cp-break thead th").all_text_contents()
+                    if page.viewport_size["width"]<=600:
+                        expected = expected[:4]+[col.format(share=labels[1]) for col in case["pathMobileContributions"]]
+                    headers = path.locator("#cp-break thead th:visible").all_text_contents()
                     if headers != expected or not path.locator("#cp-break").evaluate("el=>el.scrollWidth<=el.clientWidth+1"):
                         return "miss", "Wrong or overflowing inflation breakdown columns", [key, months, headers]
+                    if issue := check_path_annual_changes(path, years):
+                        return "miss", "Annual inflation changes differ from the selected horizon", [key, months, issue]
+                horizon.select_option("12")
+                end = horizon.locator("option:checked").inner_text().split(" · ")[-1]
                 inspect_bar.press("ArrowRight")
                 inspect_bar.press("ArrowLeft")
                 current_rates = tip.locator("tbody tr td:nth-child(3)").all_inner_texts()
@@ -6815,6 +6843,8 @@ def run_case(page, case, url, *, live=False):
                 if (changes.locator("tr td:nth-child(2)").all_inner_texts() != current_rates or
                         changes.locator("tr td:nth-child(3)").all_inner_texts() != rates):
                     return "miss", "Category edits should update final rates and preserve current rates", rates
+                if issue := check_path_annual_changes(path, 1):
+                    return "miss", "Annual inflation changes did not follow the edited target", issue
                 if path.locator("#cp-target").text_content() != total or any(total not in path.locator(sel).text_content() for sel in ("#cp-result","#cp-break-title","#cp-total")):
                     return "miss", "The chart, breakdown and hover should use the scenario total", total
             base = path.locator("#cp-base")

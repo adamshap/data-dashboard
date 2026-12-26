@@ -2480,9 +2480,18 @@ body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden
 #cp-main th,#cp-main td {min-width:0;font-weight:400;text-align:right;padding:7px 3px;border-bottom:1px solid #e1e9ef}
 #cp-main th:first-child {text-align:left;position:static;box-shadow:none;font-size:inherit;color:#344f63}
 #cp-main thead th {font-size:14px;color:#4b667c}
-#cp-break[open] {overflow-x:auto}
+#cp-break[open] {overflow-x:auto;container-type:inline-size}
+#cp-break table {font-variant-numeric:tabular-nums}
 #cp-break thead th {vertical-align:bottom;text-wrap:balance;line-height:1.25}
 #cp-break tbody th,#cp-break td {white-space:nowrap}
+#cp-contributions {display:none}
+@container (max-width:600px) {
+  #cp-breakdown tr>:nth-child(n+5),#cp-reconciliation {display:none}
+  #cp-contributions {display:table;margin-top:12px}
+  #cp-break table {table-layout:fixed}
+  #cp-break thead th:first-child {width:27%}
+  #cp-break tfoot th {line-height:1.2}
+}
 .cp-option {display:flex;gap:6px;align-items:center;cursor:pointer;margin:10px 0 0}
 .cp-key span {white-space:nowrap}
 .cp-dot {display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;background:var(--cp-color)}

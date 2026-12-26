@@ -41,7 +41,7 @@ assert.ok(html.includes("</head>"));
 // Include the lazy-loaded tools in the version used by Chart Genie imports.
 // Retain the packager's 12-digit app version when staging the same site twice.
 const toolsHash=createHash("sha256");
-for (const name of ["taylor.mjs","taylor.css","chart-slideshow.mjs"]) toolsHash.update(read("assets/"+name));
+for (const name of ["taylor.mjs","taylor.css","chart-slideshow.mjs","core-pce-path.mjs"]) toolsHash.update(read("assets/"+name));
 const toolsVersion=toolsHash.digest("hex").slice(0,12);
 const appVersion=/(src="app\.js\?v=[a-f0-9]{12})(?:[a-f0-9]{12})?"/;
 assert.match(html,appVersion);
