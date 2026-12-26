@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import CpiBasket from "../../assets/cpi-basket.js";
 import {monthlyDeviation,volatilityRanking} from "../../assets/basket-volatility.mjs";
 
 const dates=["1999-12","2000-01","2000-02","2000-03","2000-04","2000-06"];
@@ -24,3 +25,21 @@ const series=[cpi("parent",[["a"]]),cpi("child",[["a","b"]]),
   {...cpi("published",[["e"]]),exclusion_official:true}];
 assert.deepEqual(await volatilityRanking({dates,series},"cpi",ensure),[["child",14.1421],["flat",0]]);
 console.log("Volatility ranks use monthly changes, separate leaves, sample SD and stable ties.");
+
+// Core goods account for 20% of CPI. Of the other 80%, food, energy and
+// shelter account for 50 points. The remaining 30 points rise 1% in January
+// and 3% over the quarter. February is missing, including in the residual.
+const months=["2024-12","2025-01","2025-02","2025-03"];
+const fixed=(id,w)=>({id:"cpi_detail_"+id,exclusion_weights:{2024:w},rates:{exclusion_nsa:[100,100,null,100]}});
+const groups=[fixed("saf1",.15),fixed("sa0e",.05),fixed("sah1",.30),
+  {id:"cpi_detail_sacl1e",rates:{exclusion_monthly:[null,.375,null,null],
+    exclusion_three:[null,null,null,100*(1.01125**4-1)]}}];
+const weights={2024:{core_goods:20}};
+assert.equal(CpiBasket.withGoods(groups.map(row=>row.id)),true);
+assert.equal(CpiBasket.withGoods(["cpi_detail_sacl1e","cpi_detail_seta02"]),false);
+const monthly=CpiBasket.lessGoodsRates(months,groups,weights,"monthly");
+assert.ok(Math.abs(monthly[1]-1)<1e-9);
+assert.deepEqual(monthly.slice(2),[null,null]);
+assert.ok(Math.abs(CpiBasket.lessGoodsRates(months,groups,weights,"three")[3]-100*(1.03**4-1))<1e-9);
+assert.deepEqual(CpiBasket.lessGoodsRates(months,groups,{},"three"),months.map(()=>null));
+console.log("CPI Supercore preserves weights, horizons and missing observations.");

@@ -170,12 +170,13 @@
           <div class="command-examples" aria-label="Suggested commands"></div>
         </section>
         <section id="inflation-builder" aria-label="Custom inflation" hidden>
-          <details id="basket-help">
-            <summary>Custom inflation help</summary>
-            <p>See what inflation would have been without certain purchases. For example, select PCE, open <strong>Choose categories</strong>, and exclude used cars and health care. Check <strong>Show Headline PCE inflation</strong> to compare your rate with the original.</p>
-            <p>Choose <strong>+ Add series</strong> to compare up to three lines. Select a line’s name to change its index or exclusions. The rate and dates apply to all three.</p>
-            <p><strong>Exclude by volatility</strong> ranks detailed categories by the standard deviation of monthly price changes over each category’s full history. We round the number of categories to the nearest whole number. Changing the dates or rate keeps the same exclusions.</p>
-          </details>
+          <div class="basket-intro">
+            <details id="basket-help">
+              <summary>Custom inflation help</summary>
+              <p>Choose <strong>Exclude categories</strong> to remove items like used cars and health care, or start from Core or Supercore. Volatility ranks detailed items by the standard deviation of monthly price changes over their full history. Overlapping exclusions count once. Use <strong>Compare with</strong> for dashed benchmarks, or <strong>+ Add series</strong> for up to three custom lines. Gaps show your rate minus each benchmark in percentage points. Select a line to edit it.</p>
+            </details>
+            <button id="basket-compact" type="button" aria-expanded="true" aria-controls="basket-editor basket-chips">Done</button>
+          </div>
           <div id="basket-compare-header" hidden>
             <h2>Custom inflation</h2>
             <span id="basket-as-of"></span>
@@ -197,7 +198,7 @@
                 <option value="year" selected>y/y</option>
               </select>
             </label>
-            <label class="basket-volatility">Exclude by volatility
+            <label class="basket-volatility">Exclude most volatile
               <select id="basket-volatility">
                 <option value="0">None</option>
                 <option value="5">Top 5%</option>
@@ -207,11 +208,16 @@
               </select>
             </label>
             <div class="basket-picker">
-              <span>Exclude manually</span>
               <details id="basket-choices">
-                <summary>Choose categories</summary>
+                <summary>Exclude categories</summary>
                 <div class="basket-popover">
                   <input type="search" id="basket-search" aria-label="Find a category" placeholder="Search categories" autocomplete="off" />
+                  <div id="basket-start" role="group" aria-label="Start from">
+                    <span>Start from</span>
+                    <button type="button" data-base="headline">Headline</button>
+                    <button type="button" data-base="core">Core</button>
+                    <button type="button" data-base="supercore">Supercore</button>
+                  </div>
                   <div id="basket-browse" role="group" aria-label="Browse exclusions">
                     <button type="button" aria-pressed="true">All categories</button>
                     <button type="button" aria-pressed="false">Detailed items</button>
@@ -225,8 +231,23 @@
                 </div>
               </details>
             </div>
-            <label class="basket-original"><input type="checkbox" id="basket-original" /><span id="basket-original-label">Show Headline PCE inflation</span></label>
-            <button type="button" id="basket-add">+ Add series</button>
+            <details id="basket-compare" class="basket-menu">
+              <summary>Compare with</summary>
+              <div>
+                <label><input type="checkbox" id="basket-original" /><span id="basket-original-label"></span></label>
+                <label><input type="checkbox" id="basket-core" /><span></span></label>
+                <label><input type="checkbox" id="basket-trim" /><span></span></label>
+                <label><input type="checkbox" id="basket-trend" /><span></span></label>
+                <small id="basket-compare-note"></small>
+              </div>
+            </details>
+            <details id="basket-add-menu" class="basket-menu">
+              <summary id="basket-add">+ Add series</summary>
+              <div>
+                <button type="button" id="basket-new">New series</button>
+                <button type="button" id="basket-copy">Duplicate current series</button>
+              </div>
+            </details>
             <div id="basket-actions" hidden>
               <button type="button" id="basket-style">Style</button>
               <button type="button" id="basket-remove">Remove</button>
@@ -236,6 +257,7 @@
           <p id="basket-series-warning" role="alert" hidden></p>
           <p id="basket-comparison-hint" role="status" hidden>Exclude a category to compare your custom rate with headline inflation.</p>
           <div id="basket-chips" aria-label="Excluded categories"></div>
+          <div id="basket-results" hidden></div>
         </section>
         <template id="slideshow-launch">
           <button type="button" class="slideshow-launch" aria-haspopup="dialog">

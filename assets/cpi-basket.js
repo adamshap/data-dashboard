@@ -63,7 +63,39 @@
       ? 100*((levels[i]/levels[i-lag])**power-1) : null);
   }
 
-  const api={totalId,official,components,plan,rates};
+  // The dashboard publishes an unadjusted all-items-less-core-goods
+  // growth series. Rebase that residual before removing the other groups.
+  // Use the same December weights as the other custom CPI baskets.
+  const goods="cpi_detail_sacl1e";
+  const separate=new Set(["cpi_detail_saf1","cpi_detail_sa0e","cpi_detail_sah1"]);
+  function withGoods(ids) {
+    return ids.length>1 && ids.includes(goods) && ids.every(id=>id===goods || separate.has(id));
+  }
+  function lessGoodsRates(dates,rows,weights,rate) {
+    if (!weights || rows.some(row=>!row?.rates || (row.id!==goods && !row.exclusion_weights))) return null;
+    const inputs=rows.find(s=>s.id===goods)?.rates;
+    if (!inputs) return null;
+    const levels=[];
+    // Overlapping published horizons can bridge a missing monthly release.
+    // Keep the missing month's level blank.
+    const links=[[1,"monthly",1],[3,"three",4],[6,"six",2],[12,"year",1]];
+    for (let i=0;i<dates.length;i++) {
+      for (const [lag,name,power] of links) {
+        const value=inputs["exclusion_"+name]?.[i];
+        if (i<lag || !Number.isFinite(value) || value<=-100) continue;
+        if (levels[i-lag]==null && !levels.length) levels[i-lag]=100;
+        if (!(levels[i-lag]>0)) continue;
+        levels[i]=levels[i-lag]*(1+value/100)**(1/power);
+        break;
+      }
+    }
+    return rates(dates,levels,rows.filter(row=>row.id!==goods).map(row=>({
+      prices:row.rates.exclusion_nsa,
+      weights:Object.fromEntries(Object.entries(row.exclusion_weights).map(([year,w])=>
+        [year,w/(1-weights[year]?.core_goods/100)]))
+    })),rate);
+  }
+  const api={totalId,official,components,plan,rates,withGoods,lessGoodsRates};
   if (typeof module==="object") module.exports=api;
   else root.CpiBasket=api;
 })(globalThis);
