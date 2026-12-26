@@ -4838,6 +4838,41 @@ def check_taylor_treasury(page, spec):
         return "Toggling the Treasury overlay changed the rule projection"
 
 
+def check_taylor_star_labels(page, spec):
+    page.locator('#taylor [data-do="stars"]').click()
+    expect(page.locator("#tr-chart-title")).to_have_text("Federal funds rate paths")
+    expect(page.locator("#tr-figure")).to_contain_text("Federal funds rate (%)")
+    page.locator('#taylor [data-do="choose"]').click()
+    page.locator(f'#tr-pop input[data-toggle="{spec["forecast"]}"]').check()
+    page.locator('#tr-pop [data-do="done"]').click()
+    keys = [*spec["fixed"], spec["forecast"]]
+    for scale in ("meeting", "quarter"):
+        page.locator(f'#taylor [data-do="{scale}"]').click()
+        with page.expect_download() as saved:
+            page.locator('#taylor [data-do="csv"]').click()
+        with saved.value.path().open(encoding="utf-8-sig", newline="") as stream:
+            header, today, *rows = csv.reader(stream)
+        inputs = [i for i, h in enumerate(header) if h.startswith("r* input (%)")]
+        outputs = [i for i, h in enumerate(header) if h.startswith("Fed funds (%)")]
+        if len(inputs) != len(keys) or len(outputs) != len(keys):
+            return "CSV does not distinguish neutral rates from policy rate paths"
+        for index in (1, len(rows)):
+            page.locator("#tr-date").select_option(str(index))
+            for key, x, y in zip(keys, inputs, outputs):
+                chip = page.locator(f'#tr-chips [data-focus="{key}"]')
+                label = "Forecast r*" if key == spec["forecast"] else "Fixed r*"
+                assumption = chip.locator("[data-neutral]").inner_text()
+                output = chip.locator(".tr-policy-output")
+                expect(output).to_contain_text(spec["output"])
+                rate = float(output.locator("[data-pick]").inner_text().rstrip("%"))
+                row = rows[index-1]
+                if (not assumption.startswith(label + " ") or
+                        abs(float(assumption.split()[-1].rstrip("%"))-float(row[x])) > .005001 or
+                        abs(rate-float(row[y])) > .005001):
+                    return f"Incorrect r* or fed funds label for {key} on {row[0]}"
+    page.locator('#taylor [data-do="reset"]').click()
+
+
 def check_taylor_rule_chips(page, spec, defaults):
     if spec.get("checkVersion") and not page.evaluate("""()=>
         new URL($('taylor-layout').href).searchParams.get('v')===chartCommandParserVersion"""):
@@ -8598,6 +8633,9 @@ def run_case(page, case, url, *, live=False):
             download = saved.value
             if not download.suggested_filename.endswith("." + fmt.lower()) or not download.path().stat().st_size:
                 return "miss", "Incorrect or empty Taylor download", fmt
+    if not problem and (spec := case.get("checkTaylorStarLabels")):
+        if issue := check_taylor_star_labels(page, spec):
+            return "miss", issue, case["request"]
     if not problem and (optional := case.get("checkTaylorOptionalRule")):
         defaults = case["result"]["calculator"]
         page.locator('#taylor [data-do="choose"]').click()

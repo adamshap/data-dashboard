@@ -299,7 +299,8 @@ export function treasuryTrack(curve,ticks){
 function plot(s,quarterly,w,{height=0,mini=false,focus='',treasury}={}){
  const {ticks,tracks,meeting,firstQuarter}=timeline(s,quarterly);
  const series=treasury?[...tracks,treasuryTrack(treasury,ticks)]:tracks;
- const mobile=w<555,W=Math.max(w,235),L=mobile?32:44,R=W-(mobile?60:179),T=mini?13:24;
+ const compareStars=s.mode==='stars';
+ const mobile=w<555,W=Math.max(w,235),L=mobile?32:44,R=W-(mobile?60:179),T=mini?13:compareStars?38:24;
  const H=height||Math.max(mobile?274:362,series.length*24+79),D=H-(mini?41:54);
  const spacing=Math.min(mini?17:22,(D-T)/Math.max(1,series.length-1)),labelEnds=spacing>=13;
  const data=series.flatMap(l=>l.points?l.points.map(p=>p.rate):l.values).concat(s.dots?ticks.map(t=>t.dot).filter(Number.isFinite):[]);
@@ -310,7 +311,8 @@ function plot(s,quarterly,w,{height=0,mini=false,focus='',treasury}={}){
  const X=i=>L+(R-L)*i/(ticks.length-1),Y=v=>T+(D-T)*(hi-v)/(hi-lo);
  const text=(x,y,str,style='',anchor='middle')=>`<text x="${x}" y="${y}" text-anchor="${anchor}" ${style}>${str}</text>`;
  const line=(a,b,c,d,style='stroke="#dce6ed"')=>`<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" ${style}/>`;
- let out=`<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Current midpoint ${per(live.mid,3)} and implied rates by ${meeting?'decision date and quarter':'quarter'}.${treasury?' Treasury-implied path as of '+stamp(treasury.asOf,true)+'.':''}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Arial, sans-serif" font-size="${mobile||mini?12:15}" fill="#53697a" style="font-variant-numeric:tabular-nums"><rect x="0" y="0" width="100%" height="100%" fill="white"/>`;
+ let out=`<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Current midpoint ${per(live.mid,3)} and implied federal funds rates by ${meeting?'decision date and quarter':'quarter'}.${treasury?' Treasury-implied path as of '+stamp(treasury.asOf,true)+'.':''}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Arial, sans-serif" font-size="${mobile||mini?12:15}" fill="#53697a" style="font-variant-numeric:tabular-nums"><rect x="0" y="0" width="100%" height="100%" fill="white"/>`;
+ if(compareStars&&!mini)out+=text(0,15,'Federal funds rate (%) · '+(W<320&&rules[s.rule][0].length>17?keyNames[s.rule]:rules[s.rule][0]),`font-size="${mobile?11:13}" font-weight="600" fill="#415369"`,'start');
  for(let v=lo;v<hi+.01*step;v+=step){
   out+=line(L,Y(v),R,Y(v))+text(L-8,Y(v)+4,Math.abs(v)<1e-8?'0':String(+v.toFixed(2)),'','end');
  }
@@ -499,11 +501,11 @@ function chartSVG(s,paths,caption,treasury){
  const rows=Math.ceil(legend.length/cols),y0=107+rows*27;
  const chart=plot(s,paths,1130,{height:425,treasury}),H=y0+chart.H+78;
  const text=(x,y,value,size=15,weight=500,color='#465566')=>`<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${color}">${value}</text>`;
- let body=text(40,50,'Implied federal funds rate',30,700,'#192330')+text(1042,47,'Chart Genie',20,650,'#0066cf');
+ let body=text(40,50,s.mode==='stars'?'Federal funds rate paths by r* assumption':'Implied federal funds rate',30,700,'#192330')+text(1042,47,'Chart Genie',20,650,'#0066cf');
  body+=text(41,81,'Today '+per(live.mid,3)+'   ·   Through '+dates[7]+'   ·   '+caption,16);
  legend.forEach((l,j)=>{
    const x=42+j%cols*(1120/cols),y=117+Math.floor(j/cols)*27;
-   const label=l===treasury?'Treasury · '+stamp(l.asOf,true):(s.mode==='stars'&&l.k==='hlw'&&cols===3?'HLW':l.name)+(s.mode==='stars'?' · '+(l.k==='dsge'?'variable':per(neutral(s,l.k,0)))+'':'');
+   const label=l===treasury?'Treasury · '+stamp(l.asOf,true):(s.mode==='stars'&&l.k==='hlw'&&cols===3?'HLW':l.name)+(s.mode==='stars'?' · '+(l.k==='dsge'?'Forecast r*':'Fixed r* '+per(neutral(s,l.k,0)))+'':'');
    body+=`<path stroke="${l.color}" stroke-width="3.3" stroke-linecap="round" stroke-dasharray="${dash(l.k)}" d="M${x} ${y-5}h26"/>`+text(x+38,y,label,15,600,l.color);
  });
  body+=chart.out.replace('<svg ','<svg x="35" y="'+y0+'" ');
@@ -571,8 +573,8 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
  <div id="tr-update" role="status" hidden></div>
  <div class="tr-grid">
  <div class="tr-main">
- <div class="tr-chart-top"><h3>Implied federal funds rate</h3>
- <div class="tr-seg" role="group" aria-label="Comparison"><button type="button" data-do="rules">Compare rules</button><button type="button" data-do="stars">Compare r*</button></div></div>
+ <div class="tr-chart-top"><h3 id="tr-chart-title">Implied federal funds rate</h3>
+ <div class="tr-seg" role="group" aria-label="Comparison"><button type="button" data-do="rules">By policy rule</button><button type="button" data-do="stars">By r* estimate</button></div></div>
  <p id="tr-scenario"></p>
  <div class="tr-timing">
   <div class="tr-calendar">
@@ -614,7 +616,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
  </div>
  <dialog id="tr-dialog" aria-labelledby="tr-dialog-title">
  <div id="tr-dialog-header"><h3 id="tr-dialog-title">Edit economic outlook</h3><button type="button" data-do="finish" autofocus>Done</button></div>
- <div class="tr-live-wrap"><div id="tr-live"></div><div id="tr-live-names"></div></div>
+ <div class="tr-live-wrap"><div id="tr-live" role="group" aria-label="Implied federal funds rate paths"></div><div id="tr-live-names"></div></div>
  <div id="tr-panel-body"><section class="tr-sheet"><div class="tr-sheethead"><div><h3>Quarterly values</h3><p id="tr-quarter-hint"></p></div><button type="button" data-do="clear">Restore inputs</button></div>
  <div id="tr-current-inputs"></div>
  <div class="tr-years tr-seg" role="group" aria-label="Four-quarter window"><button data-do="early" type="button" aria-pressed="true"></button><button data-do="later" type="button" aria-pressed="false"></button></div>
@@ -690,14 +692,14 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
  function describe(k){
    if(rulesView())return ruleGuide(s,k);
    const [name,v,date,details]=estimates[k];
-   return `<p>${date} · ${Array.isArray(v)?per(v[0])+' to '+per(v[7]):per(v??s.real)}. ${details}</p><b class="tr-caption">${rules[s.rule][0]}</b>`+ruleGuide(s,s.rule);
+   return `<p>${date} · ${Array.isArray(v)?'Forecast r* from '+per(v[0])+' to '+per(v[7]):'Fixed r* of '+per(v??s.real)}. ${details}</p><b class="tr-caption">${rules[s.rule][0]}</b>`+ruleGuide(s,s.rule);
  }
  function explain(){
    const selected=paths.find(l=>l.k===focused),box=$('#tr-explain');
    box.hidden=!selected;
    if(!selected){focused='';box.innerHTML='';return}
    box.style.setProperty('--accent',selected.color);
-   box.innerHTML=`<header><strong>${selected.name}</strong><span>${dates[7]} · ${p2(selected.values[7])}</span><button type="button" data-do="unfocus" aria-label="Close explanation">×</button></header>${describe(focused)}`;
+   box.innerHTML=`<header><strong>${selected.name}</strong><span>${dates[7]} · Fed funds ${p2(selected.values[7])}</span><button type="button" data-do="unfocus" aria-label="Close explanation">×</button></header>${describe(focused)}`;
  }
  function chooseFocus(key){
    focused=focused===key?'':key;
@@ -746,20 +748,26 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
   labelSmoothing();sideBar();
   $('[data-key="dots"]').checked=s.dots;
   $('#tr-treasury').checked=s.treasury;
+  $('#tr-chart-title').textContent=r?'Implied federal funds rate':'Federal funds rate paths';
   for(const k of ['rules','stars'])$('[data-do="'+k+'"]').setAttribute('aria-pressed',String(s.mode===k));
  }
 
  function marketChip(){
    $('#tr-chips .tr-market-key')?.remove();
-   if(treasury)$('#tr-chips').insertAdjacentHTML('beforeend',`<span class="tr-key tr-market-key" style="--line:${treasury.color}"><span>${stepIcon}Treasury<b data-pick="treasury"></b></span><button type="button" data-do="hide-treasury" aria-label="Hide Treasury-implied path">×</button></span>`);
+   if(treasury)$('#tr-chips').insertAdjacentHTML('beforeend',`<span class="tr-key tr-market-key" style="--line:${treasury.color}"><span>${stepIcon}Treasury${rulesView()?'':'<span class="tr-input-note">Market average</span>'}<b data-pick="treasury"></b></span><button type="button" data-do="hide-treasury" aria-label="Hide Treasury-implied path">×</button></span>`);
  }
  function chips(){
   const r=rulesView(),list=s[selectedKey()],all=r?rules:estimates;
-  $('#tr-chips').innerHTML=list.map(k=>`<span class="tr-key" style="--line:${colors[k]}"><button type="button" data-focus="${k}" aria-pressed="${focused===k}" aria-controls="tr-explain" title="Explain ${all[k][0]}"><i></i>${r?all[k][0]:summary(k,true)}${icon('info')}<b data-pick="${k}"></b></button>
+  $('#tr-toolbar').classList.toggle('tr-by-star',!r);
+  const legend=k=>r?`${all[k][0]}${icon('info')}<b data-pick="${k}"></b>`:
+    `<span class="tr-source">${k==='hlw'?'HLW':all[k][0]}${icon('info')}</span>
+     <span class="tr-input-note" data-neutral="${k}"></span>
+     <span class="tr-policy-output">Fed funds <b data-pick="${k}"></b></span>`;
+  $('#tr-chips').innerHTML=list.map(k=>`<span class="tr-key" style="--line:${colors[k]}"><button type="button" data-focus="${k}" aria-pressed="${focused===k}" aria-controls="tr-explain" title="Explain ${all[k][0]}"><i></i>${legend(k)}</button>
    ${list.length>1?`<button type="button" data-toggle="${k}" title="Remove ${all[k][0]}" aria-label="Remove ${all[k][0]}">×</button>`:''}</span>`).join('');
   marketChip();
-  const button=$('[data-do="choose"]');button.innerHTML=icon('add')+(r?'Rules':'Estimates');
-  $('#tr-pop').innerHTML=`<div class="tr-pophead">${r?'Policy rules':'Real rate estimates'}<button data-do="done" type="button">Done</button></div>`+
+  const button=$('[data-do="choose"]');button.innerHTML=icon('add')+(r?'Rules':'r* inputs');
+  $('#tr-pop').innerHTML=`<div class="tr-pophead">${r?'Policy rules':'Neutral real rate (r*)'}<button data-do="done" type="button">Done</button></div>`+
     Object.keys(all).map(k=>`<div class="tr-option"><label><input type="checkbox" data-toggle="${k}" ${list.includes(k)?'checked':''} ${list.includes(k)&&list.length===1?'disabled':''}><span>${r?all[k][0]:summary(k)}</span></label><button type="button" data-help="${k}" aria-label="About ${all[k][0]}" aria-expanded="false" aria-controls="tr-help-${k}">${icon('info')}</button></div><div id="tr-help-${k}" class="tr-help" hidden></div>`).join('')+
     (r?'':'<p>Both first-difference rules omit r*.</p>');
   showDrawer(drawer);
@@ -805,6 +813,8 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
    for(const l of tracks){
      const badge=$(`[data-pick="${l.k}"]`);
      if(badge)badge.textContent=l.values[selectedDate]==null?'—':p2(l.values[selectedDate]);
+     const input=$('[data-neutral="'+l.k+'"]');
+     if(input)input.textContent=(l.k==='dsge'?'Forecast r* ':'Fixed r* ')+per(neutral(s,l.k,t.index));
    }
    const spot=$('#tr-figure .tr-selected');
    spot?.setAttribute('transform',`translate(${X(selectedDate)},0)`);
@@ -828,7 +838,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
   geometry=plot(s,paths,w,{focus:focused,treasury});$('#tr-figure').innerHTML=geometry.out; scaleControls();hideTip();previewChart();
  }
  function renderValues(shown){
-  $('#tr-results').innerHTML=shown.map(l=>`<tr><th scope="row" style="color:${l.color}">${l.name}</th>${l.values.map(v=>`<td>${f2.format(v)}</td>`).join('')}</tr>`).join('')+
+  $('#tr-results').innerHTML=shown.map(l=>`<tr><th scope="row" style="color:${l.color}">${rulesView()?l.name:`${l.k==='hlw'?'HLW':l.name}<small>Fed funds</small>`}</th>${l.values.map(v=>`<td>${f2.format(v)}</td>`).join('')}</tr>`).join('')+
     (s.dots?`<tr><th scope="row">FOMC year-end</th>${sepDots.map(v=>`<td>${v===null?'—':f2.format(v)}</td>`).join('')}</tr>`:'')+
     (treasury?`<tr><th scope="row" style="color:${treasury.color}">Treasury-implied</th>${dates.slice(0,8).map((_,i)=>{
       const rate=treasury.rateOn(quarterDate(i));
@@ -860,7 +870,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
   const x=geometry.X(i);
   const hair=$('.tr-hair');hair.setAttribute('visibility','visible');hair.setAttribute('transform','translate('+x+' 0)');
   tip.innerHTML=i===0?`<b>Today · ${stamp(live.today,true)}</b><div>Target midpoint <b>${per(live.mid,3)}</b></div>`:
-    `<b>${t.title} · ${t.kind==='meeting'?'FOMC estimate':'Quarter end'}</b>`+
+    `<b>${t.title} · ${!rulesView()?'Fed funds':t.kind==='meeting'?'FOMC estimate':'Quarter end'}</b>`+
     tracks.filter(l=>!l.points).map(l=>`<div><span style="color:${l.color}">${l.name}</span><b>${p2(l.values[i])}</b></div>`).join('')+
     (s.dots&&t.dot!=null?`<div><span>FOMC median</span><b>${p2(t.dot)}</b></div>`:'');
   if(treasury){
@@ -893,9 +903,9 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
   const basis=[...(f.some(k=>!['ow','forward','cgg'].includes(k))?[s.measure+' 4Q']:[]),...(f.some(k=>['ow','forward'].includes(k))?['headline 4Q t+3']:[]),...(f.includes('cgg')?['headline QoQ annualized t+1']:[])].join(' / ');
 
   const {tracks,ticks}=timeline(s,paths);
-  const names=tracks.map(l=>rulesView()?l.name:rules[s.rule][0]+' '+l.name);
+  const names=tracks.map(l=>rulesView()?l.name:'Fed funds (%) · '+rules[s.rule][0]+' · '+l.name);
   const rows=[['Date','Period','Quarter','Outlook','Inflation measures','Core PCE 4Q','Headline PCE 4Q','Headline PCE QoQ annualized','Unemployment','Unemployment lag 4','u*','Inflation target','Smoothing','Initial rate','Custom alpha','Custom unemployment beta','Custom inertia','Unemployment t-1','Unemployment t-2','Headline PCE 4Q t+3','Annualized headline PCE QoQ t+1','Unemployment t+1',
-   ...real.map(k=>'r* '+estimates[k][0]),...names,...(treasury?['Treasury-implied (%) as of '+treasury.asOf]:[]),'SEP funds median']];
+   ...real.map(k=>(rulesView()?'r* ':'r* input (%) · ')+estimates[k][0]),...names,...(treasury?['Treasury-implied (%) as of '+treasury.asOf]:[]),'SEP funds median']];
   ticks.forEach((tick,j)=>{
     const i=tick.index;
     const values=tracks.map(l=>l.values[j]);
