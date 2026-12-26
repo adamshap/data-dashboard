@@ -4190,6 +4190,40 @@ def check_custom_inflation_controls(page, scenario):
         if values()!=saved or page.locator("#chart-analysis-legend").is_visible():
             return "Reload changed the three series or duplicated the editable legend"
         return
+    if scenario=="volatility33":
+        def check_cut(family, slot):
+            return page.evaluate("""async ([family,slot])=>{
+                const ranks=await basketRanking(family);
+                const ids=ranks.slice(0,Math.round(ranks.length*0.33)).map(([id])=>id);
+                const line=chartAnalysis[slot];
+                return $("basket-volatility").selectedOptions[0]?.textContent==="Top 33%" &&
+                    line?.kind===family+"Exclusion" && line.volatility?.percent===33 &&
+                    line.volatility.ids.join()===ids.join() &&
+                    chart.data.datasets[slot]?.data.some(Number.isFinite);
+            }""",[family,slot])
+
+        choose("volatility","33")
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector("body:not([data-chart-loading])",timeout=20000)
+        ready()
+        if not check_cut("pce",0):
+            return "Reload lost the PCE top 33% filter or its ranked exclusions"
+        for i in (1,2):
+            page.locator("#basket-add").click()
+            ready()
+            choose("index","cpi" if i==1 else "pce")
+            if i==2:
+                exclude("153")
+            choose("volatility","33")
+            if not check_cut("cpi" if i==1 else "pce",i):
+                return f"Top 33% failed on comparison line {i+1}"
+            page.locator("#basket-close").click()
+        if not page.evaluate("""chartAnalysis.length===3 &&
+                chartAnalysis.every(e=>e.volatility?.percent===33) &&
+                chartAnalysis[2].volatility.manual.includes(153) &&
+                $("basket-series-notes").querySelectorAll("ol").length===3"""):
+            return "Editing a top 33% comparison lost exclusions or category notes"
+        return
     if scenario=="volatility":
         for family in ("pce","cpi"):
             if family=="cpi":

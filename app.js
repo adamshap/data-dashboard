@@ -17677,7 +17677,7 @@ async function customInflationPreset(savedBasket) {
       const families=new Set(lines().filter(e=>e.basketSlot.percent).map(e=>e.basketSlot.family));
       await Promise.all([...families].map(basketRanking));
     }
-    percent=[5,10,25].includes(saved.percent) ? saved.percent : 0;
+    percent=Array.from(volatility.options).some(o=>Number(o.value)===saved.percent) ? saved.percent : 0;
     ranking=percent ? await basketRanking(saved.family) : [];
     automatic=volatilityCut(ranking,percent);
     panel.linkedRates=new Set(saved.linkedRates);
