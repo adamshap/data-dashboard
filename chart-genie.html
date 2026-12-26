@@ -310,10 +310,10 @@
         </section>
         <section id="job-flows" aria-label="Job market flows" hidden>
           <div class="flow-options interactive-controls">
-            <label>Measure <select id="flow-measure">
-              <option value="rate">Transition rates</option>
-              <option value="count">People (thousands)</option>
-            </select></label>
+            <fieldset id="flow-measure" aria-label="Flow measure">
+              <label title="Transition rates"><input type="radio" name="flow-unit" value="rate" checked>Rates</label>
+              <label title="People (thousands)"><input type="radio" name="flow-unit" value="count">People</label>
+            </fieldset>
             <span id="flow-count" class="flow-key" role="status"></span>
             <span id="flow-latest"></span>
           </div>

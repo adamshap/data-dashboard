@@ -1255,6 +1255,17 @@ def check_chart_name(page, spec):
             return "The chart description contradicts CSV availability"
 
 
+def measure_control(page, key):
+    return page.locator("#"+key+(" input:checked" if key=="flow-measure" else ""))
+
+
+def choose_measure(page, key, value):
+    if key=="flow-measure":
+        page.locator(f'#flow-measure input[value="{value}"]').check()
+    else:
+        page.select_option("#"+key,value)
+
+
 def check_control_parity(page, spec):
     before=page.evaluate("""()=>JSON.stringify((treasuryCurveChart||chart).data.datasets.map(d=>[d.label,d.data]))""")
     for step, command in enumerate(spec["commands"]):
@@ -1278,8 +1289,9 @@ def check_control_parity(page, spec):
         const values=()=>JSON.stringify(chart.data.datasets.map(d=>d.data));
         if (spec.unchanged && before!==JSON.stringify(plots.map(d=>[d.label,d.data])))
             return "Unexpected edit of the plot after "+spec.commands;
-        if (spec.expect && (!$(spec.expect).getBoundingClientRect().width || $(spec.expect).value!==spec.value))
-            return spec.expect+" expected "+spec.value+", got "+$(spec.expect).value+" "+result;
+        const control=spec.expect==="flow-measure" ? $("flow-measure").querySelector(":checked") : $(spec.expect);
+        if (spec.expect && (!control?.getBoundingClientRect().width || control.value!==spec.value))
+            return spec.expect+" expected "+spec.value+", got "+control?.value+" "+result;
         if (spec.series && plots.length!==spec.series || spec.units && plots.some(d=>d.unit!==spec.units))
             return "Unexpected lines "+plots.map(d=>[d.label,d.unit]);
         if (spec.reconcile) {
@@ -1314,7 +1326,7 @@ def add_basket_comparison(page):
 def check_presentation(page, spec, groups=None):
     if spec.startswith("png-"):
         if spec=="png-count":
-            page.locator("#flow-measure").select_option("count")
+            choose_measure(page,"flow-measure","count")
             page.wait_for_function("!$('flow-measure').disabled")
         elif spec=="png-rate":
             page.locator("#labor-measure").select_option("unemployment")
@@ -1651,7 +1663,7 @@ def check_context_wording(page, spec):
         if spec["refuse"] not in page.locator(".chart-commands .command-result").inner_text() or page.evaluate(view)!=initial:
             return "Unsupported edit changed the chart or lacked a clear reply"
     if spec.get("field"):
-        menu=page.locator("#"+spec["field"])
+        menu=measure_control(page,spec["field"])
         if not menu.is_visible() or menu.input_value()!=spec["value"]:
             return "Typed edit did not update "+spec["field"]
         if spec["field"]=="flow-measure" and not page.evaluate("""selected.length===2 &&
@@ -1811,8 +1823,10 @@ def check_keep_labels(page, spec):
             page.wait_for_function("!$('labor-compare').disabled")
     page.locator('[data-years="1"]').first.click()
     click_chart_action(page, "#series-label-toggle")
-    field=page.locator("#"+spec["field"])
-    field.select_option(label=spec["label"])
+    if spec["field"]=="flow-measure":
+        page.locator("#flow-measure").get_by_title(spec["label"]).click()
+    else:
+        page.locator("#"+spec["field"]).select_option(label=spec["label"])
     page.wait_for_function("id=>!$(id).disabled && !$('inflation-builder').busy",arg=spec["field"])
     if page.locator("#series-label-toggle").get_attribute("aria-pressed")!="true" or not page.evaluate(
             "seriesLabelInteractions.get(chart)?.boxes.length>0"):
@@ -1854,7 +1868,7 @@ def check_return_caption(page,spec):
         page.wait_for_function("!$('labor-within').disabled")
         expected=page.evaluate("$('labor-outcomes').caption")
     else:
-        page.select_option("#flow-measure","count")
+        choose_measure(page,"flow-measure","count")
         page.wait_for_function("!$('flow-measure').disabled")
         page.locator('[data-flow="EU"]').click()
         page.wait_for_function("!$('flow-grid').disabled")
@@ -1899,7 +1913,7 @@ def check_picker_and_styles(page,spec):
     if edited==original:
         return "Custom color not applied"
     for measure in measures:
-        page.select_option("#"+menu,measure)
+        choose_measure(page,menu,measure)
         page.wait_for_function("id=>!$(id).disabled",arg=menu)
         if page.evaluate(colors)!=edited:
             return "Custom color lost when switching to "+measure
@@ -2303,11 +2317,11 @@ def check_recover_controls(page,spec):
     if control not in ("trend-category","waterfall-measure") and page.is_visible("#chart"):
         return "Failed request still presenting a chart"
     before=page.evaluate("historyRevision")
-    page.select_option("#"+control,value)
+    choose_measure(page,control,value)
     page.wait_for_function("([id,rev])=>!$(id).disabled && historyRevision>rev",arg=[control,before],timeout=6000)
-    if not page.evaluate("""([id,value])=>$(id).value===value && $('unanswered-chart').hidden &&
+    if measure_control(page,control).input_value()!=value or not page.evaluate("""()=> $('unanswered-chart').hidden &&
             $('chart').getBoundingClientRect().width>0 && !document.body.classList.contains('unanswered-chart') &&
-            !document.querySelector('.command-result').textContent.includes('Closest suggestions')""",spec):
+            !document.querySelector('.command-result').textContent.includes('Closest suggestions')"""):
         return "An accepted "+control+" edit left the prior failure or chart hidden"
 
 
@@ -2489,9 +2503,9 @@ def check_range_while_loading(page, spec):
         delete window.releaseHistoryLoad;
       };
     }""")
-    field = page.locator("#" + spec["id"])
+    field = measure_control(page,spec["id"])
     try:
-        field.select_option(spec["value"])
+        choose_measure(page,spec["id"],spec["value"])
         page.locator(f'[data-years="{spec["years"]}"]').click()
     finally:
         page.evaluate("window.releaseHistoryLoad()")
@@ -2655,7 +2669,7 @@ def check_slide_state(page, spec):
 def check_slide_readability(page, spec):
     size=page.viewport_size
     def choose(key,value):
-        page.select_option("#"+key,value)
+        choose_measure(page,key,value)
         page.wait_for_function("k=>!$(k).disabled",arg=key)
     if "compare" in spec:
         choose("labor-compare",spec["compare"])
@@ -2889,7 +2903,7 @@ def check_slide_detail(page, spec):
             return "First download after canceling a path date failed"
         return
     def choose(key,value):
-        page.select_option("#"+key,value)
+        choose_measure(page,key,value)
         page.wait_for_function("key=>!$(key).disabled",arg=key)
     if spec in ("cpi-headline","components"):
         choose("waterfall-measure" if spec=="cpi-headline" else "trend-category",spec)
@@ -3966,8 +3980,52 @@ def check_mobile_chart_share(page):
         page.evaluate("window.restoreShareTest()")
 
 
+def check_curve_chips(page, spec):
+    dates=page.locator("#curve-dates")
+    fields=dates.locator('input[type="date"]')
+    observed=page.evaluate("treasuryCurveChart.curveDates")
+    if not dates.is_visible() or fields.evaluate_all("els=>els.map(e=>e.value)")!=observed:
+        return "Exact Treasury comparison dates should be directly editable"
+    if page.locator(".chart-commands .command-result").evaluate("el=>el.offsetHeight>1"):
+        return "The response repeats the editable dates"
+    index=spec["remove"]
+    remove=dates.get_by_role("button",name="Remove curve "+observed[index],exact=True)
+    remove.click()
+    page.wait_for_function("!$('curve-dates').inert && treasuryCurveChart.curveDates.length===2")
+    if page.evaluate("treasuryCurveQuery.dates")!=spec["keep"] or page.evaluate(
+            "treasuryCurveChart.data.datasets.map(d=>d.caption)")!=spec["labels"]:
+        return "Removing a date changed an untouched relative lookback"
+    page.evaluate("title=>runChartCommand('title this chart '+title)",spec["title"])
+    fields.last.fill("2024-01-03")
+    page.wait_for_function("!$('curve-dates').inert && treasuryCurveChart.curveDates.at(-1)==='2024-01-03'")
+    title=page.locator("#treasury-curve-title")
+    if not title.is_visible() or title.inner_text()!=spec["title"] or page.evaluate(
+            "treasuryCurveQuery.dates")!=[spec["keep"][0],"2024-01-03"]:
+        return "Editing a date lost the custom title or fixed an untouched lookback"
+
+
+def check_flow_switch(page, spec):
+    switch=page.locator("#flow-measure")
+    if not page.locator("#legend .series-options").first.is_visible() or "Unemployed → Employed" not in page.locator("#legend").inner_text():
+        return "The flow needs a plain-language description and accessible style control"
+    for code in spec["flows"][1:]:
+        page.locator(f'#flow-grid [data-flow="{code}"]').click()
+        page.wait_for_function("!$('flow-grid').disabled")
+    for value, name in (("count","People"),("rate","Rates")):
+        switch.get_by_role("radio",name=name,exact=True).click()
+        page.wait_for_function("!$('flow-grid').disabled")
+        if not page.evaluate("""([value,unit,codes])=>{
+            const pressed=[...$("flow-grid").querySelectorAll('[aria-pressed=true]')];
+            return $("flow-measure").querySelector(":checked").value===value &&
+                $("flow-latest").innerText.includes(unit) && pressed.length===codes.length &&
+                pressed.every(b=>codes.includes(b.dataset.flow) && b.title && b.innerText.includes("%")===(value==="rate")) &&
+                selected.join()===codes.map(c=>flowId(c,value)).join() &&
+                document.querySelector(".chart-commands .command-result").offsetHeight<=1;
+        }""",[value,spec[value],spec["flows"]]):
+            return "One-tap flow switch lost selections, repeated the legend or showed incorrect units"
+
+
 def check_yield_dates(page):
-    menu=page.locator("#curve-compare")
     dates=page.locator("#curve-dates")
     def plotted():
         return page.evaluate("treasuryCurveChart.data.datasets.map(d=>[d.label,d.borderColor])")
@@ -3975,7 +4033,8 @@ def check_yield_dates(page):
         page.wait_for_function("""n=>!$('curve-dates').inert &&
             treasuryCurveChart.curveDates.length===n""",arg=n)
     original=plotted()
-    menu.click()
+    if not dates.is_visible() or page.locator("#curve-compare").count():
+        return "Expected editable Treasury dates without a disclosure"
     page.locator("#curve-add-date").click()
     dates.locator("input").last.fill("2020-03-14")
     ready(4)
@@ -3999,12 +4058,13 @@ def check_yield_dates(page):
     if plotted()!=added:
         return "Undo did not restore the removed yield curve"
     select_treasury_view(page,"impliedPath")
-    if menu.is_visible() or dates.is_visible():
+    if dates.is_visible() or page.locator("#curve-compare").is_visible():
         return "Yield curve controls leaked into the implied path"
     select_treasury_view(page,"nominal")
     if plotted()!=added:
         return "Switching Treasury views lost the dated curves"
-    menu.click()
+    if not dates.is_visible():
+        return "Yield dates did not return with the curve"
     for count in (3,2,1):
         dates.locator("span button").last.click()
         ready(count)
@@ -4981,14 +5041,14 @@ def check_labor_sweep(page, scenario):
         page.locator(f'#range-months [data-month="{month}"]').click()
         if page.locator("#date-range-picker").is_visible():
             return "Month selection should apply immediately and close the picker"
-    page.locator("#flow-measure").select_option("count")
+    choose_measure(page,"flow-measure","count")
     page.wait_for_function("!$('flow-grid').disabled")
     state = page.evaluate("""() => [selected, chart.data.datasets.every(d => d.data.some(Number.isFinite)),
         document.querySelector('.command-result').textContent, $('flow-status').textContent]""")
     if state[0] != ["lns17100000","lns17600000"] or not state[1] or "No data for the requested dates" not in state[2] or state[3]:
         return f"Missing October–November 2025 flow data left an unexplained empty chart: {state}"
     click_chart_history(page)
-    page.wait_for_function("$('flow-measure').value === 'rate'")
+    page.wait_for_function("$('flow-measure').querySelector(':checked').value === 'rate'")
     if page.evaluate("[$('start').value,$('end').value,selected]") != ["2025-10","2025-11",["lns17100000_rate","lns17600000_rate"]]:
         return "Undo skipped the unit change"
 
@@ -5061,7 +5121,7 @@ def check_interactive_restore(page, case):
     if restore=="oilMonths":
         page.locator('#flow-grid [data-flow="EU"]').click()
         page.wait_for_function("!$('flow-grid').disabled && selected.length===2")
-        page.locator("#flow-measure").select_option("count")
+        choose_measure(page,"flow-measure","count")
         page.wait_for_function("!$('flow-grid').disabled")
         page.locator("#menu-interactive summary").click()
         expand_chart_topic(page, page.locator('[data-preset="oil"]'))
@@ -6056,7 +6116,8 @@ def check_review_labor(page, spec):
         gap = page.locator("#flow-status")
         if page.evaluate(counts)!=[0] or "No data" not in gap.inner_text():
             return "The empty flow window needs a persistent explanation"
-        choose("flow-measure", "count")
+        choose_measure(page,"flow-measure","count")
+        ready()
         if not all(page.evaluate(counts)) or "No data for the requested dates" not in status.inner_text() or gap.inner_text():
             return "Switching units did not explain the fallback to available flow history"
         page.locator(f'[data-years="{spec["recover"]}"]').first.click()
@@ -6077,7 +6138,7 @@ def check_review_labor(page, spec):
             return "Reapplying the active labor window changed the dates or plotted observations"
     elif scenario == "keyboard":
         for control, expected in spec["controls"].items():
-            field = page.locator("#"+control)
+            field = measure_control(page,control)
             field.focus()
             for key, value in zip(("ArrowDown","ArrowUp" if control=="flow-measure" else "ArrowDown"), expected):
                 page.keyboard.press(key)
@@ -9234,9 +9295,14 @@ def run_case(page, case, url, *, live=False):
             event_command("Undo")
             if page.evaluate("chartEvents.map(e=>e.label)")!=snapshot["labels"]:
                 return "miss", "Undo did not restore all events", snapshot
+    if not problem and case.get("checkFlowSwitch"):
+        if issue:=check_flow_switch(page,case["checkFlowSwitch"]):
+            return "miss",issue,case["request"]
+    if not problem and case.get("checkCurveChips"):
+        if issue:=check_curve_chips(page,case["checkCurveChips"]):
+            return "miss",issue,case["request"]
     if not problem and case.get("checkJobFlows"):
         grid=page.locator("#flow-grid")
-        picker=page.locator("#flow-measure")
         transitions={"EE":170,"EU":174,"EN":178,"UE":171,"UU":175,"UN":179,"NE":172,"NU":176,"NN":180}
         def wait_flow():
             page.wait_for_function("!document.getElementById('flow-grid').disabled",timeout=8000)
@@ -9249,7 +9315,7 @@ def run_case(page, case, url, *, live=False):
             return "miss","Flow selection should work without a comparison mode",None
         active="UE"
         for measure in ("rate","count"):
-            picker.select_option(measure)
+            choose_measure(page,"flow-measure",measure)
             wait_flow()
             for code,key in transitions.items():
                 choose_flow(code)
@@ -9268,7 +9334,7 @@ def run_case(page, case, url, *, live=False):
         if page.evaluate("selected")!=["lns17100000"] or not page.locator("#flow-status").inner_text():
             return "miss","Keep one active flow and explain how to switch",None
         choose_flow("EU")
-        picker.select_option("rate")
+        choose_measure(page,"flow-measure","rate")
         wait_flow()
         if page.evaluate("selected")!=["lns17100000_rate","lns17400000_rate"]:
             return "miss","Changing units lost a comparison",page.evaluate("selected")

@@ -5420,6 +5420,11 @@ function draw() {
       name.textContent=d.directLabel;
     }
     if (brief) {
+      // Use the editable legend for the single transition's plain-language description.
+      if (laborPanel.id==="job-flows" && selected.length===1 && name.textContent===brief) {
+        name.textContent=jobFlowCaption(laborPanel.codes);
+        name.classList.add("flow-description");
+      }
       // The comparison controls require a selection even when the legend is used.
       if (selected.length===1) remove.hidden=remove.disabled=true;
       if (!d.data.some(Number.isFinite)) name.textContent+=" · No data";
@@ -7377,7 +7382,7 @@ function interactiveExportSuffix() {
     return ["rate-path",...dates].join("-");
   }
   let kind;
-  if (!$("job-flows").hidden) kind="job-flows-"+$("flow-measure").value;
+  if (!$("job-flows").hidden) kind="job-flows-"+$("job-flows").dataset.measure;
   else if (!$("labor-outcomes").hidden) kind="labor-"+$("labor-measure").value+"-"+$("labor-compare").value;
   else if (!$("inflation-builder").hidden) kind=$("basket-index").value+"-custom-"+$("basket-rate").value;
   else if ($("cyclical-pce")?.hidden===false) kind="cyclical-pce-"+cycleView()+"-"+(chartRates[selected[0]]==="year"?"12m":"1m-ann");
@@ -7699,7 +7704,7 @@ function createPathPNG(instance,title,sourceText) {
 function laborExportTitle() {
   if (!chartGenie || briefingView || displayedScatter || treasuryCurveQuery || recessionQuery) return "";
   const panel=$("labor-outcomes"),flows=$("job-flows");
-  if (flows && !flows.hidden) return "Job market flows · "+$("flow-measure").selectedOptions[0].text;
+  if (flows && !flows.hidden) return "Job market flows · "+(flows.dataset.measure==="rate"?"Transition rates":"People (thousands)");
   if (!panel || panel.hidden) return "";
   const {compare,within}=panel.dataset;
   const group=compare!=="state" && within!=="all" ? $("labor-within").selectedOptions[0].text : "";
@@ -14167,7 +14172,6 @@ function curvePanel(query,direct=null) {
       '<option value="nominal">Treasury Yield Curve</option>'+
       '<option value="impliedPath">Treasury-implied rate path</option></select></label>'+
       '<button type="button" id="treasury-view-help" aria-label="How do the Treasury charts differ?" aria-controls="treasury-view-note" aria-expanded="false"><span>?</span></button></div>'+
-      '<button type="button" id="curve-compare" aria-expanded="false" aria-controls="curve-dates">Compare dates</button>'+
       '<label id="curve-label-control" hidden><input type="checkbox" id="curve-labels">Labels</label>'+
       '<button type="button" id="treasury-curve-close">Close curve</button></div>'+
       '<div id="treasury-view-note" hidden>'+
@@ -14181,16 +14185,6 @@ function curvePanel(query,direct=null) {
     const select=$("treasury-view"), help=$("treasury-view-help"), note=$("treasury-view-note");
     select.onchange=()=>switchTreasuryView(select);
     $("curve-labels").onchange=event=>setCurveLabels(event.target.checked);
-    const compare=$("curve-compare"), pickers=$("curve-dates");
-    compare.onclick=()=>{
-      pickers.hidden=!pickers.hidden;
-      compare.setAttribute("aria-expanded",String(!pickers.hidden));
-    };
-    pickers.onkeydown=event=>{
-      if (event.key==="Escape" && event.target.tagName!=="INPUT") {
-        compare.click();compare.focus();
-      }
-    };
     help.onclick=()=>{
       note.hidden=!note.hidden;
       help.setAttribute("aria-expanded",String(!note.hidden));
@@ -14216,11 +14210,7 @@ function curvePanel(query,direct=null) {
   panel.classList.toggle("implied-path",impliedPath);
   const switchable=query.mode==="nominal" || (impliedPath && !query.history);
   $("treasury-view-controls").hidden=!switchable;
-  $("curve-compare").hidden=impliedPath;
-  if (impliedPath || !treasuryCurveQuery || treasuryCurveQuery.mode!==query.mode) {
-    $("curve-dates").hidden=true;
-    $("curve-compare").setAttribute("aria-expanded","false");
-  }
+  $("curve-dates").hidden=impliedPath;
   $("curve-label-control").hidden=direct===null;
   $("curve-labels").checked=!!direct;
   $("treasury-view").value=query.mode;
@@ -14418,7 +14408,10 @@ async function showTreasuryCurve(command,origin) {
   if (panel) yieldDateControls(observed,refs,slots,defaults?"":calendar[0][0],calendar.at(-1)[0]);
   updateChartDownloadControls(true,[]);
   rememberViewPreferences();
-  return {message:"Showing "+title+" · "+observed.join(", ")+"."};
+  return {message:yieldCurveCaption()};
+}
+function yieldCurveCaption() {
+  return "Showing "+$("treasury-curve-title").textContent+" · "+treasuryCurveChart.curveDates.join(", ")+".";
 }
 
 const chartUndoHistory=[];
@@ -17056,7 +17049,7 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false,ra
     panel.flowCodes=new Map(entries);
     panel.shortLabels=new Map(entries.map(([id,c])=>[id,flowLabel(c)]));
     panel.hidden=false;
-    unit.value=measure;
+    unit.querySelector('[value="'+measure+'"]').checked=true;
     panel.dataset.measure=measure;
     $("flow-latest").textContent=month(snapshot.dates[latest])+" · "+(rate?"% of starting group":"Thousands of people");
     entries.forEach(([,code],i)=>{
@@ -17087,15 +17080,15 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false,ra
       const flow=grid.contains(focused) && focused.dataset.flow;
       grid.disabled=unit.disabled=true;
       try {
-        const reply=await jobFlowsPreset(next,unit.value,{range:before?.range});
+        const reply=await jobFlowsPreset(next,unit.querySelector(":checked").value,{range:before?.range});
         if (reply.error) {
-          unit.value=panel.dataset.measure;
+          unit.querySelector('[value="'+panel.dataset.measure+'"]').checked=true;
           status.textContent=reply.error;
         } else commit();
       } finally {
         grid.disabled=unit.disabled=false;
         if (document.activeElement===document.body) {
-          if (focused===unit) unit.focus({preventScroll:true});
+          if (unit.contains(focused)) unit.querySelector(":checked").focus({preventScroll:true});
           if (flow) grid.querySelector('[data-flow="'+flow+'"]')?.focus({preventScroll:true});
         }
       }
@@ -21412,7 +21405,12 @@ function initChartCommands() {
     return !labor.hidden && text===labor.caption && !text.startsWith("No data") && !text.includes("ages 25+");
   }
   new MutationObserver(()=>{
-    result.classList.toggle("repeats-selection",!result.childElementCount && repeatsSelection(result.textContent.trim()));
+    const text=result.textContent.trim(), flows=$("job-flows");
+    const curve=treasuryCurveChart?.curveDates && text===yieldCurveCaption();
+    const flow=flows && !flows.hidden && flows.codes?.length && text===jobFlowCaption(flows.codes);
+    result.classList.toggle("sr-only",!result.childElementCount && Boolean(curve || (flow && flows.codes.length>1)));
+    result.classList.toggle("flow-caption",!result.childElementCount && Boolean(flow && flows.codes.length===1));
+    result.classList.toggle("repeats-selection",!result.childElementCount && repeatsSelection(text));
   }).observe(result,{childList:true});
   const unanswered=$("unanswered-chart");
   let unansweredInput;
