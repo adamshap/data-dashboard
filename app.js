@@ -2097,6 +2097,10 @@ function filterPicker() {
   });
   $("series-empty").hidden = shown !== 0;
 }
+function undoFocusTarget() {
+  const undo=$("chart-undo");
+  return undo?.closest("details:not([open])")?.querySelector("summary") || undo || $("chart-command");
+}
 async function removeChartItem(target,label) {
   const before=chartGenie && captureChartEdit();
   const removals=()=>[...document.querySelectorAll("#legend .remove-series,#chart-analysis-legend .remove-series")]
@@ -2116,7 +2120,7 @@ async function removeChartItem(target,label) {
   feedback.replaceChildren("Removed "+label+". ",undo);
   if (index>=0 && document.activeElement===document.body) {
     const buttons=removals();
-    (buttons[index] || buttons.at(-1) || $("chart-undo")).focus({preventScroll:true});
+    (buttons[index] || buttons.at(-1) || undoFocusTarget()).focus({preventScroll:true});
   }
   clearTimeout(removalTimer);
   removalTimer=setTimeout(()=>feedback.replaceChildren(),5000);
@@ -5846,7 +5850,7 @@ for (const menu of document.querySelectorAll("details.control-menu")) {
   });
   // Close before invoking an export so the title dialog returns to its trigger.
   menu.addEventListener("click",event=>{
-    if (event.target.closest(".filter-done, #chart-export button")) closeMenu();
+    if (menu.open && event.target.closest(".filter-done, #chart-export button, .chart-history button, #command-toggle")) closeMenu();
   },true);
 }
 let activePicker;
@@ -10453,7 +10457,7 @@ function renderChartAnalysis(overlays) {
     remove.setAttribute("aria-label","Remove "+command.label);
     remove.onclick=async()=>{
       await removeChartItem(i,command.label);
-      (legend.querySelector("button[aria-label^=Remove]") || $("chart-undo") || $("chart-command"))?.focus({preventScroll:true});
+      (legend.querySelector("button[aria-label^=Remove]") || undoFocusTarget())?.focus({preventScroll:true});
     };
     if (!label.contains(line)) item.append(line);
     item.append(label,remove);
@@ -21276,6 +21280,35 @@ function initChartExportLayout(mobile) {
     if (menu.open && mobile.matches) menu.querySelector(".control-panel").scrollIntoView({block:"nearest"});
   });
 }
+function initChartHistoryLayout(mobile, toggle) {
+  const group=$("chart-undo").parentElement, options=$("chart-options"), fallback=$("chart-history-options");
+  fallback.querySelector("summary").prepend(options.querySelector("summary svg").cloneNode(true));
+  // Some standalone charts and calculators hide the entire toolbar. Give
+  // them the same history controls in the command row's Options disclosure.
+  function placeHistory() {
+    const menu=mobile.matches ? (options.getClientRects().length ? options : fallback) : null;
+    const host=menu ? menu.querySelector(".control-panel") : fallback.parentElement;
+    if (group.parentElement===host) return;
+    const focused=document.activeElement;
+    const wasFocused=group.contains(focused) || fallback.contains(focused) || options.contains(focused);
+    options.open=false;
+    fallback.open=false;
+    fallback.hidden=menu!==fallback;
+    $("chart-undo").textContent=menu ? "Undo" : "↶";
+    $("chart-redo").textContent=menu ? "Redo" : "↷";
+    if (menu) {
+      if (toggle.getAttribute("aria-expanded")==="false") host.append(toggle);
+      host.append(group);
+    } else fallback.before(group);
+    if (wasFocused) {
+      const next=menu?.querySelector("summary") || group.querySelector("button:enabled") || $("chart-command");
+      next.focus({preventScroll:true});
+    }
+  }
+  placeHistory();
+  mobile.addEventListener("change",placeHistory);
+  new ResizeObserver(placeHistory).observe(options);
+}
 function mobileChartTitle() {
   if (treasuryCurveQuery) return treasuryCurveQuery.mode==="impliedPath"?"Implied rate path":"Treasury yield curve";
   if (briefingView) {
@@ -21309,18 +21342,25 @@ function initChartCommands() {
   if (chartGenie) {
     const mobile=matchMedia("(max-width: 640px)");
     initChartExportLayout(mobile);
+    const title=$("mobile-chart-title");
     const toggle=document.createElement("button");
     toggle.type="button";
     toggle.id="command-toggle";
     toggle.setAttribute("aria-controls",input.id);
     toggle.hidden=true;
-    form.prepend(toggle);
+    initChartHistoryLayout(mobile,toggle);
     const setOpen=open=>{
+      const restoreFocus=!open && (document.activeElement===input || document.activeElement===toggle);
       toggle.setAttribute("aria-expanded",String(open));
-      toggle.textContent=open ? "Hide command" : mobileChartTitle();
-      toggle.title=open ? "Hide command" : "Type a command";
-      toggle.setAttribute("aria-label",open ? "Hide command" : toggle.textContent+" · Type a command");
-      if (!open && document.activeElement===input) toggle.focus({preventScroll:true});
+      toggle.textContent=open ? "Hide command" : "Type a command";
+      title.hidden=open;
+      if (open) form.prepend(toggle);
+      else {
+        title.textContent=mobileChartTitle();
+        const history=$("chart-undo").parentElement;
+        if (toggle.parentElement!==history.parentElement) history.before(toggle);
+        if (restoreFocus) title.focus({preventScroll:true});
+      }
     };
     toggle.onclick=()=>{
       const opening=toggle.getAttribute("aria-expanded")==="false";
@@ -21367,6 +21407,7 @@ function initChartCommands() {
         toggle.hidden=false;
         setOpen(false);
       } else if (!compact && !toggle.hidden) {
+        title.hidden=true;
         toggle.hidden=true;
         toggle.removeAttribute("aria-expanded");
       }

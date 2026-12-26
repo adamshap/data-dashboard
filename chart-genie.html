@@ -148,6 +148,7 @@
             </details>
           </div>
           <form>
+            <h2 id="mobile-chart-title" tabindex="-1" hidden></h2>
             <div class="command-field">
               <input id="chart-command" type="text" maxlength="600" autocomplete="off" enterkeyhint="go" placeholder="Describe a chart…" aria-describedby="command-help">
               <span class="command-followup-hint" aria-hidden="true"></span>
@@ -161,6 +162,10 @@
               <button id="chart-undo" type="button" aria-label="Undo chart edit" title="Undo chart edit" disabled>↶</button>
               <button id="chart-redo" type="button" aria-label="Redo chart edit" title="Redo chart edit" disabled>↷</button>
             </div>
+            <details id="chart-history-options" class="control-menu" hidden>
+              <summary>Options</summary>
+              <div class="control-panel"></div>
+            </details>
           </form>
           <div class="command-assist">
             <button type="button" class="command-complete" aria-label="Complete suggestion" hidden>Complete</button>

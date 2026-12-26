@@ -2862,8 +2862,7 @@ body[data-dashboard="genie"] .chart-section:has(
 @media (max-width: 640px) {
   body[data-dashboard="genie"] .dashboard-navigation { margin-bottom: 10px; }
   .chart-commands { padding: 6px 10px 10px; margin-bottom: 9px; }
-  .chart-commands:has(#command-toggle[aria-expanded="false"]) { padding-bottom: 2px; }
-  .chart-commands:has(#command-toggle[aria-expanded]) .command-heading { margin-bottom: 0; }
+  .chart-commands:has(#mobile-chart-title:not([hidden])) { padding-bottom: 2px; }
   .chart-commands form:has(#command-toggle[aria-expanded="true"]) { flex-wrap: wrap; }
   .chart-commands form #command-toggle:not([hidden]) {
     display: flex; align-items: center; gap: 8px; flex: 1; min-height: 38px;
@@ -2871,13 +2870,8 @@ body[data-dashboard="genie"] .chart-section:has(
     font-size: 14px; font-weight: 600; text-align: left;
   }
   .chart-commands form #command-toggle[aria-expanded="true"] { flex-basis: 100%; }
-  #command-toggle::after {
-    content: ""; width: 7px; height: 7px; border: solid currentColor;
-    border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg);
-  }
-  #command-toggle[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
-  #command-toggle[aria-expanded="false"] ~ :is(.command-field, button[type="submit"]),
-  .chart-commands:has(#command-toggle[aria-expanded="false"]) > :is(.command-assist, .command-examples) {
+  #mobile-chart-title:not([hidden]) ~ :is(.command-field, button[type="submit"]),
+  .chart-commands:has(#mobile-chart-title:not([hidden])) > :is(.command-assist, .command-examples) {
     display: none;
   }
   body[data-dashboard="genie"] .toolbar { gap: 3px; }
@@ -3776,22 +3770,21 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   .chart-commands form:has(#return-to-series:not([hidden])) { gap:4px; }
   body[data-dashboard="genie"] .heading,
   .command-heading .menu-long,
-  .chart-commands:has(#command-toggle[aria-expanded=false]) .command-result.repeats-selection {
+  .chart-commands:has(#mobile-chart-title:not([hidden])) .command-result.repeats-selection {
     position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap;
   }
-  .chart-commands .command-heading { justify-content:space-between; min-height:50px; margin-bottom:0; border-bottom:1px solid #e5ebf1; }
+  .chart-commands .command-heading { column-gap:clamp(10px,calc(20vw - 50px),28px); min-height:50px; margin-bottom:0; border-bottom:1px solid #e5ebf1; }
   .command-heading summary { font-size:clamp(14px,3.85vw,15px); font-weight:530; gap:7px; padding:0 3px 6px 0; }
   .command-heading summary::after {
     content:""; width:5px; height:5px; transform:translateY(-1px) rotate(45deg);
     border:solid #52748e; border-width:0 1.4px 1.4px 0;
   }
   .command-heading details[open] summary::after { transform:rotate(225deg); }
-  .chart-commands form #command-toggle[aria-expanded=false]:not([hidden]) {
-    padding:0; color:var(--dash-ink); min-height:46px; min-width:0;
+  #mobile-chart-title:not([hidden]) {
+    display:flex; align-items:center; flex:1; margin:0; color:var(--dash-ink); min-height:46px; min-width:0;
     font-size:clamp(16px,4.85vw,19px); font-weight:610; letter-spacing:-.025em; line-height:1.15;
   }
-  #command-toggle[aria-expanded=false]::after { flex:none; width:5px; height:5px; border-color:#718aa2; }
-  .chart-commands form:has(#command-toggle[aria-expanded=false]) { align-items:center; }
+  .chart-commands form:has(#mobile-chart-title:not([hidden])) { align-items:center; }
   body[data-dashboard="genie"] #legend.mobile-keyed:not(.mobile-open):not([hidden]) { display:none; }
   #series-key:not([hidden]) {
     display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); width:100%; gap:6px;
@@ -3802,7 +3795,7 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   #series-key .key-line::before { height:2px; }
   .range-options #edit-series:not([hidden]) { display:flex; padding-inline:4px; font-size:14px; }
   .chart-legend-row:has(.mobile-open) #series-key { display:none; }
-  .chart-section:has(#inflation-bands:not([hidden]),#basket-control:not([hidden])) .chart-commands:has(#command-toggle[aria-expanded="false"]) .command-result { margin-block:1px; font-size:12px; }
+  .chart-section:has(#inflation-bands:not([hidden]),#basket-control:not([hidden])) .chart-commands:has(#mobile-chart-title:not([hidden])) .command-result { margin-block:1px; font-size:12px; }
   .chart-section:has(#return-to-series:not([hidden])) > :is(#inflation-controls,#inflation-bands,#job-flows,#labor-outcomes) { margin-bottom:4px; }
   .chart-section:has(#return-to-series:not([hidden])) .toolbar { margin-block:0; }
   body[data-dashboard="genie"] .chart-legend-row:has(#series-key:not([hidden])) { margin-block:0 4px; }
@@ -3995,6 +3988,22 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
     border:0; padding-inline:2px; background:none; font-weight:500; font-size:14px;
   }
   .chart-section:has(#command-toggle[aria-expanded]) #chart-options > summary::after { display:none; }
+  #chart-history-options > summary { min-height:44px; padding-inline:2px; border:0; font-weight:500; }
+  #chart-history-options > summary::after { display:none; }
+  .control-menu .control-panel #command-toggle:not([hidden]) {
+    display:flex; align-items:center; justify-content:flex-start; width:100%; min-height:44px; padding:0 4px;
+    background:transparent; border:0; color:var(--dash-accent); font:inherit; font-size:14px; cursor:pointer;
+  }
+  .chart-commands form > .chart-history { display:none; }
+  .control-menu .chart-history { order:1; gap:6px; }
+  #chart-options .chart-history, #command-toggle:not([hidden]) + .chart-history { border-top:1px solid var(--dash-line); margin-top:4px; padding-top:4px; }
+  :is(#chart-options,#chart-history-options) .control-panel .chart-history button {
+    flex:1; display:flex; align-items:center; justify-content:center; min-width:68px; min-height:44px;
+    background:transparent; border:0; border-radius:7px; color:var(--dash-accent);
+    font:600 14px/1.2 "Source Sans",sans-serif; padding:0 6px; cursor:pointer;
+  }
+  .control-menu .chart-history button:disabled { opacity:.4; cursor:default; }
+  .control-menu .chart-history button:enabled:is(:hover,:focus-visible) { background:var(--dash-fill); }
   body[data-dashboard="genie"] .chart-tools button.slideshow-launch {
     min-height:44px; padding-inline:0; color:var(--dash-accent);
   }

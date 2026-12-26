@@ -1495,12 +1495,11 @@ def check_stack_download(page, spec):
 
 def check_chart_keys(page, spec):
     if spec=="remove-legend":
-        edit=page.get_by_role("button",name="Edit series (",exact=False)
-        if edit.is_visible():
-            edit.click()
+        open_series_controls(page)
         button=page.locator("#legend .remove-series:visible").last
         button.press("Enter")
-        page.wait_for_function("""()=>document.activeElement.matches('#legend .remove-series,#chart-undo')""")
+        page.wait_for_function("""()=>document.activeElement.matches(
+            '#legend .remove-series,#chart-undo,details:has(#chart-undo) > summary')""")
     elif spec=="bar-width":
         if not page.evaluate("desktopChartStyling()"):
             return
@@ -2406,7 +2405,7 @@ def check_labor_subgroup(page,spec):
         chart.data.datasets.length===1 && chart.data.datasets[0].seriesId===id &&
         $('start').value===start && $('end').value===end""",[keep,*before[1:]]):
         return "Subgroup edit lost the current comparison, age, measure or period"
-    page.locator("#chart-undo").click()
+    click_chart_history(page)
     page.wait_for_function("ids=>selected.join()===ids.join() && $('labor-within').value==='25-54'",arg=before[0],timeout=5000)
 
 
@@ -2444,7 +2443,7 @@ def check_headline_removal(page,spec):
         page.locator("#series-done").click()
         if page.evaluate("chart.data.datasets.length")!=1:
             return "Duplicate headline after opening picker"
-    page.locator("#chart-undo").click()
+    click_chart_history(page)
     page.wait_for_function("chart.data.datasets.length===2 && !$('inflation-builder').hidden",timeout=6000)
 
 
@@ -3105,7 +3104,7 @@ def check_slide_scope(page, family):
     if remaining!=page.evaluate("selected.join()"):
         return "Exiting slideshow restored removed series"
     reveal_command_box(page)
-    page.locator("#chart-undo").click()
+    click_chart_history(page)
     page.wait_for_function("ids=>!historyBusy && selected.join()===ids",arg=original)
     if button.inner_text().strip()!="Slideshow":
         return "Full-breakdown notice persisted after Undo"
@@ -3185,8 +3184,7 @@ def check_index_context(page, spec):
         page.select_option("#band-weight","equal")
         page.wait_for_function("selected[0].endsWith('_equal_4') && !$('band-weight').disabled")
     for step, target in zip(spec["steps"], spec["expected"], strict=True):
-        if page.locator('#command-toggle[aria-expanded="false"]').count():
-            page.locator("#command-toggle").click()
+        reveal_command_box(page)
         field=page.locator("#chart-command")
         field.fill(step)
         field.press("Enter")
@@ -3224,7 +3222,7 @@ def check_return_chart(page, spec):
     page.wait_for_function("$('return-to-series').hidden")
     if page.evaluate("selected")!=spec["returnTo"]:
         return "Return action did not restore the previous chart"
-    page.locator("#chart-undo").click()
+    click_chart_history(page)
     page.wait_for_function("!$('return-to-series').hidden")
     if spec["view"]=="parts" and page.input_value("#contribution-index")!="CPI":
         return "Undo after returning dropped the change to CPI"
@@ -3535,7 +3533,7 @@ def check_breadth_interaction(page, scenario):
         expand_chart_topic(page, button)
         button.click()
         page.wait_for_function("selected[0]==='bands_pce_weighted_0' && !$('chart-command').readOnly")
-        page.locator("#chart-undo").click()
+        click_chart_history(page)
         page.wait_for_function("!historyBusy && selected[0]==='bands_core_cpi_weighted_0'")
     else:
         return "Unknown breadth interaction"
@@ -3986,7 +3984,7 @@ def check_yield_dates(page):
     ready(3)
     if plotted()!=[added[0],*added[2:]] or page.evaluate("document.documentElement.scrollWidth>innerWidth+1"):
         return "Removing a date changed a surviving curve or overflowed the screen"
-    page.locator("#chart-undo").click()
+    click_chart_history(page)
     page.wait_for_function("!historyBusy && treasuryCurveChart.curveDates.length===4")
     if plotted()!=added:
         return "Undo did not restore the removed yield curve"
@@ -4382,7 +4380,7 @@ def check_custom_inflation_controls(page, scenario, expected=None):
         wait_lines(2)
         if not page.locator("#basket-add").is_visible():
             return "Removing a series should allow another to be added"
-        page.locator("#chart-undo").click()
+        click_chart_history(page)
         wait_lines(3)
         if not page.evaluate("""$("basket-rate").value==="monthly" && chartAnalysis[0].basketCategories.includes(88)"""):
             return "Undo lost the rate or detailed exclusion"
@@ -4499,7 +4497,7 @@ def check_custom_inflation_controls(page, scenario, expected=None):
         choose("volatility","0")
         if not page.evaluate("""$("basket-volatility-note").hidden && chartAnalysis[0]?.ids[0]==="cpi_detail_sa0l1" """):
             return "Disabling the volatility filter lost the manual exclusion"
-        page.locator("#chart-undo").click()
+        click_chart_history(page)
         page.wait_for_function("""$("basket-volatility").value==="25" && !$("basket-volatility-note").hidden""")
         page.locator("#basket-chips button").last.click()
         ready()
@@ -4586,7 +4584,9 @@ def check_basket_horizons(page):
 
 def reveal_command_box(page):
     toggle = page.locator('#command-toggle[aria-expanded="false"]')
-    if toggle.is_visible():
+    if toggle.count():
+        open_chart_history(page)
+        expect(toggle).to_have_accessible_name("Type a command")
         toggle.click()
 
 
@@ -4597,9 +4597,11 @@ def check_command_box(page, scenario):
     run = page.locator(".chart-commands button[type=submit]")
 
     def layout(compact):
-        return (toggle.is_visible() == compact and field.is_visible() != compact
-                and run.is_visible() != compact and page.locator("#chart-undo").is_visible()
-                and page.locator("#chart-redo").is_visible()
+        return (page.locator("#mobile-chart-title").is_visible() == compact and field.is_visible() != compact
+                and run.is_visible() != compact
+                and page.locator("#chart-undo").is_visible() == (not narrow)
+                and page.locator("#chart-redo").is_visible() == (not narrow)
+                and page.locator(".control-menu:has(.chart-history) > summary").is_visible() == narrow
                 and (not compact or toggle.get_attribute("aria-expanded") == "false")
                 and page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"))
 
@@ -4631,12 +4633,12 @@ def check_command_box(page, scenario):
                 return f"Hidden reply after opening {key}"
         return
     if narrow:
-        toggle.click()
+        reveal_command_box(page)
         field.fill("unfinished request")
         toggle.click()
         if not layout(True) or field.input_value() != "unfinished request":
             return "Collapsing the command box lost the draft or left the form open"
-        toggle.click()
+        reveal_command_box(page)
     field.fill("add CPI")
     run.click()
     page.wait_for_function("""!$('chart-command').readOnly &&
@@ -4648,11 +4650,11 @@ def check_command_box(page, scenario):
     page.wait_for_function("!$('chart-command').readOnly && selected.join()==='unrate' && !treasuryCurveQuery")
     if not layout(False):
         return "Regular charts must restore the full command box"
-    page.locator("#chart-undo").click()
+    click_chart_history(page)
     page.wait_for_function("treasuryCurveQuery?.mode==='impliedPath' && !historyBusy")
     if not layout(narrow):
         return "Undo did not restore the interactive command layout"
-    page.locator("#chart-redo").click()
+    click_chart_history(page, "Redo")
     page.wait_for_function("!treasuryCurveQuery && !historyBusy")
     if not layout(False):
         return "Redo did not restore the regular command layout"
@@ -4820,7 +4822,7 @@ def check_labor_sweep(page, scenario):
         document.querySelector('.command-result').textContent, $('flow-status').textContent]""")
     if state[0] != ["lns17100000","lns17600000"] or not state[1] or "No data for the requested dates" not in state[2] or state[3]:
         return f"Missing October–November 2025 flow data left an unexplained empty chart: {state}"
-    page.locator("#chart-undo").click()
+    click_chart_history(page)
     page.wait_for_function("$('flow-measure').value === 'rate'")
     if page.evaluate("[$('start').value,$('end').value,selected]") != ["2025-10","2025-11",["lns17100000_rate","lns17600000_rate"]]:
         return "Undo skipped the unit change"
@@ -5179,11 +5181,11 @@ def check_iterate_custom(page, spec):
         ready()
         if not matching_rates(spec["split"]):
             return "Editing the basket after reload lost the independently added annual inflation rate"
-        field("#chart-undo").click()
+        click_chart_history(page)
         ready()
         if not matching_rates(spec["match"]):
             return "Undo duplicated the published comparison"
-        field("#chart-redo").click()
+        click_chart_history(page, "Redo")
         ready()
         if not matching_rates(spec["split"]):
             return "Redo failed to restore both CPI rates"
@@ -5649,7 +5651,7 @@ def check_custom_review(page, spec):
             return "Escape must close categories and return focus to the summary"
     elif scenario == "restoredWarning":
         for _ in range(spec["undo"]):
-            field("#chart-undo").click()
+            click_chart_history(page)
             ready()
         summary.click()
         if (field("#basket-index").input_value()!=spec["expectedIndex"] or field("#basket-warning").text_content()
@@ -5753,7 +5755,7 @@ def check_review_bands_coverage(page, spec):
             chart.data.datasets.every(d=>d.data.some(Number.isFinite));
     }""", first):
         return "Use available dates failed to recover the chart and preserve the average"
-    page.locator("#chart-undo").click()
+    click_chart_history(page)
     page.wait_for_function("d=>$('start').value===d", arg=start)
     if not warned(first) or not range_matches(start,end):
         return "Undo did not restore the original unavailable comparison"
@@ -6157,7 +6159,7 @@ def check_review_horizon(page, spec):
                 v===seriesWithIds([ids[i]])[0].rates[rate][data.dates.indexOf(chart.data.labels[j])]))""", spec):
             return "Monthly rates must use the three visible PCE categories"
         else:
-            page.locator("#chart-undo").click()
+            click_chart_history(page)
             page.wait_for_function("!!briefingView && !$('trend-category').disabled")
             if page.locator("#briefing-title").inner_text() != before:
                 return "Undo lost the converted horizon categories"
@@ -6433,7 +6435,7 @@ def check_iterate_jobs(page, spec):
         set_dates()
         if mode == "gapUndo":
             page.locator("#legend .remove-series").first.click()
-            page.locator("#chart-undo").click()
+            click_chart_history(page)
             page.wait_for_function("!historyBusy && selected.length===4")
             if spec["missing"]+" · No data" not in page.locator("#legend").inner_text():
                 return "Undo hid the unavailable demographic series warning"
@@ -6624,6 +6626,18 @@ def open_chart_menu(page, selector):
     return menu
 
 
+def open_chart_history(page):
+    if page.viewport_size["width"] <= 640:
+        return open_chart_menu(page, ".control-menu:has(.chart-history)")
+
+
+def click_chart_history(page, action="Undo"):
+    menu = open_chart_history(page)
+    page.get_by_role("button", name=f"{action} chart edit", exact=True).click()
+    if menu:
+        expect(menu.locator(".control-panel")).to_be_hidden()
+
+
 def click_chart_action(page, selector):
     if selector in ("#recessions", "#series-label-toggle") and page.locator(selector).is_visible():
         page.locator(selector).click()
@@ -6705,7 +6719,7 @@ def check_path_color_drag(page):
     count,changed=page.evaluate(read)
     if count!=depth+1 or changed==color:
         return "A single hue drag should change the path color and create one undo step"
-    page.locator("#chart-undo").click()
+    click_chart_history(page)
     page.wait_for_function("!historyBusy")
     if page.evaluate(read)!=[depth,color]:
         return "Undo did not restore the starting path color"
@@ -7413,9 +7427,38 @@ def run_case(page, case, url, *, live=False):
     if restore_kind:=case.get("checkTabRestore"):
         if issue:=check_tab_restore(page,restore_kind):
             return "miss",issue,restore_kind
+    if history_menu := case.get("checkHistoryMenu"):
+        if page.viewport_size["width"] <= 640:
+            expect(page.locator("#chart-options:visible, #chart-history-options:visible")).to_have_count(1)
+            expect(page.locator(".chart-commands form > .chart-history")).to_have_count(0)
+            menu = open_chart_history(page)
+            expect(menu).to_have_id(history_menu)
+            expect(menu.locator("summary")).to_have_text("Options")
+            expect(menu.locator(".chart-history button")).to_have_text(["Undo", "Redo"])
+            for button in menu.locator(".chart-history button").all():
+                box = button.bounding_box()
+                if not box or min(box["width"],box["height"])<44 or box["x"]<0 or box["x"]+box["width"]>page.viewport_size["width"]:
+                    return "miss","Clipped or undersized history action",box
+            page.keyboard.press("Escape")
+            expect(menu.locator("summary")).to_be_focused()
+            # Rotate with Options open. No stale popup should cover either layout.
+            portrait = page.viewport_size
+            open_chart_history(page)
+            try:
+                page.set_viewport_size({"width":844,"height":390})
+                expect(page.locator(".chart-commands form > .chart-history button")).to_have_text(["↶","↷"])
+                expect(page.locator("#chart-undo")).to_be_visible()
+            finally:
+                page.set_viewport_size(portrait)
+            expect(page.locator(f"#{history_menu} .chart-history button")).to_have_text(["Undo","Redo"])
+            expect(page.locator("#chart-undo")).to_be_hidden()
+        else:
+            expect(page.locator(".chart-commands form > .chart-history button")).to_have_text(["↶","↷"])
     if scenario := case.get("checkCommandBox"):
         if case.get("compactTitle") and page.viewport_size["width"]<=640:
-            expect(page.locator("#command-toggle")).to_have_text(case["compactTitle"])
+            expect(page.get_by_role("heading", name=case["compactTitle"], exact=True)).to_be_visible()
+            expect(page.locator("#return-to-series")).to_be_visible()
+            expect(page.locator("#command-toggle")).to_be_hidden()
             if not page.evaluate("""()=>{
                 const nodes=[".slideshow-launch","#stack-show","#chart-options summary"].map(
                     s=>document.querySelector(".chart-tools "+s)?.getBoundingClientRect());
@@ -9705,10 +9748,13 @@ def run_case(page, case, url, *, live=False):
         if any(abs(before - after) > 1 for before, after in zip(plot_size, current_size)):
             problem = f"plot resized from {plot_size} to {current_size}"
     if not problem and case.get("checkChartHistory"):
+        history_menu = open_chart_history(page)
         undo = page.get_by_role("button", name="Undo chart edit", exact=True)
         redo = page.get_by_role("button", name="Redo chart edit", exact=True)
         if not undo.is_visible() or not undo.is_enabled() or not redo.is_visible() or redo.is_enabled():
             return "miss", "Incorrect history controls after redo", None
+        if history_menu:
+            history_menu.locator("summary").click()
         def history_state():
             return page.evaluate("""() => [selected.join(),chart.data.datasets[0]?.borderDash?.length>0,
                 $("start").value,$("end").value,$("recessions").checked]""")
@@ -9723,13 +9769,13 @@ def run_case(page, case, url, *, live=False):
         page.locator("#chart-history-feedback button").click()
         if history_state() != styled:
             return "miss", "Undo removal also changed the preceding style", history_state()
-        redo.click()
+        click_chart_history(page, "Redo")
         if history_state() != removed:
             return "miss", "Redo removal", history_state()
-        undo.click()
+        click_chart_history(page)
         page.locator('[data-years="1"]').click()
         short = history_state()
-        if short[2] == styled[2] or redo.is_enabled():
+        if short[2] == styled[2] or page.locator("#chart-redo").is_enabled():
             return "miss", "Range edit did not invalidate redo", short
         if page.viewport_size["width"]<=640:
             # The mobile layout replaces the track with the From month picker.
@@ -9744,16 +9790,16 @@ def run_case(page, case, url, *, live=False):
             next_month=f"{year+month//12}-{month%12+1:02d}"
             if moved!=[*short[:2],next_month,*short[3:]]:
                 return "miss", "From should advance one month without changing To", moved
-        undo.click()
+        click_chart_history(page)
         if moved == short or history_state() != short:
             return "miss", "Undo start date edit", history_state()
-        undo.click()
+        click_chart_history(page)
         if history_state() != styled:
             return "miss", "Undo date preset", history_state()
         click_chart_action(page, "#recessions")
         if history_state()[4] == styled[4]:
             return "miss", "Recession shading did not toggle", history_state()
-        undo.click()
+        click_chart_history(page)
         if history_state() != styled:
             return "miss", "Undo shading", history_state()
         page.locator("#chart-command").fill("redo")
