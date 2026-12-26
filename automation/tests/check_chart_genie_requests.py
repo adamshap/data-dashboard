@@ -6094,7 +6094,9 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "unavailable link silently substituted another chart", None
         return "correct", None, None
 
-    if case.get("checkSpfSuggestion"):
+    if suggestion := case.get("checkSpfSuggestion"):
+        if suggestion is True:  # Replay reports saved before the label was part of the fixture.
+            suggestion = "SPF · 5-year CPI and PCE"
         field = page.locator("#chart-command")
         field.fill(case["request"])
         choices = page.locator(".chart-commands > .command-examples")
@@ -6105,9 +6107,11 @@ def run_case(page, case, url, *, live=False):
         field.press("Tab")
         if field.input_value() != case["request"]:
             return "miss", "Tab replaced the SPF shortcut", field.input_value()
-        choices.get_by_role("button", name="SPF · 5-year CPI and PCE", exact=True).click()
+        choices.get_by_role("button", name=suggestion, exact=True).click()
         page.wait_for_function("""() => briefingView?.model.terms.join()==="5Y" &&
             selected.join()==="cpi,headline" """)
+        # The five-year chart collapses the command box on phones.
+        reveal_command_box(page)
         field.fill(case["request"])
         first.click()
         page.wait_for_function("""() => briefingView?.model.terms.includes("5y5y") &&
@@ -7836,6 +7840,9 @@ def run_case(page, case, url, *, live=False):
         panel = page.locator("#cyclical-pce")
         if not panel.is_visible() or page.locator("#series-picker > summary").is_visible():
             return "miss", "Missing cyclical PCE controls or unexpected series picker", None
+        title = case.get("cyclicalTitle")
+        if title:
+            page.evaluate(SNAPSHOT, "title this chart " + title)
         page.locator('.presets [data-years="5"]').click()
         dates = page.evaluate("[$('start').value,$('end').value]")
         for view, rate, action in [
@@ -7847,6 +7854,9 @@ def run_case(page, case, url, *, live=False):
             if action:
                 panel.locator(f"button[{action}]").click()
             page.wait_for_function("!pendingChartLoad()")
+            if title and not page.evaluate("""title => chart.options.plugins.title?.display &&
+                    chart.options.plugins.title.text === title && chartTitle() === title""", title):
+                return "miss", "Cyclical PCE lost its custom title", [view, rate]
             correct = page.evaluate("""([view,rate,dates])=>{
                 const bars=view==="contributions", sets=chart.data.datasets, panel=$("cyclical-pce");
                 const ids=bars?["pce_contrib_cyclical","pce_contrib_acyclical"]:["cyclical_pce","acyclical_pce"];
@@ -8242,6 +8252,16 @@ def run_case(page, case, url, *, live=False):
             return "miss", "Date edit did not restore the requested rolling window", case["request"]
     if not problem and case.get("checkTargetUnit") and page.locator("#qi-unit").input_value() != case["checkTargetUnit"]:
         return "miss", "Quarterly calculator misread the target units", case["request"]
+    if not problem and (formats := case.get("taylorDownloads")):
+        buttons = page.locator("#taylor .tr-export button")
+        if buttons.all_text_contents() != formats:
+            return "miss", "Unexpected Taylor download options", buttons.all_text_contents()
+        for fmt in formats:
+            with page.expect_download() as saved:
+                page.locator("#taylor .tr-export").get_by_role("button", name="Download " + fmt, exact=True).click()
+            download = saved.value
+            if not download.suggested_filename.endswith("." + fmt.lower()) or not download.path().stat().st_size:
+                return "miss", "Incorrect or empty Taylor download", fmt
     if not problem and (optional := case.get("checkTaylorOptionalRule")):
         defaults = case["result"]["calculator"]
         page.locator('#taylor [data-do="choose"]').click()

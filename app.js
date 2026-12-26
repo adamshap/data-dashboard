@@ -4802,10 +4802,14 @@ async function showCyclicalPce(view="contributions",rate="year",range) {
     for (const id of ids) chartRates[id]=rate;
   } else {
     const prior=range && cycleView();
+    const {title,headingSize}=chartText;
     const colors=ids.map((_,i)=>prior && chartStyles[cycleSeries[prior][i]]?.color);
     if (seriesWithIds(ids).length!==2 ||
         !await changeSelection(ids.slice(),{newChart:true,standalone:!range,deferRender:true}))
       return {error:"Could not load the SF Fed inflation series.",keepChart:true};
+    // Changing units resets the axes, but the user's heading belongs to both views.
+    if (prior && title) chartText.title=title;
+    if (prior && headingSize) chartText.headingSize=headingSize;
     chartText.cyclicalPce=true;
     replaceStackAnalysis();
     ids.forEach((id,i)=>{

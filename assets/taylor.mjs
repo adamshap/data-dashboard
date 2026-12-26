@@ -437,7 +437,7 @@ function saveBlob(blob,ext){
  a.href=url;a.download='chart-genie-taylor-'+qkey(live.q+1)+'-'+qkey(live.q+8)+'.'+ext;
  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),45000);
 }
-function exportSVG(s,paths,caption){
+function chartSVG(s,paths,caption){
  const cols=s.mode==='rules'?Math.min(4,paths.length):Math.min(3,paths.length===4?2:paths.length);
  const rows=Math.ceil(paths.length/cols),y0=107+rows*27;
  const chart=plot(s,paths,1130,{height:425}),H=y0+chart.H+78;
@@ -455,9 +455,8 @@ function exportSVG(s,paths,caption){
  body+=text(930,H-24,'EconHeatmap   /   Chart Genie',14,600);
  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${H}" viewBox="0 0 1200 ${H}" font-family="Arial, sans-serif"><title>Chart Genie · Implied federal funds rate</title><rect width="100%" height="100%" fill="white"/>${body}</svg>`;
 }
-async function exportChart(s,paths,caption,format){
- const svg=new Blob([exportSVG(s,paths,caption)],{type:'image/svg+xml;charset=utf-8'});
- if(format==='svg')return saveBlob(svg,'svg');
+async function downloadPNG(s,paths,caption){
+ const svg=new Blob([chartSVG(s,paths,caption)],{type:'image/svg+xml;charset=utf-8'});
  const url=URL.createObjectURL(svg);
  try{
   const img=new Image();img.src=url;await img.decode();
@@ -532,7 +531,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  <p id="tr-calendar-note"></p>
  <div id="tr-explain" hidden aria-live="polite"></div>
  <div class="tr-guide"><label><input type="checkbox" data-key="dots"><span class="tr-dia"></span>FOMC year-end median</label>
- <div class="tr-export" role="group" aria-label="Download chart or data">${icon('down')}<button type="button" data-do="png" title="Download a high-resolution PNG" aria-label="Download PNG">PNG</button><button type="button" data-do="svg" title="Download a vector chart" aria-label="Download SVG">SVG</button><button type="button" data-do="csv" title="Download inputs and rates" aria-label="Download CSV">CSV</button></div></div>
+ <div class="tr-export" role="group" aria-label="Download chart or data">${icon('down')}<button type="button" data-do="png" title="Download a high-resolution PNG" aria-label="Download PNG">PNG</button><button type="button" data-do="csv" title="Download inputs and rates" aria-label="Download CSV">CSV</button></div></div>
  <p id="tr-export-error" role="alert" hidden></p>
  </div>
  <aside class="tr-side" id="tr-side"><div id="tr-controls"></div><div id="tr-alert" role="alert" hidden></div></aside>
@@ -848,9 +847,9 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
   if(a==='prevDate'||a==='nextDate'){pick(selectedDate+(a==='nextDate'?1:-1));return}
   if(a==='meeting'||a==='quarter'){s.frequency=a;selectedDate=1;update();onChange?.();return}
   if(a==='csv')return csv();
-  if(a==='png'||a==='svg'){
+  if(a==='png'){
     const err=$('#tr-export-error');err.hidden=true;
-    exportChart(s,paths,scenario(),a).catch(()=>{err.textContent='Could not save the chart. Try another format.';err.hidden=false});return;
+    downloadPNG(s,paths,scenario()).catch(()=>{err.textContent='Could not save the chart. Try again.';err.hidden=false});return;
   }
   if(a==='edit')return openSheet('edit');
   if(a==='finish')return endSheet(a);
