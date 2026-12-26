@@ -130,8 +130,8 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
 @media (max-width: 640px) {
   body:is([data-overview], [data-dashboard]) main .dashboard-navigation,
   .dashboard-shell .dashboard-navigation { margin-bottom: 24px; }
-  /* Use half the side gutters to keep all four larger tabs on one line. */
-  .dashboard-tabs { margin-inline: -8px; width: calc(100% + 16px); }
+  /* Only the background extends into the gutters. Keep links inside the header. */
+  .dashboard-tabs { margin-inline: -8px; width: calc(100% + 16px); padding-inline: 8px; }
   .dashboard-tabs a {
     min-height: 44px;
     padding-inline: 2px;
@@ -139,6 +139,8 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
     font-weight: 600;
     letter-spacing: -.02em;
   }
+  .dashboard-tabs a:first-child { padding-inline-start: 0; }
+  .dashboard-tabs a:last-child { padding-inline-end: 0; }
 }
 
 @media (max-width: 395px) {

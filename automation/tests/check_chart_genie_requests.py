@@ -7323,8 +7323,23 @@ def run_case(page, case, url, *, live=False):
     if case.get("checkPathColorDrag"):
         if issue:=check_path_color_drag(page):
             return "miss",issue,case["request"]
+    if case.get("mobileExportFooter") and page.evaluate("matchMedia('(max-width:640px)').matches"):
+        if not page.evaluate("""()=>{
+            const footer=document.querySelector('.chart-footer'), menus=document.querySelectorAll('#chart-export');
+            if (!footer || menus.length!==1 || !footer.contains(menus[0])) return false;
+            const rect=menus[0].querySelector('summary').getBoundingClientRect();
+            const visible=selector=>[...document.querySelectorAll(selector)].filter(el=>el.offsetHeight);
+            const plots=visible('.chart-section canvas');
+            const controls=visible('.chart-section > .presets, #date-slider, .chart-footer .sources summary');
+            return plots.length>0 && rect.height>=44 && Math.abs(rect.right-footer.getBoundingClientRect().right)<1 &&
+                plots.every(el=>el.getBoundingClientRect().bottom<=rect.top) &&
+                controls.every(el=>el.matches('summary') ? el.getBoundingClientRect().right<=rect.left :
+                    el.getBoundingClientRect().bottom<=rect.top);
+        }"""):
+            return "miss", "Expected one bottom-right Export after the chart and date controls", case["request"]
     if kind := case.get("checkChartMenus"):
-        if case.get("exportBesideOptions"):
+        mobile=page.evaluate("matchMedia('(max-width:640px)').matches")
+        if not mobile:
             options = page.locator("#chart-options summary").bounding_box()
             export = page.locator("#chart-export summary").bounding_box()
             if not options or not export or abs(options["y"] - export["y"]) > 2 or not (
@@ -7336,10 +7351,12 @@ def run_case(page, case, url, *, live=False):
             expect(menu.locator("summary")).to_be_visible()
             expect(menu.locator(".control-panel")).to_be_hidden()
             open_chart_menu(page, selector)
-            if case.get("exportBesideOptions") and not menu.evaluate("""el =>
-                el.querySelector('.control-panel').getBoundingClientRect().top >=
-                el.querySelector('summary').getBoundingClientRect().bottom - 1"""):
-                return "miss", "Toolbar menu must open below its button", selector
+            if not menu.evaluate("""(el, above) => {
+                const panel=el.querySelector('.control-panel').getBoundingClientRect();
+                const button=el.querySelector('summary').getBoundingClientRect();
+                return above ? panel.bottom<=button.top+1 : panel.top>=button.bottom-1;
+            }""", mobile and selector=="#chart-export"):
+                return "miss", "Footer menus must open up and toolbar menus down", selector
             if not menu.locator(".control-panel").evaluate("e=>e.getBoundingClientRect().left>=0 && e.getBoundingClientRect().right<=innerWidth"):
                 return "miss", "Chart menu outside viewport", selector
             page.keyboard.press("Escape")

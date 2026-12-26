@@ -3495,9 +3495,9 @@ body[data-dashboard="genie"] :is(#path-dates,#curve-dates,#oil-months) :is(selec
 #inflation-controls button[aria-pressed="true"]:enabled { background:#174f7c; color:white; }
 @media(max-width:640px) {
   #inflation-controls .waterfall-recent button { min-height:44px; padding:0 2px; }
-  #briefing-heading:has([data-show="waterfall"]) { grid-template-columns:1fr auto; }
-  #briefing-heading:has([data-show="waterfall"]) .scatter-info { grid-column:1/-1; }
-  #briefing-heading:has([data-show="waterfall"]) button { justify-self:start; }
+  #briefing-heading:has(> .slideshow-launch) { grid-template-columns:1fr auto; }
+  #briefing-heading:has(> .slideshow-launch) .scatter-info { grid-column:1/-1; }
+  #briefing-heading:has(> .slideshow-launch) > button.slideshow-launch { grid-column:auto; justify-self:start; }
 }
 #flow-count, #flow-latest { align-self:center; }
 #inflation-bands .flow-options label[hidden] { display:none !important; }
@@ -3900,7 +3900,6 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   .chart-tools { gap:5px; }
   #inflation-builder:not([hidden]) ~ .chart-tools .control-menu > summary svg { display:none; }
   .chart-tools .control-menu > summary { padding-inline:7px; gap:4px; font-size:13px; }
-  #chart-options .control-panel { right:-36px; }
 }
 #chart-export .control-panel button {
   display:flex; width:100%; justify-content:space-between; align-items:center;
@@ -3908,6 +3907,45 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 }
 #chart-export button:disabled { opacity:.55; }
 #chart-export .control-panel button:hover:not(:disabled) { background:#eef6ff; }
+
+/* One mobile action row above the plot and one footer after all date controls. */
+@media (max-width:640px) {
+  /* Keep the old canvas inside its plot while Chart.js redraws after rotation. */
+  .chart-section :is(.canvas-wrap,.recession-plot) > canvas { max-width:100%; max-height:100%; }
+  body[data-dashboard="genie"] .chart-tools > .toolbar { align-items:center; gap:4px 8px; }
+  body[data-dashboard="genie"] .chart-tools button.slideshow-launch {
+    min-height:44px; padding-inline:0; color:var(--dash-accent);
+  }
+  .chart-section > .recession-comparison { margin-bottom:0; border-bottom:0; }
+  .chart-section:has(> .recession-comparison:not([hidden])) .chart-footer .sources { display:none; }
+  .chart-footer {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start;
+    border-top:1px solid var(--dash-line); margin-top:10px; padding-top:10px;
+  }
+  .chart-footer .sources {
+    grid-area:1/1/2/-1; margin:0; padding:0; border:0;
+    font-size:13px; line-height:1.45; overflow-wrap:anywhere;
+  }
+  .chart-footer .sources summary {
+    max-width:calc(100% - 116px); line-height:44px; color:var(--dash-accent); font-size:14px;
+  }
+  .chart-footer .chart-actions { grid-area:1/2; justify-self:end; }
+  .chart-footer #share-status { grid-column:1/-1; }
+  .chart-footer #chart-export .control-panel { top:auto; bottom:calc(100% + 5px); }
+  .chart-footer #chart-export > summary::after { transform:rotate(225deg); margin-top:3px; }
+  .chart-footer #chart-export[open] > summary::after { transform:rotate(45deg); margin-top:-3px; }
+  #briefing-heading:not([hidden]) { padding:4px 0; gap:4px 12px; border:0; }
+  #briefing-heading .scatter-info p { font-size:13px; }
+  #briefing-heading #briefing-exit {
+    justify-self:end; min-height:44px; padding:0 4px; border:0; background:transparent;
+    color:var(--dash-accent); font-size:14px;
+  }
+  #briefing-heading:not(:has([data-show="waterfall"])) #briefing-exit[data-restore="series"]::before { content:"← "; }
+  #inflation-controls .waterfall-recent [role="group"] { background:var(--dash-fill); border-radius:11px; }
+  #inflation-controls .waterfall-recent button[aria-pressed="true"] {
+    color:var(--dash-ink); background:white; border-radius:8px; box-shadow:var(--dash-selection);
+  }
+}
 
 /* Keep the native history disclosure aligned with the number, separate from the dial. */
 .barometer-grid > .inflation-barometer { position:relative; }
@@ -3945,6 +3983,12 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   .heatmap-section:has(.heatmap-current-view) :is(#heatmap-period,#heat-pages) { display:none; }
   .control-menu > summary, #chart-options .control-panel :is(label,button):not([hidden]),
   #chart-export .control-panel button, .filter-done, .heatmap-toolbar select.dashboard-select { min-height:44px; }
+  /* Keep Done in reach below the extra labor measure selector. */
+  #heat-filters .control-panel { padding-block:8px; }
+  .heatmap-toolbar { gap:6px; }
+  .heatmap-toolbar label:not([hidden]) { gap:2px; }
+  #heat-dates { margin-top:6px; padding-top:0; }
+  .filter-done { margin-top:2px; }
   .heatmap-toolbar select.dashboard-select { font-size:16px; }
   .barometer-grid > .inflation-barometer {
     --reading-column:clamp(72px,20vw,90px);

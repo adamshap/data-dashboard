@@ -5017,8 +5017,9 @@ function syncSlideshowLaunchers() {
   const kind=!$("trend-control").hidden?"trend":
     !$("waterfall-measure").parentElement.hidden?"waterfall":
     !$("basket-control").hidden?($("timing-key").hidden?"contributions":"timing"):null;
-  const comparison=kind==="waterfall";
-  slideshowButton($("briefing-heading"),comparison?kind:null,$("briefing-exit"));
+  const mobile=matchMedia("(max-width: 640px)").matches;
+  const inHeading=kind==="waterfall" || (mobile && kind==="trend");
+  slideshowButton($("briefing-heading"),inHeading?kind:null,$("briefing-exit"));
   // Slides always use complete decompositions so the components reconcile.
   // Tell users before opening one if they have removed parts of the chart.
   let partial=false;
@@ -5032,12 +5033,22 @@ function syncSlideshowLaunchers() {
         (!def.barsOnly && scope!=="supercore" && !selected.includes(def.total || scope));
     }
   }
-  slideshowButton(inflation,comparison?null:kind,inflation.querySelector("#stack-average"),partial);
   const active=!briefingView && !scatterView;
   const bands=$("inflation-bands").querySelector(".flow-options");
-  slideshowButton(bands,active && !$("inflation-bands").hidden?"breadth":null,bands.querySelector("#stack-average"));
-  slideshowButton($("job-flows").querySelector(".flow-options"),active && !$("job-flows").hidden?"flows":null);
-  slideshowButton($("labor-outcomes"),active && !$("labor-outcomes").hidden?"labor":null);
+  // Group time-series slides with Options on phones. Standalone charts
+  // keep the launcher with their own controls.
+  const toolbar=document.querySelector(".chart-tools > .toolbar");
+  const shared=active && mobile;
+  const launchers=[
+    [inflation,inHeading?null:kind],
+    [bands,active && !$("inflation-bands").hidden?"breadth":null],
+    [$("job-flows").querySelector(".flow-options"),active && !$("job-flows").hidden?"flows":null],
+    [$("labor-outcomes"),active && !$("labor-outcomes").hidden?"labor":null]
+  ];
+  for (const [host,show] of launchers) {
+    slideshowButton(host,shared?null:show,host.querySelector("#stack-average"),host===inflation && partial);
+  }
+  slideshowButton(toolbar,shared && launchers.find(([,show])=>show)?.[1],toolbar.querySelector(".range-options"),partial);
 }
 const inflationBaskets={
   CPI:["cpiHeadline","cpiCore","cpiSupercore","cpiGoods","cpiCoreGoods","cpiServices","cpiCoreServices"],
@@ -20940,6 +20951,32 @@ function interactiveChartOpen({underCalculator=false}={}) {
   return ["inflation-builder","inflation-bands","cyclical-pce","basket-control","job-flows","labor-outcomes"]
     .some(id=>$(id)?.hidden===false);
 }
+function initChartExportLayout(mobile) {
+  const menu=$("chart-export"), actions=menu.parentElement, tools=actions.parentElement;
+  const sources=document.querySelector(".chart-section > .sources"), status=$("share-status");
+  const footer=document.createElement("div");
+  footer.className="chart-footer";
+  // Move the existing menu so keyboard order follows the layout and the
+  // active chart keeps its export permissions and event handlers.
+  function placeExport() {
+    const focused=menu.contains(document.activeElement);
+    menu.open=false;
+    if (mobile.matches) {
+      sources.before(footer);
+      footer.append(sources,actions,status);
+    } else if (footer.isConnected) {
+      tools.append(actions);
+      tools.after(status);
+      footer.replaceWith(sources);
+    }
+    if (focused) menu.querySelector("summary").focus({preventScroll:true});
+  }
+  placeExport();
+  mobile.addEventListener("change",placeExport);
+  menu.addEventListener("toggle",()=>{
+    if (menu.open && mobile.matches) menu.querySelector(".control-panel").scrollIntoView({block:"nearest"});
+  });
+}
 function initChartCommands() {
   // Bind the form already on screen so early typing survives initialization.
   const panel=document.querySelector(".chart-commands");
@@ -20958,6 +20995,7 @@ function initChartCommands() {
   const submit=form.querySelector('button[type="submit"]');
   if (chartGenie) {
     const mobile=matchMedia("(max-width: 640px)");
+    initChartExportLayout(mobile);
     const toggle=document.createElement("button");
     toggle.type="button";
     toggle.id="command-toggle";
@@ -21018,6 +21056,7 @@ function initChartCommands() {
     };
     mobile.addEventListener("change",()=>{
       syncCommandBox();
+      syncSlideshowLaunchers();
       if (chartText.seriesLabels==="direct" && !briefingView && !treasuryCurveQuery && !recessionQuery && !scatterView) draw();
     });
     syncCommandBox();
