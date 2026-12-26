@@ -101,7 +101,8 @@ async function testTreasuryCurves() {
   colors:["blue"],chartAxisEditPlugin:{},applyAuxiliaryAxisStyles:s=>s,applyGridlineMode:s=>s,
   updateChartDownloadControls(){},rememberViewPreferences(){}
  });
- vm.runInContext(section("function treasuryCurveRow(","const comparisonKeys=")+
+ vm.runInContext(section("function pathCutoff(","function pathDateControls(")+
+  section("function treasuryCurveRow(","const comparisonKeys=")+
   section("function editCurveText(","function editImpliedPath(")+
   section("function pathCSVRows(","// A blank comparison date")+
   section("async function showTreasuryCurve(","const chartUndoHistory=")+
@@ -173,6 +174,18 @@ async function testTreasuryCurves() {
   assert.ok(reply.keepChart && reply.noSuggestions);
   assert.equal(ctx.treasuryCurveChart,prior);
  }
+ // Relative comparisons are anchored to the last observation. Clamp month
+ // ends, then take the last published yield on or before each target.
+ const issueDates=["2023-09-29","2023-10-02","2024-02-29","2024-03-01","2024-03-31"];
+ history.nominal.rows=issueDates.map((date,i)=>[date,i]);
+ assert.equal(ctx.pathCutoff({months:1},"2024-03-31"),"2024-02-29");
+ assert.equal(ctx.pathCutoff({months:6},"2024-03-31"),"2023-09-30");
+ await ctx.showTreasuryCurve({mode:"nominal",dates:["latest"]});
+ assert.equal(ctx.treasuryCurveChart.data.datasets.map(d=>d.label).join(),"2024-03-31,2024-02-29,2023-09-29");
+ assert.equal(ctx.treasuryCurveQuery.dates.join(),"latest");
+ history.nominal.rows.push(["2024-04-01",5]);
+ await ctx.showTreasuryCurve(ctx.treasuryCurveQuery);
+ assert.equal(ctx.treasuryCurveChart.data.datasets.map(d=>d.label).join(),"2024-04-01,2024-03-01,2023-09-29");
 }
 (async()=>{
  testQuarterlySelectors();

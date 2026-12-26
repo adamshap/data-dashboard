@@ -57,10 +57,14 @@ assert.ok(bills?.length>48 && effr?.length===2 && Number.isFinite(effr[1]));
 assert.equal(bills.at(-1)[0],effr[0],"Bill rates and effective fed funds must share the path date");
 const last=source.daily.findLastIndex(row=>row[0]===effr[0]);
 assert.ok(last>=48,"Missing matching ACM observation");
-const recent={daily:[source.daily[0],...source.daily.slice(last-47,last+1)],effr,bills:[bills[0],...bills.slice(-48)]};
+// Cover six calendar months plus weekends/holidays without downloading
+// either full history. The UI verifies coverage before using this window.
+const windowSize=150;
+const recent={daily:[source.daily[0],...source.daily.slice(Math.max(1,last+1-windowSize),last+1)],
+  effr,bills:[bills[0],...bills.slice(Math.max(1,bills.length-windowSize))]};
 const {tenors,rows}=json("treasury-curves.json").nominal;
 assert.equal(rows.at(-1).length,tenors.length+1,"Invalid latest nominal yield curve");
-recent.nominal={tenors,rows:[rows.at(-1)]};
+recent.nominal={tenors,rows:rows.slice(-windowSize)};
 fs.writeFileSync(file("assets/implied-path-recent.json"),JSON.stringify(recent));
 console.log("Prepared four inflation calibrations and the latest Treasury comparison.");
 

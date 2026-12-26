@@ -13295,6 +13295,9 @@ function treasuryTenor(value) {
 
 // Slots survive removal and reordering. Legacy saved views use slots 2 and 3 for the rate and SEP dots.
 const comparisonKeys=[1,4,5,6,7];
+function defaultRatePath() {
+  return withPathDates({},[{months:1},{months:6}]);
+}
 function pathDates(query) {
   return query.comparisons || [{months:query.months,days:query.days,asOf:query.asOf,key:1}];
 }
@@ -13328,9 +13331,9 @@ async function pathCommand(input,prepared) {
   const billRequest=q.replace(/\b(?:3|6) ?(?:m|mo|months?)\b(?:\s*(?:and|&|\/))?/g,"").replace(/\s+/g," ").trim();
   if (/^(?:(?:term )?premium adjusted|(?:treasury |market )?implied) (?:treasury bills?|t ?bills?)(?: rates?| yields?| path)?$/.test(billRequest) ||
       (active && /^(?:switch to )?t ?bills?$/.test(q)))
-    return active && !treasuryCurveQuery.history ? treasuryCurveQuery : {mode:"impliedPath",months:1};
+    return active && !treasuryCurveQuery.history ? treasuryCurveQuery : defaultRatePath();
   if (/^(?:treasury implied rate path|market implied (?:(?:fed|policy|fed funds|interest rate) )?path|(?:fed |federal )?funds path|implied policy path|where do markets expect rates to go|market rate expectations|fed funds futures|what are futures pricing|how many cuts are priced in|expected fed funds rate)$/.test(q))
-    return {mode:"impliedPath",months:1,futures:/futures|priced in/.test(q)};
+    return {...defaultRatePath(),futures:/futures|priced in/.test(q)};
   if (treasuryCurveQuery?.mode!=="impliedPath") return;
   const base={...treasuryCurveQuery,futures:false,history:false};
   if (Boolean(treasuryCurveQuery.history) !== /^(?:over time|history)$/.test(q)) {
@@ -13353,6 +13356,11 @@ function pathSeriesStyle(dataset,style={}) {
   if (style.color) dataset.backgroundColor=dataset.borderColor=style.color;
   if (style.line || style.width) Object.assign(dataset,{borderWidth:width,borderDash:dash});
   dataset.hidden=!!style.hidden;
+}
+function pathCaption(line) {
+  if (line.pathKey===2) return "Fed funds";
+  if (line.pathKey===3) return "SEP";
+  return line.caption || line.label;
 }
 function pathStyleButtons() {
   const panel=$("path-styles");
@@ -13380,7 +13388,8 @@ function pathStyleButtons() {
     if (line.hidden) return;
     const button=document.createElement("button");
     button.type="button";
-    button.textContent=line.label;
+    button.textContent=pathCaption(line);
+    button.title=line.label;
     button.style.setProperty("--path-color",line.backgroundColor);
     button.className="series-style-trigger";
     button.setAttribute("aria-label","Style: "+line.label);
@@ -13493,8 +13502,10 @@ function editImpliedPath(command) {
     return fail("The rate path uses lines for yearly averages.");
   if (!["color","linePattern","deselect"].includes(command.action)) return;
   const aliases=query.history ? [["1 year ahead"],["2 years ahead"]] :
-    [["latest","current","today","latest path","current path"],...pathDates(query).map(d=>["prior","previous","comparison","prior path","previous path","comparison path",
-      ...(d.months===1&&!d.days&&!d.asOf?["month ago","last month"]:[])]),
+    [["latest","current","today","latest path","current path"],...pathDates(query).map((d,i)=>[
+      ...(!i?["prior","previous","comparison","prior path","previous path","comparison path"]:[]),
+      ...(d.months===1&&!d.days&&!d.asOf?["month ago","1 month ago","last month"]:[]),
+      ...(d.months===6&&!d.days&&!d.asOf?["6 months ago","six months ago"]:[])]),
      ["fed funds","fed funds rate","effr","dot"],["fomc","sep","dots","fomc projections","sep dots","fomc dots"]];
   const targets=instance.data.datasets.map((dataset,i)=>({dataset,label:dataset.label,aliases:aliases[i],i,
     id:!query.history && dataset.pathKey===2 ? "effective_fed_funds" : undefined}))
@@ -13608,7 +13619,7 @@ function pathDateControls(query,daily,previous) {
     };
     return input;
   };
-  host.append("Compare with");
+  host.setAttribute("aria-label","Comparison dates");
   previous.forEach(([day],i)=>{
     const item=document.createElement("span");
     item.append(picker(i));
@@ -13707,7 +13718,7 @@ async function recentImpliedPath() {
       const recent=await presetFile("implied-path-recent");
       const {daily}=impliedPathData(recent);
       // Row zero retains the date picker's minimum. Never use it to bridge a gap.
-      const cutoff=daily.length>2 && pathCutoff({months:1},daily.at(-1)[0]);
+      const cutoff=daily.length>2 && pathCutoff({months:6},daily.at(-1)[0]);
       if (cutoff && daily[1][0]<=cutoff && recent.bills?.[1]?.[0]<=cutoff) return recent;
     } catch { /* A release edge may not have the smaller file yet. */ }
   }
@@ -13721,8 +13732,7 @@ async function showImpliedPath(query,edit) {
   if (pathDates(query).some(d=>d.months===0)) return {error:"Choose a comparison at least one month before the latest observation.",keepChart:true,noSuggestions:true};
   let source,sep;
   try {
-    const dates=pathDates(query), prior=dates[0];
-    const standard=!query.history && (!dates.length || dates.length===1 && prior.months===1 && !prior.asOf && !prior.days);
+    const standard=!query.history && pathDates(query).every(d=>[1,6].includes(d.months) && !d.asOf && !d.days);
     source=await (standard ? recentImpliedPath() : presetFile("implied-path"));
     if (query.sep && !query.history) sep=await DashboardData.download("assets/sep-dots.json","no-store");
   } catch { source=null; }
@@ -13758,6 +13768,8 @@ async function showImpliedPath(query,edit) {
     return colors[slot===0?1:slot+2];
   })];
   const datasets=lines.map((line,i)=>({...line,
+    caption:history?null:!i?"Latest":dates[i-1].months && !dates[i-1].asOf && !dates[i-1].days ?
+      dates[i-1].months+" mo ago" : null,
     borderColor:pathColors[i],backgroundColor:pathColors[i],
     borderWidth:history?1.6:2.6,pointRadius:0,pointHitRadius:6}));
   if (!history) {
@@ -13811,14 +13823,14 @@ async function showImpliedPath(query,edit) {
     for (let i=ends.length-1;i>=0;i--) {ends[i].y=Math.min(next,ends[i].y);next=ends[i].y-gap;}
     for (const p of ends) {
       const label=lines[p.i].label;
-      const prefix=p.i?(lines.length===2 && query.months===1&&!query.days&&!query.asOf?"Month ago":"Prior"):"Latest";
+      const prefix=datasets[p.i].caption || "Prior";
       const date=history ? label : new Date(label).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"2-digit",timeZone:"UTC"});
       ctx.strokeStyle=ctx.fillStyle=datasets[p.i].borderColor;
       ctx.beginPath();
       ctx.moveTo(a.right,y.getPixelForValue(endRate(lines[p.i])));
       ctx.lineTo(a.right+10,p.y);
       ctx.stroke();
-      ctx.fillText(history || c.width<560 ? label : prefix+" ("+date+")",a.right+13,p.y);
+      ctx.fillText(history ? label : c.width<560 ? pathCaption(datasets[p.i]) : prefix+" ("+date+")",a.right+13,p.y);
     }
     if (history) {ctx.restore();return;}
     const dot=y.getPixelForValue(effr[1]);
@@ -13842,6 +13854,21 @@ async function showImpliedPath(query,edit) {
     row.className="path-controls";
     const pickers=document.createElement("div");
     pickers.id="path-dates";
+    const compare=document.createElement("button");
+    compare.type="button";compare.id="path-compare";
+    compare.textContent="Compare dates";
+    compare.setAttribute("aria-controls",pickers.id);
+    const expand=open=>{
+      pickers.hidden=!open;
+      compare.setAttribute("aria-expanded",String(open));
+    };
+    expand(false);
+    compare.onclick=()=>expand(pickers.hidden);
+    pickers.onkeydown=event=>{
+      if (event.key==="Escape" && event.target.tagName!=="INPUT") {
+        expand(false);compare.focus();
+      }
+    };
     const label=document.createElement("label");
     const toggle=document.createElement("input");
     toggle.id="path-labels";toggle.type="checkbox";
@@ -13869,11 +13896,16 @@ async function showImpliedPath(query,edit) {
         if (focused && document.activeElement===document.body) toggle.focus({preventScroll:true});
       }
     };
-    label.append(toggle,"Label lines");
-    row.append(controls,label,pickers);
+    label.append(toggle,"Labels");
+    row.append(controls,label,compare,pickers);
     panel.querySelector(".recession-plot").before(row);
   }
   $("path-labels").checked=direct;
+  $("path-compare").hidden=history;
+  if (history || treasuryCurveQuery?.mode!=="impliedPath" || !previousChart) {
+    $("path-dates").hidden=true;
+    $("path-compare").setAttribute("aria-expanded","false");
+  }
   pathDateControls(query,daily,previous);
   slideshowButton($("path-dates").parentElement,history?null:"path");
   $("treasury-curve-title").textContent=query.title || title;
@@ -13935,7 +13967,7 @@ async function switchTreasuryView(select) {
   const mode=select.value;
   if (!active || mode===active.mode) return;
   const target=alternateTreasuryView?.mode===mode ? alternateTreasuryView :
-    mode==="nominal" ? {mode,dates:["latest"]} : {mode,months:1,futures:false};
+    mode==="nominal" ? {mode,dates:["latest"]} : defaultRatePath();
   const result=document.querySelector(".chart-commands .command-result");
   const origin=treasuryCurveChart;
   const before=captureChartEdit();
@@ -14018,11 +14050,12 @@ async function showTreasuryCurve(command,origin) {
   // The menu warms both default views in one small request. Historical and
   // custom curves still load the full archive, as do older releases.
   let history;
-  if ((command.preset || origin) && command.mode==="nominal" && command.dates.length===1 &&
-      command.dates[0]==="latest" && $("genie-path-inputs")) {
+  const defaults=command.mode==="nominal" && command.dates.length===1 && command.dates[0]==="latest";
+  if (defaults && $("genie-path-inputs")) {
     try {
       const {nominal}=await presetFile("implied-path-recent");
-      if (nominal?.rows?.[0]?.length===nominal?.tenors?.length+1) history={nominal};
+      if (nominal?.rows?.[0]?.length===nominal?.tenors?.length+1 &&
+          nominal.rows[0][0]<=pathCutoff({months:6},nominal.rows.at(-1)[0])) history={nominal};
     } catch { /* Fall through to the full curve on a partial publish. */ }
   }
   if (!history) {
@@ -14041,6 +14074,20 @@ async function showTreasuryCurve(command,origin) {
   const common=keys.length===2 ? new Set(history.real.rows.map(([day])=>day)) : null;
   const calendar=keys.length===1 ? history[mode].rows : history.nominal.rows.filter(([day])=>common.has(day));
   const resolved=command.dates.map(reference=>treasuryCurveRow(calendar,reference)?.[0]);
+  // Keep "latest" in saved views so all three dates roll on each new release.
+  const captions=new Map();
+  if (defaults && resolved[0]) {
+    captions.set(resolved[0],{text:"Latest",color:colors[0]});
+    for (const months of [1,6]) {
+      const cutoff=pathCutoff({months},resolved[0]);
+      const row=calendar.findLast(([day])=>day<=cutoff);
+      if (!row || Date.parse(cutoff)-Date.parse(row[0])>7*86400000) continue;
+      resolved.push(row[0]);
+      // Match the path palette, where colors[2] is reserved for the SEP dots.
+      captions.set(row[0],months===1 ? {text:"1 month ago",color:colors[1]} :
+        {text:"6 months ago",color:colors[3]});
+    }
+  }
   const missing=resolved.findIndex(day=>!day);
   if (missing>=0 && mode==="both") {
     const reference=command.dates[missing];
@@ -14075,10 +14122,11 @@ async function showTreasuryCurve(command,origin) {
   const title=command.title || defaultTitle;
   if (command.preset && recessionQuery) showPrimaryChart();
   curvePanel(command);
-  if (observed.length===1) $("treasury-curve-source").prepend(observed[0]+" · ");
+  if (defaults || observed.length===1) $("treasury-curve-source").prepend(observed[0]+" · ");
   $("treasury-curve-title").textContent=title;
   $("treasury-curve-canvas").setAttribute("aria-label",title+" at "+observed.join(", "));
   treasuryCurveChart?.destroy();
+  const curveColors=curves.map(({label},i)=>captions.get(label)?.color || colors[i%colors.length]);
   // Plot only the labeled maturities, using the same spacing on each date.
   const months=mode==="real" || mode==="breakeven" ? [60,84,120,240,360] :
     [1,3,6,12,24,36,60,84,120,240,360];
@@ -14087,11 +14135,14 @@ async function showTreasuryCurve(command,origin) {
     plugins:[chartAxisEditPlugin],
     type:"line",data:{datasets:curves.map(({label,points},i)=>({
       label,data:points.map(point=>({...point,x:months.indexOf(point.x*12)}))
-        .filter(point=>point.x>=0 && Number.isFinite(point.y)),borderColor:colors[i%colors.length],
-      backgroundColor:colors[i%colors.length],borderWidth:2.2,pointRadius:0,pointHoverRadius:0,
+        .filter(point=>point.x>=0 && Number.isFinite(point.y)),borderColor:curveColors[i],
+      backgroundColor:curveColors[i],borderWidth:2.2,pointRadius:0,pointHoverRadius:0,
     }))},
     options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"nearest",axis:"xy",intersect:false},
-      plugins:{chartAxisEdit:{view:"treasury"},legend:{display:curves.length>1},tooltip:{callbacks:{
+      plugins:{chartAxisEdit:{view:"treasury"},legend:{display:curves.length>1,
+        labels:defaults ? {boxWidth:18,boxHeight:3,generateLabels:plot=>
+          Chart.defaults.plugins.legend.labels.generateLabels(plot).map(item=>({...item,text:captions.get(item.text)?.text || item.text}))} : {}
+      },tooltip:{callbacks:{
         title:([item])=>item.raw.tenor.replace(" yr","-year").replace(" mo","-month"),
         label:item=>item.dataset.label+" · "+format(item.raw.y)+"%",
       }}},

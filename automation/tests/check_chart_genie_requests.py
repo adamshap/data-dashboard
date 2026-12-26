@@ -265,8 +265,9 @@ SNAPSHOT = """async text => {
                 days>=89 && days<=97?"quarter":lines[1].label.slice(0,7);
         })(),
         treasuryCurve: treasuryCurveChart?.canvas?.getClientRects().length &&
-            treasuryCurveQuery?.mode === "nominal" && treasuryCurveChart.data.datasets.length === 1 &&
-            treasuryCurveChart.data.datasets[0].data.filter(p => Number.isFinite(p.y)).length >= 10
+            treasuryCurveQuery?.mode === "nominal" &&
+            treasuryCurveChart.data.datasets.length === (treasuryCurveQuery.dates[0]==="latest" ? 3 : 1) &&
+            treasuryCurveChart.data.datasets.every(d=>d.data.filter(p => Number.isFinite(p.y)).length >= 10)
                 ? (treasuryCurveQuery.dates[0] === "latest" ? "latest" : treasuryCurveChart.data.datasets[0].label)
                 : null,
         brentCurve: briefingView?.model.displayOnly ? brentPainted && chart.config.type==="line" &&
@@ -1082,7 +1083,18 @@ def select_treasury_view(page, mode):
         $("treasury-view").value===mode && treasuryCurveChart.canvas.offsetWidth>0""",arg=mode)
 
 
-def check_treasury_switch(page):
+def open_path_dates(page, *, single=False):
+    button=page.locator("#path-compare")
+    if button.get_attribute("aria-expanded")!="true":
+        button.click()
+    expect(page.locator("#path-dates")).to_be_visible()
+    if single:
+        # Exercise the one-comparison layout by removing the six-month default.
+        page.locator("#path-dates span button").nth(1).click()
+        page.wait_for_function("!$('path-dates').inert && $('path-dates').querySelectorAll('input').length===1")
+
+
+def check_treasury_switch(page, case):
     help_button=page.locator("#treasury-view-help")
     note=page.locator("#treasury-view-note")
     if note.is_visible() or help_button.get_attribute("aria-expanded")!="false":
@@ -1093,8 +1105,16 @@ def check_treasury_switch(page):
     help_button.press("Escape")
     if note.is_visible() or help_button.get_attribute("aria-expanded")!="false":
         return "Treasury help did not close"
+    palette="treasuryCurveChart.data.datasets.slice(0,3).map(d=>d.borderColor)"
+    colors=page.evaluate(palette)
     select_treasury_view(page,"impliedPath")
-    if not page.locator("#path-dates").is_visible() or not page.locator('#treasury-curve-source a[href*="newyorkfed"]').count():
+    if case.get("matchCurveColors") and (len(set(colors))!=3 or colors!=page.evaluate(palette)):
+        return "The same lookback should have the same color in both Treasury views"
+    if (page.locator("#path-dates").is_visible() or not page.locator("#path-compare").is_visible()
+            or page.locator("#path-styles button").all_text_contents()!=["Latest","1 mo ago","6 mo ago","Fed funds"]):
+        return "Wrong rate path defaults or expanded toolbar"
+    open_path_dates(page)
+    if not page.locator('#treasury-curve-source a[href*="newyorkfed"]').count():
         return "Missing path controls or source"
     page.evaluate(SNAPSHOT,"compare with 2025-06-13")
     if not page.evaluate("treasuryCurveChart.data.datasets.some(d=>d.label==='2025-06-13')"):
@@ -1578,8 +1598,7 @@ def check_context_wording(page, spec):
 
 
 def check_date_recovery(page, spec):
-    if spec["count"]==2:
-        page.evaluate("()=>runChartCommand('add June 14 2024')")
+    open_path_dates(page,single=spec["count"]==1)
     inputs=page.locator("#path-dates input")
     if inputs.count()!=spec["count"]:
         return "Wrong number of comparison inputs"
@@ -1655,6 +1674,7 @@ def check_breadth_fit(page, spec):
 
 
 def check_path_tab(page, spec):
+    open_path_dates(page,single=True)
     if spec.get("second"):
         page.evaluate("q=>runChartCommand(q)","add "+spec["second"])
     field=page.locator("#path-date")
@@ -1676,12 +1696,13 @@ def check_path_tab(page, spec):
 
 def check_keep_labels(page, spec):
     if spec.get("add"):
+        open_path_dates(page)
         page.locator("#path-add-date").press("Enter")
         page.keyboard.press("Escape")
         page.keyboard.type(spec["add"],delay=50)
         for _ in range(4):
             page.keyboard.press("Tab")
-            if not page.evaluate("document.activeElement.id==='path-date-1'"):
+            if not page.evaluate("document.activeElement.id==='path-date-2'"):
                 break
         page.wait_for_function("d=>treasuryCurveChart.data.datasets.some(x=>x.label===d)",arg=spec["expected"])
         if spec.get("next"):
@@ -1966,9 +1987,10 @@ def check_edited_followup(page,spec):
 
 
 def check_path_toggle(page,spec):
+    open_path_dates(page)
     page.locator("#path-add-date").click()
     page.keyboard.press("Escape")
-    field=page.locator("#path-date-1")
+    field=page.locator("#path-date-2")
     page.keyboard.type("01022024",delay=40)
     if field.input_value()!="2024-01-02":
         return "Date entry failed"
@@ -2759,9 +2781,10 @@ def check_slide_detail(page, spec):
             return "Unexpected WTI price ticks "+str(labels)
         return
     if spec in ("csv","png"):
+        open_path_dates(page)
         page.locator("#path-add-date").click()
         page.keyboard.press("Escape")
-        page.locator("#path-date-1").wait_for()
+        page.locator("#path-date-2").wait_for()
         open_chart_menu(page, "#chart-export")
         target=page.locator("#"+spec)
         target.scroll_into_view_if_needed()
@@ -3727,12 +3750,13 @@ def check_market_curve_controls(page, check):
         state = page.evaluate("""() => {
             const c=treasuryCurveChart, lines=c.data.datasets.filter((d,i)=>c.isDatasetVisible(i));
             return [lines.map(d=>d.pathKey), lines.map(d=>d.label),
-                [...$("path-styles").children].map(b=>b.textContent),
+                [...$("path-styles").children].map(b=>b.title),
                 c.canvas.getAttribute("aria-label")===$("treasury-curve-title").textContent+" · "+lines.map(d=>d.label).join(", ")];
         }""")
         if state[0] != check["visible"] or state[1] != state[2] or not state[3]:
             return f"Visible paths, style buttons or accessible dates disagree: {state}"
     if check.get("dates"):
+        open_path_dates(page,single=True)
         field = page.locator("#path-date")
         field.fill("2024-02-25")
         page.wait_for_function("treasuryCurveChart.data.datasets[1].label==='2024-02-23'")
@@ -3829,9 +3853,9 @@ def check_market_export(page, check):
         for value in [caption," ".join(text)]:
             if "New York Fed ACM model" not in value or "FOMC" in value or "Effective fed funds rate" in value:
                 return "Hidden path markers remain in source caption or PNG "+value
-        if not page.evaluate("""pathCSVRows(treasuryCurveChart,false).length===25 &&
-            treasuryCurveChart.getVisibleDatasetCount()===2"""):
-            return "Expected only two dated paths in CSV and chart"
+        if not page.evaluate("""pathCSVRows(treasuryCurveChart,false).length===37 &&
+            treasuryCurveChart.getVisibleDatasetCount()===3"""):
+            return "Expected only three dated paths in CSV and chart"
 
 
 def check_plot_values(page, case):
@@ -4353,9 +4377,10 @@ def check_interactive_restore(page, case):
         if restore=="undoFlow":
             page.evaluate(SNAPSHOT,"show the Treasury-implied rate path")
         date=case.get("checkNewPathDate","2020-03-13")
+        open_path_dates(page)
         if case.get("checkNewPathDate"):
             page.locator("#path-add-date").click()
-        field=page.locator("#path-dates input").first
+        field=page.locator("#path-dates input").last if case.get("checkNewPathDate") else page.locator("#path-dates input").first
         field.fill(date)
         field.press("Tab")
         page.wait_for_function("""date=>treasuryCurveChart.data.datasets.some((d,i)=>
@@ -5128,6 +5153,7 @@ def check_review_bands_coverage(page, spec):
 
 def check_review_curves(page, scenario):
     if scenario == "removeComparison":
+        open_path_dates(page)
         june, feb = "2025-06-13", "2024-02-29"
         def comparisons():
             page.wait_for_function("!$('path-dates').inert")
@@ -5809,6 +5835,8 @@ def check_iterate_rates(page, spec):
     scenario = spec["scenario"]
     oil = page.locator("#oil-months select")
     date = page.locator("#path-date")
+    if scenario.startswith("path") and scenario!="pathLabels":
+        open_path_dates(page)
     focused = "el=>el===document.activeElement"
 
     def oil_ready():
@@ -5947,7 +5975,7 @@ def check_iterate_rates(page, spec):
             set_date(spec["date"])
             read = "treasuryCurveChart?.data.datasets.filter(d=>!d.pathMarker).map(d=>d.label)"
         before = page.evaluate(read)
-        if len(before)!=2 or before[1]!=spec["date"]:
+        if len(before)!=(3 if scenario=="pathRetry" else 2) or before[1]!=spec["date"]:
             return "The requested market comparison was not ready before reload"
         asset = "**/assets/"+spec["asset"]+"*"
         def block(route):
@@ -6468,14 +6496,31 @@ def run_case(page, case, url, *, live=False):
                            (!i || dots[i].x>dots[i-1].x);
                 });
                 const bills=points.filter(p=>p.tenor.endsWith(" mo")).map(p=>p.tenor);
-                const csv=yieldCurveCSVRows(plot,"Treasury").slice(1).map(row=>row[2]).filter(t=>t.endsWith(" mo"));
+                const csv=yieldCurveCSVRows(plot,"Treasury").filter(row=>row[1]===plot.data.datasets[0].label)
+                    .map(row=>row[2]).filter(t=>t.endsWith(" mo"));
                 return {ticks,aligned,bills,csv,even:step>0 && pixels.every((x,i)=>Math.abs(x-pixels[0]-i*step)<.5)};
             }""",maturities)
             if spacing != {"ticks":maturities,"aligned":True,"even":True,
                            "bills":case["billMaturities"],"csv":case["billMaturities"]}:
                 return "miss","Treasury maturity labels or plotted positions are incorrect",spacing
         if case.get("checkTreasurySwitch"):
-            if problem:=check_treasury_switch(page):
+            curves=page.evaluate("""async()=>{
+                const {rows,tenors}=(await DashboardData.download("treasury-curves.json","no-store")).nominal;
+                const [y,m,d]=rows.at(-1)[0].split("-").map(Number);
+                const expected=[0,1,6].map(n=>{
+                    const last=new Date(Date.UTC(y,m-n,0)).getUTCDate();
+                    const day=new Date(Date.UTC(y,m-1-n,Math.min(last,d))).toISOString().slice(0,10);
+                    return rows.findLast(r=>r[0]<=day);
+                });
+                const plot=treasuryCurveChart;
+                return {legend:plot.legend.legendItems.map(i=>i.text),
+                    matches:plot.data.datasets.every((line,i)=>line.label===expected[i][0] &&
+                        line.data.length===11 && line.data.every(point=>
+                            point.y===expected[i][1+tenors.indexOf(point.tenor)]))};
+            }""")
+            if curves != {"legend":case["defaultCurveLabels"],"matches":True}:
+                return "miss","Default Treasury curves do not match calendar lookbacks",curves
+            if problem:=check_treasury_switch(page, case):
                 return "miss",problem,None
         if case.get("calculatorIntro") and page.locator("#cp-intro-text").inner_text()!=case["calculatorIntro"]:
             return "miss", "Wrong calculator introduction", None
@@ -7686,6 +7731,7 @@ def run_case(page, case, url, *, live=False):
             if menu.input_value()!="Headline" or measure in menu.locator("option").all_text_contents() or not page.evaluate("selected.includes('cpi')"):
                 return "miss","Expected headline CPI after leaving market-based PCE",menu.input_value()
     if case.get("checkMultiplePaths"):
+        open_path_dates(page)
         links = page.locator("#treasury-curve-source a").evaluate_all("items=>items.map(item=>item.href)")
         if "https://www.newyorkfed.org/research/data_indicators/term-premia-tabs" not in links:
             return "miss", "Missing ACM link", links
@@ -7721,6 +7767,7 @@ def run_case(page, case, url, *, live=False):
         }"""):
             return "miss", "Inconsistent Treasury path dates or data after refresh", result["message"]
     if case.get("checkBillRates"):
+        open_path_dates(page)
         picker = page.locator("#path-date")
         picker.fill("2025-06-15")
         page.wait_for_function("treasuryCurveChart.data.datasets[1].label==='2025-06-13'")
@@ -7734,7 +7781,7 @@ def run_case(page, case, url, *, live=False):
             return [1,2].every(i=>painted.some(s=>String(s).includes(latest[i].toFixed(2)+"%"))) &&
                 $("treasury-curve-source").querySelector('a[href*="frbsf.org"]') &&
                 $("treasury-curve-source").querySelector('a[href*="daily_treasury_bill_rates"]') &&
-                lines.length===2 && lines[0].label===latest[0] && csv.length===26 &&
+                lines.length===3 && lines[0].label===latest[0] && csv.length===38 &&
                 [latest,bills.find(r=>r[0]==="2025-06-13")].every(([date,q,h],i)=>{
                     const year=daily.find(r=>r[0]===date)[1];
                     return [[0,.25,q],[.25,.5,2*h-q],[.5,1,2*year-h]].every(([start,end,rate],j)=>
@@ -7745,9 +7792,10 @@ def run_case(page, case, url, *, live=False):
         picker.fill("2001-06-13")
         page.wait_for_function("treasuryCurveChart.data.datasets[1].label==='2001-06-13'")
         if not page.evaluate("""treasuryCurveChart.data.datasets[1].data.length===11 &&
-            treasuryCurveChart.data.datasets[1].data[1].x===1 && pathCSVRows(treasuryCurveChart,false).length===24"""):
+            treasuryCurveChart.data.datasets[1].data[1].x===1 && pathCSVRows(treasuryCurveChart,false).length===36"""):
             return "miss", "Invented rates before Treasury bill history", picker.input_value()
     if case.get("checkPathDate"):
+        open_path_dates(page)
         picker = page.locator("#path-date")
         if not picker.is_visible() or picker.input_value() != "2025-06-10":
             return "miss", "Missing or incorrect path date", result["message"]
@@ -8295,7 +8343,7 @@ def run_case(page, case, url, *, live=False):
             return "miss","Missing current rate caption on comparison paths",None
     if not problem and case.get("checkPathRemoval"):
         buttons=page.locator("#path-styles button")
-        original=buttons.all_text_contents()
+        original=buttons.evaluate_all("buttons=>buttons.map(b=>b.title)")
         for direct in (True, False):
             if not direct:
                 reply=page.evaluate(SNAPSHOT, "hide line labels")
@@ -8305,7 +8353,7 @@ def run_case(page, case, url, *, live=False):
             page.locator("dialog[open] .style-remove:not(.style-stack)").click()
             state=page.evaluate("""() => {
                 const plot=treasuryCurveChart;
-                return {buttons:[...$("path-styles").children].map(b=>b.textContent),
+                return {buttons:[...$("path-styles").children].map(b=>b.title),
                         legend:plot.legend.legendItems.map(item=>item.text),
                         visible:plot.data.datasets.filter((_,i)=>plot.isDatasetVisible(i)).map(d=>d.label),
                         label:plot.canvas.getAttribute("aria-label")};
@@ -8326,7 +8374,7 @@ def run_case(page, case, url, *, live=False):
                     return "miss","Legend targeted the wrong remaining series",None
                 page.keyboard.press("Escape")
             page.evaluate(SNAPSHOT,"undo")
-            if buttons.all_text_contents()!=original:
+            if buttons.evaluate_all("buttons=>buttons.map(b=>b.title)")!=original:
                 return "miss","Undo did not restore removed path label",buttons.all_text_contents()
     if not problem and case.get("checkObservation"):
         matches = page.evaluate("""kind => {
