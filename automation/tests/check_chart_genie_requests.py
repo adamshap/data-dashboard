@@ -878,8 +878,9 @@ def check_phone_basket(page, size):
         }"""):
             return "Done must stay visible and tappable while the category list scrolls"
         page.locator("#basket-done").click()
-        if not page.locator("#basket-choices").evaluate("p=>!p.open && p.querySelector('summary')===document.activeElement"):
-            return "Done should close the categories and restore focus"
+        if not page.evaluate("""!$('basket-choices').open && $('basket-compact')===document.activeElement &&
+                $('basket-compact').textContent==='Edit basket'"""):
+            return "Done should close the categories and focus Edit basket"
     finally:
         page.set_viewport_size(viewport)
 
@@ -1331,6 +1332,7 @@ def check_presentation(page, spec, groups=None):
         }""")
     if spec=="tooltip-percent":
         add_basket_comparison(page)
+        reopen_basket_editor(page)
         page.locator("#basket-rate").select_option("annualized")
         page.wait_for_function("!$('inflation-builder').busy")
         return page.evaluate("""()=>{for(const dataset of chart.data.datasets) {
@@ -1597,6 +1599,7 @@ def check_rate_safety(page, spec):
         page.locator("#basket-done").click()
         set_basket_headline(page)
         page.wait_for_function("!$('inflation-builder').busy && chart.data.datasets.length===2")
+        reopen_basket_editor(page)
     else:
         reply=page.evaluate("()=>runChartCommand('switch to core CPI')")
         if reply.get("error"):
@@ -2018,6 +2021,7 @@ def check_readable_inflation(page,spec):
         page.locator('#basket-tree [aria-label="Core goods"]').first.click()
         page.wait_for_function("!$('inflation-builder').busy && $('basket-chips').children.length")
         page.locator("#basket-done").click()
+        reopen_basket_editor(page)
         page.select_option("#basket-rate","six")
         page.wait_for_function("!$('inflation-builder').busy")
         label=page.locator(".chart-commands .command-result").text_content().lower()
@@ -2141,6 +2145,7 @@ def check_png_rate(page,spec,monthly_decimals=None):
         page.locator("#basket-done").click()
         set_basket_headline(page)
         page.wait_for_function("!$('inflation-builder').busy && chart.data.datasets.length===2")
+        reopen_basket_editor(page)
         page.select_option("#basket-rate",spec)
         page.wait_for_function("!$('inflation-builder').busy")
         if monthly_decimals and not page.evaluate("""digits=>chart.data.datasets.every(d=>{
@@ -3456,9 +3461,11 @@ def check_fixed_cpi_basket_window(page):
             or "no weighted CPI data" not in page.locator("#basket-warning").inner_text()):
         return "Unavailable CPI exclusion must retain all 120 points and dates, reject the chip and explain why"
     page.locator("#basket-done").click()
+    reopen_basket_editor(page)
     page.evaluate("() => runChartCommand('from 2018 to 2019')")
     cars()
     page.locator("#basket-done").click()
+    reopen_basket_editor(page)
     page.locator("#basket-rate").select_option("six")
     ready()
     if not page.evaluate("""() => {
@@ -3646,6 +3653,7 @@ def check_inflation_builder(page, check_original, overlays, compact_labels):
         ready()
         if not comparison("pce") or page.evaluate("chart.data.datasets[0].data")!=custom:
             return "Original PCE did not match or the custom series changed"
+    reopen_basket_editor(page)
     change("rate","three")
     if check_original and not comparison("pce","three"):
         return "Original PCE did not follow the annualized rate"
@@ -3657,6 +3665,7 @@ def check_inflation_builder(page, check_original, overlays, compact_labels):
     if not basket("pce",[172,375]) or not tree.locator('input[value="12"]').first.is_disabled():
         return "Nested PCE exclusions were counted twice"
     panel.locator("#basket-done").click()
+    reopen_basket_editor(page)
     change("index","cpi")
     if not basket("cpi",[]) or page.evaluate("chart.data.datasets.length")!=1:
         return "CPI did not start with the unadjusted headline"
@@ -3667,6 +3676,7 @@ def check_inflation_builder(page, check_original, overlays, compact_labels):
         panel.locator("#basket-done").click()
         if not comparison("cpi"):
             return "Original CPI must use the same unadjusted index"
+        reopen_basket_editor(page)
         menu.click()
     if not basket("cpi",["cpi_detail_seta02","cpi_detail_sam"]):
         return "Wrong CPI basket"
@@ -3680,12 +3690,14 @@ def check_inflation_builder(page, check_original, overlays, compact_labels):
     if not panel.locator("#basket-warning").inner_text() or not basket("cpi",["cpi_detail_seta02","cpi_detail_sam"]):
         return "Unverified CPI overlap changed the chart"
     panel.locator("#basket-done").click()
+    reopen_basket_editor(page)
     clear()
     menu.click()
     choose("cpi_detail_sacl1e")
     if not basket("cpi",["cpi_detail_sacl1e"]):
         return "CPI core goods unavailable"
     panel.locator("#basket-done").click()
+    reopen_basket_editor(page)
     change("index","pce")
     if check_original:
         if not comparison("pce"):
@@ -3704,6 +3716,7 @@ def check_inflation_builder(page, check_original, overlays, compact_labels):
         menu.click()
         choose(153)
         panel.locator("#basket-done").click()
+        reopen_basket_editor(page)
         set_basket_headline(page)
         ready()
         for rate in ("year", "monthly", "annualized", "three", "six"):
@@ -3733,6 +3746,7 @@ def check_inflation_builder(page, check_original, overlays, compact_labels):
         menu.click()
         choose("12")
         panel.locator("#basket-done").click()
+        reopen_basket_editor(page)
         if not page.evaluate("chart.data.datasets.length===4 && new Set(chart.data.datasets.map(d=>d.yAxisID)).size===1"):
             return "Changing exclusions lost the inflation comparison"
         set_basket_headline(page,False)
@@ -4278,6 +4292,12 @@ def check_path_annual_changes(path, years):
     }""", years)
 
 
+def reopen_basket_editor(page):
+    edit = page.locator('#basket-compact[aria-expanded="false"]')
+    if edit.is_visible():
+        edit.click()
+
+
 def set_basket_headline(page, checked=True):
     menu=page.locator("#basket-compare")
     if not menu.evaluate("e=>e.open"):
@@ -4292,6 +4312,7 @@ def check_custom_inflation_controls(page, scenario, expected=None):
         page.wait_for_function("!$('inflation-builder').busy && !$('inflation-builder').hidden")
 
     def choose(control, value):
+        reopen_basket_editor(page)
         page.locator("#basket-"+control).select_option(value)
         ready()
 
@@ -4354,6 +4375,63 @@ def check_custom_inflation_controls(page, scenario, expected=None):
         if not page.evaluate("document.documentElement.scrollWidth<=innerWidth+1"):
             return "Comparison overflow"
         return
+    mobile=page.viewport_size["width"]<=640
+    if scenario=="switchComparison":
+        for count,base in ((2,"core"),(3,"supercore")):
+            page.locator("#basket-add").click()
+            page.locator("#basket-new").click()
+            ready()
+            page.locator("#basket-choices summary").click()
+            page.locator(f'#basket-start [data-base="{base}"]').click()
+            ready()
+            if not page.locator("#basket-done").is_visible():
+                return "A preset closed the multi-line picker"
+            page.locator("#basket-done").click()
+            page.locator("#basket-close").click()
+            snapshot="""()=>[chartAnalysis.map(e=>e.basketSlot),chart.data.datasets.map(d=>d.data)]"""
+            before=page.evaluate(snapshot)
+            if len(before[1])!=count or len({str(d) for d in before[1]})!=count:
+                return f"Expected {count} distinct custom series before switching charts"
+            for key in ("inflation-bands","cyclical-pce"):
+                page.locator("#menu-interactive summary").click()
+                button=page.locator(f'[data-preset="{key}"]')
+                expand_chart_topic(page,button)
+                button.click()
+                page.wait_for_selector("#"+key)
+                if page.locator("#inflation-builder").is_visible() or page.locator("#basket-series-notes").is_visible():
+                    return f"Custom inflation controls remained over {key} after comparing {count} lines"
+                click_chart_history(page)
+                page.wait_for_selector("#basket-series [data-slot]")
+                ready()
+                if page.evaluate(snapshot)!=before or page.locator("#basket-series [data-slot]:visible").count()!=count:
+                    return f"Undo from {key} failed to restore all {count} baskets and values"
+        return
+    if scenario=="finishBasket":
+        page.locator("#basket-choices summary").click()
+        for category in ("12","172"):
+            page.locator(f'#basket-tree input[value="{category}"]').first.check()
+            ready()
+            if not page.locator("#basket-done").is_visible():
+                return "Manual exclusions should stay open for further choices"
+        page.locator("#basket-done").click()
+        if page.evaluate("$('basket-choices').open") or page.locator("#basket-index").is_visible()==mobile:
+            return "Done should close the picker and compact only the mobile editor"
+        if not page.locator("#basket-compare summary").is_visible() or not page.locator("#basket-add").is_visible():
+            return "Comparison actions disappeared after finishing a basket"
+        set_basket_headline(page)
+        reopen_basket_editor(page)
+        if not page.locator("#basket-choices summary").is_visible() or not page.evaluate("""
+            chartAnalysis[0].basketCategories.join()==='12,172' && chart.data.datasets.length===2"""):
+            return "Editing a finished basket lost its exclusions or comparison"
+        page.locator("#basket-choices summary").click()
+        page.locator('#basket-start [data-base="supercore"]').click()
+        ready()
+        if not page.evaluate("""mobile=>$("basket-choices").open===!mobile &&
+                $("inflation-builder").hasAttribute("data-compact")===mobile &&
+                $("basket-original").checked && chart.data.datasets.length===2 &&
+                $("basket-results").textContent.includes("Supercore PCE")""",mobile):
+            return "Supercore should keep the benchmark and finish in two taps on mobile"
+        return
     if scenario=="customStarts":
         for family in ("pce","cpi"):
             choose("index",family)
@@ -4361,7 +4439,15 @@ def check_custom_inflation_controls(page, scenario, expected=None):
                 page.locator("#basket-choices summary").click()
                 page.locator(f'#basket-start [data-base="{start}"]').click()
                 ready()
-                page.locator("#basket-done").click()
+                if mobile:
+                    if not page.evaluate("""!$('basket-choices').open && $('basket-compact')===document.activeElement &&
+                            $('basket-compact').textContent==='Edit basket'"""):
+                        return f"{family} {start} should finish in one selection"
+                    if page.locator("#basket-editor label:visible, .basket-picker:visible, #basket-chips:visible").count():
+                        return "Compact basket still shows editing controls"
+                    reopen_basket_editor(page)
+                else:
+                    page.locator("#basket-done").click()
                 if not page.evaluate("""key=>document.querySelector('[data-base="'+key+'"]').getAttribute('aria-pressed')==='true'
                     && chart.data.datasets.length===1 && chart.data.datasets[0].data.some(Number.isFinite)""",start):
                     return family+" "+start+" shortcut failed"
@@ -4372,9 +4458,10 @@ def check_custom_inflation_controls(page, scenario, expected=None):
             if "gasoline" not in page.locator("#basket-tree").inner_text().lower():
                 return "Plain-language gasoline search failed"
             page.locator("#basket-done").click()
-        if page.viewport_size["width"]<=640:
+            reopen_basket_editor(page)
+        if mobile:
             page.locator("#basket-compact").click()
-            if page.locator("#basket-editor").is_visible():
+            if page.locator("#basket-index").is_visible():
                 return "Compact basket still shows editing controls"
             page.locator("#basket-compact").click()
         return
@@ -4642,6 +4729,7 @@ def check_basket_horizons(page):
     page.locator("#basket-done").click()
     set_basket_headline(page)
     ready()
+    reopen_basket_editor(page)
     for rate in ("monthly","three","six"):
         page.locator("#basket-rate").select_option(rate)
         ready()
@@ -4804,6 +4892,7 @@ def check_tab_restore(page, kind):
         page.locator("#basket-done").click()
         set_basket_headline(page)
         ready()
+        reopen_basket_editor(page)
         page.locator("#basket-rate").select_option("monthly")
         ready()
         if kind=="pce":
@@ -5238,6 +5327,7 @@ def check_iterate_custom(page, spec):
         category("exclude").click()
         ready()
         field("#basket-done").click()
+        reopen_basket_editor(page)
         page.evaluate(SNAPSHOT, spec["add"])
         index.select_option(spec["index"])
         ready()
@@ -5288,6 +5378,7 @@ def check_iterate_custom(page, spec):
         field("#basket-done").click()
         if warning.text_content()!=spec["warningAfterDone"]:
             return "Done left the rejected overlap warning on the active basket"
+        reopen_basket_editor(page)
         summary.click()
         if (warning.inner_text()!=spec["warningAfterReopen"] or not category("exclude").is_checked()
                 or page.evaluate("chartAnalysis[0].ids")!=[spec["published"]]
@@ -5668,6 +5759,7 @@ def check_custom_review(page, spec):
         if "overlap" not in field("#basket-warning").inner_text():
             return "Expected the incompatible CPI exclusion warning"
     field("#basket-done").click()
+    reopen_basket_editor(page)
     if spec.get("compare"):
         set_basket_headline(page)
         ready()

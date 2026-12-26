@@ -3471,7 +3471,8 @@ body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .remove-series 
   #basket-results { gap:4px 10px; }
   #basket-results .basket-coverage { margin-left:0; }
   #inflation-builder:not([data-comparing]) #basket-compact { display:block; color:#095a98; padding:5px; margin:-5px 0; font-size:14px; border:0; background:transparent; white-space:nowrap; }
-  #inflation-builder[data-compact]:not([data-comparing]) :is(#basket-editor,#basket-chips) { display:none; }
+  /* Keep Compare with and Add series within reach after finishing a basket. */
+  #inflation-builder[data-compact]:not([data-comparing]) :is(#basket-editor > label,.basket-picker,#basket-chips) { display:none; }
   #basket-series #basket-add-menu { order:9; }
   #basket-results { order:10; }
   #basket-compare-header { order:-1; }
@@ -3620,7 +3621,7 @@ body[data-dashboard="genie"] :is(#path-dates,#curve-dates,#oil-months) :is(selec
 #basket-series-notes p { margin:6px 0; }
 #basket-series-notes ol { padding-left:24px; margin-top:0; line-height:1.55; }
 @media(max-width:700px) {
-  #inflation-builder[data-comparing] { display:flex; flex-direction:column; }
+  #inflation-builder[data-comparing]:not([hidden]) { display:flex; flex-direction:column; }
   #inflation-builder[data-comparing] #basket-series { display:contents; }
   #basket-compare-header { gap:6px; margin-bottom:6px; }
   #basket-compare-header h2 { font-size:17px; }

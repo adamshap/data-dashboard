@@ -17395,9 +17395,11 @@ async function customInflationPreset(savedBasket) {
     item.open=false;
     item.querySelector("summary").focus();
   };
-  for(const b of $("basket-start").querySelectorAll("button")) b.onclick=()=>{
+  const singleMobileBasket=()=>active===null && matchMedia("(max-width: 640px)").matches;
+  for(const b of $("basket-start").querySelectorAll("button")) b.onclick=async()=>{
     search.value="";
-    update(family,change,[...starts[family][b.dataset.base]],false,0);
+    const reply=await update(family,change,[...starts[family][b.dataset.base]],false,0);
+    if (reply && !reply.error && picker.open && singleMobileBasket()) closeCategories(true);
   };
   function compact(hide) {
     panel.toggleAttribute("data-compact",hide);
@@ -17480,8 +17482,7 @@ async function customInflationPreset(savedBasket) {
       panel.readDate=null;
       notes.hidden=true;
     }
-    if (compare) panel.removeAttribute("data-compact");
-    $("basket-compact").setAttribute("aria-expanded",String(!panel.hasAttribute("data-compact")));
+    if (compare && panel.hasAttribute("data-compact")) compact(false);
     for (const b of seriesMenu.querySelectorAll("[data-slot]")) {
       b.setAttribute("aria-expanded",String(editing && +b.dataset.slot===active));
       if (+b.dataset.slot===active) panel.style.setProperty("--active-order",+b.style.order+1);
@@ -18241,12 +18242,14 @@ async function customInflationPreset(savedBasket) {
       message("");
     warning.textContent=overlapWarning(model,sets[family]);
   }
-  function closeCategories() {
+  function closeCategories(finish=false) {
     refreshBasketWarning();
     picker.open=false;
-    picker.querySelector("summary").focus({preventScroll:true});
+    if (finish) compact(true);
+    const target=finish ? $("basket-compact") : picker.querySelector("summary");
+    target.focus({preventScroll:true});
   }
-  done.onclick=closeCategories;
+  done.onclick=()=>closeCategories(singleMobileBasket());
   picker.onkeydown=event=>{
     if (!picker.open) return;
     if (event.key==="Escape" || (event.key==="Tab" && !event.shiftKey && event.target===done)) {
