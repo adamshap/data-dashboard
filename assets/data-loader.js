@@ -192,7 +192,11 @@
       return result;
     }
     function alignRates(rates) {
-      return Object.fromEntries(Object.entries(rates).map(([rate,values])=>[rate,align(values)]));
+      // Most rates are still empty. Avoid allocating pairs and a mapped
+      // array for every unselected series, but keep rate objects independent.
+      const result={};
+      for (const rate of Object.keys(rates)) result[rate]=align(rates[rate]);
+      return result;
     }
     series.rates=alignRates(series.rates);
     if (series.levels) series.levels=align(series.levels);
@@ -224,7 +228,10 @@
     const series=[{snapshot:native},...others].flatMap(({snapshot,origin})=>{
       const positions=datePositions(snapshot.dates,dates);
       return snapshot.series.filter(s=>!known.has(s.id) && known.add(s.id)).map(s=>{
-        const member={...s,historyDates:snapshot.dates};
+        // Predeclare the extra fields. Adding them after copying thousands
+        // of differently shaped catalog entries forces a slow object reshape.
+        const member=origin ? {historyDates:null,dashboardOrigin:null,...s} : {historyDates:null,...s};
+        member.historyDates=snapshot.dates;
         if (origin) member.dashboardOrigin=origin;
         const earlier=extensions?.[member.id];
         if (earlier) {

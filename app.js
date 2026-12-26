@@ -52,10 +52,10 @@ const dashboardSources = [
   {prefix:"",origin:"Inflation",page:"index.html"},
   {prefix:"spending-",origin:"Real Activity",page:"spending.html"},
   {prefix:"labor-",origin:"Labor Market",page:"labor.html"},
-  {prefix:"education-",origin:"Education",genieOnly:true},
+  {prefix:"education-",origin:"Education",genieOnly:true,large:true},
   {prefix:"demographics-",origin:"Labor demographics",genieOnly:true},
   {prefix:"pce-detail-",origin:"PCE Detail",genieOnly:true},
-  {prefix:"bea-quantity-",origin:"BEA quantity indexes",genieOnly:true},
+  {prefix:"bea-quantity-",origin:"BEA quantity indexes",genieOnly:true,large:true},
   {prefix:"cpi-detail-",origin:"CPI Detail",genieOnly:true},
   {prefix:"financial-",origin:"Financial",genieOnly:true},
   {prefix:"stock-",origin:"Stock indexes",genieOnly:true},
@@ -6778,8 +6778,8 @@ heatmapScroller?.addEventListener("wheel", event => {
       heatmapAtVerticalEdge(heatmapScroller.scrollTop, heatmapScroller.scrollHeight, heatmapScroller.clientHeight, event.deltaY))
     event.preventDefault();
 }, {passive: false});
-function readDashboardManifest(prefix,initial=false) {
-  const manifest=initial && packagedDashboardManifests()[prefix];
+function readDashboardManifest(prefix,initial=false,packaged) {
+  const manifest=initial && (packaged || packagedDashboardManifests())[prefix];
   if (manifest) return Promise.resolve(manifest);
   const url=prefix+"manifest.json?t="+Date.now();
   if (DashboardData.download) return DashboardData.download(url,"no-store");
@@ -6806,15 +6806,16 @@ function missingChartCatalogs() {
   return dashboardSources.filter(source=>source.prefix!==dataPrefix && (!source.genieOnly || chartGenie) &&
     !appliedCatalogs.some(catalog=>catalog.prefix===source.prefix));
 }
-function refreshCommandCatalogs(initial=false,recheck) {
+function refreshCommandCatalogs(initial=false,recheck,opening) {
   if (!catalogRequest) {
     const sources=dashboardSources.filter(source=>source.prefix!==dataPrefix && (!source.genieOnly || chartGenie));
-    catalogRequest=Promise.all(sources.map(async source=>{
+    const packaged=initial && packagedDashboardManifests();
+    const fetchCatalog=async source=>{
       const current=foreignCatalogs.get(source.prefix);
       // At startup, skip sources already fetched live (including coverage).
       if (current && recheck && recheck[source.prefix]?.version!==current.version) return current;
       try {
-        const manifest=await readDashboardManifest(source.prefix,initial);
+        const manifest=await readDashboardManifest(source.prefix,initial,packaged);
         if (current?.version===manifest.version) return current;
         const loaded=await loadDashboardSnapshot(manifest,source.prefix,[],initial);
         const catalog={...source,version:loaded.manifest.version,snapshot:loaded.snapshot};
@@ -6823,7 +6824,15 @@ function refreshCommandCatalogs(initial=false,recheck) {
       } catch {
         return current;
       }
-    })).then(catalogs=>catalogs.filter(Boolean)).finally(()=>{catalogRequest=null;});
+    };
+    // Start the smaller catalogs first. Keep the original source order for
+    // merging, and share the same downloads with the full command index.
+    const requests=new Map();
+    for (const source of sources) if (!source.large) requests.set(source,fetchCatalog(source));
+    if (opening) opening.ready=Promise.all(requests.values()).then(list=>list.filter(Boolean));
+    for (const source of sources) if (source.large) requests.set(source,fetchCatalog(source));
+    catalogRequest=Promise.all(sources.map(source=>requests.get(source)))
+      .then(list=>list.filter(Boolean)).finally(()=>{catalogRequest=null;});
   }
   return catalogRequest;
 }
@@ -6842,10 +6851,16 @@ async function load(initial = false,recheck) {
   const early=initial && chartGenie ? manifest.then(m=>
     loadDashboardSnapshot(m,dataPrefix,chartInputIds(pendingSelection || selected),true)) : null;
   early?.catch(()=>{}); // Awaited below after any saved projections have been restored.
-  const catalogsReady=includeCommandCatalogs ? refreshCommandCatalogs(initial,recheck) : [];
+  // Restored tools can depend on series outside the visible selection.
+  const opening=initial && chartGenie && savedView && !defaultChart && selected.length &&
+    !chartAnalysis.length && !scatterView && !savedView.treasuryCurveQuery && !savedView.recessionQuery &&
+    !savedView.briefing && !savedView.basket && !savedView.labor && !savedView.flow && !savedView.calculator &&
+    !savedView.contributionStack && !linkedPreset && !window.location?.search?.includes("calculator=") &&
+    !selected.some(id=>id.startsWith("projection_")) ? {} : null;
+  const catalogsReady=includeCommandCatalogs ? refreshCommandCatalogs(initial,recheck,opening) : [];
   // A failed inflation check must not discard a successful labor update.
   const primary=cached && recheck ? manifest.catch(()=>cached.manifest) : manifest;
-  let [m,refreshed]=await Promise.all([primary,defaultChart ? [] : catalogsReady]);
+  let [m,refreshed]=await Promise.all([primary,defaultChart ? [] : opening?.ready || catalogsReady]);
   if (initial && chartGenie && scatterView && !await recoverScatterControls()) {
     scatterView=undefined;
     $("chart-feedback").textContent="Could not restore the scatter plot. Please try again.";
@@ -6867,14 +6882,18 @@ async function load(initial = false,recheck) {
   if (chartGenie && request===loadRequest) primaryCatalog=loaded;
   m=loaded.manifest;
   const native=loaded.snapshot;
-  if (defaultChart) {
+  // Never draw a partial selection or substitute defaults for a slow source.
+  const canReopen=opening?.ready && needed.every(id=>native.series.some(s=>s.id===id) ||
+    refreshed.some(c=>c.snapshot.series.some(s=>s.id===id)));
+  if (defaultChart || canReopen) {
     if (request!==loadRequest) return;
-    await displayChartSnapshot(request,m,native,[],true);
+    await displayChartSnapshot(request,m,native,refreshed,true);
     const extra=await catalogsReady;
-    if (request!==loadRequest || !extra.length) return;
+    if (request!==loadRequest || extra.length===refreshed.length) return;
     // Apply the rest as a refresh. Keep any range or series changes made meanwhile.
     return displayChartSnapshot(request,m,native,extra,false);
   }
+  if (opening?.ready) refreshed=await catalogsReady;
   if (initial && savedView && needed.some(id=>!native.series.some(series=>series.id===id))) includeCommandCatalogs=true;
   const catalogs=includeCommandCatalogs && initial && !refreshed.length ? await refreshCommandCatalogs(initial) : refreshed;
   return displayChartSnapshot(request,m,native,catalogs,initial);

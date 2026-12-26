@@ -39,14 +39,20 @@ assert.deepEqual(JSON.parse(payload),packed,"Calibration must survive serializat
 const tag='<script type="application/json" id="genie-path-inputs">'+payload+'</script>';
 assert.ok(html.includes("</head>"));
 // Include the lazy-loaded tools in the version used by Chart Genie imports.
-// Retain the packager's 12-digit app version when staging the same site twice.
+// The dashboards serve the same script. Use one cache key across navigation
+// and retain the packager's 12-digit base when staging the same site twice.
 const toolsHash=createHash("sha256");
 for (const name of ["taylor.mjs","taylor.css","chart-slideshow.mjs","core-pce-path.mjs"]) toolsHash.update(read("assets/"+name));
 const toolsVersion=toolsHash.digest("hex").slice(0,12);
 const appVersion=/(src="app\.js\?v=[a-f0-9]{12})(?:[a-f0-9]{12})?"/;
 assert.match(html,appVersion);
-fs.writeFileSync(file(page),html.replace(/<script type="application\/json" id="genie-path-inputs">[^<]*<\/script>/,"")
-  .replace(appVersion,(_,base)=>base+toolsVersion+'"')
+const baseApp=html.match(appVersion)[1];
+const sharedApp=baseApp+toolsVersion+'"';
+function versionApp(source) {
+  assert.equal(source.match(appVersion)?.[1],baseApp,"Expected identical dashboard app versions");
+  return source.replace(appVersion,sharedApp);
+}
+fs.writeFileSync(file(page),versionApp(html).replace(/<script type="application\/json" id="genie-path-inputs">[^<]*<\/script>/,"")
   .replace("</head>",()=>tag+"</head>"));
 
 // Preserve the calendar's earliest selectable date as well as recent daily
@@ -102,6 +108,6 @@ for (const [prefix,overview] of [["","index.html"],["labor-","labor.html"],["spe
       rows[series.id]=oilHistory(dates,oil[series.id].monthly,series);
   }
   fs.writeFileSync(file("assets/"+prefix+"heatmap-history.json"),JSON.stringify({version,dates,series:rows}));
-  const source=read(overview);
-  if (!source.includes("data-history-pack")) fs.writeFileSync(file(overview),source.replace("<body ","<body data-history-pack "));
+  const source=versionApp(read(overview));
+  fs.writeFileSync(file(overview),source.includes("data-history-pack") ? source : source.replace("<body ","<body data-history-pack "));
 }
