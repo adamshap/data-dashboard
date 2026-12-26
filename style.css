@@ -2324,23 +2324,16 @@ body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden
       #inflation-controls, #inflation-builder, #inflation-bands, #cyclical-pce, #inflation-coverage, #job-flows, #labor-outcomes) {
   display: none !important;
 }
-#treasury-curve .recession-comparison-header {align-items:center; gap:4px; margin-bottom:4px}
+#treasury-curve .recession-comparison-header {position:relative; align-items:end; gap:8px; margin-bottom:12px}
 #treasury-curve .recession-comparison-header button {border-radius:7px; font-size:14px}
 #treasury-curve .recession-comparison-header button:hover {background:#f1f6fa}
 #treasury-curve-close::before {content:"←"; margin-right:6px}
-#treasury-curve-close {margin-left:auto}
+#treasury-curve-close {margin-left:auto; min-height:40px}
 #treasury-curve-title {margin:0 0 6px; font-size:clamp(16px,2vw,20px)}
-#treasury-view-controls:not([hidden]) {display:flex; align-items:center; min-width:0; max-width:100%; gap:2px}
-#treasury-view {
-  appearance:none; field-sizing:content; min-width:0; width:auto; max-width:100%; font:600 19px/1.25 "Source Sans",sans-serif;
-  color:#142f48; background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 6l5 5 5-5' fill='none' stroke='%23465f76' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") right 6px center/16px no-repeat;
-  border:0; border-radius:7px; padding:7px 27px 7px 4px; margin:0; cursor:pointer;
-}
-#treasury-view:hover {background-color:#f1f6fa}
-#treasury-view:focus:not(:focus-visible) {outline:none; box-shadow:none}
-#treasury-view option {font-size:16px; font-weight:400}
-#treasury-curve #treasury-view-help {color:#537089; min-height:36px; flex-basis:34px}
-#treasury-view-help {display:grid; place-items:center; flex:0 0 42px; min-height:44px; padding:0; cursor:pointer}
+#treasury-view-controls:not([hidden]) {display:flex; align-items:end; min-width:0; max-width:100%; gap:2px}
+#treasury-curve #treasury-view-help {display:grid; place-items:center; flex:0 0 36px; min-height:40px; padding:0; color:#537089; cursor:pointer}
+#curve-label-control[hidden] {display:none}
+#curve-label-control:not([hidden]) {display:inline-flex; align-items:center; gap:6px; font-size:14px; color:#25435c; min-height:40px; cursor:pointer}
 #treasury-view-help span {display:grid; place-items:center; width:20px; height:20px; border:1.4px solid currentColor; border-radius:50%; font-size:14px; font-weight:600; line-height:1}
 #treasury-view-help:is(:hover,[aria-expanded=true]) span {background:#174f7c; color:white; border-color:#174f7c}
 #treasury-view-note {margin:0 0 10px; padding:10px 12px; background:#f3f7fc; color:#193f5f; border-radius:8px; font-size:14px; line-height:1.5}
@@ -2348,7 +2341,6 @@ body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden
 #treasury-curve:not(.implied-path) .path-controls, .path-style .style-chart-types {display:none}
 .path-controls {display:flex; align-items:center; flex-wrap:wrap; gap:4px 16px; margin-bottom:6px}
 .path-controls label {display:inline-flex; align-items:center; min-height:36px; gap:6px; font-size:14px; cursor:pointer}
-#path-labels {margin:0; width:17px; height:17px; accent-color:#174f7c}
 :is(#path-dates,#oil-months) {display:flex; align-items:center; flex-wrap:wrap; gap:6px; font-size:14px}
 :is(#path-dates,#oil-months):empty {display:none}
 :is(#path-dates,#oil-months) span {display:inline-flex; align-items:center}
@@ -2381,10 +2373,10 @@ body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden
 #path-styles button {display:inline-flex; align-items:center; gap:6px; background:transparent; border:0; color:inherit; padding:5px 0; font-size:14px; min-height:34px; cursor:pointer}
 #path-styles button::before {content:""; width:16px; border-top:3px solid var(--path-color); border-radius:2px}
 #path-styles button:hover {text-decoration:underline; text-underline-offset:3px}
-#treasury-curve #path-labels {appearance:none; position:relative; margin:0; padding:0; width:28px; height:16px; border:0; border-radius:99px; background:#aabbc8; cursor:pointer}
-#path-labels::after {content:""; position:absolute; top:2px; left:2px; width:12px; height:12px; background:white; border-radius:50%}
-#treasury-curve #path-labels:checked {background:#1866a1}
-#path-labels:checked::after {transform:translateX(12px)}
+#treasury-curve :is(#path-labels,#curve-labels) {appearance:none; position:relative; margin:0; padding:0; width:28px; height:16px; border:0; border-radius:99px; background:#aabbc8; cursor:pointer}
+:is(#path-labels,#curve-labels)::after {content:""; position:absolute; top:2px; left:2px; width:12px; height:12px; background:white; border-radius:50%}
+#treasury-curve :is(#path-labels,#curve-labels):checked {background:#1866a1}
+:is(#path-labels,#curve-labels):checked::after {transform:translateX(12px)}
 #treasury-curve #path-compare,body[data-dashboard="genie"] #treasury-curve .slideshow-launch {
   font:500 14px/1.2 "Source Sans",sans-serif; color:#165781; min-height:40px; padding:5px 6px;
   border:0; background:none; border-radius:7px; cursor:pointer; white-space:nowrap; margin:0; gap:5px;
@@ -2400,7 +2392,6 @@ body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden
 #path-dates span button {min-width:28px; border-radius:7px; color:#49647a}
 @media (max-width:640px) {
   #treasury-curve .recession-comparison-header {flex-wrap:nowrap}
-  #treasury-view {font-size:17px; padding-left:0}
   #treasury-curve #treasury-curve-close {font-size:0; line-height:0; min-height:38px; min-width:38px; padding:0}
   #treasury-curve-close::before {content:"← Back"; margin:0; font-size:14px; line-height:1.4}
   #treasury-curve .recession-comparison-header button {font-size:13px}
@@ -2413,10 +2404,12 @@ body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden
   #path-dates span {max-width:100%}
   body[data-dashboard="genie"] #treasury-curve #path-dates input {width:140px; min-width:0; padding:5px}
 }
-@media (max-width:355px) {
-  #treasury-curve-close::before {content:"←"; font-size:20px}
-  #treasury-view {font-size:16px; padding-right:20px; background-position:right center}
-  #treasury-curve #treasury-view-help {flex-basis:28px}
+@media (max-width:430px) {
+  #treasury-curve .recession-comparison-header:has(#treasury-view-controls:not([hidden])) {padding-top:16px}
+  #treasury-view-controls:not([hidden]) {width:100%}
+  #treasury-view-controls > label {flex:1}
+  #treasury-curve #curve-label-control {position:absolute; top:0; right:74px; min-height:36px}
+  #treasury-view-controls:not([hidden]) ~ #treasury-curve-close {position:absolute; top:0; right:0}
 }
 .chart-section.show-quarterly-inflation > :not(.chart-commands):not(#quarterly-inflation) {display:none!important}
 .chart-section.show-core-pce-path > :not(.chart-commands):not(#core-pce-path) {display:none!important}

@@ -1124,6 +1124,29 @@ def open_path_dates(page, *, single=False):
 
 
 def check_treasury_switch(page, case):
+    toggle=page.locator("#curve-labels")
+    if not page.locator("#treasury-view-controls.interactive-controls > label > select#treasury-view").is_visible():
+        return "Missing shared interactive view selector"
+    # Check the actual canvas text and positions, including coincident yields.
+    visible_labels="""expected=>{
+        const plot=treasuryCurveChart, ctx=plot.ctx, original=ctx.fillText, labels=[];
+        ctx.fillText=function(text,x,y,...rest) {
+            if (expected.includes(text)) labels.push({text,x,y,right:x+this.measureText(text).width});
+            return original.call(this,text,x,y,...rest);
+        };
+        try { plot.draw(); } finally { ctx.fillText=original; }
+        return !plot.legend.options.display && labels.length===expected.length &&
+            expected.every(text=>labels.some(p=>p.text===text)) &&
+            labels.every((p,i)=>p.x>plot.chartArea.right && p.right<=plot.width &&
+                p.y>=plot.chartArea.top && p.y<=plot.chartArea.bottom &&
+                labels.slice(i+1).every(q=>Math.abs(q.y-p.y)>=14));
+    }"""
+    if not toggle.is_checked() or not page.evaluate(visible_labels,case["curveEndLabels"]):
+        return "Expected short, separated labels at the ends of the three Treasury curves"
+    toggle.click()
+    if toggle.is_checked() or not page.evaluate("""expected=>treasuryCurveChart.legend.options.display &&
+        treasuryCurveChart.legend.legendItems.map(i=>i.text).join()===expected.join()""",case["defaultCurveLabels"]):
+        return "Turning off curve labels should restore the legend"
     help_button=page.locator("#treasury-view-help")
     note=page.locator("#treasury-view-note")
     if note.is_visible() or help_button.get_attribute("aria-expanded")!="false":
@@ -1137,6 +1160,8 @@ def check_treasury_switch(page, case):
     palette="treasuryCurveChart.data.datasets.slice(0,3).map(d=>d.borderColor)"
     colors=page.evaluate(palette)
     select_treasury_view(page,"impliedPath")
+    if toggle.is_visible() or not page.locator("#path-labels").is_checked():
+        return "Only the rate path label switch should be visible"
     if case.get("matchCurveColors") and (len(set(colors))!=3 or colors!=page.evaluate(palette)):
         return "The same lookback should have the same color in both Treasury views"
     if (page.locator("#path-dates").is_visible() or not page.locator("#path-compare").is_visible()
@@ -1149,12 +1174,21 @@ def check_treasury_switch(page, case):
     if not page.evaluate("treasuryCurveChart.data.datasets.some(d=>d.label==='2025-06-13')"):
         return "Implied path lost the selected comparison"
     select_treasury_view(page,"nominal")
+    if toggle.is_checked() or not page.evaluate("treasuryCurveChart.legend.options.display"):
+        return "Switching views lost the Treasury label preference"
+    toggle.click()
+    if not page.evaluate(visible_labels,case["curveEndLabels"]):
+        return "Turning curve labels back on failed"
     if page.locator("#path-dates").is_visible() or not page.locator('#treasury-curve-source a[href*="home.treasury"]').count():
         return "Curve has the wrong controls or source"
     select_treasury_view(page,"impliedPath")
     if not page.evaluate("treasuryCurveChart.data.datasets.some(d=>d.label==='2025-06-13')"):
         return "Changing views reset the comparison"
     select_treasury_view(page,"nominal")
+    for text,enabled in [("hide line labels",False),("show labels",True)]:
+        result=page.evaluate(SNAPSHOT,text)
+        if result["error"] or toggle.is_checked()!=enabled or page.evaluate("treasuryCurveChart.legend.options.display")==enabled:
+            return "Curve labels did not follow "+text
     if page.evaluate("document.documentElement.scrollWidth>innerWidth+1"):
         return "Treasury dropdown overflow"
 

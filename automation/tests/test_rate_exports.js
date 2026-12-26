@@ -105,7 +105,7 @@ async function testTreasuryCurves() {
   section("function treasuryCurveRow(","const comparisonKeys=")+
   section("function editCurveText(","function editImpliedPath(")+
   section("function pathCSVRows(","// A blank comparison date")+
-  section("async function showTreasuryCurve(","const chartUndoHistory=")+
+  section("function drawTreasuryLabels(","const chartUndoHistory=")+
   section("function canvasLines(","async function exportChart("),ctx);
  for (const mode of ["nominal","real","breakeven","both"]) {
   for (const dates of [[friday],[friday,"2024-01-06"],["2024-01-07",friday],["2024","2024-01",monday]]) {
@@ -160,19 +160,25 @@ async function testTreasuryCurves() {
  await ctx.showTreasuryCurve({mode:"nominal",dates:[friday,"2024-01-06",monday]});
  const prior=ctx.treasuryCurveChart;
  assert.equal(prior.data.datasets.map(d=>d.label).join(),friday+","+monday);
- assert.equal(prior.options.plugins.legend.display,true);
+ assert.equal(prior.options.plugins.legend.display,false);
+ assert.equal(prior.data.datasets.map(d=>d.caption).join(),friday+","+monday);
+ await ctx.showTreasuryCurve({...ctx.treasuryCurveQuery,directLabels:false});
+ assert.equal(ctx.treasuryCurveChart.options.plugins.legend.display,true);
+ await ctx.showTreasuryCurve({...ctx.treasuryCurveQuery,directLabels:true});
+ const labeled=ctx.treasuryCurveChart;
+ assert.equal(labeled.options.plugins.legend.display,false);
  assert.equal(sourceNode.textContent,caption);
  for (const dates of [["2026-12-29"],[friday,"2026-12-29"],["2099-12-29"]]) {
   const reply=await ctx.showTreasuryCurve({mode:"nominal",dates});
   assert.equal(reply.error,"No Treasury curve is available for "+dates.at(-1)+".");
   assert.ok(reply.keepChart && reply.noSuggestions);
-  assert.equal(ctx.treasuryCurveChart,prior);
+  assert.equal(ctx.treasuryCurveChart,labeled);
  }
  for (const dates of [["2001","2025"],[friday,"2024-01-06","2001"]]) {
   const reply=await ctx.showTreasuryCurve({mode:"both",dates});
   assert.equal(reply.error,"No real Treasury curve is available for 2001. A nominal curve is available.");
   assert.ok(reply.keepChart && reply.noSuggestions);
-  assert.equal(ctx.treasuryCurveChart,prior);
+  assert.equal(ctx.treasuryCurveChart,labeled);
  }
  // Relative comparisons are anchored to the last observation. Clamp month
  // ends, then take the last published yield on or before each target.
@@ -183,6 +189,20 @@ async function testTreasuryCurves() {
  await ctx.showTreasuryCurve({mode:"nominal",dates:["latest"]});
  assert.equal(ctx.treasuryCurveChart.data.datasets.map(d=>d.label).join(),"2024-03-31,2024-02-29,2023-09-29");
  assert.equal(ctx.treasuryCurveQuery.dates.join(),"latest");
+ // Even coincident yields near the edge should get three distinct captions.
+ for (const y of [0,100]) {
+  const positions=[];
+  ctx.drawTreasuryLabels({data:ctx.treasuryCurveChart.data,width:360,
+   chartArea:{top:0,bottom:100,height:100,right:292},
+   isDatasetVisible:()=>true,getDatasetMeta:()=>({data:[{x:292,y}]}),
+   ctx:{save(){},restore(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},
+    fillText:(text,x,top)=>positions.push(top)}
+  },d=>d.caption);
+  assert.equal(positions.length,3);
+  assert.ok(positions[0]>=6 && positions[2]<=94 && positions[1]-positions[0]>=14 && positions[2]-positions[1]>=14);
+ }
+ assert.equal(ctx.treasuryCurveChart.data.datasets.map(d=>d.caption).join(),"Latest,1 mo ago,6 mo ago");
+ assert.equal(ctx.treasuryCurveChart.options.plugins.legend.display,false);
  history.nominal.rows.push(["2024-04-01",5]);
  await ctx.showTreasuryCurve(ctx.treasuryCurveQuery);
  assert.equal(ctx.treasuryCurveChart.data.datasets.map(d=>d.label).join(),"2024-04-01,2024-03-01,2023-09-29");

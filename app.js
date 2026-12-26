@@ -13336,6 +13336,16 @@ function withPathDates(base,dates) {
   for (const key of comparisonKeys) if (!used.has(key)) delete styles[key];
   return {...base,mode:"impliedPath",history:false,futures:false,months:months??1,days,asOf,comparisons,styles};
 }
+function treasuryRequestText(input) {
+  return input.toLowerCase().trim().replace(/[?!.]+$/,"").replace(/[-‐‑–—]/g," ")
+    .replace(/^(?:please |(?:can|could) you |(?:show|plot|graph|chart)(?: me)? |the )+/,"").trim();
+}
+function treasuryLabelRequest(input,q=treasuryRequestText(input)) {
+  const labels=directSeriesLabelRequest(input);
+  if (labels) return labels;
+  if (/^(?:(?:label|labels for) (?:the |all )?(?:paths|lines|curves|series)|(?:(?:enable|turn on) )?(?:(?:series|path|line|curve) )?labels)$/.test(q)) return "direct";
+  if (/^(?:hide|remove|turn off) (?:the )?(?:(?:series|path|line|curve|direct|on chart) )?labels$/.test(q)) return "legend";
+}
 async function pathCommand(input,prepared) {
   const active=treasuryCurveQuery?.mode==="impliedPath";
   const comparison=prepared?.action==="pathComparison" ? prepared :
@@ -13348,8 +13358,7 @@ async function pathCommand(input,prepared) {
     return withPathDates(base,comparison.append ? [...current,...requested] :
       requested.map((date,i)=>({...date,key:current[i]?.key})));
   }
-  const q=input.toLowerCase().trim().replace(/[?!.]+$/,"").replace(/[-‐‑–—]/g," ")
-    .replace(/^(?:please |(?:can|could) you |(?:show|plot|graph|chart)(?: me)? |the )+/,"").trim();
+  const q=treasuryRequestText(input);
   // Leave ordinary T-bill yield requests to the series catalog.
   const billRequest=q.replace(/\b(?:3|6) ?(?:m|mo|months?)\b(?:\s*(?:and|&|\/))?/g,"").replace(/\s+/g," ").trim();
   if (/^(?:(?:term )?premium adjusted|(?:treasury |market )?implied) (?:treasury bills?|t ?bills?)(?: rates?| yields?| path)?$/.test(billRequest) ||
@@ -13362,9 +13371,7 @@ async function pathCommand(input,prepared) {
   if (Boolean(treasuryCurveQuery.history) !== /^(?:over time|history)$/.test(q)) {
     delete base.styles;delete base.title;delete base.bounds;delete base.titleSizes;
   }
-  const labels=directSeriesLabelRequest(input) ||
-    (/^(?:(?:label|labels for) (?:the |all )?(?:paths|lines|series)|(?:line|path|series) labels)$/.test(q) ? "direct" :
-     /^(?:hide|remove|turn off) (?:the )?(?:(?:series|path|line|direct|on chart) )?labels$/.test(q) ? "legend" : null);
+  const labels=treasuryLabelRequest(input,q);
   if (labels) return {...treasuryCurveQuery,directLabels:labels==="direct"};
   if (/^(?:over time|history)$/.test(q)) return {...base,history:true};
   if (/^add (?:the )?(?:fomc projections|sep dots|fomc dots)$/.test(q)) {
@@ -13816,7 +13823,6 @@ async function showImpliedPath(query,edit) {
   if (datasets.every(d=>d.hidden))
     return {error:"Keep at least one series on the chart.",keepChart:true,noSuggestions:true};
   const labels=history?monthly.map(r=>r[0].slice(0,7)):undefined;
-  const endRate=line=>history?line.data.at(-1):line.data.at(-1).y;
   const showBills=()=>!history && !datasets[0].hidden && !!datasets[0].billRates;
   const showFunds=()=>direct && !history && !datasets[lines.length].hidden;
   const headerHeight=width=>(showFunds() || showBills() ? 25 : 0)+(showFunds() && showBills() && width<520 ? 18 : 0);
@@ -13842,25 +13848,12 @@ async function showImpliedPath(query,edit) {
         a.left+(showFunds() && !stacked ? 208 : 0),stacked?28:10);
     }
     if (!direct) {ctx.restore();return;}
-    const ends=lines.map((l,i)=>({i,y:y.getPixelForValue(endRate(l))}))
-      .filter(p=>!datasets[p.i].hidden && p.y>=a.top-4 && p.y<=a.bottom+4).sort((a,b)=>a.y-b.y);
-    // Stack close labels within the plot, including coincident long-run rates.
-    const gap=Math.min(17,(a.height-12)/Math.max(1,ends.length-1));
-    let next=a.top+6;
-    for (const p of ends) {p.y=Math.max(next,p.y);next=p.y+gap;}
-    next=a.bottom-6;
-    for (let i=ends.length-1;i>=0;i--) {ends[i].y=Math.min(next,ends[i].y);next=ends[i].y-gap;}
-    for (const p of ends) {
-      const label=lines[p.i].label;
-      const prefix=datasets[p.i].caption || "Prior";
-      const date=history ? label : new Date(label).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"2-digit",timeZone:"UTC"});
-      ctx.strokeStyle=ctx.fillStyle=datasets[p.i].borderColor;
-      ctx.beginPath();
-      ctx.moveTo(a.right,y.getPixelForValue(endRate(lines[p.i])));
-      ctx.lineTo(a.right+10,p.y);
-      ctx.stroke();
-      ctx.fillText(history ? label : c.width<560 ? pathCaption(datasets[p.i]) : prefix+" ("+date+")",a.right+13,p.y);
-    }
+    drawTreasuryLabels(c,line=>{
+      if (history) return line.label;
+      if (c.width<560) return pathCaption(line);
+      const date=new Date(line.label).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"2-digit",timeZone:"UTC"});
+      return (line.caption || "Prior")+" ("+date+")";
+    });
     if (history) {ctx.restore();return;}
     const dot=y.getPixelForValue(effr[1]);
     if (datasets[lines.length].hidden || dot<a.top || dot>a.bottom) {ctx.restore();return;}
@@ -14016,7 +14009,18 @@ async function switchTreasuryView(select) {
   }
 }
 
-function curvePanel(query) {
+function setCurveLabels(enabled) {
+  const before=captureChartEdit();
+  treasuryCurveQuery.directLabels=enabled;
+  $("curve-labels").checked=enabled;
+  treasuryCurveChart.options.plugins.legend.display=!enabled;
+  treasuryCurveChart.update("none");
+  rememberChartEdit(before);
+  rememberViewPreferences();
+  return {message:enabled?"Showing curve labels.":"Showing the legend.",keepChart:true};
+}
+
+function curvePanel(query,direct=null) {
   const impliedPath=query.mode==="impliedPath";
   resetPathControls();
   let panel=$("treasury-curve");
@@ -14026,10 +14030,11 @@ function curvePanel(query) {
     panel.className="recession-comparison";
     panel.setAttribute("aria-labelledby","treasury-curve-title");
     panel.innerHTML='<div class="recession-comparison-header">'+
-      '<div id="treasury-view-controls"><select id="treasury-view" aria-label="Treasury chart">'+
+      '<div id="treasury-view-controls" class="interactive-controls"><label>View<select id="treasury-view" aria-label="Treasury chart">'+
       '<option value="nominal">Treasury Yield Curve</option>'+
-      '<option value="impliedPath">Treasury-implied rate path</option></select>'+
+      '<option value="impliedPath">Treasury-implied rate path</option></select></label>'+
       '<button type="button" id="treasury-view-help" aria-label="How do the Treasury charts differ?" aria-controls="treasury-view-note" aria-expanded="false"><span>?</span></button></div>'+
+      '<label id="curve-label-control" hidden><input type="checkbox" id="curve-labels">Labels</label>'+
       '<button type="button" id="treasury-curve-close">Close curve</button></div>'+
       '<div id="treasury-view-note" hidden>'+
       '<div><strong>Yield curve</strong> shows Treasury yields by maturity. The 2-year yield covers both years.</div>'+
@@ -14040,6 +14045,7 @@ function curvePanel(query) {
     document.querySelector(".chart-commands").after(panel);
     const select=$("treasury-view"), help=$("treasury-view-help"), note=$("treasury-view-note");
     select.onchange=()=>switchTreasuryView(select);
+    $("curve-labels").onchange=event=>setCurveLabels(event.target.checked);
     help.onclick=()=>{
       note.hidden=!note.hidden;
       help.setAttribute("aria-expanded",String(!note.hidden));
@@ -14065,6 +14071,8 @@ function curvePanel(query) {
   panel.classList.toggle("implied-path",impliedPath);
   const switchable=query.mode==="nominal" || (impliedPath && !query.history);
   $("treasury-view-controls").hidden=!switchable;
+  $("curve-label-control").hidden=direct===null;
+  $("curve-labels").checked=!!direct;
   $("treasury-view").value=query.mode;
   $("treasury-view-note").hidden=true;
   $("treasury-view-help").setAttribute("aria-expanded","false");
@@ -14072,6 +14080,38 @@ function curvePanel(query) {
   $("treasury-curve-close").textContent=impliedPath?"Back to time series":"Close curve";
   $("treasury-curve-source").innerHTML='<a href="https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics">U.S. Treasury par yield curves</a>';
   return panel;
+}
+
+// Use the last plotted point on each visible line. Keep adjacent labels apart
+// even when curves end at the same yield or near the top of the chart.
+function drawTreasuryLabels(plot,caption) {
+  const {ctx,chartArea:a}=plot;
+  const ends=[];
+  plot.data.datasets.forEach((line,i)=>{
+    if (line.pathMarker || !plot.isDatasetVisible(i)) return;
+    const point=plot.getDatasetMeta(i).data.at(-1);
+    if (point && !point.skip && point.y>=a.top-4 && point.y<=a.bottom+4)
+      ends.push({point,line,y:point.y});
+  });
+  ends.sort((a,b)=>a.y-b.y);
+  const gap=Math.min(17,(a.height-12)/Math.max(1,ends.length-1));
+  let next=a.top+6;
+  for (const p of ends) {p.y=Math.max(next,p.y);next=p.y+gap;}
+  next=a.bottom-6;
+  for (let i=ends.length-1;i>=0;i--) {ends[i].y=Math.min(next,ends[i].y);next=ends[i].y-gap;}
+  ctx.save();
+  ctx.textBaseline="middle";
+  ctx.textAlign="left";
+  ctx.font='600 '+(plot.width<480?12:13)+'px "Source Sans", sans-serif';
+  for (const {line,point,y} of ends) {
+    ctx.strokeStyle=ctx.fillStyle=line.borderColor;
+    ctx.beginPath();
+    ctx.moveTo(point.x,point.y);
+    ctx.lineTo(a.right+10,y);
+    ctx.stroke();
+    ctx.fillText(caption(line),a.right+13,y,plot.width-a.right-15);
+  }
+  ctx.restore();
 }
 
 async function showTreasuryCurve(command,origin) {
@@ -14150,7 +14190,9 @@ async function showTreasuryCurve(command,origin) {
     both:"Nominal and real Treasury yield curves",breakeven:"Treasury breakeven inflation curve"}[mode];
   const title=command.title || defaultTitle;
   if (command.preset && recessionQuery) showPrimaryChart();
-  curvePanel(command);
+  const labelable=mode==="nominal" && curves.length>1;
+  const direct=labelable ? command.directLabels ?? true : null;
+  curvePanel(command,direct);
   if (defaults || observed.length===1) $("treasury-curve-source").prepend(observed[0]+" · ");
   $("treasury-curve-title").textContent=title;
   $("treasury-curve-canvas").setAttribute("aria-label",title+" at "+observed.join(", "));
@@ -14161,14 +14203,18 @@ async function showTreasuryCurve(command,origin) {
     [1,3,6,12,24,36,60,84,120,240,360];
   const labels=months.map(m=>m<12?m+"M":m/12+"Y");
   treasuryCurveChart=new Chart($("treasury-curve-canvas"),{
-    plugins:[chartAxisEditPlugin],
+    plugins:[chartAxisEditPlugin,{id:"treasuryLabels",afterDatasetsDraw(plot) {
+      if (labelable && !plot.options.plugins.legend.display) drawTreasuryLabels(plot,line=>line.caption);
+    }}],
     type:"line",data:{datasets:curves.map(({label,points},i)=>({
-      label,data:points.map(point=>({...point,x:months.indexOf(point.x*12)}))
+      label,caption:captions.get(label)?.text.replace(/months?/,"mo") || label,
+      data:points.map(point=>({...point,x:months.indexOf(point.x*12)}))
         .filter(point=>point.x>=0 && Number.isFinite(point.y)),borderColor:curveColors[i],
       backgroundColor:curveColors[i],borderWidth:2.2,pointRadius:0,pointHoverRadius:0,
     }))},
     options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"nearest",axis:"xy",intersect:false},
-      plugins:{chartAxisEdit:{view:"treasury"},legend:{display:curves.length>1,
+      layout:{padding:{right:({chart})=>labelable && !chart.options.plugins.legend.display ? (defaults?68:84) : 0}},
+      plugins:{chartAxisEdit:{view:"treasury"},legend:{display:curves.length>1 && !direct,
         labels:defaults ? {boxWidth:18,boxHeight:3,generateLabels:plot=>
           Chart.defaults.plugins.legend.labels.generateLabels(plot).map(item=>({...item,text:captions.get(item.text)?.text || item.text}))} : {}
       },tooltip:{callbacks:{
@@ -14178,12 +14224,12 @@ async function showTreasuryCurve(command,origin) {
       scales:applyAuxiliaryAxisStyles(applyGridlineMode({x:{type:"linear",min:0,max:months.length-1,grid:{display:false},
         title:{display:true,text:"Maturity"},
         ticks:{stepSize:1,autoSkip:false,maxRotation:0,callback:value=>labels[value],
-          font:{size:({chart})=>labels.length>5 && chart.width<320?10:12}}},
-        y:{title:{display:true,text:"Percent"}}}),"treasury")},
+          font:{family:'"Source Sans", sans-serif',size:({chart})=>labels.length<=5 || chart.width>=380 ? 12 : chart.width<320 ? 10 : 11}}},
+        y:{grid:{tickLength:4},title:{display:true,text:"Percent",padding:2}}}),"treasury")},
   });
   treasuryCurveChart.pathTitle=defaultTitle;
   treasuryCurveChart.curveDates=observed;
-  treasuryCurveQuery={mode,dates:[...command.dates],title:command.title};
+  treasuryCurveQuery={mode,dates:[...command.dates],title:command.title,...(labelable?{directLabels:direct}:{})};
   updateChartDownloadControls(true,[]);
   rememberViewPreferences();
   return {message:"Showing "+title+" · "+observed.join(", ")+"."};
@@ -18525,6 +18571,10 @@ async function dispatchChartRequest(input,prepared) {
         const reply=await executeBriefing(request,engine,{newChart:true});
         return reply.error ? {...reply,noSuggestions:true} : reply;
       }
+    }
+    if (treasuryCurveQuery?.mode==="nominal" && treasuryCurveChart.data.datasets.length>1 && typeof input==="string") {
+      const labelMode=treasuryLabelRequest(input);
+      if (labelMode) return setCurveLabels(labelMode==="direct");
     }
     const path=typeof input==="string" && await pathCommand(input,prepared);
     if (!path && treasuryCurveQuery?.mode==="impliedPath") {
