@@ -238,10 +238,20 @@ def check_auxiliary(browser, root, resource, request, expected, status, failures
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         attempts = interrupt(page, resource, failures, status)
+        # The latest Treasury curves load from the small file first. Exercise
+        # the archive only after the small file has exhausted its retries.
+        if resource == "treasury-curves.json":
+            recent = interrupt(page, "assets/implied-path-recent.json", 5, 503)
+        elif resource == "assets/implied-path-recent.json":
+            archive = interrupt(page, "treasury-curves.json", 0)
         open_chart(page, SITE + "chart-genie.html")
         previous = page.evaluate("() => [...selected]")
         result = page.evaluate(SNAPSHOT, request)
         assert len(attempts) == attempts_expected, (resource, status, attempts)
+        if resource == "treasury-curves.json":
+            assert len(recent) == 3, recent
+        elif resource == "assets/implied-path-recent.json":
+            assert not archive, "Recovered recent curves should not download the archive"
         if resource.startswith("projection-data/") and len(attempts) > 1:
             assert all("retry=" in url for url in attempts[1:]), attempts
             if resource.endswith(".gz"):
@@ -285,6 +295,7 @@ def main():
             for resource, request, status in (
                 ("projection-data/cbo-2026-02.json.gz", "compare CBO and OMB GDP growth projections", 404),
                 ("projection-data/omb-2025.json.gz", "show OMB GDP projections from FY2025", 200),
+                ("assets/implied-path-recent.json", "show treasury yield curve", 503),
             ):
                 expected = next(c["result"] for c in cases if c["request"] == request)
                 check_auxiliary(browser, root, resource, request, expected, status, 2, 3)
