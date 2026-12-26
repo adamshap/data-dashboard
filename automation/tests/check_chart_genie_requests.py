@@ -1542,21 +1542,35 @@ def check_chart_keys(page, spec):
             return "No focus after switching to lines"
 
 
-def check_history_keys(page, selector):
+def check_history_keys(page, spec):
+    selector=spec["selector"]
     menu=page.locator(selector).first
     values=[menu.input_value()]
     for _ in range(2):
         menu.press("ArrowDown")
         page.wait_for_function("([q,old])=>document.querySelector(q).value!==old && !pendingChartLoad() && !document.querySelector(q).disabled && !document.querySelector(q).closest('[inert]')",arg=[selector,values[-1]])
         values.append(menu.input_value())
+    mobile=page.viewport_size["width"]<=640
+    if mobile:
+        trigger=page.locator(".control-menu:has(.chart-history) > summary")
+        expect(trigger).to_have_text(spec["mobileMenu"])
     for action, targets in [("undo",values[1::-1]),("redo",values[1:])]:
         button=page.locator("#chart-"+action)
-        button.focus()
+        if not mobile:
+            button.focus()
         for index, value in enumerate(targets):
+            # Each mobile action closes Options and returns focus to its trigger.
+            if mobile:
+                trigger.press("Enter")
+                expect(button).to_be_visible()
+                button.focus()
             page.keyboard.press("Enter")
             page.wait_for_function("([q,v])=>!historyBusy && document.querySelector(q)?.value===v",arg=[selector,value])
-            if index==0 and not button.evaluate("el=>document.activeElement===el"):
-                return "Lost "+action+" focus after editing "+selector
+            if mobile:
+                expect(button).to_be_hidden()
+                expect(trigger).to_be_focused()
+            elif index==0:
+                expect(button).to_be_focused()
 
 
 def check_labor_layout(page, spec):
