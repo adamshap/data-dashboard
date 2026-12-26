@@ -4,6 +4,8 @@ const fs = require("node:fs"), path = require("node:path"), vm = require("node:v
 const source = fs.readFileSync(path.join(__dirname, "../../app.js"), "utf8");
 const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
 
+const disclosures = [[".release-head h2", "barometer-method"], ["#heatmap-heading", "heatmap-method"]];
+
 function dashboard(state = {}) {
   const field = (value, ...others) => Object.assign(new EventTarget(), {
     value, options: [value, ...others].map(value => ({value})), parentElement: {}
@@ -18,6 +20,16 @@ function dashboard(state = {}) {
     })}
   };
   const window = new EventTarget(), document = new EventTarget();
+  // The overview also wires mobile info buttons to the existing disclosures.
+  const ui = new Map();
+  for (const [heading, method] of disclosures) {
+    ui.set(heading, {append(button) { this.button = button; }});
+    ui.set("." + method, Object.assign(new EventTarget(), {
+      open: false, querySelector: selector => selector === "summary" ? {textContent: method} : null
+    }));
+  }
+  document.querySelector = selector => ui.get(selector) ?? null;
+  document.createElement = tag => ({tag, setAttribute(name, value) { this[name] = value; }});
   window.history = {state, replaceState(next) { this.state = structuredClone(next); }};
   const events = [], $ = id => fields[id];
   const ctx = vm.createContext({
@@ -44,6 +56,21 @@ function dashboard(state = {}) {
 
 const cpi = [["a", .0397], ["c", .03], ["b", .02]];
 const first = dashboard();
+for (const [heading, method] of disclosures) {
+  const {button} = first.ctx.document.querySelector(heading);
+  const panel = first.ctx.document.querySelector("." + method);
+  assert.equal(button.tag, "button");
+  assert.equal(button["aria-controls"], method);
+  assert.equal(panel.id, method);
+  assert.equal(button["aria-expanded"], "false");
+  button.onclick();
+  assert.equal(panel.open, true);
+  panel.dispatchEvent(new Event("toggle"));
+  assert.equal(button["aria-expanded"], "true");
+  panel.open = false;
+  panel.dispatchEvent(new Event("toggle"));
+  assert.equal(button["aria-expanded"], "false");
+}
 first.change("heatmap-sort", "importance");
 first.change("heatmap-importance", "2");
 assert.equal(first.events.at(-1)[0][1], .0422);
