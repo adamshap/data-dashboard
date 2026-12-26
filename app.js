@@ -156,7 +156,9 @@ function readViewPreferences() {
   try {
     const raw=(linkedEntry && sessionStorage.getItem(viewStorageKey+":"+linkedEntry)) ||
       sessionStorage.getItem(viewStorageKey);
-    if(!raw || raw.length>20000) return null;
+    // A saved comparison can include three detailed exclusion baskets and
+    // the original time series behind the tool. Keep a separate size cap for it.
+    if(!raw || raw.length>(chartGenie ? 128000 : 20000)) return null;
     const saved=JSON.parse(raw);
     if(saved?.schema!==1 || !Array.isArray(saved.selected) || saved.selected.length>7 || !saved.selected.every(validViewId)) return null;
     return saved;
@@ -7757,9 +7759,7 @@ async function createChartPNG(title = currentExportTitle()) {
     },
   };
   if (chartText.sfFed) SFFedFormat.apply(plotConfig,{exporting:true,unit:scales.y?.display===false ? "" : scales.y?.title?.text,guide:SFFedFormat.inflation(chart.data.datasets)});
-  const c = new Chart(plot,plotConfig);
-  ctx.drawImage(plot, 90, plotTop, 2200, plotHeight);
-  c.destroy();
+  drawExportPlot(ctx,plot,plotConfig,90,plotTop);
   ctx.font = '24px "Source Sans"';
   ctx.fillStyle = "#687d87";
   ctx.font = '22px "Source Sans"';
@@ -7772,6 +7772,15 @@ async function createChartPNG(title = currentExportTitle()) {
       else reject(new Error("PNG export failed"));
     }, "image/png"),
   );
+}
+// Export canvases are already sized in output pixels. Chart.js would otherwise
+// multiply their dimensions by the screen scale, cropping high-DPI shares.
+function drawExportPlot(ctx,plot,config,x,y) {
+  const {width,height}=plot;
+  config.options.devicePixelRatio=1;
+  const renderer=new Chart(plot,config);
+  try {ctx.drawImage(plot,x,y,width,height);}
+  finally {renderer.destroy();}
 }
 async function createBriefingPNG({engine,model},title) {
   const canvas=document.createElement("canvas");
@@ -7796,9 +7805,7 @@ async function createBriefingPNG({engine,model},title) {
   labeledAxes(config.options.scales,38);
   applyAxisTickSizes(config.options.scales,"briefing",28/12);
   if (chartText.sfFed) SFFedFormat.apply(config,{briefing:model,exporting:true});
-  const renderer=new Chart(plot,config);
-  ctx.drawImage(plot,90,subtitleY+24);
-  renderer.destroy();
+  drawExportPlot(ctx,plot,config,90,subtitleY+24);
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("PNG export failed")),"image/png"));
 }
 function createScatterPNG(model,title) {
@@ -7839,9 +7846,7 @@ function createScatterPNG(model,title) {
   const config=ScatterChart.configuration(model,{width:plot.width,exporting:true});
   labeledAxes(config.options.scales,38);
   applyAxisTickSizes(config.options.scales,"scatter",32/13);
-  const renderer=new Chart(plot,config);
-  ctx.drawImage(plot,90,top);
-  renderer.destroy();
+  drawExportPlot(ctx,plot,config,90,top);
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob ? resolve(blob) : reject(Error("PNG export failed")),"image/png"));
 }
 async function exportChart(mode, title) {
@@ -8010,6 +8015,29 @@ function refreshVisibleDashboard() {
 }
 document.addEventListener("visibilitychange",refreshVisibleDashboard);
 setInterval(refreshVisibleDashboard,300000);
+
+if (chartGenie) {
+  // Mobile browsers can discard the canvas bitmap without changing its size
+  // or our release version. Repaint in place after the tab regains layout.
+  let repaint;
+  const restorePlots=()=>{
+    if (document.visibilityState!=="visible") return;
+    cancelAnimationFrame(repaint);
+    repaint=requestAnimationFrame(()=>{
+      if (document.visibilityState!=="visible") return;
+      for (const canvas of document.querySelectorAll("canvas")) {
+        if (!canvas.getClientRects().length || !canvas.parentElement?.offsetWidth) continue;
+        const plot=Chart.getChart(canvas);
+        if (!plot?.ctx || plot.ctx.isContextLost?.()) continue;
+        plot.resize();
+        plot.draw();
+      }
+    });
+  };
+  document.addEventListener("visibilitychange",restorePlots);
+  window.addEventListener("pageshow",event=>{if (event.persisted) restorePlots();});
+  document.addEventListener("contextrestored",restorePlots,true);
+}
 
 
 let chartStyleMenu, styledSeries, styleColorPicker, gridlineMenu, axisEditMenu;
@@ -13338,6 +13366,11 @@ function clearTreasuryCurve(redraw=true) {
 function treasuryCurveRow(rows,reference) {
   if (reference==="latest") return rows.at(-1);
   if (reference==="previous") return rows.at(-2);
+  if (reference==="1mo-ago" || reference==="6mo-ago") {
+    const cutoff=pathCutoff({months:Number(reference[0])},rows.at(-1)[0]);
+    const row=rows.findLast(([day])=>day<=cutoff);
+    return row && Date.parse(cutoff)-Date.parse(row[0])<=7*86400000 ? row : undefined;
+  }
   if (reference==="year-ago") {
     const last=rows.at(-1)[0];
     reference=String(Number(last.slice(0,4))-1)+last.slice(4);
@@ -13645,13 +13678,24 @@ function pathDateControls(query,daily,previous) {
       (inputs[index] || $("path-add-date") || inputs[inputs.length-1])?.focus({preventScroll:true});
     }
   };
+  treasuryDatePickers(host,previous.map(row=>row[0]),daily[0][0],daily.at(-2)[0],comparisonKeys.length,"path",
+    (i,value,destination)=>{
+      const next=dates.slice();
+      if (value) next[i]={asOf:value,key:dates[i]?.key};
+      else next.splice(i,1);
+      return update(next,Math.min(i,next.length-1),destination);
+    });
+}
+
+// The yield curve and implied path share native calendar and keyboard behavior.
+function treasuryDatePickers(host,days,min,max,limit,kind,update) {
   const picker=(i,add)=>{
     const input=document.createElement("input");
     input.type="date";
-    input.id=i?"path-date-"+i:"path-date";
-    input.setAttribute("aria-label","Comparison date "+(i+1));
-    input.min=daily[0][0];input.max=daily.at(-2)[0];
-    input.value=previous[i]?.[0] || "";
+    input.id=kind+"-date"+(i?"-"+i:"");
+    input.setAttribute("aria-label",(kind==="path"?"Comparison date ":"Yield curve date ")+(i+1));
+    input.min=min;input.max=max;
+    input.value=days[i] || "";
     // Native date controls fire change on each key, even in the middle of
     // editing a segment. Rebuild the plot only when that edit is committed.
     let editing=false, pointer=false;
@@ -13659,13 +13703,10 @@ function pathDateControls(query,daily,previous) {
       editing=false;
       if (!input.value || !input.validity.valid) {
         document.querySelector(".chart-commands .command-result").textContent=
-          (previous[i] ? "Kept "+previous[i][0]+". " : "")+"Choose a comparison between "+input.min+" and "+input.max+".";
+          (days[i] ? "Kept "+days[i]+". " : "")+(min?"Choose a comparison between "+min+" and "+max+".":"Choose a valid date through "+max+".");
         return;
       }
-      if (i===dates.length) return update([...dates,{asOf:input.value}],i,destination);
-      const next=dates.slice();
-      next[i]={asOf:input.value,key:dates[i]?.key};
-      return update(next,i,destination);
+      if (input.value!==days[i]) return update(i,input.value,destination);
     };
     input.onkeydown=event=>{
       pointer=false;
@@ -13674,40 +13715,43 @@ function pathDateControls(query,daily,previous) {
         commit();
       } else if (event.key==="Escape" && editing) {
         editing=false;
-        input.value=previous[i]?.[0] || "";
+        input.value=days[i] || "";
       } else if (/^(?:[0-9]|ArrowUp|ArrowDown|Delete|Backspace)$/.test(event.key)) editing=true;
     };
     // Clicking another segment keeps a pending edit until blur. A date
     // chosen from the calendar should still apply immediately.
     input.onpointerdown=()=>{pointer=true;};
-    input.onchange=()=>{if (!editing || pointer) commit();};
+    // WebKit can defer change until focus leaves the picker. Accept a valid
+    // calendar selection on input, without committing partial keyboard edits.
+    input.oninput=()=>{if (!editing && input.value && input.validity.valid && !host.inert) commit();};
+    input.onchange=()=>{if (input.isConnected && !host.inert && (!editing || pointer)) commit();};
     input.onblur=event=>{
       if (editing) commit(event.relatedTarget);
       if (!input.value || !input.validity.valid) {
         if (add) input.replaceWith(add);
-        else input.value=previous[i][0];
+        else input.value=days[i];
       }
     };
     return input;
   };
   host.setAttribute("aria-label","Comparison dates");
-  previous.forEach(([day],i)=>{
+  days.forEach((day,i)=>{
     const item=document.createElement("span");
     item.append(picker(i));
-    if (dates.length>1) {
+    if (days.length>1) {
       const remove=document.createElement("button");
       remove.type="button";remove.textContent="×";
-      remove.setAttribute("aria-label","Remove path "+day);
-      remove.onclick=()=>update(dates.filter((_,index)=>index!==i),Math.min(i,dates.length-2));
+      remove.setAttribute("aria-label","Remove "+kind+" "+day);
+      remove.onclick=()=>update(i,null);
       item.append(remove);
     }
     host.append(item);
   });
-  if (dates.length<comparisonKeys.length) {
+  if (days.length<limit) {
     const add=document.createElement("button");
-    add.type="button";add.textContent="+ Add date";add.id="path-add-date";
+    add.type="button";add.textContent="+ Add date";add.id=kind+"-add-date";
     add.onclick=()=>{
-      const input=picker(dates.length,add);
+      const input=picker(days.length,add);
       add.replaceWith(input);
       input.focus();
       try {input.showPicker?.();} catch { /* The date field remains usable. */ }
@@ -14075,11 +14119,13 @@ function curvePanel(query,direct=null) {
       '<option value="nominal">Treasury Yield Curve</option>'+
       '<option value="impliedPath">Treasury-implied rate path</option></select></label>'+
       '<button type="button" id="treasury-view-help" aria-label="How do the Treasury charts differ?" aria-controls="treasury-view-note" aria-expanded="false"><span>?</span></button></div>'+
+      '<button type="button" id="curve-compare" aria-expanded="false" aria-controls="curve-dates">Compare dates</button>'+
       '<label id="curve-label-control" hidden><input type="checkbox" id="curve-labels">Labels</label>'+
       '<button type="button" id="treasury-curve-close">Close curve</button></div>'+
       '<div id="treasury-view-note" hidden>'+
       '<div><strong>Yield curve</strong> shows Treasury yields by maturity. The 2-year yield covers both years.</div>'+
       '<div><strong>Implied path</strong> estimates average short-term rates after removing the term premium. Year 2 covers months 13–24 only.</div></div>'+
+      '<div id="curve-dates" role="group" hidden></div>'+
       '<h3 id="treasury-curve-title"></h3>'+
       '<div class="recession-plot"><canvas id="treasury-curve-canvas" role="img" aria-describedby="treasury-curve-source"></canvas></div>'+
       '<p class="note" id="treasury-curve-source"><a href="https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics">U.S. Treasury par yield curves</a></p>';
@@ -14087,6 +14133,16 @@ function curvePanel(query,direct=null) {
     const select=$("treasury-view"), help=$("treasury-view-help"), note=$("treasury-view-note");
     select.onchange=()=>switchTreasuryView(select);
     $("curve-labels").onchange=event=>setCurveLabels(event.target.checked);
+    const compare=$("curve-compare"), pickers=$("curve-dates");
+    compare.onclick=()=>{
+      pickers.hidden=!pickers.hidden;
+      compare.setAttribute("aria-expanded",String(!pickers.hidden));
+    };
+    pickers.onkeydown=event=>{
+      if (event.key==="Escape" && event.target.tagName!=="INPUT") {
+        compare.click();compare.focus();
+      }
+    };
     help.onclick=()=>{
       note.hidden=!note.hidden;
       help.setAttribute("aria-expanded",String(!note.hidden));
@@ -14112,6 +14168,11 @@ function curvePanel(query,direct=null) {
   panel.classList.toggle("implied-path",impliedPath);
   const switchable=query.mode==="nominal" || (impliedPath && !query.history);
   $("treasury-view-controls").hidden=!switchable;
+  $("curve-compare").hidden=impliedPath;
+  if (impliedPath || !treasuryCurveQuery || treasuryCurveQuery.mode!==query.mode) {
+    $("curve-dates").hidden=true;
+    $("curve-compare").setAttribute("aria-expanded","false");
+  }
   $("curve-label-control").hidden=direct===null;
   $("curve-labels").checked=!!direct;
   $("treasury-view").value=query.mode;
@@ -14155,12 +14216,44 @@ function drawTreasuryLabels(plot,caption) {
   ctx.restore();
 }
 
+function yieldDateControls(days,refs,slots,min,max) {
+  const host=$("curve-dates"), original=treasuryCurveChart;
+  const controls=()=>[...host.querySelectorAll("input,button")];
+  host.inert=false;
+  host.replaceChildren();
+  treasuryDatePickers(host,days,min,max,6,"curve",async(i,value,destination)=>{
+    if (host.inert || original!==treasuryCurveChart) return;
+    const before=captureChartEdit(), dates=refs.slice(), nextSlots=slots.slice();
+    const focus=controls().indexOf(destination || document.activeElement);
+    if (value) {
+      dates[i]=value;
+      if (i===slots.length) nextSlots.push([0,1,3,2,4,5,6].find(key=>!slots.includes(key)));
+    } else {
+      dates.splice(i,1);
+      nextSlots.splice(i,1);
+    }
+    host.inert=true;
+    try {
+      const reply=await showTreasuryCurve({...treasuryCurveQuery,dates,curveSlots:nextSlots},original);
+      if (reply.cancelled) return;
+      if (reply.error) yieldDateControls(days,refs,slots,min,max);
+      else rememberChartEdit(before);
+      document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
+      if (focus>=0 && document.activeElement===document.body && !host.hidden)
+        (controls()[focus] || $("curve-add-date") || controls().at(-1))?.focus({preventScroll:true});
+    } finally {
+      if (original===treasuryCurveChart) host.inert=false;
+    }
+  });
+  host.querySelectorAll("span").forEach((item,i)=>item.style.setProperty("--date-color",colors[slots[i]]));
+}
+
 async function showTreasuryCurve(command,origin) {
   if (command.mode==="impliedPath") return showImpliedPath(command);
   // The menu warms both default views in one small request. Historical and
   // custom curves still load the full archive, as do older releases.
   let history;
-  const defaults=command.mode==="nominal" && command.dates.length===1 && command.dates[0]==="latest";
+  const defaults=command.mode==="nominal" && !command.curveSlots && command.dates.length===1 && command.dates[0]==="latest";
   if (defaults && $("genie-path-inputs")) {
     try {
       const {nominal}=await presetFile("implied-path-recent");
@@ -14183,21 +14276,17 @@ async function showTreasuryCurve(command,origin) {
   const keys=mode==="both" || mode==="breakeven" ? ["nominal","real"] : [mode];
   const common=keys.length===2 ? new Set(history.real.rows.map(([day])=>day)) : null;
   const calendar=keys.length===1 ? history[mode].rows : history.nominal.rows.filter(([day])=>common.has(day));
-  const resolved=command.dates.map(reference=>treasuryCurveRow(calendar,reference)?.[0]);
-  // Keep "latest" in saved views so all three dates roll on each new release.
+  // Keep unedited lookbacks relative to the latest observation, even when
+  // a user adds a fixed date or removes one of the default comparisons.
+  const references=command.dates.slice();
+  if (defaults) for (const ref of ["1mo-ago","6mo-ago"])
+    if (treasuryCurveRow(calendar,ref)) references.push(ref);
+  const resolved=references.map(reference=>treasuryCurveRow(calendar,reference)?.[0]);
   const captions=new Map();
-  if (defaults && resolved[0]) {
-    captions.set(resolved[0],{text:"Latest",color:colors[0]});
-    for (const months of [1,6]) {
-      const cutoff=pathCutoff({months},resolved[0]);
-      const row=calendar.findLast(([day])=>day<=cutoff);
-      if (!row || Date.parse(cutoff)-Date.parse(row[0])>7*86400000) continue;
-      resolved.push(row[0]);
-      // Match the path palette, where colors[2] is reserved for the SEP dots.
-      captions.set(row[0],months===1 ? {text:"1 month ago",color:colors[1]} :
-        {text:"6 months ago",color:colors[3]});
-    }
-  }
+  if (defaults || command.curveSlots) references.forEach((ref,i)=>{
+    const text=({latest:"Latest","1mo-ago":"1 month ago","6mo-ago":"6 months ago"})[ref];
+    if (text) captions.set(resolved[i],{text});
+  });
   const missing=resolved.findIndex(day=>!day);
   if (missing>=0 && mode==="both") {
     const reference=command.dates[missing];
@@ -14212,6 +14301,11 @@ async function showTreasuryCurve(command,origin) {
   if (missing>=0) return {error:"No "+(mode==="real" || mode==="breakeven" ? "real " : "")+
     "Treasury curve is available for "+command.dates[missing]+".",keepChart:true,noSuggestions:true};
   const observed=[...new Set(resolved)];
+  if (origin && command.curveSlots && observed.length!==resolved.length)
+    return {error:"That trading date is already shown. Choose another date.",keepChart:true};
+  const refs=observed.map(day=>references[resolved.indexOf(day)]);
+  const slots=observed.map((day,i)=>command.curveSlots?.[resolved.indexOf(day)] ??
+    (defaults && refs[i]==="6mo-ago" ? 3 : i%colors.length));
   const curves=[];
   for (const day of observed) {
     const term=Object.fromEntries(keys.map(key=>{
@@ -14233,12 +14327,13 @@ async function showTreasuryCurve(command,origin) {
   if (command.preset && recessionQuery) showPrimaryChart();
   const labelable=mode==="nominal" && curves.length>1;
   const direct=labelable ? command.directLabels ?? true : null;
-  curvePanel(command,direct);
-  if (defaults || observed.length===1) $("treasury-curve-source").prepend(observed[0]+" · ");
+  const panel=curvePanel(command,direct);
+  if (defaults || observed.length===1 || (command.curveSlots && refs[0]==="latest"))
+    $("treasury-curve-source").prepend(observed[0]+" · ");
   $("treasury-curve-title").textContent=title;
   $("treasury-curve-canvas").setAttribute("aria-label",title+" at "+observed.join(", "));
   treasuryCurveChart?.destroy();
-  const curveColors=curves.map(({label},i)=>captions.get(label)?.color || colors[i%colors.length]);
+  const curveColors=curves.map((_,i)=>colors[mode==="both"?i%colors.length:slots[i]]);
   // Plot only the labeled maturities, using the same spacing on each date.
   const months=mode==="real" || mode==="breakeven" ? [60,84,120,240,360] :
     [1,3,6,12,24,36,60,84,120,240,360];
@@ -14256,7 +14351,7 @@ async function showTreasuryCurve(command,origin) {
     options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"nearest",axis:"xy",intersect:false},
       layout:{padding:{right:({chart})=>labelable && !chart.options.plugins.legend.display ? (defaults?68:84) : 0}},
       plugins:{chartAxisEdit:{view:"treasury"},legend:{display:curves.length>1 && !direct,
-        labels:defaults ? {boxWidth:18,boxHeight:3,generateLabels:plot=>
+        labels:captions.size ? {boxWidth:18,boxHeight:3,generateLabels:plot=>
           Chart.defaults.plugins.legend.labels.generateLabels(plot).map(item=>({...item,text:captions.get(item.text)?.text || item.text}))} : {}
       },tooltip:{callbacks:{
         title:([item])=>item.raw.tenor.replace(" yr","-year").replace(" mo","-month"),
@@ -14270,7 +14365,9 @@ async function showTreasuryCurve(command,origin) {
   });
   treasuryCurveChart.pathTitle=defaultTitle;
   treasuryCurveChart.curveDates=observed;
-  treasuryCurveQuery={mode,dates:[...command.dates],title:command.title,...(labelable?{directLabels:direct}:{})};
+  treasuryCurveQuery={mode,dates:[...command.dates],title:command.title,...(labelable?{directLabels:direct}:{}),
+    ...(command.curveSlots ? {dates:refs,curveSlots:slots,directLabels:direct ?? command.directLabels} : {})};
+  if (panel) yieldDateControls(observed,refs,slots,defaults?"":calendar[0][0],calendar.at(-1)[0]);
   updateChartDownloadControls(true,[]);
   rememberViewPreferences();
   return {message:"Showing "+title+" · "+observed.join(", ")+"."};

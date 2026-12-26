@@ -3898,6 +3898,106 @@ def check_market_curve_controls(page, check):
             page.set_viewport_size(original)
 
 
+def check_chart_resume(page):
+    # Simulate a discarded backing store while layout and release stay unchanged.
+    # Chart.js resize and the release loader alone will not repaint this case.
+    for event in ("visibilitychange", "pageshow", "contextrestored"):
+        restored=page.evaluate("""async name=>{
+            const plot=treasuryCurveChart || recessionChart || chart;
+            const {canvas,ctx}=plot;
+            const before=canvas.toDataURL();
+            ctx.save();
+            ctx.resetTransform();
+            ctx.clearRect(0,0,canvas.width,canvas.height);
+            ctx.restore();
+            if (canvas.toDataURL()===before) return false;
+            if (name==="pageshow") window.dispatchEvent(new PageTransitionEvent(name,{persisted:true}));
+            else (name==="visibilitychange"?document:canvas).dispatchEvent(new Event(name));
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            return canvas.offsetWidth>0 && canvas.toDataURL()===before;
+        }""",event)
+        if not restored:
+            return f"Chart did not repaint the same view after {event}"
+
+
+def check_mobile_chart_share(page):
+    # Compare the actual file passed to Web Share with a 1x reference render.
+    # Every detached Chart.js plot must fit the PNG even on a 3x display.
+    page.evaluate("""async()=>{
+        const previous=Chart.defaults.devicePixelRatio;
+        window.restoreShareTest=()=>{
+            Chart.defaults.devicePixelRatio=previous;
+            delete navigator.share; delete navigator.canShare;
+            delete window.sharedPNG; delete window.restoreShareTest;
+        };
+        Chart.defaults.devicePixelRatio=1;
+        const reference=new Uint8Array(await (await createChartPNG()).arrayBuffer());
+        Chart.defaults.devicePixelRatio=3;
+        Object.defineProperty(navigator,"canShare",{configurable:true,value:()=>true});
+        Object.defineProperty(navigator,"share",{configurable:true,value:async({files:[f]})=>{
+            const bytes=new Uint8Array(await f.arrayBuffer());
+            window.sharedPNG=f.type==="image/png" && bytes.length>1000 &&
+                bytes.length===reference.length && bytes.every((v,i)=>v===reference[i]);
+        }});
+    }""")
+    try:
+        click_chart_action(page,"#share")
+        page.locator(".png-title-dialog[open] [type=submit]").click()
+        page.wait_for_function("typeof window.sharedPNG==='boolean'")
+        if not page.evaluate("window.sharedPNG"):
+            return "High-density share cropped or changed the plotted PNG"
+    finally:
+        page.evaluate("window.restoreShareTest()")
+
+
+def check_yield_dates(page):
+    menu=page.locator("#curve-compare")
+    dates=page.locator("#curve-dates")
+    def plotted():
+        return page.evaluate("treasuryCurveChart.data.datasets.map(d=>[d.label,d.borderColor])")
+    def ready(n):
+        page.wait_for_function("""n=>!$('curve-dates').inert &&
+            treasuryCurveChart.curveDates.length===n""",arg=n)
+    original=plotted()
+    menu.click()
+    page.locator("#curve-add-date").click()
+    dates.locator("input").last.fill("2020-03-14")
+    ready(4)
+    added=plotted()
+    if added[:3]!=original or added[3][0]!="2020-03-13" or len(set(d[1] for d in added))!=4:
+        return "Added yield curve lost a comparison or missed the prior trading day"
+    dates.locator("input").last.fill("2021-04-15")
+    page.wait_for_function("treasuryCurveChart.curveDates.at(-1)==='2021-04-15'")
+    added=plotted()
+    page.locator("#curve-add-date").click()
+    dates.locator("input").last.fill(added[-1][0])
+    ready(4)
+    if plotted()!=added or dates.locator("input").count()!=4:
+        return "A duplicate curve date changed the existing plot"
+    dates.locator("span button").nth(1).click()
+    ready(3)
+    if plotted()!=[added[0],*added[2:]] or page.evaluate("document.documentElement.scrollWidth>innerWidth+1"):
+        return "Removing a date changed a surviving curve or overflowed the screen"
+    page.locator("#chart-undo").click()
+    page.wait_for_function("!historyBusy && treasuryCurveChart.curveDates.length===4")
+    if plotted()!=added:
+        return "Undo did not restore the removed yield curve"
+    select_treasury_view(page,"impliedPath")
+    if menu.is_visible() or dates.is_visible():
+        return "Yield curve controls leaked into the implied path"
+    select_treasury_view(page,"nominal")
+    if plotted()!=added:
+        return "Switching Treasury views lost the dated curves"
+    menu.click()
+    for count in (3,2,1):
+        dates.locator("span button").last.click()
+        ready(count)
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_function("treasuryCurveChart && !document.body.hasAttribute('data-chart-loading')")
+    if plotted()!=original[:1]:
+        return "Reload brought back removed comparisons instead of keeping latest only"
+
+
 def check_market_export(page, check):
     if check=="labels":
         if not page.evaluate("""$("path-labels").checked && !treasuryCurveChart.legend.options.display"""):
@@ -8759,6 +8859,11 @@ def run_case(page, case, url, *, live=False):
             return "miss","Removing a legend entry left a stale flow button",None
         if page.evaluate("document.documentElement.scrollWidth>window.innerWidth"):
             return "miss","Flow matrix overflows the viewport",None
+    for key,check in (("checkResumeCanvas",check_chart_resume),
+                      ("checkMobileShare",check_mobile_chart_share),("checkYieldDates",check_yield_dates)):
+        if not problem and case.get(key):
+            if issue:=check(page):
+                return "miss",issue,case["request"]
     if not problem and case.get("checkMarketExport"):
         if issue := check_market_export(page, case["checkMarketExport"]):
             return "miss", issue, case["request"]
