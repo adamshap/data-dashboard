@@ -4964,8 +4964,10 @@ function syncMobileKey(legend,comparing) {
     if (!open) closeSeriesEditor();
     expand(open);
     const options=$("chart-options");
-    options.open=false;
-    options.querySelector("summary").focus({preventScroll:true});
+    if (options.contains(edit)) {
+      options.open=false;
+      options.querySelector("summary").focus({preventScroll:true});
+    }
   };
   const group=!$("inflation-bands").hidden?"bands":!$("job-flows").hidden?"flows":"parts";
   expand(legend.classList.contains("mobile-open") && edit.dataset.group===group);
@@ -5196,15 +5198,44 @@ function syncStackAverage(datasets,items,rate,dates) {
     })
   }));
 }
-// Move the same control so keyboard, undo and export keep one label mode.
-function positionSeriesLabelToggle(laborPanel) {
-  const toggle=$("series-label-toggle"), options=$("chart-options");
-  if (!toggle || !options) return;
-  const promote=laborPanel || ($("inflation-builder")?.hidden===false &&
+function activeLaborPanel() {
+  return !briefingView && !scatterView && !treasuryCurveQuery && !recessionQuery &&
+    [$("labor-outcomes"),$("job-flows")].find(panel=>panel && !panel.hidden);
+}
+// Keep the existing controls and their state. Only settings that are usable
+// on this chart and screen count toward the Options menu.
+function positionChartOptions() {
+  const menu=$("chart-options");
+  if (!menu) return;
+  const panel=menu.querySelector(".control-panel"), label=$("series-label-toggle");
+  const shading=$("recessions").closest("label"), edit=$("edit-series");
+  const shortcut=activeLaborPanel() || (!$("inflation-builder").hidden &&
     !briefingView && !scatterView && !treasuryCurveQuery && !recessionQuery);
-  if (promote && options.contains(toggle)) options.before(toggle);
-  if (!promote && !options.contains(toggle)) options.querySelector(".control-panel").append(toggle);
-  toggle.textContent=laborPanel ? "Labels" : "Label series";
+  const canEdit=!briefingView && !scatterView && !edit.hidden && matchMedia("(max-width:640px)").matches;
+  const available=[shading, label, edit].filter(item=>{
+    if (item===edit) return canEdit;
+    if (item===label) return !shortcut && !label.hidden && !label.disabled;
+    return !shading.hidden && !$("recessions").disabled;
+  });
+  const single=available.length===1 && available[0];
+  const focus=document.activeElement;
+  const inline=el=>el===single || (el===label && shortcut);
+  for (const el of [label,shading,edit]) {
+    if (inline(el)) {
+      if (panel.contains(el)) menu.before(el);
+    } else if (!panel.contains(el)) {
+      if (el===shading) panel.prepend(el);
+      else if (el===label && panel.contains(edit)) edit.before(el);
+      else panel.append(el);
+    }
+  }
+  menu.hidden=available.length<2;
+  if (menu.hidden) menu.open=false;
+  if (focus===menu.querySelector("summary") && single) {
+    (single===shading ? $("recessions") : single).focus({preventScroll:true});
+  } else if (panel.contains(focus) && !menu.hidden && !menu.open) {
+    menu.querySelector("summary").focus({preventScroll:true});
+  }
 }
 function draw() {
   if (chartGenie) {syncJobFlows();syncInflationBands();}
@@ -5222,9 +5253,8 @@ function draw() {
   const menu=chartGenie && $("contribution-basket");
   if (menu) updateContributionMenu(menu);
   const labelToggle=$("series-label-toggle");
-  const laborPanel=chartGenie && !briefingView && !scatterView && !treasuryCurveQuery && !recessionQuery &&
-    [$("labor-outcomes"),$("job-flows")].find(panel=>panel && !panel.hidden);
-  if (chartGenie) positionSeriesLabelToggle(laborPanel);
+  const laborPanel=chartGenie && activeLaborPanel();
+  if (chartGenie && labelToggle) labelToggle.textContent=laborPanel ? "Labels" : "Label series";
   const stackControls=chartGenie && typeof StackAverage!=="undefined" && $("stack-average");
   const coverage=chartGenie && $("inflation-coverage");
   if (coverage) coverage.hidden=true;
@@ -5240,11 +5270,12 @@ function draw() {
     closeSeriesEditor();
     rememberViewPreferences();
     if (labelToggle) {
-      labelToggle.hidden=Boolean(briefingView) || !desktopChartStyling();
+      labelToggle.hidden=true;
       labelToggle.disabled=true;
       labelToggle.title="Series labels are available on time-series line and bar charts.";
       labelToggle.setAttribute("aria-pressed","false");
     }
+    positionChartOptions();
     return;
   }
   if (data.nativeDates && chartGenie) {
@@ -5502,6 +5533,7 @@ function draw() {
     if (comparing) labelToggle.textContent="Show category legend";
     labelToggle.setAttribute("aria-pressed",String(comparing?expanded:directLabels));
   }
+  if (chartGenie) positionChartOptions();
   if (
     seriesWithIds(selected).some((s) => s.measure_type === "expectation")
   )
@@ -18067,7 +18099,7 @@ async function customInflationPreset(savedBasket) {
     panel.matchesPlot=()=>active!==null ? lines().length>0 : basketBase ? selected.includes(basketBase) : chartAnalysis.includes(entry);
     panel.syncRate=syncPublishedBasketRate;
     panel.hidden=false;
-    positionSeriesLabelToggle();
+    positionChartOptions();
     setWarning();
     showControls();
     renderNote();
@@ -18146,7 +18178,7 @@ async function customInflationPreset(savedBasket) {
         panel.syncRate=syncPublishedBasketRate;
         panel.hidden=false;
         // The preset draws the initial series before opening this panel.
-        if (initial) positionSeriesLabelToggle();
+        if (initial) positionChartOptions();
         if (reference) chartAnalysis.push(reference);
         // Keep one plotted line for identical inputs at the same horizon.
         // Store only the comparison's presentation on the shared line.
@@ -21341,6 +21373,7 @@ function initChartCommands() {
     };
     mobile.addEventListener("change",()=>{
       syncCommandBox();
+      positionChartOptions();
       syncSlideshowLaunchers();
       if ((chartText.seriesLabels==="direct" || !$("stack-average").hidden) &&
           !briefingView && !treasuryCurveQuery && !recessionQuery && !scatterView) draw();

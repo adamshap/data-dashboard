@@ -6625,6 +6625,9 @@ def open_chart_menu(page, selector):
 
 
 def click_chart_action(page, selector):
+    if selector in ("#recessions", "#series-label-toggle") and page.locator(selector).is_visible():
+        page.locator(selector).click()
+        return
     menu = open_chart_menu(page, "#chart-options" if selector in ("#recessions", "#series-label-toggle") else "#chart-export")
     page.locator(selector).click()
     if menu.evaluate("el=>el.open"):
@@ -7154,13 +7157,8 @@ def run_case(page, case, url, *, live=False):
         if controls := case.get("briefingControls"):
             if page.locator("#series-picker:visible, .range-group:visible, #date-slider:visible, #series-label-toggle:visible").count():
                 return "miss", "Unrelated time-series controls on a briefing chart", controls
-            if controls=="outlook":
-                open_chart_menu(page, "#chart-options")
-            if page.locator(".recession-option").is_visible() != (controls=="outlook") or page.locator("#chart-options").is_visible() != (controls=="outlook"):
+            if page.locator(".recession-option").is_visible() != (controls=="outlook") or page.locator("#chart-options").is_visible():
                 return "miss", "Recession option does not match the chart", controls
-            if controls=="outlook":
-                expect(page.locator("#series-label-toggle")).to_be_hidden()
-                page.locator("#chart-options summary").click()
             if page.locator("#chart-style-hint").is_visible() != (controls!="oil" and page.viewport_size["width"]>640):
                 return "miss", "Bar width hint does not match the chart", controls
         if review := case.get("calculatorReview"):
@@ -7451,6 +7449,26 @@ def run_case(page, case, url, *, live=False):
                     el.getBoundingClientRect().bottom<=rect.top);
         }"""):
             return "miss", "Expected one bottom-right Export after the chart and date controls", case["request"]
+    if case.get("checkNoChartOptions"):
+        if page.locator("#chart-options:visible, .recession-option:visible, #series-label-toggle:visible").count():
+            return "miss", "An unavailable setting is shown on the scatterplot", case["request"]
+    if view := case.get("checkInlineRecessions"):
+        control=page.locator("#recessions")
+        expect(control).to_have_count(1)
+        expect(page.locator("#chart-options")).to_be_hidden()
+        expect(page.locator(".range-options > .recession-option")).to_be_visible()
+        if view!="outlook":
+            expect(page.locator(".range-options > #series-label-toggle")).to_be_visible()
+        before=control.is_checked()
+        for target in (not before,before):
+            page.locator("label.recession-option").click()
+            if control.is_checked()!=target or page.evaluate("""()=>briefingView
+                ? briefingView.model.showRecessions : chart.options.plugins.recessionBands.enabled""")!=target:
+                return "miss","Direct checkbox did not change recession shading",view
+        if page.viewport_size["width"]<=640:
+            box=page.locator("label.recession-option").bounding_box()
+            if box["height"]<44 or box["x"]<0 or box["x"]+box["width"]>page.viewport_size["width"]:
+                return "miss","Recessions tap target clipped or too small",box
     if kind := case.get("checkChartMenus"):
         mobile=page.evaluate("matchMedia('(max-width:640px)').matches")
         if not mobile:
