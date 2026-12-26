@@ -182,12 +182,12 @@ legend.afterDraw(normalizedChart);
 const distinctBases=texts.join(" ");
 assert.match(distinctBases,/Feb 2026 = 100/);
 assert.match(distinctBases,/Jan 2026 = 100/);
-const actions={png:{},share:{}};
+const actions={png:{},share:{},"png-title":{value:" CPI "}};
 const exportModes=[];
 vm.runInNewContext(slice('if (!overviewPage) $("png").onclick', "async function loadOverview("),{
   overviewPage:false,
   $:id=>actions[id],
-  showExportTitleDialog:mode=>exportModes.push(mode),
+  exportChart:(mode,title)=>{assert.equal(title,"CPI");exportModes.push(mode);},
 });
 for (const method of ["mouse","touch","keyboard"]) {
   const event=method==="keyboard" ? {} : {pointerType:method};

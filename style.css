@@ -1859,13 +1859,8 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 .png-title-dialog::backdrop { background: #24364038; }
 .png-title-dialog h2 { margin: 0 0 16px; font-size: 20px; font-weight: 600; }
 .png-title-dialog label { font-weight: 550; }
-.png-title-dialog label span, #png-title-help { color: #60727d; font-size: 13px; font-weight: 400; }
+.png-title-dialog label span { color: #60727d; font-size: 13px; font-weight: 400; }
 .png-title-dialog input { width: 100%; height: 40px; }
-#png-title-help { margin: 5px 0 0; }
-.png-title-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-.png-title-actions button { min-height: 36px; padding: 4px 12px; border-color: transparent; }
-.png-title-actions button[type="submit"] { color: #fff; background: #174f7c; }
-.png-title-actions button[type="submit"]:hover { background: #123c5c; }
 
 .chart-commands {
   padding: 12px 18px 16px;
@@ -3770,6 +3765,7 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   .chart-commands form:has(#return-to-series:not([hidden])) { gap:4px; }
   body[data-dashboard="genie"] .heading,
   .command-heading .menu-long,
+  .chart-section:has(#trend-control:not([hidden])):has(#mobile-chart-title:not([hidden])) #briefing-title,
   .chart-commands:has(#mobile-chart-title:not([hidden])) .command-result.repeats-selection {
     position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap;
   }
@@ -3965,6 +3961,12 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   #inflation-builder:not([hidden]) ~ .chart-tools .control-menu > summary svg { display:none; }
   .chart-tools .control-menu > summary { padding-inline:7px; gap:4px; font-size:13px; }
 }
+#chart-export .control-panel { width:262px; max-height:80dvh; overflow:auto; }
+#chart-export label {
+  display:block; border-top:1px solid #e1eaf2; margin:4px 0; padding:10px 7px 1px; font-size:14px;
+}
+#chart-export label span { color:#60727d; font-size:13px; }
+#png-title { width:100%; min-height:40px; font-size:16px; margin-bottom:4px; }
 #chart-export .control-panel button {
   display:flex; width:100%; justify-content:space-between; align-items:center;
   padding:7px; gap:18px; font-size:14px; color:#174e7c; background:none; border-radius:6px;

@@ -5848,7 +5848,7 @@ for (const menu of document.querySelectorAll("details.control-menu")) {
       closeMenu();
     }
   });
-  // Close before invoking an export so the title dialog returns to its trigger.
+  // Keep focus on the trigger when an action closes its menu.
   menu.addEventListener("click",event=>{
     if (menu.open && event.target.closest(".filter-done, #chart-export button, .chart-history button, #command-toggle")) closeMenu();
   },true);
@@ -7959,47 +7959,8 @@ async function exportChart(mode, title) {
     button.disabled = false;
   }
 }
-function createPngTitleDialog() {
-  const dialog = document.createElement("dialog");
-  dialog.className = "png-title-dialog";
-  dialog.setAttribute("aria-labelledby", "png-title-heading");
-  dialog.innerHTML = `
-    <form>
-      <h2 id="png-title-heading"></h2>
-      <label for="png-title">Chart title <span>(optional)</span></label>
-      <input id="png-title" type="text" maxlength="140" aria-describedby="png-title-help" autofocus>
-      <p id="png-title-help"></p>
-      <div class="png-title-actions">
-        <button type="button">Cancel</button>
-        <button type="submit"></button>
-      </div>
-    </form>`;
-  const input = dialog.querySelector("input");
-  dialog.querySelector('[type="button"]').onclick = () => dialog.close();
-  dialog.querySelector("form").onsubmit = event => {
-    event.preventDefault();
-    const title = input.value.trim(), mode = dialog.dataset.exportMode;
-    dialog.close();
-    void exportChart(mode, title);
-  };
-  document.body.append(dialog);
-  return dialog;
-}
-let pngTitleDialog;
-function showExportTitleDialog(mode) {
-  pngTitleDialog ||= createPngTitleDialog();
-  pngTitleDialog.dataset.exportMode=mode;
-  const sharing=mode==="share";
-  pngTitleDialog.querySelector("#png-title-heading").textContent=sharing ? "Share chart as PNG" : "Save chart as PNG";
-  pngTitleDialog.querySelector("#png-title-help").textContent=sharing ? "Leave blank to share without a title." : "Leave blank to save without a title.";
-  pngTitleDialog.querySelector('[type="submit"]').textContent=sharing ? "Share PNG" : "Save PNG";
-  const input=pngTitleDialog.querySelector("input");
-  input.value=currentExportTitle();
-  pngTitleDialog.showModal();
-  input.select();
-}
-if (!overviewPage) $("png").onclick = () => showExportTitleDialog("download");
-if (!overviewPage) $("share").onclick = () => showExportTitleDialog("share");
+if (!overviewPage) $("png").onclick = () => exportChart("download",$("png-title").value.trim());
+if (!overviewPage) $("share").onclick = () => exportChart("share",$("png-title").value.trim());
 let overviewAsset, nowcastAsset;
 async function loadOverview(initial) {
   const request=++loadRequest;
@@ -21277,7 +21238,15 @@ function initChartExportLayout(mobile) {
   placeExport();
   mobile.addEventListener("change",placeExport);
   menu.addEventListener("toggle",()=>{
-    if (menu.open && mobile.matches) menu.querySelector(".control-panel").scrollIntoView({block:"nearest"});
+    if (!menu.open) return;
+    $("png-title").value=currentExportTitle();
+    if (mobile.matches) menu.querySelector(".control-panel").scrollIntoView({block:"nearest"});
+  });
+  $("png-title").addEventListener("keydown",event=>{
+    if (event.key==="Enter" && !event.isComposing) {
+      event.preventDefault();
+      $("png").click();
+    }
   });
 }
 function initChartHistoryLayout(mobile, toggle) {
@@ -21314,7 +21283,8 @@ function mobileChartTitle() {
   if (briefingView) {
     if (briefingView.command.kind==="oilCurve") return "Oil futures";
     if (briefingView.command.kind==="waterfall") return "Inflation change";
-    return briefingView.command.kind==="spfOutlook"?"Forecasts":"Inflation by horizon";
+    if (briefingView.command.kind==="spfOutlook") return "Forecasts";
+    return chartText.title || briefingView.model.title;
   }
   if (!$("inflation-builder").hidden) return "Custom inflation";
   if (!$("inflation-bands").hidden) return "Inflation breadth";
@@ -21424,9 +21394,22 @@ function initChartCommands() {
   const result=panel.querySelector(".command-result");
   // Keep the status live for assistive technology. Only collapse confirmations
   // that literally repeat the visible controls, never warnings or follow-ups.
+  function repeatsSelection(text) {
+    if (/^Showing [^.]+ contributions\.$/.test(text)) return true;
+    if (briefingView && !$("trend-control").hidden) {
+      const {title,date}=briefingView.model;
+      return text===title+" · "+date+".";
+    }
+    if (!$("inflation-bands").hidden)
+      return /^(?:Core )?(?:PCE|CPI) inflation breadth · 12-month contributions\.?$/.test(text);
+    if (!$("inflation-builder").hidden) return /^Showing Headline (?:PCE|CPI)\.$/.test(text);
+    if (!$("timing-key").hidden)
+      return /^(?:Headline|Core) (?:PCE|CPI) · 12-month inflation by 3-month period\.$/.test(text);
+    const labor=$("labor-outcomes");
+    return !labor.hidden && text===labor.caption && !text.startsWith("No data") && !text.includes("ages 25+");
+  }
   new MutationObserver(()=>{
-    result.classList.toggle("repeats-selection",!result.childElementCount &&
-      /^Showing [^.]+ contributions\.$/.test(result.textContent.trim()));
+    result.classList.toggle("repeats-selection",!result.childElementCount && repeatsSelection(result.textContent.trim()));
   }).observe(result,{childList:true});
   const unanswered=$("unanswered-chart");
   let unansweredInput;
@@ -21770,7 +21753,6 @@ function initChartCommands() {
     }
     helpPanel.scrollTop=0;
   }
-  guide.addEventListener("toggle",()=>{if (!guide.open) showHelpTab($("tab-examples"));});
   helpTabs.forEach((tab,index)=>{
     tab.onclick=()=>showHelpTab(tab);
     tab.onkeydown=event=>{
@@ -21820,10 +21802,6 @@ function initChartCommands() {
     const group=tools.querySelector(".tool-group");
     if (!group) continue;
     tools.addEventListener("toggle",()=>{
-      if (!tools.open && tools.id==="menu-interactive") {
-        for (const toggle of group.querySelectorAll(".topic-toggle"))
-          toggle.setAttribute("aria-expanded","false");
-      }
       if (!tools.open || navigator.connection?.saveData) return;
       if (tools.id==="menu-interactive") briefingModule().catch(()=>{});
       if (tools.id==="menu-calculators") {

@@ -851,11 +851,12 @@ def check_phone_basket(page, size):
             const buttons=[...menu.querySelectorAll(".topic-toggle")];
             return buttons.length===3 && buttons.every(button=>{
                 const r=button.getBoundingClientRect();
-                return button.getAttribute("aria-expanded")==="false" && r.height>=44 &&
+                const expected=button.getAttribute("aria-controls")==="topic-inflation";
+                return button.getAttribute("aria-expanded")===String(expected) && r.height>=44 &&
                     r.top>=Math.max(0,panel.top) && r.bottom<=Math.min(innerHeight,panel.bottom);
             });
         }"""):
-            return "All three topic headings should be visible and collapsed when reopening on a phone"
+            return "All three headings should fit and Inflation should stay expanded on reopening"
         for topic in ("topic-markets", "topic-labor"):
             toggle = menu.locator(f'[aria-controls="{topic}"]')
             toggle.click()
@@ -2464,8 +2465,6 @@ def check_download_name(page,spec):
     for ext in ("csv","png"):
         with page.expect_download(timeout=12000) as saved:
             click_chart_action(page, "#"+ext)
-            if ext=="png":
-                page.get_by_role("button",name="Save PNG",exact=True).click()
         name=saved.value.suggested_filename
         if not name.startswith("chart-genie-"+spec+"-") or date not in name or not name.endswith("."+ext):
             return "Filename missing the chart or date: "+name
@@ -2881,8 +2880,6 @@ def check_slide_detail(page, spec):
         bounds=target.bounding_box()
         with page.expect_download(timeout=5500) as saved:
             page.mouse.click(bounds["x"]+bounds["width"]/2,bounds["y"]+bounds["height"]/2,delay=125)
-            if spec=="png":
-                page.get_by_role("button",name="Save PNG",exact=True).click(timeout=3500)
         if not saved.value.suggested_filename.endswith("."+spec):
             return "First download after canceling a path date failed"
         return
@@ -3948,7 +3945,6 @@ def check_mobile_chart_share(page):
     }""")
     try:
         click_chart_action(page,"#share")
-        page.locator(".png-title-dialog[open] [type=submit]").click()
         page.wait_for_function("typeof window.sharedPNG==='boolean'")
         if not page.evaluate("window.sharedPNG"):
             return "High-density share cropped or changed the plotted PNG"
@@ -5996,9 +5992,8 @@ def check_export_link_restore(page, spec):
 
 def check_export_png_file(page, stem, share=False):
     filename = "chart-genie-" + stem + ".png"
-    click_chart_action(page, "#png")
     with page.expect_download() as download:
-        page.get_by_role("button", name="Save PNG", exact=True).click()
+        click_chart_action(page, "#png")
     png = download.value
     if png.suggested_filename != filename:
         return f"Expected {filename}, downloaded {png.suggested_filename}"
@@ -6015,7 +6010,6 @@ def check_export_png_file(page, stem, share=False):
         }""")
         try:
             click_chart_action(page, "#share")
-            page.locator(".png-title-dialog[open] [type=submit]").click()
             page.wait_for_function("() => !!window.exportReviewFile")
             if page.evaluate("window.exportReviewFile") != [filename,"image/png",True]:
                 return "Share PNG did not use the saved chart filename"
@@ -6917,6 +6911,12 @@ def run_case(page, case, url, *, live=False):
             tabs.nth(1).press("ArrowRight")
             if page.locator(".featured-charts button:visible").count()!=5:
                 return "miss", "Missing featured charts in Help", None
+            if tab := case.get("rememberHelpTab"):
+                guide = page.locator(".command-guide summary")
+                guide.click()
+                guide.click()
+                expect(page.locator("#"+tab)).to_have_attribute("aria-selected","true")
+                expect(page.locator("#help-featured")).to_be_visible()
             tabs.last.press("Home")
             if page.locator('.command-guide [role=tabpanel]:visible').count()!=1:
                 return "miss", "Show one Help section at a time", None
@@ -7041,10 +7041,11 @@ def run_case(page, case, url, *, live=False):
                 const topics=[...menu.querySelectorAll(".chart-topic")];
                 const [a,b,c]=topics.map(t=>t.getBoundingClientRect());
                 return menu.querySelector(".topic-toggle").offsetWidth ?
-                    topics.every(t=>!t.querySelector(".topic-charts").offsetWidth) :
+                    topics.every(t=>!!t.querySelector(".topic-charts").offsetWidth===
+                        (t.querySelector(".topic-charts").id==="topic-inflation")) :
                     a.right<=b.left && b.bottom<=c.top && Math.abs(a.top-b.top)<1;
             }"""):
-                return "miss", "Expected two columns on desktop and collapsed topics on mobile", None
+                return "miss", "Expected two columns on desktop and the last inflation topic on mobile", None
         if section=="Interactive charts":
             probe = case.get("checkFlowWarmup") and menu.locator(".topic-toggle").first.is_visible()
             if probe:
@@ -7512,6 +7513,37 @@ def run_case(page, case, url, *, live=False):
             box=page.locator("label.recession-option").bounding_box()
             if box["height"]<44 or box["x"]<0 or box["x"]+box["width"]>page.viewport_size["width"]:
                 return "miss","Recessions tap target clipped or too small",box
+    if heading := case.get("singleChartHeading"):
+        confirmation=page.locator(".command-result")
+        mobile=page.viewport_size["width"]<=640
+        if mobile:
+            expect(page.locator("#mobile-chart-title")).to_be_visible()
+            expect(confirmation).to_have_class(re.compile(r"\brepeats-selection\b"))
+            if confirmation.bounding_box()["height"]>1:
+                return "miss","Duplicate mobile status",confirmation.inner_text()
+        if heading=="trend":
+            title=page.locator("#briefing-title")
+            expect(page.locator("#briefing-subtitle")).to_be_visible()
+            if mobile:
+                expect(page.locator("#mobile-chart-title")).to_have_text(title.text_content())
+                if title.bounding_box()["height"]>1:
+                    return "miss","Repeated horizon heading",None
+            elif title.bounding_box()["height"]<10:
+                return "miss","Desktop heading missing",None
+            if title.text_content()!=page.evaluate("currentExportTitle()"):
+                return "miss","Export lost the horizon title",None
+        if mobile and (topic := case.get("rememberTopic")):
+            menu=page.locator("#menu-interactive")
+            menu.locator("summary").click()
+            expect(menu.locator("#"+topic)).to_be_visible()
+            menu.locator('[aria-controls="topic-markets"]').click()
+            expect(menu.locator("#"+topic)).to_be_hidden()
+            menu.locator("summary").click()
+            menu.locator("summary").click()
+            expect(menu.locator("#topic-markets")).to_be_visible()
+            menu.locator('[aria-controls="topic-markets"]').click()
+            expect(menu.locator(".topic-charts:visible")).to_have_count(0)
+            menu.locator("summary").click()
     if kind := case.get("checkChartMenus"):
         mobile=page.evaluate("matchMedia('(max-width:640px)').matches")
         if not mobile:
@@ -7549,11 +7581,27 @@ def run_case(page, case, url, *, live=False):
         export = open_chart_menu(page, "#chart-export")
         for action in ["#csv","#png","#share"]:
             expect(export.locator(action)).to_be_visible()
-        page.locator("#chart-export summary").click()
-        click_chart_action(page, "#png")
-        expect(page.locator("#png-title-heading")).to_be_visible()
+        title = export.locator("#png-title")
+        suggested = page.evaluate("currentExportTitle()")
+        expect(title).to_have_value(suggested)
+        title.fill("Canceled")
         page.keyboard.press("Escape")
-        expect(page.locator("#chart-export summary")).to_be_focused()
+        expect(export.locator("summary")).to_be_focused()
+        open_chart_menu(page, "#chart-export")
+        expect(title).to_have_value(suggested)
+        title.fill(case["pngMenuTitle"])
+        page.evaluate("""() => {
+            window.originalPNG=createChartPNG;
+            createChartPNG=t=>{window.savedTitle=t; return window.originalPNG(t)};
+        }""")
+        try:
+            with page.expect_download(timeout=10000) as saved:
+                export.locator("#png").click()
+            if not saved.value.suggested_filename.endswith(".png") or page.evaluate("window.savedTitle") != case["pngMenuTitle"]:
+                return "miss", "One-tap PNG download ignored the inline title", kind
+            expect(export.locator(".control-panel")).to_be_hidden()
+        finally:
+            page.evaluate("()=>{createChartPNG=window.originalPNG; delete window.originalPNG; delete window.savedTitle}")
     if links := case.get("checkCompanionLinks"):
         actual = page.locator("[data-source-series]:not([hidden]) .companion-links a").evaluate_all(
             "els=>els.map(a=>a.href)")
@@ -8853,10 +8901,25 @@ def run_case(page, case, url, *, live=False):
         share=page.locator("#share")
         if share.inner_text()!="Share PNG":
             return "miss", "Missing PNG format on share button", share.inner_text()
-        share.click()
-        if page.locator("#png-title-heading").inner_text()!="Share chart as PNG":
-            return "miss", "Missing PNG format in share dialog", None
-        page.keyboard.press("Escape")
+        page.locator("#png-title").fill(case["shareTitle"])
+        page.evaluate("""() => {
+            window.originalPNG=createChartPNG;
+            createChartPNG=t=>{window.sharedTitle=t; return window.originalPNG(t)};
+            Object.defineProperty(navigator,"canShare",{configurable:true,value:()=>true});
+            Object.defineProperty(navigator,"share",{configurable:true,value:async ({files:[f]})=>{
+                window.sharedPNG=[f.type,f.size>1000,window.sharedTitle];
+            }});
+        }""")
+        try:
+            share.click()
+            page.wait_for_function("() => !!window.sharedPNG")
+            if page.evaluate("window.sharedPNG") != ["image/png",True,case["shareTitle"]]:
+                return "miss", "Share should send one PNG with the edited title", None
+        finally:
+            page.evaluate("""() => {
+                delete navigator.canShare; delete navigator.share;
+                createChartPNG=window.originalPNG; delete window.originalPNG; delete window.sharedPNG; delete window.sharedTitle;
+            }""")
     if not problem and case.get("checkCommandWindow"):
         if issue := check_command_window(page, case):
             return "miss", issue, case["request"]
@@ -10104,7 +10167,6 @@ def run_case(page, case, url, *, live=False):
             return "miss", "polynomial regression", "The updated equation or curve was missing."
         with page.expect_download() as pending_download:
             click_chart_action(page, "#png")
-            page.get_by_role("dialog", name="Save chart as PNG").get_by_role("button", name="Save PNG").click()
         if pending_download.value.failure():
             return "miss", "polynomial regression", "The chart PNG failed to export."
     if not problem and (case.get("checkSurveyTooltip") or case.get("checkOutlookBars")):
