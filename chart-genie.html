@@ -400,7 +400,7 @@
             </label>
             <span id="timing-key" class="note" hidden>Months 1–3 are most recent</span>
             <div id="stack-average" hidden>
-              <label class="stack-check"><input id="stack-show" type="checkbox" /> Show average</label>
+              <label class="stack-check"><input id="stack-show" type="checkbox" aria-label="Show average" /><span><span class="average-verb">Show </span>average</span></label>
               <div id="stack-dates" hidden>
                 <label>From<button type="button" id="stack-from" aria-haspopup="dialog" aria-controls="stack-picker" aria-expanded="false"></button></label>
                 <label>To<button type="button" id="stack-to" aria-haspopup="dialog" aria-controls="stack-picker" aria-expanded="false"></button></label>
@@ -491,6 +491,7 @@
                     />Recessions</label
                   >
                   <button class="series-label-toggle" id="series-label-toggle" type="button" aria-pressed="false" hidden disabled>Label series</button>
+                  <button id="edit-series" type="button" aria-expanded="false" aria-controls="legend" hidden>Edit series</button>
                 </div>
               </details>
             </div>
@@ -512,7 +513,6 @@
         </div>
         <div class="chart-legend-row">
           <div id="series-key" hidden></div>
-          <button id="edit-series" type="button" aria-expanded="false" aria-controls="legend" hidden>Edit series</button>
           <div id="legend" aria-label="Selected indicators"></div>
           <div id="series-editor" role="group" hidden></div>
         </div>

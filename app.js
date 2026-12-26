@@ -4941,12 +4941,17 @@ function syncMobileKey(legend,comparing) {
   legend.classList.toggle("mobile-keyed",enabled);
   key.replaceChildren();
   if (!enabled) return;
+  const singleIndex=chips.filter(chip=>/^Headline (PCE|CPI)$/.test(chip.querySelector(".series-name").textContent)).length===1;
   for (const chip of chips) {
     const item=document.createElement("span");
     item.className="key-item";
     if (chartText.seriesLabelSize) item.style.fontSize=chartText.seriesLabelSize+"px";
     item.style.setProperty("--key-color",chip.querySelector(".swatch").style.getPropertyValue("--series-color"));
-    item.textContent=chip.querySelector(".series-name").textContent;
+    const name=chip.querySelector(".series-name").textContent;
+    item.textContent=(singleIndex ? name.replace(/^Headline (PCE|CPI)$/,"Headline") : name)
+      .replace(/^Supercore \(core services ex\.? (housing|shelter)\)$/i,"Supercore");
+    if (item.textContent!==name) item.title=name;
+    if (chip.querySelector('.swatch[data-type="line"]')) item.classList.add("key-line");
     key.append(item);
   }
   const expand=open=>{
@@ -4958,6 +4963,9 @@ function syncMobileKey(legend,comparing) {
     const open=edit.getAttribute("aria-expanded")!=="true";
     if (!open) closeSeriesEditor();
     expand(open);
+    const options=$("chart-options");
+    options.open=false;
+    options.querySelector("summary").focus({preventScroll:true});
   };
   const group=!$("inflation-bands").hidden?"bands":!$("job-flows").hidden?"flows":"parts";
   expand(legend.classList.contains("mobile-open") && edit.dataset.group===group);
@@ -5048,7 +5056,8 @@ function syncSlideshowLaunchers() {
   for (const [host,show] of launchers) {
     slideshowButton(host,shared?null:show,host.querySelector("#stack-average"),host===inflation && partial);
   }
-  slideshowButton(toolbar,shared && launchers.find(([,show])=>show)?.[1],toolbar.querySelector(".range-options"),partial);
+  slideshowButton(toolbar,shared && launchers.find(([,show])=>show)?.[1],
+    toolbar.querySelector("#stack-average, .range-options"),partial);
 }
 const inflationBaskets={
   CPI:["cpiHeadline","cpiCore","cpiSupercore","cpiGoods","cpiCoreGoods","cpiServices","cpiCoreServices"],
@@ -5169,7 +5178,9 @@ function syncStackAverage(datasets,items,rate,dates) {
   const panel=bands ? $("inflation-bands").querySelector(".flow-options") :
     categories ? $("inflation-controls") : null;
   const eligible=panel && bars.length>=2 && !chartText.sfFed;
-  return StackAverage.sync(eligible?panel:null,chartText.stackAverage,state=>{
+  const host=eligible && matchMedia("(max-width: 640px)").matches ?
+    document.querySelector(".chart-tools > .toolbar") : panel;
+  return StackAverage.sync(eligible?host:null,chartText.stackAverage,state=>{
     const before=captureChartEdit();
     chartText.stackAverage=state;
     if (state.enabled) delete chartText.seriesLabels;
@@ -6580,6 +6591,22 @@ $("heatmap-rate")?.addEventListener("change",()=>{
 });
 let heatmapMobileView = "current";
 if (overviewPage) {
+  // Keep one copy of each explanation. The mobile info buttons and the
+  // desktop disclosures share state when the screen rotates.
+  for (const [heading,method] of [[".release-head h2","barometer-method"],["#heatmap-heading","heatmap-method"]]) {
+    const title=document.querySelector(heading), panel=document.querySelector("."+method);
+    if (!title || !panel) continue;
+    const info=document.createElement("button");
+    info.className="method-toggle";
+    info.type="button";
+    info.setAttribute("aria-label",panel.querySelector("summary").textContent);
+    info.setAttribute("aria-controls",panel.id=method);
+    const sync=()=>info.setAttribute("aria-expanded",String(panel.open));
+    info.onclick=()=>{panel.open=!panel.open;};
+    panel.addEventListener("toggle",sync);
+    sync();
+    title.append(info);
+  }
   for (const id of heatFilters) $(id)?.addEventListener("change",()=>{
     if (restoringMeasure) return;
     if (id==="inflation-measure" && $("heatmap-sort")?.value==="importance") showHeatmapRanking();
@@ -20977,6 +21004,20 @@ function initChartExportLayout(mobile) {
     if (menu.open && mobile.matches) menu.querySelector(".control-panel").scrollIntoView({block:"nearest"});
   });
 }
+function mobileChartTitle() {
+  if (treasuryCurveQuery) return treasuryCurveQuery.mode==="impliedPath"?"Implied rate path":"Treasury yield curve";
+  if (briefingView) {
+    if (briefingView.command.kind==="oilCurve") return "Oil futures";
+    if (briefingView.command.kind==="waterfall") return "Inflation change";
+    return briefingView.command.kind==="spfOutlook"?"Forecasts":"Inflation by horizon";
+  }
+  if (!$("inflation-builder").hidden) return "Custom inflation";
+  if (!$("inflation-bands").hidden) return "Inflation breadth";
+  if (!$("cyclical-pce").hidden) return "Cyclical inflation";
+  if (!$("job-flows").hidden) return "Job market flows";
+  if (!$("labor-outcomes").hidden) return "Labor market outcomes";
+  return $("timing-key").hidden?"Inflation contributions":"12-month inflation";
+}
 function initChartCommands() {
   // Bind the form already on screen so early typing survives initialization.
   const panel=document.querySelector(".chart-commands");
@@ -21004,7 +21045,9 @@ function initChartCommands() {
     form.prepend(toggle);
     const setOpen=open=>{
       toggle.setAttribute("aria-expanded",String(open));
-      toggle.textContent=open ? "Hide command" : "Type a command";
+      toggle.textContent=open ? "Hide command" : mobileChartTitle();
+      toggle.title=open ? "Hide command" : "Type a command";
+      toggle.setAttribute("aria-label",open ? "Hide command" : toggle.textContent+" · Type a command");
       if (!open && document.activeElement===input) toggle.focus({preventScroll:true});
     };
     toggle.onclick=()=>{
@@ -21043,10 +21086,12 @@ function initChartCommands() {
         overlay.dataset.restore=active && !nested && !lines ? "series" : "underlying";
         if (active) overlay.textContent=nested?"Previous chart":lines?"Show as lines":"Back to time series";
         else if (overlay.id==="briefing-exit") overlay.textContent="Back to time series";
+        // Keep the decorative arrow and mobile Back prefix out of the accessible name.
+        if (overlay.id==="treasury-curve-close") overlay.setAttribute("aria-label",overlay.textContent);
       }
       back.hidden=!active || Boolean(overlay && !nested && !lines);
       const compact=mobile.matches && active;
-      if (compact && (toggle.hidden || reset)) {
+      if (compact && (toggle.hidden || reset || toggle.getAttribute("aria-expanded")==="false")) {
         toggle.hidden=false;
         setOpen(false);
       } else if (!compact && !toggle.hidden) {
@@ -21057,11 +21102,18 @@ function initChartCommands() {
     mobile.addEventListener("change",()=>{
       syncCommandBox();
       syncSlideshowLaunchers();
-      if (chartText.seriesLabels==="direct" && !briefingView && !treasuryCurveQuery && !recessionQuery && !scatterView) draw();
+      if ((chartText.seriesLabels==="direct" || !$("stack-average").hidden) &&
+          !briefingView && !treasuryCurveQuery && !recessionQuery && !scatterView) draw();
     });
     syncCommandBox();
   }
   const result=panel.querySelector(".command-result");
+  // Keep the status live for assistive technology. Only collapse confirmations
+  // that literally repeat the visible controls, never warnings or follow-ups.
+  new MutationObserver(()=>{
+    result.classList.toggle("repeats-selection",!result.childElementCount &&
+      /^Showing [^.]+ contributions\.$/.test(result.textContent.trim()));
+  }).observe(result,{childList:true});
   const unanswered=$("unanswered-chart");
   let unansweredInput;
   function markUnanswered(value) {

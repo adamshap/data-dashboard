@@ -740,6 +740,8 @@ def check_contribution_hover(page, names=None, period="y/y", palette=None, month
 
 def open_series_controls(page):
     edit = page.locator('#edit-series[aria-expanded="false"]')
+    if page.viewport_size["width"]<=640 and edit.count() and not edit.evaluate("el=>el.hidden"):
+        open_chart_menu(page, "#chart-options")
     if edit.is_visible():
         edit.click()
 
@@ -3205,9 +3207,11 @@ def check_return_chart(page, spec):
             return "Missing or oversized compact color key"
         if keys.locator(".key-item").count()!=page.locator("#legend .series-choice").count():
             return "Color key does not describe every series"
+        open_chart_menu(page,"#chart-options")
         page.locator("#edit-series").click()
         if not page.locator("#legend .series-options").first.is_visible():
             return "Series editor is unreachable"
+        open_chart_menu(page,"#chart-options")
         page.locator("#edit-series").click()
     if spec["view"]=="parts":
         page.select_option("#contribution-index","CPI")
@@ -7312,6 +7316,16 @@ def run_case(page, case, url, *, live=False):
         if issue:=check_tab_restore(page,restore_kind):
             return "miss",issue,restore_kind
     if scenario := case.get("checkCommandBox"):
+        if case.get("compactTitle") and page.viewport_size["width"]<=640:
+            expect(page.locator("#command-toggle")).to_have_text(case["compactTitle"])
+            if not page.evaluate("""()=>{
+                const nodes=[".slideshow-launch","#stack-show","#chart-options summary"].map(
+                    s=>document.querySelector(".chart-tools "+s)?.getBoundingClientRect());
+                return nodes.every(b=>b?.width && b.left>=0 && b.right<=innerWidth &&
+                    Math.abs(b.top+b.height/2-nodes[0].top-nodes[0].height/2)<3) &&
+                    !document.querySelector("#chart-options #edit-series").checkVisibility();
+            }"""):
+                return "miss","Expected a single mobile toolbar with series editing under Options",case["request"]
         if issue := check_command_box(page, scenario):
             return "miss", issue, scenario
     if scenario:=case.get("checkSwitch"):

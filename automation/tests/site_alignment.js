@@ -41,7 +41,9 @@ async () => {
     if (r.x < bounds.x-1 || r.right > bounds.right+1) errors.push('link outside header: '+identify(el));
     return [r.x,r.y,r.width,r.height];
   });
-  const panel = visible('.barometer-grid, .chart-commands')[0];
+  // On phones the topic menus take the place of the Chart Genie heading.
+  // Its command row should still start level with the overview dials.
+  const panel = visible(innerWidth<=640 ? '.barometer-grid, .chart-commands form' : '.barometer-grid, .chart-commands')[0];
   if (panel) {
     const r = rect(panel);
     anchors.primaryPanel = [r.x, r.y, r.width];

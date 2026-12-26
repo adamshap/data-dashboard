@@ -843,6 +843,8 @@
       displayedMeasureName = measureName();
       const reference = inflationReference(true);
       root.querySelector(".barometer-reference").textContent = reference;
+      const caption=document.getElementById?.("dial-reference");
+      if (caption) caption.textContent=reference;
       const monthlyReading=available ? displayValue(estimate.monthly) : "";
       instrument.title=available ? monthlyReading+" m/m" : "";
       root.querySelector(".barometer-history .note").textContent=available ?

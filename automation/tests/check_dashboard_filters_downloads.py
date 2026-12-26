@@ -173,11 +173,20 @@ def check(browser, root, width, origin):
             for dial in page.locator(".inflation-barometer").all():
                 period = dial.locator(".barometer-period").inner_text()
                 assert period and period in dial.locator(".barometer-dial").get_attribute("aria-label")
+        if touch:
+            info=page.locator(".release-head .method-toggle")
+            expect(info).to_have_accessible_name("How it works")
+            activate(info)
+            expect(info).to_have_attribute("aria-expanded","true")
+            expect(page.locator(".barometer-method .method-intro")).to_be_visible()
+            activate(info)
+            expect(info).to_have_attribute("aria-expanded","false")
         expect(page.locator("#heatmap-rate-note")).to_be_hidden()
-        activate(page.locator(".heatmap-method summary"))
+        help_control = page.locator('#heatmap-heading .method-toggle:visible, .heatmap-method > summary:visible')
+        activate(help_control)
         expect(page.locator("#heatmap-rate-note")).to_be_visible()
         expect(page.locator(".heatmap-hint")).to_be_visible()
-        activate(page.locator(".heatmap-method summary"))
+        activate(help_control)
         if not touch:
             page.locator(".heatmap-scroll").focus()
             page.keyboard.press("Shift+Tab")
