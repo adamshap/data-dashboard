@@ -9,6 +9,10 @@
   <symbol id="help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
     <circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 4.7 2.47Q12 12.5 12 14m0 3h.05"/>
   </symbol>
+  <symbol id="expectations" viewBox="0 0 44 26" fill="none" stroke-width="4">
+    <path stroke="#2d5c86" d="M4 24V4M20 24V9M36 24V12"/>
+    <path stroke="#8fad3c" d="M10 24V7M26 24V12M42 24V14"/>
+  </symbol>
   <symbol id="inflation" viewBox="0 0 44 26" stroke-width="3.5">
     <path stroke="#21a491" d="M2 25V16M7 25V14M12 25V11M17 25V6M22 25V1M27 25V3M32 25V7M37 25V11M42 25V13"/>
     <path stroke="#86c6ed" d="M2 25V19M7 25V17M12 25V15M17 25V11M22 25V7M27 25V10M32 25V13M37 25V16M42 25V18"/>

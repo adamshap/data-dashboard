@@ -78,7 +78,7 @@
               <div class="command-tools-panel tool-group">
                 <section class="chart-topic">
                   <h3>Inflation</h3>
-                  <button class="topic-toggle" type="button" aria-controls="topic-inflation" aria-expanded="false">Inflation<span aria-hidden="true">7</span></button>
+                  <button class="topic-toggle" type="button" aria-controls="topic-inflation" aria-expanded="false">Inflation<span aria-hidden="true">8</span></button>
                   <div class="topic-charts" id="topic-inflation">
                     <button data-preset="inflation" type="button" data-request="Contributions to headline PCE"><svg aria-hidden="true"><use href="assets/genie-menu.svg#inflation"/></svg>Inflation contributions</button>
                     <button data-preset="waterfall" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#waterfall"/></svg>Inflation change by category</button>
@@ -87,6 +87,7 @@
                     <button data-preset="trend" type="button" data-request="Show me the PCE trend bar chart"><svg aria-hidden="true"><use href="assets/genie-menu.svg#trend"/></svg>Inflation rates by horizon</button>
                     <button data-preset="inflation-timing" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#inflation-timing"/></svg>12-month inflation by 3-month period</button>
                     <button data-preset="cyclical-pce" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#cyclical-pce"/></svg>Cyclical and acyclical inflation</button>
+                    <button data-preset="expectations" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#expectations"/></svg>Inflation expectations</button>
                   </div>
                 </section>
                 <section class="chart-topic">
@@ -546,6 +547,9 @@
             <h3 id="briefing-title"></h3>
             <p id="briefing-subtitle"></p>
           </div>
+          <label id="expectations-picker" hidden>Survey month
+            <select id="expectations-month"></select>
+          </label>
           <button id="briefing-exit" type="button">Back to time series</button>
         </section>
         <section id="scatter-heading" class="scatter-heading" aria-label="Scatter plot controls" hidden>
@@ -592,6 +596,7 @@
           <div id="stack-readings" hidden></div>
           <div id="chart-tooltip" class="chart-tooltip" hidden></div>
         </div>
+        <p class="note" id="expectations-note" hidden></p>
         <div class="presets" role="group" aria-label="Chart date range">
           <button data-years="1" aria-pressed="false">1Y</button>
           <button data-years="2" aria-pressed="false">2Y</button>
@@ -640,6 +645,10 @@
         </details>
         <details class="sources">
           <summary>Sources &amp; notes</summary>
+          <div id="expectations-details" hidden>
+            <dl></dl>
+            <p>SPF forecasts cover the next four quarters, or the current calendar year and the next four or nine years. Treasury breakevens include inflation risk and liquidity premiums.</p>
+          </div>
           <p id="chart-context-note" class="note" hidden></p>
           <p id="chart-note" hidden></p>
           <p id="spf-outlook-source" hidden>

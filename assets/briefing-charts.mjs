@@ -1,4 +1,5 @@
 import {switchOutlook,forecastBars,forecastDifference,referenceIds,spfInflationRequest} from "./outlook-sources.mjs";
+import {expectationIds,expectationModel,expectationRows,expectationConfig} from "./inflation-expectations.mjs";
 export {switchOutlook,referenceIds};
 
 const palette=["#29567c","#53802c","#a66813"];
@@ -180,6 +181,7 @@ export function edit(text,previous) {
     const end=date?dateKey(date[1],true):null;
     return previous.kind==="waterfall" ? {...previous,to:end} : {...previous,end};
   }
+  if (previous.kind==="expectations") return null;
   const window=q.match(new RegExp("^(since|from|through|as of) ("+dateText+")$"));
   if (window && previous.kind==="labor") {
     return /^(?:since|from)$/.test(window[1]) ? {...previous,start:dateKey(window[2])} : {...previous,end:dateKey(window[2],true)};
@@ -203,6 +205,7 @@ const outlookMeasures={
   core:{label:"Core PCE",source:"BEA",color:"#c05a34"}
 };
 export function seriesIds(command) {
+  if (command.kind==="expectations") return expectationIds;
   if (command.kind==="waterfall") {
     const core=command.only==="core", cpi=command.family==="cpi";
     const total=cpi ? (core?"core_cpi":"cpi") : (core?"core":"headline");
@@ -322,6 +325,7 @@ function signedPoints(value) {
   return (Math.abs(value)<.005?"":value>0?"+":"−")+Math.abs(value).toFixed(2);
 }
 export function makeModel(command,snapshot,extra,recessions) {
+  if (command.kind==="expectations") return expectationModel(command,snapshot);
   if (command.kind==="waterfall") return inflationWaterfall(command,snapshot,extra);
   if (command.kind==="oilCurve") {
     const brent=command.benchmark==="brent";
@@ -461,6 +465,7 @@ function laborModel(command,{dates},series,{compensation,payrolls},recessions) {
 }
 
 export function csvRows(model) {
+  if (model.kind==="expectations") return expectationRows(model);
   if (model.displayOnly) return [];
   if (model.kind==="waterfall") return [["Category",model.from,model.to,"Change (percentage points)"],
     [model.title,model.bars[0].high,model.bars.at(-1).high,model.change],
@@ -979,6 +984,7 @@ function brentConfig(model,exporting) {
 }
 
 export function configuration(model,exporting=false) {
+  if (model.kind==="expectations") return expectationConfig(model,exporting,SFFedFormat.palette);
   if (model.displayOnly) return brentConfig(model,exporting);
   if (model.kind==="waterfall") return waterfallConfig(model,exporting);
   if (model.kind==="oilCurve") {

@@ -84,7 +84,7 @@ class PlanTests(unittest.TestCase):
         routes = [c["checkToolTransitions"] for c in selected if "checkToolTransitions" in c]
         entries = {r["first"] for r in routes}
         topics = next(c["chartTopics"] for c in json.loads(raw) if "chartTopics" in c)
-        self.assertEqual(len(entries), 11)
+        self.assertEqual(len(entries), 12)
         self.assertEqual(entries, {key for group in topics.values() for key in group})
         self.assertTrue(all(set(r["next"]) == entries for r in routes))
 

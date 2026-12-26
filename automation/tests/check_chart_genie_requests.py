@@ -105,6 +105,7 @@ SNAPSHOT = """async text => {
         const gap=data.series.find(s=>s.id==="output_gap")?.rates.reported?.[data.dates.indexOf(date)];
         return Number.isFinite(gap) && okun.querySelector("#ok-gap").value===gap.toFixed(2);
     }
+    const expectations=briefingView?.model.kind==="expectations" ? briefingView.model : null;
     const oil=briefingView?.model.kind==="oilCurve" ? briefingView.model : null;
     const latestOil=oil && (()=>{
         const months=new Map();
@@ -153,6 +154,24 @@ SNAPSHOT = """async text => {
         } : null,
         choices: reply.choiceLabels || (reply.candidates || []).map(item => item.name),
         clarifies: Boolean(reply.clarification || reply.choiceKey || reply.completion || reply.stylePrompt),
+        expectations: !!expectations && (() => {
+            const ids=["mich_1","ny_1","cleveland_1","spf_cpi_1","spf_pce_1","market_1",
+                "mich_5_10","ny_5","cleveland_5","spf_cpi_5","spf_pce_5","market_5",
+                "cleveland_10","spf_cpi_10","spf_pce_10","market_10"];
+            const bars=expectations.groups.flatMap(g=>g.bars), set=chart.data.datasets[0];
+            const month=$("expectations-month"), i=data.dates.indexOf(month.value);
+            const survey=data.spf_inflation, q=month.value.slice(0,4)+" Q"+Math.ceil(+month.value.slice(5)/3);
+            return i>=0 && month.offsetWidth>0 && month.value===expectations.date &&
+                chart.config.type==="bar" && expectations.groups.map(g=>g.label).join()==="1 year,5 years,10 years" &&
+                bars.length===16 && bars[6].label==="Michigan*" && bars[7].label==="NY Fed*" &&
+                $("expectations-note").offsetWidth>0 &&
+                $("expectations-note").textContent.includes("Michigan asks about the next 5–10 years. NY Fed asks about the fifth year alone.") &&
+                ids.every((id,j)=>{
+                    const value=id==="spf_pce_1" ? (q===survey.survey ? survey.pce[1].estimate : null) :
+                        data.series.find(s=>s.id==="exp_"+id).rates.reported[i];
+                    return set.data[j]===value && set.backgroundColor[j]===SFFedFormat.palette[(j<12?j:j+2)%6];
+                });
+        })(),
         trendFamily: briefingView?.command.kind==="headline" && briefingView.model.kind==="bars" &&
             chart.config.type==="bar" && briefingView.model.groups.every(g=>g.values.length===5 &&
             g.values.every(Number.isFinite) && g.label.endsWith(briefingView.command.family.toUpperCase()))
@@ -313,6 +332,7 @@ def check_result(result, expected):
         "series": (sorted(result["selected"]) == sorted(expected.get("series", []))
                    and set(result["rendered"]) == set(expected.get("series", []))),
         "spfOutlook": result.get("spfOutlook") == expected.get("spfOutlook"),
+        "expectations": result.get("expectations") == expected.get("expectations"),
         "trendFamily": result.get("trendFamily") == expected.get("trendFamily"),
         "trendDate": result.get("trendDate") == expected.get("trendDate"),
         "trendBenchmark": result.get("trendBenchmark") == expected.get("trendBenchmark"),
@@ -1216,6 +1236,7 @@ def check_tool_transitions(page, spec, initial):
         page.wait_for_selector("body:not([data-chart-loading])",timeout=20000)
     return page.evaluate("""async ([spec,initial])=>{
         const controls={
+            expectations:"expectations-month",
             inflation:"contribution-basket","inflation-timing":"contribution-basket","inflation-bands":"band-index",
             "custom-inflation":"basket-index",waterfall:"waterfall-measure",trend:"trend-category",
             "job-flows":"flow-grid","labor-outcomes":"labor-measure","cyclical-pce":"cyclical-pce",path:"treasury-curve-canvas",oil:"oil-months"
@@ -1236,6 +1257,8 @@ def check_tool_transitions(page, spec, initial):
             const result=await open(key);
             if (result?.error) return route+" failed: "+result.error;
             const shown=[...new Set(Object.values(controls))].filter(id=>visible($(id)));
+            if (visible($("expectations-note"))!==(key==="expectations"))
+                return "Incorrect survey footnote after "+route;
             if (shown.join()!==controls[key] || (key==="inflation-timing")!==visible($("timing-key")))
                 return route+" showed "+shown.join();
             const target=key==="path"?"treasury-curve-canvas":"chart";
@@ -8905,6 +8928,30 @@ def run_case(page, case, url, *, live=False):
             return "miss", f"Calculator ({route}) lost the original chart {prior_series}", restored
         if route=="reload" and note:
             return "miss", "Restored calculator showed the hidden chart's message", note
+    if case.get("checkExpectationDates"):
+        month = page.locator("#expectations-month")
+        dates = month.locator("option").evaluate_all("opts=>opts.map(o=>o.value)")
+        current = month.input_value()
+        if len(dates)<20 or current!=dates[0] or dates!=sorted(set(dates),reverse=True):
+            return "miss","Missing or unordered survey months",dates[:4]
+        for index in (0,6,12):
+            position = page.evaluate("""i=>{
+                const b=chart.getDatasetMeta(0).data[i];
+                return {x:b.x,y:b.base+14};
+            }""", index)
+            plot = page.locator("#chart")
+            for focused in (True,False):
+                plot.click(position=position)
+                page.wait_for_function("""([i,focus])=>{
+                    const bars=briefingView.model.groups.flatMap(g=>g.bars);
+                    return bars.every(({index},j)=>chart.data.datasets[0].backgroundColor[j]===
+                        SFFedFormat.palette[index]+(focus && index!==bars[i].index ? "48" : ""));
+                }""", arg=[index,focused],timeout=3000)
+        for date in [dates[1],"2008-11",dates[-1],current]:
+            month.select_option(date)
+            page.wait_for_function("date=>briefingView.model.date===date",arg=date)
+            if not page.evaluate(SNAPSHOT,None)["expectations"]:
+                return "miss","Wrong survey period, labels, colors or estimates",date
     if spec := case.get("checkToolTransitions"):
         if problem := check_tool_transitions(page,spec,prior_series):
             return "miss", problem, case["request"]

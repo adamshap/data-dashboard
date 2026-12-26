@@ -2,6 +2,34 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolveOilMonth} from "../../assets/briefing-charts.mjs";
 
+{
+  const request={kind:"expectations"};
+  const snapshot={dates:["2024-02","2024-05","2024-08"],
+    spf_inflation:{survey:"2024 Q2",pce:{1:{estimate:2.14}}},
+    series:seriesIds(request).map(id=>({id,rates:{reported:[1,2,id==="exp_market_1"?null:3]}}))};
+  snapshot.series.push({id:"exp_spf_pce_next",rates:{reported:[9,9,9]}});
+  snapshot.series.find(s=>s.id==="exp_mich_5_10").rates.reported=[3.1,3.2,3.3];
+  snapshot.series.find(s=>s.id==="exp_ny_5").rates.reported=[null,2.9,3.1];
+  const model=makeModel(request,snapshot);
+  assert.deepEqual(model.dates,["2024-05","2024-02"]);
+  assert.equal(model.groups[0].bars[4].value,2.14);
+  assert.deepEqual(model.groups.map(g=>g.bars.length),[6,6,4]);
+  assert.deepEqual(csvRows(model).slice(7,9),[
+    ["2024-05","5 years","Michigan","Next 5–10 years",3.2],
+    ["2024-05","5 years","NY Fed","Fifth year only",2.9]
+  ]);
+  const prior=makeModel(edit("February 2024",request),snapshot);
+  assert.equal(prior.groups[0].bars[4].value,null);
+  assert.equal(prior.groups[1].bars[1].value,null);
+  assert.equal(csvRows(prior)[5][4],"");
+  assert.throws(()=>makeModel({...request,end:"2024-03"},snapshot),/survey month/);
+  snapshot.series.find(s=>s.id==="exp_market_1").rates.reported[2]=0;
+  const updated=makeModel(request,snapshot);
+  assert.equal(updated.date,"2024-08");
+  assert.equal(updated.groups[0].bars[5].value,0);
+  assert.equal(updated.groups[0].bars[4].value,null);
+}
+
 // A named index belongs to the series picker, even after a horizon chart.
 for (const name of ["ISMI", "Inflation Shock Momentum Index", "inflation momentum"]) {
   for (const basket of ["core CPI", "headline CPI", "core PCE", "headline PCE"]) {
