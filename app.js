@@ -14079,22 +14079,15 @@ async function showTreasuryCurve(command,origin) {
   $("treasury-curve-title").textContent=title;
   $("treasury-curve-canvas").setAttribute("aria-label",title+" at "+observed.join(", "));
   treasuryCurveChart?.destroy();
-  // Space benchmark maturities evenly. Keep the additional bill quotes
-  // between ticks, with their actual tenors for tooltips and downloads.
+  // Plot only the labeled maturities, using the same spacing on each date.
   const months=mode==="real" || mode==="breakeven" ? [60,84,120,240,360] :
     [1,3,6,12,24,36,60,84,120,240,360];
   const labels=months.map(m=>m<12?m+"M":m/12+"Y");
-  function maturityPosition(years) {
-    const m=years*12, i=months.findIndex(end=>end>=m);
-    if (i<0) return months.length-1;
-    if (!i || months[i]===m) return i;
-    return i-1+(m-months[i-1])/(months[i]-months[i-1]);
-  }
   treasuryCurveChart=new Chart($("treasury-curve-canvas"),{
     plugins:[chartAxisEditPlugin],
     type:"line",data:{datasets:curves.map(({label,points},i)=>({
-      label,data:points.filter(point=>Number.isFinite(point.y))
-        .map(point=>({...point,x:maturityPosition(point.x)})),borderColor:colors[i%colors.length],
+      label,data:points.map(point=>({...point,x:months.indexOf(point.x*12)}))
+        .filter(point=>point.x>=0 && Number.isFinite(point.y)),borderColor:colors[i%colors.length],
       backgroundColor:colors[i%colors.length],borderWidth:2.2,pointRadius:0,pointHoverRadius:0,
     }))},
     options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"nearest",axis:"xy",intersect:false},

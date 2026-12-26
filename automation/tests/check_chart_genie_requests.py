@@ -6462,14 +6462,17 @@ def run_case(page, case, url, *, live=False):
                 const pixels=axis.ticks.map((_,i)=>axis.getPixelForTick(i));
                 const points=plot.data.datasets[0].data, dots=plot.getDatasetMeta(0).data;
                 const step=pixels[1]-pixels[0];
-                const aligned=points.every(({tenor},i)=>{
+                const aligned=points.length===labels.length && points.every(({tenor},i)=>{
                     const label=tenor.replace(" mo","M").replace(" yr","Y"),j=labels.indexOf(label);
-                    return (j<0 || Math.abs(dots[i].x-pixels[j])<.5) &&
+                    return j>=0 && Math.abs(dots[i].x-pixels[j])<.5 &&
                            (!i || dots[i].x>dots[i-1].x);
                 });
-                return {ticks,aligned,even:step>0 && pixels.every((x,i)=>Math.abs(x-pixels[0]-i*step)<.5)};
+                const bills=points.filter(p=>p.tenor.endsWith(" mo")).map(p=>p.tenor);
+                const csv=yieldCurveCSVRows(plot,"Treasury").slice(1).map(row=>row[2]).filter(t=>t.endsWith(" mo"));
+                return {ticks,aligned,bills,csv,even:step>0 && pixels.every((x,i)=>Math.abs(x-pixels[0]-i*step)<.5)};
             }""",maturities)
-            if spacing != {"ticks":maturities,"aligned":True,"even":True}:
+            if spacing != {"ticks":maturities,"aligned":True,"even":True,
+                           "bills":case["billMaturities"],"csv":case["billMaturities"]}:
                 return "miss","Treasury maturity labels or plotted positions are incorrect",spacing
         if case.get("checkTreasurySwitch"):
             if problem:=check_treasury_switch(page):
