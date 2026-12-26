@@ -680,16 +680,28 @@ def check_mobile_hover(page, spec, decimals=None):
         return "miss", "Hover readings should use the precision of each plotted rate", card
     if not spec:
         return
-    if page.viewport_size["width"]<=640:
+    if page.viewport_size["width"]<=640 or spec.get("compactDesktop"):
         heading=spec.get("heading")
         if (not card["singleLine"] or sorted(card["labels"])!=sorted(spec["labels"]) or
                 heading and (heading not in card["title"] or any(heading in v for v in card["values"]))):
-            return "miss", "Use distinct short mobile labels and show common details once", card
+            return "miss", "Use distinct short labels and show common details once", card
         for name,period in zip(spec["labels"],spec.get("periods",[])):
             if not card["values"][card["labels"].index(name)].endswith(" · "+period):
                 return "miss", "Mixed rates must stay beside the correct values", card
     elif card["labels"]!=card["full"]:
         return "miss", "Keep full desktop hover labels", card
+    if spec.get("labelToggle"):
+        toggle=page.locator("#series-label-toggle")
+        expect(toggle).to_be_visible()
+        expect(toggle).to_have_text("Labels")
+        toggle.click()
+        expect(toggle).to_have_attribute("aria-pressed","true")
+        page.wait_for_function("seriesLabelInteractions.get(chart)?.boxes.length===selected.length")
+        if not page.evaluate("names=>chart.data.datasets.every((d,i)=>d.directLabel===names[i])",spec["labels"]):
+            return "miss", "Line and hover labels should agree", card
+        toggle.press("Space")
+        expect(toggle).to_have_attribute("aria-pressed","false")
+        expect(page.locator("#legend")).to_be_visible()
 
 
 def check_contribution_hover(page, names=None, period="y/y", palette=None, monthly_decimals=2):
@@ -7213,6 +7225,9 @@ def run_case(page, case, url, *, live=False):
             return "miss", "Wrong export title", case["exportTitle"]
         if problem := check_presentation(page, spec, case.get("compactGroups")):
             return "miss", problem, case["request"]
+        if case.get("checkGroupHover"):
+            if issue := check_mobile_hover(page, {"labels":case["compactGroups"],"compactDesktop":True}):
+                return issue
     if spec := case.get("checkReturnState"):
         if problem := check_return_state(page, spec):
             return "miss", problem, case["request"]

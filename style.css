@@ -3759,6 +3759,11 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 #heatmap-table .measure-name { color:var(--dash-ink); }
 #heatmap-table .measure-name:is(:hover,:focus-visible,:active,[aria-expanded=true]) { color:var(--dash-accent); }
 #chart-options { margin-left:auto; }
+.range-options > #series-label-toggle { margin-left:auto; padding-inline:4px; }
+.range-options > #series-label-toggle + #chart-options { margin-left:0; }
+@media (max-width:640px) {
+  .range-options > #series-label-toggle { min-height:44px; }
+}
 #chart-options .control-panel { display:grid; gap:2px; }
 #chart-options .control-panel :is(label,button):not([hidden]) {
   min-height:37px; font-size:14px; gap:8px; justify-content:flex-start; white-space:nowrap;

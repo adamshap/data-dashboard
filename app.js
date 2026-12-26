@@ -3109,14 +3109,13 @@ function mobileHoverName(name,truncate=true) {
   return short.slice(0,13).trimEnd()+"…"+short.slice(-10).trimStart();
 }
 function mobileHoverRows(entries,points) {
-  const labor=[$("job-flows"),$("labor-outcomes")].find(panel=>panel && !panel.hidden);
   const gdp=entries.every(e=>/^Real GDP(?:, percentage change \(annual rate\)| growth, year\/year) · (CBO |OMB )/.test(e.name));
   const labels=entries.map(({name},i)=>{
     const d=points[i].dataset;
     if (gdp) return name.split(" · ").at(-1);
     const share=d.seriesId?.match(/^above_(core_)?(cpi|pce)_(weighted|equal)_(\d+)$/);
     if (share) return (share[1]?"Core ":"")+share[2].toUpperCase()+" >"+share[4]+"% · "+share[3];
-    return mobileHoverName(d.chartLabel || labor?.shortLabels?.get(d.seriesId) || name);
+    return mobileHoverName(d.chartLabel || name);
   });
   entries.forEach((entry,i)=>{
     const label=labels[i];
@@ -3171,7 +3170,9 @@ function showGenieTooltip({chart,tooltip}) {
     (mobile || tooltip.dataPoints.every(p=>p.dataset.contributionTooltip));
   if (sharedPeriod) title.textContent+=" · "+period;
   const rows=tooltip.dataPoints.map((point,i)=>{
-    const {name,shortName,reading,period}=entries[i];
+    const {name,reading,period}=entries[i];
+    // The labor controls already identify the measure and population.
+    const shortName=point.dataset.laborLabel ? point.dataset.directLabel : entries[i].shortName;
     const row=document.createElement("div");
     row.className="chart-tooltip-row";
     const swatch=document.createElement("span");
@@ -3181,7 +3182,7 @@ function showGenieTooltip({chart,tooltip}) {
     const label=document.createElement("span");
     label.textContent=shortName || name;
     if (shortName && shortName!==name) {
-      label.title=name;
+      if (!point.dataset.laborLabel) label.title=name;
       label.setAttribute("aria-label",name);
     }
     const value=document.createElement("span");
@@ -5184,6 +5185,15 @@ function draw() {
   const menu=chartGenie && $("contribution-basket");
   if (menu) updateContributionMenu(menu);
   const labelToggle=$("series-label-toggle");
+  const laborPanel=chartGenie && !briefingView && !scatterView && !treasuryCurveQuery && !recessionQuery &&
+    [$("labor-outcomes"),$("job-flows")].find(panel=>panel && !panel.hidden);
+  // Promote the existing control so keyboard, undo and export keep one label mode.
+  if (chartGenie && labelToggle) {
+    const options=$("chart-options");
+    if (laborPanel && options.contains(labelToggle)) options.before(labelToggle);
+    if (!laborPanel && !options.contains(labelToggle)) options.querySelector(".control-panel").append(labelToggle);
+    labelToggle.textContent=laborPanel ? "Labels" : "Label series";
+  }
   const stackControls=chartGenie && typeof StackAverage!=="undefined" && $("stack-average");
   const coverage=chartGenie && $("inflation-coverage");
   if (coverage) coverage.hidden=true;
@@ -5234,8 +5244,7 @@ function draw() {
     const series=items.find(item=>item.id===dataset.seriesId);
     if (series) dataset.directLabel=stackScope ? contributionDirectLabel(series,stackScope) : legendSeriesName(series);
     if (series && chartGenie && !chartStyles[series.id]?.chartLabel) {
-      const panel=$("job-flows").hidden ? $("labor-outcomes") : $("job-flows");
-      const short=!panel.hidden && panel.shortLabels?.get(series.id);
+      const short=laborPanel?.shortLabels?.get(series.id);
       if (short) {
         dataset.laborLabel=true;
         dataset.directLabel=compactGroupLabel(short);
@@ -5335,10 +5344,12 @@ function draw() {
     name.textContent=(d.stack==="contributions" ? pickerSeriesName(s) : legendSeriesName(s))+
       (s.seasonal_adjustment === "NSA" && !(s.timing_scope && s.contribution_scope) ? " (NSA)" : "");
     if (cycle) name.textContent=s.id===cycleSeries[cycle][0]?"Cyclical":"Acyclical";
-    const laborPanel=chartGenie && ($("job-flows") && !$("job-flows").hidden ? $("job-flows") : $("labor-outcomes"));
-    const brief=laborPanel && !laborPanel.hidden && laborPanel.shortLabels?.get(s.id);
+    const brief=laborPanel?.shortLabels?.get(s.id);
     if (d.laborLabel || d.shareLabel) {
-      name.title=name.textContent;
+      if (d.laborLabel) {
+        name.setAttribute("aria-label",name.textContent);
+        remove.title="Remove "+d.directLabel;
+      } else name.title=name.textContent;
       name.textContent=d.directLabel;
     }
     if (brief) {
@@ -5456,7 +5467,7 @@ function draw() {
     const expanded=legend.dataset.expandStack==="true";
     legend.classList.toggle("compact-stack",comparing && !expanded);
     syncMobileKey(legend,comparing);
-    labelToggle.textContent=comparing?"Show category legend":"Label series";
+    if (comparing) labelToggle.textContent="Show category legend";
     labelToggle.setAttribute("aria-pressed",String(comparing?expanded:directLabels));
   }
   if (
