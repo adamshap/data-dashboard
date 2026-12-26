@@ -51,7 +51,6 @@
 }
 @media (max-width: 480px) {
   .dashboard-tabs { padding: 3px; gap: 0; }
-  .dashboard-tabs a { font-size: clamp(12px,3.75vw,16px); padding-inline: 2px; }
 }
 /* Hold the canvas inside its new bounds until Chart.js redraws it. */
 body.dashboard-companion .chart-wrapper canvas, .canvas-wrap > canvas { max-width: 100%; }
@@ -127,6 +126,19 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
   .dashboard-navigation > .dashboard-brand { grid-column: 1; grid-row: 1; justify-self: start; min-height: 30px; font-size: 16px; }
   .dashboard-related { grid-column: 2; grid-row: 1; margin-top: 0; }
   .dashboard-tabs { grid-column: 1 / -1; grid-row: 2; width: 100%; margin-right: 0; }
+}
+@media (max-width: 640px) {
+  body:is([data-overview], [data-dashboard]) main .dashboard-navigation,
+  .dashboard-shell .dashboard-navigation { margin-bottom: 24px; }
+  /* Use half the side gutters to keep all four larger tabs on one line. */
+  .dashboard-tabs { margin-inline: -8px; width: calc(100% + 16px); }
+  .dashboard-tabs a {
+    min-height: 44px;
+    padding-inline: 2px;
+    font-size: clamp(13.5px, 4.23vw, 17px);
+    font-weight: 600;
+    letter-spacing: -.02em;
+  }
 }
 
 @media (max-width: 395px) {
