@@ -4140,6 +4140,11 @@ function drawBriefing() {
 async function executeBriefing(command,engine,{newChart=false}={}) {
   if (command.kind==="exit") {
     if (!briefingView) return {error:"There is no briefing chart open.",keepChart:true};
+    // The typed exit should return to the same chart as the forecast's Back button.
+    if (briefingView.command.kind==="spfOutlook" && standardSeriesView) {
+      const reply=await restoreChartEdit(structuredClone(standardSeriesView));
+      return {keepChart:true,...(reply.error ? reply : {message:restoredChartMessage()})};
+    }
     briefingView=undefined;draw();renderSources();
     return {message:"Returned to the time series."};
   }
@@ -6083,8 +6088,12 @@ function rankHeatmapRows(rows) {
 function averageImportance(models, inputs, choice = "average") {
   const totals = new Map();
   const average = choice === "average";
-  let count = 0;
+  let count = 0, available = false;
   for (const weights of average ? models : [models[Number(choice)]]) {
+    // A filter can hide every weighted input even when the model loaded.
+    const modelSum=Object.values(weights || {}).reduce((total,v)=>Number.isFinite(v) && v>0 ? total+v : total,0);
+    if (!modelSum) continue;
+    available=true;
     const scores = [];
     for (const [id, alternate] of inputs) {
       const value = weights?.[id] ?? weights?.[alternate];
@@ -6093,13 +6102,12 @@ function averageImportance(models, inputs, choice = "average") {
     if (!scores.length) continue;
     // Average ranks give each model equal weight across displayed inputs.
     // A single horizon includes all model inputs, even unlisted ones like consensus.
-    const sum = average ? scores.reduce((total,[,v])=>total+v,0)
-      : Object.values(weights).reduce((total,v)=>Number.isFinite(v) && v>0 ? total+v : total,0);
+    const sum = average ? scores.reduce((total,[,v])=>total+v,0) : modelSum;
     count++;
     for (const [id,value] of scores) totals.set(id,(totals.get(id)||0)+value/sum);
   }
   for (const [id,value] of totals) totals.set(id,value/count);
-  return {totals,count,average};
+  return {totals,count,average,available};
 }
 
 function heatmapImportance(rows) {
@@ -6341,14 +6349,16 @@ function renderHeatmap() {
   const importance = sort==="importance" ? heatmapImportance(visibleRows) : null;
   const selectedText=id=>$(id)?.selectedOptions[0]?.textContent;
   const summary=[selectedText("heatmap-rate"),sort==="category"?"By category":selectedText("heatmap-sort")];
-  if (importance) summary.push(importance.count ? selectedText("heatmap-importance") : "Weights unavailable");
+  if (importance) summary.push(selectedText("heatmap-importance"));
   if (isLaborView()) summary.push(selectedText("labor-heatmap-family"));
+  if (importance && !importance.count) summary.push(importance.available ? "No weighted measures in this group" : "Weights unavailable");
   if (rankedManufacturing && !rankedManufacturing.hidden)
     summary.push(rankedManufacturing.querySelector("select").selectedOptions[0].textContent);
   $("heat-selections").textContent=summary.filter(Boolean).join(" · ");
   $("heatmap-rate-note").textContent =
     (monthly ? (data.series.some(s=>s.measure_type==="breadth") ? "Only breadth uses annualized monthly changes. Quarterly growth stays y/y." : "Monthly changes are not annualized. Quarterly growth stays y/y.") : "Year-over-year growth where applicable.") +
     (importance ? (importance.count ? " Most influential model inputs first." :
+      importance.available ? " None of the displayed measures has a positive model weight." :
       " Barometer weights are currently unavailable.") :
       sort==="release" ? " Newest releases first. Cell dates show observation periods." :
       sort==="distance" ? " Sorted by standard deviations from the 2016–2019 average." : " Rates, shares and ratios keep their published units.");
@@ -6388,7 +6398,7 @@ function renderHeatmap() {
       const row = document.createElement("tr"), label = document.createElement("th");
       row.className = "heatmap-row";
       label.scope = "row";
-      if (importance?.count) {
+      if (importance?.available) {
         const score=importance.totals.get(series.id);
         const prefix=importance.average ? "Average importance among displayed inputs " : "Model importance ";
         label.title=score ? prefix+(100*score).toPrecision(3)+"%" : "No model weight";
@@ -13206,7 +13216,15 @@ function categoryPriceChoice(command) {
   return showBriefingChart({...command,period,broadTopics:[chosen.id],type:"line",rate:"level"});
 }
 
+function resetPathControls() {
+  const host=$("path-dates");
+  if (!host) return;
+  host.pendingDates=null;
+  host.inert=false;
+  $("path-labels").disabled=false;
+}
 function clearTreasuryCurve(redraw=true) {
+  resetPathControls();
   treasuryCurveChart?.destroy();
   treasuryCurveChart=undefined;
   treasuryCurveQuery=undefined;
@@ -13346,25 +13364,26 @@ function stylePathSeries(indices,change) {
   rememberViewPreferences();
   return {message:"Updated "+indices.map(i=>datasets[i].label).join(" and ")+".",keepChart:true};
 }
-async function applyPathDates(next) {
-  const before=captureChartEdit(), host=$("path-dates");
+async function applyPathDates(change) {
+  const host=$("path-dates");
   host.inert=true;
+  const request=host.pendingDates=showImpliedPath(change(treasuryCurveQuery),change);
   try {
-    host.pendingDates=showImpliedPath(next);
-    const result=await host.pendingDates;
-    if (!result.error) rememberChartEdit(before);
-    return result;
-  } finally {host.pendingDates=null;host.inert=false;}
+    return await request;
+  } finally {
+    if (host.pendingDates===request) {host.pendingDates=null;host.inert=false;}
+  }
 }
 async function removePathSeries(indices) {
   const query=treasuryCurveQuery, keys=indices.map(i=>treasuryCurveChart.data.datasets[i].pathKey);
   if (query.history || !keys.some(key=>comparisonKeys.includes(key)))
     return stylePathSeries(indices,()=>({hidden:true}));
-  const remaining=pathDates(query).filter(d=>!keys.includes(d.key));
-  const next=withPathDates(query,remaining);
-  for (const key of keys) if (!comparisonKeys.includes(key)) next.styles[key]={...next.styles[key],hidden:true};
-  const result=await applyPathDates(next);
-  return result.error ? result : {message:"Updated comparisons. "+result.message,keepChart:true};
+  const result=await applyPathDates(current=>{
+    const next=withPathDates(current,pathDates(current).filter(d=>!keys.includes(d.key)));
+    for (const key of keys) if (!comparisonKeys.includes(key)) next.styles[key]={...next.styles[key],hidden:true};
+    return next;
+  });
+  return result.error || result.cancelled ? result : {message:"Updated comparisons. "+result.message,keepChart:true};
 }
 function editCurveText({key,text,clear}) {
   const query=treasuryCurveQuery, instance=treasuryCurveChart;
@@ -13489,7 +13508,8 @@ function pathDateControls(query,daily,previous) {
     const controls=()=>host.querySelectorAll("input,button");
     const slot=destination ? [...controls()].indexOf(destination) : -1;
     const sourceLink=destination?.closest("#treasury-curve-source a")?.href;
-    const result=await applyPathDates(withPathDates(query,next));
+    const result=await applyPathDates(current=>withPathDates(current,next));
+    if (result.cancelled) return;
     document.querySelector(".chart-commands .command-result").textContent=result.error || result.message;
     if (result.error) {
       pathDateControls(query,daily,previous);
@@ -13653,7 +13673,8 @@ async function recentImpliedPath() {
   }
   return presetFile("implied-path");
 }
-async function showImpliedPath(query) {
+async function showImpliedPath(query,edit) {
+  const previousChart=treasuryCurveChart;
   // Older saved views kept removed comparisons as hidden date slots.
   if (!query.history && pathDates(query).some(d=>query.styles?.[d.key]?.hidden))
     query=withPathDates(query,pathDates(query).filter(d=>!query.styles?.[d.key]?.hidden));
@@ -13664,7 +13685,15 @@ async function showImpliedPath(query) {
     const standard=!query.history && (!dates.length || dates.length===1 && prior.months===1 && !prior.asOf && !prior.days);
     source=await (standard ? recentImpliedPath() : presetFile("implied-path"));
     if (query.sep && !query.history) sep=await DashboardData.download("assets/sep-dots.json","no-store");
-  } catch { return {error:"I couldn't load the requested Treasury rates.",keepChart:true}; }
+  } catch { source=null; }
+  // A date or label edit belongs to the plot that started it, even when the
+  // user closes and reopens the same tool before the response arrives.
+  if (previousChart && previousChart!==treasuryCurveChart)
+    return {cancelled:true,keepChart:true,message:document.querySelector(".chart-commands .command-result").textContent};
+  if (!source) return {error:"I couldn't load the requested Treasury rates.",keepChart:true};
+  // While rates load, the user can restyle a line or edit the title. Apply only
+  // the requested change to that latest view and use it as the undo point.
+  if (edit) query=edit(treasuryCurveQuery);
   const {monthly,effr}=source, {daily,quotes,points}=impliedPathData(source), latest=daily.at(-1), day=latest[0];
   const dates=pathDates(query), previous=[];
   if (dates.length>comparisonKeys.length)
@@ -13762,6 +13791,9 @@ async function showImpliedPath(query) {
     ctx.restore();
   }};
   if (recessionQuery) showPrimaryChart();
+  const before=edit && captureChartEdit();
+  // An open editor follows its comparison slot even if the date or position changes.
+  const openKey=edit && chartStyleMenu?.open ? treasuryCurveChart.data.datasets[styledSeries?.pathIndex]?.pathKey : undefined;
   const panel=curvePanel(true);
   if (!$("path-styles")) {
     const controls=document.createElement("div");
@@ -13785,9 +13817,9 @@ async function showImpliedPath(query) {
       try {
         // An added date can still be loading. Apply the user's selection to
         // the updated set of curves, even if the redraw resets this checkbox.
-        if (pickers.pendingDates) await pickers.pendingDates;
+        if (pickers.pendingDates && (await pickers.pendingDates).cancelled) return;
         if (treasuryCurveQuery?.mode!=="impliedPath") return;
-        const reply=await applyPathDates({...treasuryCurveQuery,directLabels:checked});
+        const reply=await applyPathDates(current=>({...current,directLabels:checked}));
         if (reply.error) {
           toggle.checked=!checked;
           document.querySelector(".command-result").textContent=reply.error;
@@ -13836,8 +13868,18 @@ async function showImpliedPath(query) {
   }
   pathStyleButtons();
   treasuryCurveQuery=query;
+  if (openKey!==undefined) {
+    const index=datasets.findIndex(d=>d.pathKey===openKey && !d.hidden);
+    if (index<0) chartStyleMenu.close();
+    else {
+      styledSeries.pathIndex=index;
+      styleFocusSelector='#path-styles [data-path-index="'+index+'"]';
+      refreshChartStyleMenu();
+    }
+  }
   updateChartDownloadControls(true,[]);
   rememberViewPreferences();
+  if (before) rememberChartEdit(before);
   if (history) return {message:"Showing annual expected rates since "+labels[0]+"."};
   const visible=datasets.filter(d=>!d.hidden && d.pathKey!==2).map(d=>d.label);
   const summary=[];
@@ -13849,6 +13891,7 @@ async function showImpliedPath(query) {
 
 
 function curvePanel(impliedPath=false) {
+  resetPathControls();
   let panel=$("treasury-curve");
   if (!panel) {
     panel=document.createElement("section");
@@ -17288,11 +17331,13 @@ async function runChartCommand(input,prepared) {
   if (history==="undo" || prepared?.action==="undoChart") return undoChartEdit();
   const previousCalculator=calculatorView, previousBriefing=briefingView;
   // Some interactive requests return before the ordinary command handler records a change.
-  const revision=historyRevision, before=chartGenie && captureChartEdit();
+  // A command applied to several plotted series records one edit in the outer dispatcher.
+  const revision=historyRevision, before=chartGenie && !chartEditDepth && captureChartEdit();
   const plain=before && !before.briefing && !before.basket && !before.flow && !before.labor &&
     !before.treasuryCurveQuery && !before.recessionQuery && !before.scatterView &&
     $("basket-control")?.hidden && $("inflation-bands")?.hidden && $("cyclical-pce")?.hidden!==false;
   const outcome=prepared?.action==="preset" ? await runChartPreset(prepared.key,prepared) : await runChartRequest(input,prepared);
+  if (outcome?.cancelled) return outcome;
   // A briefing or rate path can be the first tool in a sequence. Its own
   // close button may be showing even when the toolbar return button is hidden.
   if ((plain || prepared?.action==="preset") && !outcome?.error && interactiveChartOpen({underCalculator:true})) {
@@ -18293,9 +18338,13 @@ async function dispatchChartRequest(input,prepared) {
       if (edit) return edit;
     }
     if (path) {
+      // A typed comparison and a date-picker change edit the same live chart.
+      if (treasuryCurveQuery?.mode==="impliedPath" && !treasuryCurveQuery.history && !path.history &&
+          path.comparisons && path.comparisons!==treasuryCurveQuery.comparisons)
+        return applyPathDates(current=>withPathDates(current,path.comparisons));
       const before=captureChartEdit();
       const result=await showImpliedPath(path);
-      if (!result.error) rememberChartEdit(before);
+      if (!result.error && !result.cancelled) rememberChartEdit(before);
       return result;
     }
     // Resolve local breadth controls before generic growth and series lookups.
@@ -20091,7 +20140,7 @@ function reportChartSubmission(text,outcome,reason,failedStep) {
 function interactiveChartOpen({underCalculator=false}={}) {
   if ((calculatorView && !underCalculator) || recessionQuery || scatterView) return false;
   if (treasuryCurveQuery) return treasuryCurveQuery.mode==="impliedPath";
-  if (briefingView) return ["headline","components","waterfall","oilCurve"].includes(briefingView.command.kind);
+  if (briefingView) return ["headline","components","spfOutlook","waterfall","oilCurve"].includes(briefingView.command.kind);
   return ["inflation-builder","inflation-bands","cyclical-pce","basket-control","job-flows","labor-outcomes"]
     .some(id=>$(id)?.hidden===false);
 }
@@ -20999,6 +21048,7 @@ function initChartCommands() {
           pendingDetrend=undefined;
         }
         const outcome=await runChartCommand(full,parsed);
+        if (outcome.cancelled) return {status:"cancelled",reason:"Chart closed."};
         // A failed edit of the chart on screen ("undo", "make …", "remove …") leaves that chart in view.
         const failedEdit=outcome.error && chart?.data.datasets.length &&
           /^\s*(?:please\s+)?(?:undo|redo|make|change|set|remove|delete|drop|move|put|colou?r|label|rename|shade|mark|zoom|keep|hide|switch|turn)\b/i.test(full);

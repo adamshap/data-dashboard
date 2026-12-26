@@ -50,10 +50,40 @@ jobs:
         id: state_education
         continue-on-error: true
         run: python automation/state_education.py
+      # Only a successful check of this exact snapshot can enable a same-day recheck.
+      # No observations, credentials or private source are stored in the cache.
+      - name: Identify the BLS release day
+        id: bls_day
+        run: |
+          echo "day=$(TZ=America/New_York date +%F)" >> "$GITHUB_OUTPUT"
+          echo "snapshot=${{ hashFiles('.github/build-inputs/index.json', 'demographics-data.json', 'demographics-manifest.json') }}" >> "$GITHUB_OUTPUT"
+      - name: Check for a verified demographic snapshot
+        id: bls_receipt
+        continue-on-error: true
+        uses: actions/cache/restore@v5
+        with:
+          lookup-only: true
+          path: ${{ runner.temp }}/demographics-verified.txt
+          key: demographics-v1-${{ steps.bls_day.outputs.day }}-${{ steps.bls_day.outputs.snapshot }}
       - name: Refresh demographic indicators
         id: demographics
         continue-on-error: true
-        run: python automation/report_refresh.py "demographic indicators" python -u automation/demographics.py
+        env:
+          BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
+          DEMOGRAPHICS_VERIFIED_TODAY: ${{ steps.bls_receipt.outputs.cache-hit }}
+        run: |
+          python automation/report_refresh.py "demographic indicators" python -u automation/demographics.py
+          sha256sum demographics-data.json > "$RUNNER_TEMP/demographics-verified.txt"
+      - name: Record the verified demographic snapshot
+        if: >-
+          steps.demographics.outcome == 'success' &&
+          (steps.bls_receipt.outputs.cache-hit != 'true' ||
+           steps.bls_day.outputs.snapshot != hashFiles('.github/build-inputs/index.json', 'demographics-data.json', 'demographics-manifest.json'))
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/demographics-verified.txt
+          key: demographics-v1-${{ steps.bls_day.outputs.day }}-${{ hashFiles('.github/build-inputs/index.json', 'demographics-data.json', 'demographics-manifest.json') }}
       - name: Refresh stock indexes
         id: stocks
         continue-on-error: true

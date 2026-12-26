@@ -825,6 +825,22 @@ def check_heatmap_options(page, label):
                 sum+(sums[j] ? weights[i]/sums[j] : 0),0));
             return values[0]>0 && values.every((v,i)=>!i || v<=values[i-1]+1e-12);
         }""",value), (label,value)
+    if label == 'Labor market':
+        # Keep the zero-match case stable as the live unemployment model changes.
+        dial = page.locator('#unemployment-barometer')
+        weights = dial.evaluate('el => el.indicatorWeights')
+        try:
+            dial.evaluate('el => { el.indicatorWeights = {unrate: 1}; }')
+            choice.select_option('1')
+            page.select_option('#labor-heatmap-family', 'Wages')
+            expect(page.locator('#heat-selections')).to_contain_text('Unemployment rate · Wages · No weighted measures in this group')
+            expect(page.locator('#heatmap-rate-note')).to_contain_text('None of the displayed measures has a positive model weight')
+            expect(rows.first.locator('th')).to_have_attribute('title', 'No model weight')
+            page.select_option('#labor-heatmap-family', 'Overview')
+            expect(page.locator('#heatmap-rate-note')).to_contain_text('Most influential model inputs first')
+            expect(rows.first.locator('th')).to_have_attribute('title', 'Model importance 100%')
+        finally:
+            dial.evaluate('(el, weights) => { el.indicatorWeights = weights; }', weights)
     page.select_option('#heatmap-sort', 'release')
     expect(choice).to_be_hidden()
     page.select_option('#heatmap-sort', 'importance')

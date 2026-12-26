@@ -596,13 +596,24 @@ function playDeck(root,$,deck) {
     }
     return svg;
   }
+  function frameScaleX(frame){
+    // Use the same elapsed-time scale in transitions, settled frames and hit testing.
+    const {edges,labels}=frame;
+    const step=(right-left)/labels.length;
+    if(!edges)return i=>left+step*(i+.5);
+    return i=>{
+      const j=Math.floor(i+.5);
+      const years=i===j ? (edges[j]+edges[j+1])/2 : edges[j];
+      return left+(right-left)*years/edges.at(-1);
+    };
+  }
   function linePlot(a,b,n,x,t){
     if(curve && progress<1){
       // Keep actual observations intact while switching date groups,
       // even if the two groups have the same number of maturities.
       const layer=(frame,opacity,domain)=>{
         const size=frame.labels.length;
-        const at=j=>left+(right-left)/size*(j+.5);
+        const at=frameScaleX(frame);
         // Reproject the entire curve into the moving axis without
         // interpolating prices between maturities or inventing readings.
         const scale=(domain.max-domain.min)/(axis.max-axis.min);
@@ -757,12 +768,7 @@ function playDeck(root,$,deck) {
     for(const id of ["title","month","total","readout","key","compare"])$(id).style.opacity=alpha;
     if(columns){columnsPlot(a,b,m,t);return}
     const n=m.labels.length,step=(right-left)/n;
-    // Treasury steps have different lengths. Use elapsed time for both drawing and hit testing.
-    const x=m.edges ? i=>{
-      const j=Math.floor(i+.5);
-      const years=i===j ? (m.edges[j]+m.edges[j+1])/2 : m.edges[j];
-      return left+(right-left)*years/m.edges.at(-1);
-    } : i=>left+step*(i+.5);
+    const x=frameScaleX(m);
     if(stack)stackPlot(a,b,n,x,step,t);else linePlot(a,b,n,x,t);
     const i=inspect<0?(m.reference??m.end):Math.min(inspect,m.end);
     $("readout").innerHTML=readout(m,i,x,step,alpha);

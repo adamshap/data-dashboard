@@ -177,6 +177,7 @@ SNAPSHOT = """async text => {
         scatterGrowthX: displayedScatter?.plots?.[0]?.points.length ?
             chartAnalysis.find(a=>a.kind==="periodGrowth" && a.label===scatterView?.x?.analysis)?.ids[0] : null,
         styles: rendered.map(line => line.type),
+        historyDepth: [chartUndoHistory.length, chartRedoHistory.length],
         gridHidden: Boolean(chartText.hideGridlines),
         regressionDegree: displayedScatter?.plots[0].regression
             ? displayedScatter.plots[0].regression.degree || 1 : null,
@@ -293,6 +294,7 @@ def check_result(result, expected):
         "plottedRates": all(result.get("plottedRates", {}).get(key) == value
                             for key, value in expected.get("plottedRates", {}).items()),
         "styles": result["styles"] == expected.get("styles"),
+        "historyDepth": result.get("historyDepth") == expected.get("historyDepth"),
         "gridHidden": result["gridHidden"] == expected.get("gridHidden"),
         "scatterGrowthX": result.get("scatterGrowthX") == expected.get("scatterGrowthX"),
         "scatterX": result.get("scatterX") == expected.get("scatterX"),
@@ -5809,6 +5811,69 @@ def check_iterate_rates(page, spec):
         page.wait_for_function("!$('path-labels').disabled",timeout=20000)
         if not toggle.is_checked() or page.evaluate("treasuryCurveChart.options.plugins.legend.display"):
             return "The second Space did not restore the direct path labels"
+    elif scenario in ("pathExit","pathStyle"):
+        # Hold just the comparison download while the user interacts with the chart.
+        page.evaluate("""fail=>{
+            const load=presetFile;
+            const gate=new Promise(resolve=>window.releasePath=resolve);
+            presetFile=async name=>{
+                if (name==="implied-path") {
+                    presetFile=load;
+                    window.waitingForComparison=true;
+                    await gate;
+                    if (fail) throw Error("Delayed comparison failed");
+                }
+                return load(name);
+            };
+        }""", spec["response"]=="failure")
+        chart_state = """()=>[treasuryCurveChart.data.datasets[0].borderColor,
+            treasuryCurveChart.data.datasets[1].label,chartUndoHistory.length]"""
+        original,prior,depth = page.evaluate(chart_state)
+        if command := spec.get("command"):
+            reveal_command_box(page)
+            field=page.locator("#chart-command")
+            field.fill(command)
+            field.press("Enter")
+            page.wait_for_function("window.waitingForComparison && $('chart-command').readOnly")
+        else:
+            date.fill(spec["date"])
+            page.wait_for_function("!!$('path-dates').pendingDates")
+            page.evaluate("()=>{window.delayedPath=$('path-dates').pendingDates;}")
+        if scenario=="pathStyle":
+            page.locator('#path-styles [data-path-index="0"]').click()
+            swatch=page.locator('dialog[open] .style-colors button[aria-pressed="false"]').first
+            color=swatch.get_attribute("data-color")
+            swatch.click()
+            page.keyboard.press("Escape")
+            if color==original or page.evaluate(chart_state)!=[color,prior,depth+1]:
+                return "Editing the path color while a date loaded did not record one color change"
+            if spec.get("openComparison"):
+                page.locator('#path-styles [data-path-index="1"]').click()
+            page.evaluate("async()=>{window.releasePath();await window.delayedPath;}")
+            if spec.get("openComparison"):
+                expect(page.locator("dialog[open] #chart-style-heading")).to_have_text(spec["date"])
+                page.keyboard.press("Escape")
+                expect(page.locator('#path-styles [data-path-index="1"]')).to_be_focused()
+            if spec["response"]=="success":
+                if page.evaluate(chart_state)!=[color,spec["date"],depth+2]:
+                    return "A delayed Treasury date discarded the newer path color or its history"
+                page.evaluate("()=>undoChartEdit()")
+            if page.evaluate(chart_state)!=[color,prior,depth+1] or date.input_value()!=prior:
+                return "A failed or undone Treasury date failed to preserve the independent color change"
+            page.evaluate("()=>undoChartEdit()")
+            if page.evaluate(chart_state)!=[original,prior,depth]:
+                return "Undo did not restore the original Treasury path color and date"
+            return
+        page.locator("#treasury-curve-close").click()
+        expect(page.locator("#chart")).to_be_visible()
+        state = """()=>[document.querySelector('.command-result').textContent,
+            sessionStorage.getItem(viewStorageKey),chartUndoHistory.length,chartRedoHistory.length]"""
+        before = page.evaluate(state)
+        page.evaluate("async()=>{window.releasePath();await window.delayedPath;}")
+        if command:
+            page.wait_for_function("!$('chart-command').readOnly")
+        if page.is_visible("#treasury-curve") or not page.is_visible("#chart") or page.evaluate(state)!=before:
+            return "A delayed Treasury comparison changed the chart, feedback or history after closing"
     elif scenario in ("pathRetry","oilRetry"):
         if scenario=="oilRetry":
             page.locator("#oil-months > button").click()
@@ -6143,6 +6208,11 @@ def run_case(page, case, url, *, live=False):
         if (submitted["text"]!=case["request"] or submitted["status"]!="worked"
                 or page.locator(".command-guide[open]").count()):
             return "miss", "Help did not run the expected command", submitted
+    if spec := case.get("checkForecastReturn"):
+        choose_chart_window(page, spec)
+        prior_series=series_signature(page)
+        if prior_series[0]!=spec["series"] or page.evaluate("chartRangeSnapshot().years")!=spec["years"]:
+            return "miss", "Unexpected starting chart before opening forecasts", prior_series
     if case.get("checkToolTransitions") or case.get("checkCalculatorReturn"):
         prior_series=series_signature(page)
     if case.get("toolButton"):
@@ -7064,6 +7134,12 @@ def run_case(page, case, url, *, live=False):
     if spec := case.get("checkToolTransitions"):
         if problem := check_tool_transitions(page,spec,prior_series):
             return "miss", problem, case["request"]
+    if spec := case.get("checkForecastReturn"):
+        page.get_by_role("button", name="Back to time series", exact=True).click()
+        page.wait_for_function("!briefingView && !$('return-to-series').disabled && !pendingChartLoad()")
+        restored=series_signature(page)
+        if restored!=prior_series or page.evaluate("chartRangeSnapshot().years")!=spec["years"]:
+            return "miss", f"Forecast return lost the original chart {prior_series}", restored
     if spec := case.get("checkReturnChart"):
         if problem := check_return_chart(page, spec):
             return "miss", problem, case["request"]

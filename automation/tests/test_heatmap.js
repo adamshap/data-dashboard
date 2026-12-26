@@ -217,6 +217,16 @@ assert.equal(weights.totals.has("z"),false);
 // The nowcast includes consensus even though only GDPNow has a heat map row.
 const nowcast=ctx.averageImportance([{gdpnow_atlanta:69,consensus:31}],new Map([["gdpnow_atlanta","gdpnow_atlanta"]]),"0");
 assert.equal(nowcast.totals.get("gdpnow_atlanta"),.69);
+// Filtering can remove all weighted rows without unloading the selected model.
+const wages=new Map([["wage","wage"]]);
+const models=[{wage:2},{unrate:1,wage:0},null];
+const filtered=ctx.averageImportance(models,wages,"1");
+assert.equal(filtered.available,true);
+assert.equal(filtered.count,0);
+assert.equal(filtered.totals.size,0);
+assert.equal(ctx.averageImportance(models,wages,"2").available,false);
+assert.equal(ctx.averageImportance([{},null],wages).available,false);
+assert.equal(ctx.averageImportance(models,wages).totals.get("wage"),1);
 const gdpQuarter={frequency:"Quarterly",source_period:"2026 Q3"};
 assert.equal(ctx.heatmapPeriod(gdpQuarter,"2026-09",true,2.3),"2026 Q3");
 assert.equal(ctx.heatmapPeriod(gdpQuarter,"2026-06",false,0),"2026 Q2");
