@@ -4118,6 +4118,56 @@ def check_custom_inflation_controls(page, scenario):
         page.get_by_role("button", name="Close chart style").click()
 
     ready()
+    if scenario=="volatility":
+        for family in ("pce","cpi"):
+            if family=="cpi":
+                choose("index","cpi")
+            previous=[]
+            for percent in (5,10,25):
+                choose("volatility",str(percent))
+                result=page.evaluate("""([family,percent])=>{
+                    const entry=chartAnalysis[0],note=$("basket-volatility-note");
+                    const rows=[...note.querySelectorAll("tbody tr")],nodes=inflationChoices(data,family).nodes;
+                    const ids=entry?.volatility?.ids || [];
+                    const ranking=JSON.parse($("genie-volatility")?.textContent || "{}")[family]?.ranking;
+                    const expected=ranking?.slice(0,Math.round(percent*ranking.length/100)).map(([id])=>id);
+                    const bad=entry?.kind!==family+"Exclusion" || entry.volatility?.percent!==percent ||
+                      !ids.length || (expected && ids.join()!==expected.join()) ||
+                      new Set(ids).size!==ids.length || note.hidden || rows.length!==ids.length ||
+                      rows.some((row,i)=>row.cells[1].textContent!==nodes.get(ids[i])?.label ||
+                        i && +row.cells[2].textContent>+rows[i-1].cells[2].textContent) ||
+                      !chart.data.datasets[0]?.data.some(Number.isFinite);
+                    return bad ? [] : ids;
+                }""",[family,percent])
+                if not result or len(result)<=len(previous) or result[:len(previous)]!=previous:
+                    return f"{family} top {percent}% volatility basket or ranked note is incorrect"
+                previous=result
+            choose("rate","monthly" if family=="pce" else "year")
+            if page.evaluate("chartAnalysis[0]?.volatility?.ids")!=previous:
+                return "A rate change re-ranked the volatility exclusions"
+        page.locator("#basket-volatility-note summary").click()
+        page.locator("#basket-all-ranks").check()
+        if not page.evaluate("""()=>{const note=$("basket-volatility-note");
+              return note.querySelectorAll("tbody tr").length>chartAnalysis[0].volatility.ids.length &&
+                note.scrollWidth<=note.clientWidth+1 &&
+                note.querySelector("td:nth-child(2)").offsetWidth>=note.clientWidth*0.45;}"""):
+            return "Full volatility ranking is missing or overflows"
+        page.locator("#basket-volatility-note summary").click()
+        exclude("cpi_detail_saf1")
+        if not page.evaluate("""()=>{const e=chartAnalysis[0],model=inflationChoices(data,"cpi");
+             return e.basketCategories.includes("cpi_detail_saf1") && e.volatility?.percent===25 &&
+                !e.basketCategories.some(id=>model.covers("cpi_detail_saf1",model.nodes.get(id)));}"""):
+            return "CPI manual and automatic exclusions overlap"
+        choose("volatility","0")
+        if not page.evaluate("""$("basket-volatility-note").hidden && chartAnalysis[0]?.ids[0]==="cpi_detail_sa0l1" """):
+            return "Disabling the volatility filter lost the manual exclusion"
+        page.locator("#chart-undo").click()
+        page.wait_for_function("""$("basket-volatility").value==="25" && !$("basket-volatility-note").hidden""")
+        page.locator("#basket-chips button").last.click()
+        ready()
+        if not page.evaluate("""$("basket-volatility").value==="0" && chartAnalysis[0]?.ids[0]===CpiBasket.totalId"""):
+            return "Clear all retained a volatility exclusion"
+        return
     exclude("12")
     original=page.locator("#basket-original")
     if scenario=="headline":

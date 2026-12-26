@@ -23,6 +23,17 @@ vm.runInNewContext(read("assets/data-loader.js"),{window,fetch:async url=>{
 const loader=window.DashboardData;
 const primary=await loader.load(manifests[""],"",[]);
 const spending=await loader.load(manifests["pce-detail-"],"pce-detail-",[]);
+// Rank once per published vintage, so opening the filter doesn't download
+// hundreds of separate category histories. Unstaged builds use the same code.
+const {volatilityRanking}=await import(pathToFileURL(file("assets/basket-volatility.mjs")));
+const volatility={};
+for (const family of ["pce","cpi"]) {
+  const prefix=family+"-detail-";
+  const detail=family==="pce" ? spending : await loader.load(manifests[prefix],prefix,[]);
+  const ranking=await volatilityRanking(detail,family,loader.ensure);
+  assert.ok(ranking.length>0,"Missing volatility ranking for "+family);
+  volatility[family]={version:detail.version,ranking};
+}
 const snapshot=loader.combine(primary,[
   {snapshot:spending},{snapshot:json("assets/coverage/manifest.json")}
 ]);
@@ -36,13 +47,14 @@ for (const key of Object.keys(measures)) {
 }
 const payload=JSON.stringify(packed).replaceAll("<","\\u003c");
 assert.deepEqual(JSON.parse(payload),packed,"Calibration must survive serialization");
-const tag='<script type="application/json" id="genie-path-inputs">'+payload+'</script>';
+const tag='<script type="application/json" id="genie-path-inputs">'+payload+'</script>'+
+  '<script type="application/json" id="genie-volatility">'+JSON.stringify(volatility).replaceAll("<","\\u003c")+'</script>';
 assert.ok(html.includes("</head>"));
 // Include the lazy-loaded tools in the version used by Chart Genie imports.
 // The dashboards serve the same script. Use one cache key across navigation
 // and retain the packager's 12-digit base when staging the same site twice.
 const toolsHash=createHash("sha256");
-for (const name of ["taylor.mjs","taylor.css","chart-slideshow.mjs","core-pce-path.mjs"]) toolsHash.update(read("assets/"+name));
+for (const name of ["taylor.mjs","taylor.css","chart-slideshow.mjs","core-pce-path.mjs","basket-volatility.mjs"]) toolsHash.update(read("assets/"+name));
 const toolsVersion=toolsHash.digest("hex").slice(0,12);
 const appVersion=/(src="app\.js\?v=[a-f0-9]{12})(?:[a-f0-9]{12})?"/;
 assert.match(html,appVersion);
@@ -52,7 +64,7 @@ function versionApp(source) {
   assert.equal(source.match(appVersion)?.[1],baseApp,"Expected identical dashboard app versions");
   return source.replace(appVersion,sharedApp);
 }
-fs.writeFileSync(file(page),versionApp(html).replace(/<script type="application\/json" id="genie-path-inputs">[^<]*<\/script>/,"")
+fs.writeFileSync(file(page),versionApp(html).replace(/<script type="application\/json" id="genie-(?:path-inputs|volatility)">[^<]*<\/script>/g,"")
   .replace("</head>",()=>tag+"</head>"));
 
 // Preserve the calendar's earliest selectable date as well as recent daily

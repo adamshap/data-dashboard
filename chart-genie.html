@@ -173,6 +173,7 @@
           <details id="basket-help">
             <summary>Custom inflation help</summary>
             <p>See what inflation would have been without certain purchases. For example, select PCE, open <strong>Choose categories</strong>, and exclude used cars and health care. Check <strong>Show Headline PCE inflation</strong> to compare your rate with the original.</p>
+            <p><strong>Exclude by volatility</strong> ranks detailed categories by the standard deviation of monthly price changes over each category’s full history. We round the number of categories to the nearest whole number. Changing the dates or rate keeps the same exclusions.</p>
           </details>
           <div class="basket-toolbar interactive-controls">
             <label>Index
@@ -190,8 +191,16 @@
                 <option value="year" selected>y/y</option>
               </select>
             </label>
+            <label class="basket-volatility">Exclude by volatility
+              <select id="basket-volatility">
+                <option value="0">None</option>
+                <option value="5">Top 5%</option>
+                <option value="10">Top 10%</option>
+                <option value="25">Top 25%</option>
+              </select>
+            </label>
             <div class="basket-picker">
-              <span>Exclude</span>
+              <span>Exclude manually</span>
               <details id="basket-choices">
                 <summary>Choose categories</summary>
                 <div class="basket-popover">
@@ -574,6 +583,16 @@
           <label>From<span id="mobile-start" aria-hidden="true">Choose month</span><input type="month" id="start" /></label
           ><label>To<span id="mobile-end" aria-hidden="true">Choose month</span><input type="month" id="end" /></label>
         </div>
+        <details id="basket-volatility-note" hidden>
+          <summary></summary>
+          <p id="basket-ranking-method"></p>
+          <p id="basket-manual-note" hidden></p>
+          <label><input type="checkbox" id="basket-all-ranks" /> Show all categories</label>
+          <table>
+            <thead><tr><th scope="col">Rank</th><th scope="col">Category</th><th scope="col">Std. dev. (pp)</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </details>
         <details class="sources">
           <summary>Sources &amp; notes</summary>
           <p id="chart-context-note" class="note" hidden></p>

@@ -6985,7 +6985,10 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   } else {
     if (followLatest) $("end").value = latest();
     draw();
-    if (chartGenie) calculatorView?.refresh?.(next);
+    if (chartGenie) {
+      calculatorView?.refresh?.(next);
+      await $("inflation-builder")?.refreshVolatility?.();
+    }
   }
   // Reveal the restored chart as soon as it draws, before optional catalogs finish.
   if (chartGenie) document.body.removeAttribute("data-chart-loading");
@@ -10244,7 +10247,12 @@ function compactBasketLabels(series,overlays) {
     const base=({core:"Core PCE",market:"Market PCE",marketCore:"Core market PCE"})[entry.basketBasis] || family;
     const ids=entry.basketCategories || [];
     let label="Headline "+family;
-    if (ids.length) {
+    if (entry.volatility) {
+      label=volatilityLabel(family,entry.volatility);
+      const nodes=inflationChoices(data,family.toLowerCase()).nodes;
+      const all=[...new Set([...entry.volatility.ids,...entry.volatility.manual])];
+      d.basketNote=family+" excluding "+new Intl.ListFormat("en").format(all.map(id=>nodes.get(id)?.label || String(id)));
+    } else if (ids.length) {
       const nodes=inflationChoices(data,family.toLowerCase()).nodes;
       const parts=ids.map(id=>{
         const name=nodes.get(id)?.label || "";
@@ -12194,7 +12202,7 @@ async function showPceBasket(command,edit) {
     return {error:"BEA publishes this component within major household appliances. Try PCE excluding major household appliances."};
   const snapshot=data;
   const category=Number.isInteger(command.categoryId) ? "BEA line "+command.categoryId : command.exclude;
-  const {rows,categories:found}=pceBasketCategories(category,snapshot);
+  const {rows,categories:found}=command.categoryGroups ? pceBasketIndex(snapshot) : pceBasketCategories(category,snapshot);
   const groups=command.categoryGroups || (command.categoryChoices?.length
     ? [{text:command.exclude,ids:command.categoryChoices}] : null);
   const categories=groups ? groups.map(({text,ids})=>({text,rows:rows.filter(row=>ids.includes(row.detail_line))})) : found;
@@ -12234,13 +12242,14 @@ async function showPceBasket(command,edit) {
   const rate=command.rate || "year";
   if (!["monthly","annualized","three","six","year"].includes(rate) ||
       quarterly && ["monthly","annualized"].includes(rate)) return {error:"Choose a growth rate that matches the chart frequency."};
-  const label=({core:"Core PCE",headline:"PCE",market:"Market-based PCE",marketCore:"Core market-based PCE"})[command.basis]+" excluding "+
+  const label=command.volatility ? volatilityLabel("PCE",command.volatility) :
+    ({core:"Core PCE",headline:"PCE",market:"Market-based PCE",marketCore:"Core market-based PCE"})[command.basis]+" excluding "+
     new Intl.ListFormat("en").format(categoryIds.map(id=>
       (command.customInflation && inflationChoices(snapshot,"pce").nodes.get(id)?.label) ||
       rows.find(row=>row.detail_line===id)?.detail_label ||
       chosen.find(({row})=>row.detail_line===id)?.row.detail_label));
   const entry={kind:"pceExclusion",ids,quarterly,exclusionRate:rate,sourceUnit:"percent",
-    basketBasis:command.basis,basketCategories:categoryIds,exclusionOfficialId:plan.official,
+    basketBasis:command.basis,basketCategories:categoryIds,exclusionOfficialId:plan.official,volatility:command.volatility,
     exclusionSigns:plan.components?.map(({sign})=>sign),
     label:label+" · "+tooltipRateName({},rate),
     style:basketLineStyle(command)};
@@ -12323,7 +12332,8 @@ async function showCpiBasket(command,edit) {
   const label=official ? catalog.get(ids[0]).exclusion_category
     : new Intl.ListFormat("en").format(categoryIds.map(id=>catalog.get(id).exclusion_category || catalog.get(id).price_category));
   const entry={kind:"cpiExclusion",ids,basketCategories:categoryIds,exclusionRate:rate,exclusionOfficial:Boolean(official),
-    sourceUnit:"percent",label:(categoryIds.length?"CPI excluding "+label:"CPI")+" · "+rateLabel+" (unadjusted)",
+    sourceUnit:"percent",volatility:command.volatility,
+    label:(command.volatility ? volatilityLabel("CPI",command.volatility) : categoryIds.length?"CPI excluding "+label:"CPI")+" · "+rateLabel+" (unadjusted)",
     style:basketLineStyle(command)};
   const result=deriveChartValues(entry,ids.map(id=>catalog.get(id)),"series");
   const period=edit ? [$("start").value,$("end").value] : command.period || (command.months ? recentCommandPeriod(command.months) : null);
@@ -14451,7 +14461,7 @@ async function restoreChartEdit(previous) {
   applySelection(previous.selected,{deferRender:true,preserveDateRange:true});
   if (chartGenie) {
     const builder=$("inflation-builder");
-    if (previous.basket) builder.restoreHistory(previous.basket);
+    if (previous.basket) await builder.restoreHistory(previous.basket);
     else builder.hidden=true;
   }
   const {start,end,years}=previous.range;
@@ -17108,11 +17118,40 @@ function buildInflationChoices(snapshot,index) {
   return {nodes,groups,covers};
 }
 
+// The release includes both rankings. Only local builds and newer catalogs
+// need to load all the histories and compute them in the browser.
+const volatilityRanks=new WeakMap();
+async function basketRanking(family) {
+  const snapshot=data;
+  if (!volatilityRanks.has(snapshot)) volatilityRanks.set(snapshot,{});
+  const ranks=volatilityRanks.get(snapshot);
+  if (ranks[family]) return ranks[family];
+  const packed=JSON.parse($("genie-volatility")?.textContent || "{}")[family];
+  const version=appliedCatalogs.find(c=>c.prefix===family+"-detail-")?.version;
+  const ranking=packed && packed.version===version ? packed.ranking :
+    await (await import("./assets/basket-volatility.mjs?v="+chartCommandParserVersion))
+      .volatilityRanking(snapshot,family,DashboardData.ensure);
+  if (data!==snapshot || !ranking.length) throw Error("Volatility ranking unavailable");
+  return ranks[family]=ranking;
+}
+function volatilityCut(ranking,percent) {
+  return ranking.slice(0,Math.round(ranking.length*percent/100)).map(([id])=>id);
+}
+function volatilityLabel(family,filter) {
+  const more=filter.manual.filter(id=>!filter.ids.includes(id)).length;
+  return family+" ex top "+filter.percent+"% by volatility"+(more?" +"+more+" more":"");
+}
+
 async function customInflationPreset(savedBasket) {
   const panel=$("inflation-builder"), index=$("basket-index"), rate=$("basket-rate"),
     picker=$("basket-choices"), search=$("basket-search"), tree=$("basket-tree"),
     chips=$("basket-chips"), done=$("basket-done");
-  const original=$("basket-original");
+  const original=$("basket-original"), volatility=$("basket-volatility"),
+    note=$("basket-volatility-note"), allRanks=$("basket-all-ranks");
+  let percent=0, ranking=[], automatic=[];
+  const hasExclusions=()=>sets[family].length>0 || percent>0;
+  note.hidden=true;
+  note.open=allRanks.checked=false;
   original.checked=false;
   $("basket-help").open=false;
   const sets={pce:[],cpi:[]}, expanded=new Set();
@@ -17124,15 +17163,43 @@ async function customInflationPreset(savedBasket) {
   };
   const message=text=>{document.querySelector(".chart-commands .command-result").textContent=text;};
   function comparisonInLegend() {
-    return family==="pce" && sets.pce.length>0 && selected.includes("headline") && chartRates.headline===change;
+    return family==="pce" && hasExclusions() && selected.includes("headline") && chartRates.headline===change;
   }
   function renderComparison() {
     const manual=comparisonInLegend();
     original.disabled=panel.busy || manual;
-    $("basket-comparison-hint").hidden=!original.checked || sets[family].length>0;
+    $("basket-comparison-hint").hidden=!original.checked || hasExclusions();
     $("basket-original-label").textContent=manual ? "Headline PCE already shown at this rate" :
       "Show Headline "+family.toUpperCase()+" inflation";
   }
+  function renderNote() {
+    volatility.value=String(percent);
+    note.hidden=!percent;
+    if (!percent) return;
+    note.querySelector("summary").textContent="Excluded by volatility · "+automatic.length+" of "+ranking.length+" categories";
+    $("basket-ranking-method").textContent="Categories are ranked by the standard deviation of monthly inflation over each category’s full history."+
+      (family==="cpi"?" CPI prices are not seasonally adjusted.":"");
+    const manual=$("basket-manual-note");
+    manual.hidden=!sets[family].length;
+    manual.textContent=manual.hidden ? "" : "Manual exclusions include "+
+      new Intl.ListFormat("en").format(sets[family].map(id=>model.nodes.get(id).label))+". Overlaps count once.";
+    const rows=document.createDocumentFragment();
+    const length=allRanks.checked ? ranking.length : automatic.length;
+    for (const [i,[id,sd]] of ranking.slice(0,length).entries()) {
+      const row=document.createElement("tr"),node=model.nodes.get(id);
+      const removed=i<automatic.length || sets[family].some(parent=>parent===id || model.covers(parent,node));
+      if (!removed) row.dataset.retained="";
+      if (i+1===automatic.length && allRanks.checked) row.dataset.cutoff="";
+      for (const text of [i+1,node.label+(allRanks.checked && removed?" · excluded":""),sd.toFixed(2)]) {
+        const cell=document.createElement("td");
+        cell.textContent=text;
+        row.append(cell);
+      }
+      rows.append(row);
+    }
+    note.querySelector("tbody").replaceChildren(rows);
+  }
+  allRanks.onchange=renderNote;
   function render(focused=document.activeElement) {
     renderComparison();
     const current=sets[family], query=search.value.trim().toLowerCase();
@@ -17162,10 +17229,12 @@ async function customInflationPreset(savedBasket) {
       box.type="checkbox"; box.value=node.id; box.checked=current.includes(node.id);
       box.setAttribute("aria-label",node.label);
       const parent=current.find(id=>model.covers(id,node));
-      if (parent!==undefined) box.checked=box.disabled=true;
+      const byVolatility=automatic.includes(node.id);
+      if (parent!==undefined || byVolatility && !box.checked) box.checked=box.disabled=true;
       box.onchange=()=>toggleCategory(node);
       name.textContent=node.label;
       const note=parent!==undefined?"Included in "+model.nodes.get(parent).label:
+        byVolatility?"Top "+percent+"% by volatility":
         flat && query?node.path:node.single?"Choose separately":"";
       if (note) {
         const small=document.createElement("small");
@@ -17203,14 +17272,14 @@ async function customInflationPreset(savedBasket) {
       b.setAttribute("aria-label","Restore "+node.label);
       chips.append(b);
     }
-    if (current.length) chips.append(button("Clear all",()=>update(family,change,[])));
-    $("basket-count").textContent=current.length+" excluded";
+    if (current.length) chips.append(button("Clear all",()=>update(family,change,[],false,0)));
+    $("basket-count").textContent=current.length+(percent?" excluded manually":" excluded");
     const summary=picker.querySelector("summary");
     summary.textContent=current.length?"Edit categories ("+current.length+")":"Choose categories";
     if (document.activeElement!==document.body) return;
     if (selector && picker.open) tree.querySelectorAll(selector)[occurrence]?.focus({preventScroll:true});
     else if (chip>=0) (chips.children[Math.min(chip,current.length-1)] || summary).focus({preventScroll:true});
-    else if (focused===index || focused===rate) focused.focus({preventScroll:true});
+    else if (focused===index || focused===rate || focused===volatility) focused.focus({preventScroll:true});
   }
   function toggleCategory(node) {
     const old=sets[family];
@@ -17235,14 +17304,14 @@ async function customInflationPreset(savedBasket) {
     const before=captureChartEdit();
     const focused=document.activeElement===original;
     if (before?.basket) before.basket.original=!original.checked;
-    if (!sets[family].length) {
+    if (!hasExclusions()) {
       $("basket-comparison-hint").hidden=!original.checked;
       rememberChartEdit(before);
       return;
     }
     panel.busy=true;
     panel.setAttribute("aria-busy","true");
-    index.disabled=rate.disabled=original.disabled=tree.inert=chips.inert=true;
+    index.disabled=rate.disabled=volatility.disabled=original.disabled=tree.inert=chips.inert=true;
     try {
       if (original.checked) {
         const line=await prepareOriginal(family,change);
@@ -17259,7 +17328,7 @@ async function customInflationPreset(savedBasket) {
       original.checked=false;
       message("Could not load the original inflation rate. Try again.");
     } finally {
-      index.disabled=rate.disabled=original.disabled=tree.inert=chips.inert=panel.busy=false;
+      index.disabled=rate.disabled=volatility.disabled=original.disabled=tree.inert=chips.inert=panel.busy=false;
       panel.setAttribute("aria-busy","false");
       if (focused && document.activeElement===document.body) original.focus({preventScroll:true});
     }
@@ -17274,7 +17343,7 @@ async function customInflationPreset(savedBasket) {
     const reference=chartAnalysis.find(item=>item.kind==="inflationOriginal");
     const manual=comparisonInLegend();
     if (manual && reference) chartAnalysis.splice(chartAnalysis.indexOf(reference),1);
-    if (sets[family].length) original.checked=Boolean(reference) && !manual;
+    if (hasExclusions()) original.checked=Boolean(reference) && !manual;
     renderComparison();
     if (manual || !reference) return;
     if (!selected.includes(basketBase) || !horizons.includes(frequency)) return;
@@ -17289,8 +17358,11 @@ async function customInflationPreset(savedBasket) {
       ? "This CPI group has no published overlap detail. Clear other exclusions to use it alone." : "";
   }
   panel.linkedRates=new Set();
-  panel.historyState=()=>({family,change,sets,basketBase,original:original.checked,linkedRates:[...panel.linkedRates]});
-  panel.restoreHistory=saved=>{
+  panel.historyState=()=>({family,change,sets,percent,basketBase,original:original.checked,linkedRates:[...panel.linkedRates]});
+  panel.restoreHistory=async saved=>{
+    percent=[5,10,25].includes(saved.percent) ? saved.percent : 0;
+    ranking=percent ? await basketRanking(saved.family) : [];
+    automatic=volatilityCut(ranking,percent);
     panel.linkedRates=new Set(saved.linkedRates);
     index.value=family=saved.family;
     rate.value=change=saved.change;
@@ -17304,16 +17376,17 @@ async function customInflationPreset(savedBasket) {
     panel.matchesPlot=()=>basketBase ? selected.includes(basketBase) : chartAnalysis.includes(entry);
     panel.syncRate=syncPublishedBasketRate;
     panel.hidden=false;
+    renderNote();
     render();
   };
-  async function update(target,frequency,ids,initial=false) {
+  async function update(target,frequency,ids,initial=false,cut=percent) {
     if (panel.busy) return;
     const edit=!initial && beginPanelEdit();
     const before=edit && edit.before;
     const focused=document.activeElement;
     panel.busy=true;
     panel.setAttribute("aria-busy","true");
-    index.disabled=rate.disabled=original.disabled=tree.inert=chips.inert=true;
+    index.disabled=rate.disabled=volatility.disabled=original.disabled=tree.inert=chips.inert=true;
     let reply;
     try {
       const range=initial ? null : chartViewSnapshot().range;
@@ -17329,7 +17402,7 @@ async function customInflationPreset(savedBasket) {
         comparisons.splice(position,0,{...line,style,axis,chartLabel});
       }
       const previousHeadline=!initial && chartAnalysis.find(line=>line.kind==="inflationOriginal");
-      const sameBasket=!initial && target===family && ids===sets[family];
+      const sameBasket=!initial && target===family && ids===sets[family] && cut===percent;
       const baseStyle=chartStyles[basketBase], baseAxis=chartAxes[basketBase];
       const linked=seriesWithIds(extras).filter(s=>panel.linkedRates.has(s.id) && chartRates[s.id]===change);
       const unavailable=linked.find(s=>!commandRateChoice(s,frequency,false));
@@ -17340,12 +17413,18 @@ async function customInflationPreset(savedBasket) {
       }
       const settings=[chartRates,chartStyles,chartAxes].map(map=>
         [map,extras.filter(id=>Object.hasOwn(map,id)).map(id=>[id,map[id]])]);
-      const reference=original.checked && ids.length ? await prepareOriginal(target,frequency) : null;
-      const next=target===family?model:inflationChoices(data,target);
-      const groups=ids.map(id=>({text:next.nodes.get(id).label,ids:[id]}));
+      const ranks=cut ? await basketRanking(target) : [];
+      const top=volatilityCut(ranks,cut);
+      const next=inflationChoices(data,target);
+      // Rank first, then take the union with manual exclusions. The existing
+      // BEA/BLS planners handle a parent that contains a selected leaf.
+      const excluded=[...new Set([...ids,...top])];
+      const reference=original.checked && excluded.length ? await prepareOriginal(target,frequency) : null;
+      const groups=excluded.map(id=>({text:next.nodes.get(id).label,ids:[id]}));
       const command={customInflation:true,basis:"headline",rate:frequency,categoryGroups:groups,
+        volatility:cut ? {percent:cut,ids:top,manual:ids} : undefined,
         exclude:groups.map(group=>group.text).join(", ")};
-      const warning=overlapWarning(next,ids);
+      const warning=overlapWarning(next,excluded);
       if (warning) reply={error:warning};
       else if (target==="cpi") {
         // Validate the requested window before replacing the chart. A category
@@ -17354,13 +17433,14 @@ async function customInflationPreset(savedBasket) {
         reply=await showCpiBasket(command);
       } else {
         if (range && !range.followLatest) command.basketWindow=range;
-        reply=ids.length ? await showPceBasket(command) : await showPublishedPceBasket(command,"headline");
+        reply=excluded.length ? await showPceBasket(command) : await showPublishedPceBasket(command,"headline");
       }
       if (!reply.error) {
         if (target!==family || initial) {
           search.value=""; expanded.clear(); tree.scrollTop=0; picker.open=false;
         }
         family=target; change=frequency; model=next; sets[family]=ids;
+        percent=cut; ranking=ranks; automatic=top;
         const entry=chartAnalysis[0], base=selected[0];
         // Rate changes replace both published and computed lines. Restore
         // presentation only, leaving the new rates, values and labels intact.
@@ -17410,8 +17490,9 @@ async function customInflationPreset(savedBasket) {
       reply={error:"Could not load this inflation basket. Try again.",keepChart:true};
     } finally {
       index.value=family; rate.value=change;
-      index.disabled=rate.disabled=original.disabled=tree.inert=chips.inert=panel.busy=false;
+      index.disabled=rate.disabled=volatility.disabled=original.disabled=tree.inert=chips.inert=panel.busy=false;
       panel.setAttribute("aria-busy","false");
+      renderNote();
       render(focused);
     }
     $("basket-warning").textContent=reply.error || "";
@@ -17419,18 +17500,33 @@ async function customInflationPreset(savedBasket) {
     if (!initial) message(reply.error || reply.message);
     return reply;
   }
-  panel.switchBasket=update;
+  panel.refreshVolatility=async ()=>{
+    if (!percent || panel.hidden || panel.busy || !panel.matchesPlot()) return;
+    const snapshot=data,active=family;
+    const ranks=await basketRanking(active);
+    if (snapshot!==data || active!==family || !percent || panel.hidden || panel.busy || !panel.matchesPlot()) return;
+    const top=volatilityCut(ranks,percent);
+    if (String(chartAnalysis.find(isBasketLine)?.volatility?.ids)!==String(top)) {
+      await update(family,change,sets[family]);
+    } else if (ranking!==ranks) {
+      model=inflationChoices(data,family);
+      ranking=ranks;
+      renderNote();
+    }
+  };
+  panel.switchBasket=(target,frequency,ids)=>update(target,frequency,ids,false,ids===sets[target]?percent:0);
   panel.excludeCategory=name=>{
     const matches=[...model.nodes.values()].filter(node=>node.label.toLowerCase()===name ||
       (family==="pce" && node.id===73 && name==="food"));
     if (matches.length!==1) return;
     const node=matches[0];
-    if (sets[family].some(id=>id===node.id || model.covers(id,node)))
+    if (automatic.includes(node.id) || sets[family].some(id=>id===node.id || model.covers(id,node)))
       return {message:node.label+" is already excluded.",keepChart:true};
     return toggleCategory(node);
   };
   index.onchange=()=>update(index.value,change,sets[index.value]);
   rate.onchange=()=>update(family,rate.value,sets[family]);
+  volatility.onchange=()=>update(family,change,sets[family],false,Number(volatility.value));
   search.oninput=()=>{tree.scrollTop=0;render();};
   // A rejected choice never became part of the basket. Refresh the warning
   // during the action itself, before a pending toggle event can be coalesced.
@@ -17491,7 +17587,9 @@ async function customInflationPreset(savedBasket) {
       const choices=inflationChoices(data,key);
       if (!sets[key].every(id=>choices.nodes.has(id))) return;
     }
-    panel.restoreHistory(savedBasket);
+    await panel.restoreHistory(savedBasket);
+    // A new release may move a category across the cutoff since the tab was saved.
+    await panel.refreshVolatility();
     panel.setAttribute("aria-busy","false");
     return;
   }
@@ -18147,7 +18245,7 @@ async function switchInflationView(text) {
     const useCore=measure ? measure==="core" : isCore;
     const saved=state.sets[target];
     const ids=useCore ? exclusions[target] : [];
-    if ((current.length && !isCore) || (saved.length && !core(target,saved))) {
+    if (state.percent || (current.length && !isCore) || (saved.length && !core(target,saved))) {
       const choiceKey="switch-custom-"+target+"-"+(useCore?"core":"headline");
       const choice=commandChoiceOverrides?.get(choiceKey);
       if (choice==="keep") return {message:"Kept your custom basket.",keepChart:true};
