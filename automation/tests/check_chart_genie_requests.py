@@ -104,6 +104,19 @@ SNAPSHOT = """async text => {
         const gap=data.series.find(s=>s.id==="output_gap")?.rates.reported?.[data.dates.indexOf(date)];
         return Number.isFinite(gap) && okun.querySelector("#ok-gap").value===gap.toFixed(2);
     }
+    const oil=briefingView?.model.kind==="oilCurve" ? briefingView.model : null;
+    const latestOil=oil && (()=>{
+        const months=new Map();
+        for (const day of oil.available) {
+            const month=day.slice(0,7);
+            if (!months.has(month)) months.set(month,day);
+            if (months.size===3) break;
+        }
+        const dates=[...months.values()], menus=document.querySelectorAll("#oil-months select");
+        return dates.length===3 && oil.curves.length===3 && menus.length===3 &&
+            chart.data.datasets.length===3 && $("oil-labels")?.checked &&
+            dates.every((day,i)=>oil.curves[i].asOf===day && menus[i].value===day);
+    })();
     // Display-only Brent intentionally has no numeric dataset. Verify the
     // actual plotted pixels in each fifth of the chart, excluding the axes.
     const brentPainted=briefingView?.model.displayOnly && (()=>{
@@ -270,17 +283,21 @@ SNAPSHOT = """async text => {
             treasuryCurveChart.data.datasets.every(d=>d.data.filter(p => Number.isFinite(p.y)).length >= 10)
                 ? (treasuryCurveQuery.dates[0] === "latest" ? "latest" : treasuryCurveChart.data.datasets[0].label)
                 : null,
-        brentCurve: briefingView?.model.displayOnly ? brentPainted && chart.config.type==="line" &&
+        brentCurve: briefingView?.model.displayOnly ? latestOil && brentPainted && chart.config.type==="line" &&
             chart.canvas.getClientRects().length>0 && chart.data.labels.length>=17 &&
             chart.data.datasets.every(row=>!row.data.length) && $("csv").disabled &&
             $("oil-benchmark").value==="brent" && briefingView.engine.csvRows(briefingView.model).length===0 &&
             !$("briefing-subtitle").querySelector("a") &&
             $("briefing-subtitle").textContent.includes("Intercontinental Exchange (ICE)") : null,
-        oilCurve: briefingView?.model.benchmark==="WTI" ? chart.config.type==="line" &&
-            chart.canvas.getClientRects().length>0 && chart.data.datasets.length===1 &&
-            briefingView.model.points.length>=6 && chart.data.labels.length===briefingView.model.points.length &&
-            briefingView.model.points.every(([,p],i)=>Number.isFinite(p) && chart.data.datasets[0].data[i]===p) &&
-            !!document.querySelector('#briefing-subtitle a[href$="Fig1.xlsx"]') : null,
+        oilCurve: oil?.benchmark==="WTI" ? latestOil && chart.config.type==="line" &&
+            chart.canvas.getClientRects().length>0 && !$("csv").disabled &&
+            chart.data.labels.length===Math.max(...oil.curves.map(c=>c.offset-1+c.points.length)) &&
+            oil.curves.every((c,i)=>{
+                const line=chart.data.datasets[i], pad=c.offset-1;
+                return c.points.length>=6 && line.label.includes(c.through) &&
+                    line.data.length===pad+c.points.length && line.data.slice(0,pad).every(p=>p===null) &&
+                    c.points.every(([,p],j)=>Number.isFinite(p) && line.data[pad+j]===p);
+            }) && !!document.querySelector('#briefing-subtitle a[href$="/steo/outlook.php"]') : null,
         histogram: briefingView?.model.kind==="unemploymentHistogram" ? {
             month:briefingView.model.date, edition:briefingView.model.edition, probabilities:rendered[0]?.data
         } : null,
@@ -1613,6 +1630,31 @@ def check_date_recovery(page, spec):
             return "Did not preserve and identify the prior comparison date"
 
 
+def keep_latest_oil_month(page, benchmark="WTI"):
+    """Check the default chart before exercising the single-month controls."""
+    page.wait_for_function("name=>briefingView?.model.benchmark===name", arg=benchmark)
+    key = "oilCurve" if benchmark == "WTI" else "brentCurve"
+    if not page.evaluate(SNAPSHOT, None)[key]:
+        raise AssertionError(f"Expected the three latest {benchmark} curves with labels")
+    controls = page.locator("#oil-months")
+    dates = controls.locator("select").evaluate_all("menus=>menus.map(m=>m.value)")
+    for count in (2, 1):
+        controls.locator("button[aria-label^='Remove']").last.click()
+        page.wait_for_function("""dates=>{
+            const menus=$("oil-months").querySelectorAll("select"), curves=briefingView.model.curves;
+            return !$("oil-months").inert && menus.length===dates.length && curves.length===dates.length &&
+                chart.data.datasets.length===dates.length &&
+                dates.every((day,i)=>curves[i].asOf===day && menus[i].value===day);
+        }""", arg=dates[:count], timeout=6000)
+    if benchmark == "WTI" and not page.evaluate("""()=>{
+        const {points}=briefingView.model;
+        return points.length>=6 && chart.data.labels.length===points.length &&
+            points.every(([,p],i)=>Number.isFinite(p) && chart.data.datasets[0].data[i]===p) &&
+            !!document.querySelector('#briefing-subtitle a[href$="Fig1.xlsx"]');
+    }"""):
+        raise AssertionError("Latest WTI prices or workbook link missing after removing comparison months")
+
+
 def check_overlay_return(page, spec):
     if spec=="annotation":
         page.evaluate("""async()=>{
@@ -1636,7 +1678,7 @@ def check_overlay_return(page, spec):
             page.evaluate("()=>runChartCommand('add June 14 2019')")
         elif key=="oil":
             page.locator("#oil-benchmark").select_option("wti")
-            page.wait_for_function("briefingView?.model.benchmark==='WTI'")
+            keep_latest_oil_month(page)
             page.evaluate("()=>runChartCommand('add June 2024')")
             page.wait_for_function("briefingView.model.curves.length===2")
         if key==spec[0]:
@@ -2774,6 +2816,7 @@ def check_slide_readability(page, spec):
 
 def check_slide_detail(page, spec):
     if spec=="prices":
+        keep_latest_oil_month(page)
         page.locator("#oil-months select").first.select_option(label="Dec 2025")
         page.wait_for_function("()=>briefingView.model.date.startsWith('2025-12')")
         labels=page.evaluate("chart.scales.y.ticks.map(t=>t.label)")
@@ -3826,7 +3869,7 @@ def check_market_export(page, check):
         item.click()
         page.wait_for_function("briefingView?.model.kind==='oilCurve'")
         page.locator("#oil-benchmark").select_option("wti")
-        page.wait_for_function("briefingView?.model.benchmark==='WTI'")
+        keep_latest_oil_month(page)
         page.locator("#oil-months select").first.select_option("2025-03-06")
         page.wait_for_function("briefingView?.model.date==='2025-03-06'")
         if not page.evaluate("""$("briefing-title").textContent==="WTI crude oil futures curve" &&
@@ -4400,6 +4443,7 @@ def check_interactive_restore(page, case):
         page.locator("#menu-interactive summary").click()
         expand_chart_topic(page, page.locator('[data-preset="oil"]'))
         page.locator('[data-preset="oil"]').click()
+        keep_latest_oil_month(page, "Brent")
         page.locator("#oil-months").get_by_role("button",name="+ Add month").click()
         page.wait_for_function("chart.data.datasets.length===2")
         capture="""()=>[...document.querySelectorAll("#oil-months select")].filter(e=>e.offsetWidth).map(e=>e.value)"""
@@ -5451,6 +5495,10 @@ def check_export_review(page, spec):
         return check_export_link_restore(page, spec)
     if "oil" in spec:
         menus = page.locator("#oil-months select")
+        dates = menus.evaluate_all("menus=>menus.map(m=>m.value)")
+        if issue := check_export_png_file(page, f"wti-futures-{min(dates)}-to-{max(dates)}", spec.get("share")):
+            return issue
+        keep_latest_oil_month(page)
         latest = menus.first.input_value()
         if issue := check_export_png_file(page, "wti-futures-" + latest, spec.get("share")):
             return issue
@@ -5896,13 +5944,15 @@ def check_iterate_rates(page, spec):
                 return "Changing a WTI month dropped keyboard focus"
         if page.evaluate("briefingView.model.date") != spec["through"]:
             return "Consecutive arrow keys did not reach the requested WTI observation"
+        survivors = oil.evaluate_all("menus=>menus.map(m=>m.value)")
         page.locator("#oil-months > button").press("Enter")
         oil_ready()
-        if not oil.last.evaluate(focused):
+        if oil.count()!=spec["afterRemove"]+1 or not oil.last.evaluate(focused):
             return "Adding a WTI month did not focus its picker"
         page.locator("#oil-months span button").last.press("Enter")
         oil_ready()
-        if oil.count()!=spec["afterRemove"] or not oil.first.evaluate(focused):
+        if (oil.count()!=spec["afterRemove"] or not oil.last.evaluate(focused) or
+                oil.evaluate_all("menus=>menus.map(m=>m.value)")!=survivors):
             return "Removing a month lost the surviving WTI picker"
     elif scenario == "pathKeyboard":
         set_date(spec["start"])
@@ -6005,6 +6055,7 @@ def check_iterate_rates(page, spec):
             return "A delayed Treasury comparison changed the chart, feedback or history after closing"
     elif scenario in ("pathRetry","oilRetry"):
         if scenario=="oilRetry":
+            keep_latest_oil_month(page)
             page.locator("#oil-months > button").click()
             oil_ready()
             oil.last.select_option(spec["date"])
@@ -6494,6 +6545,7 @@ def run_case(page, case, url, *, live=False):
                 }""")
                 if not protected:
                     return "miss","Brent CSV handler exposed a download",None
+                keep_latest_oil_month(page, "Brent")
                 page.locator("#oil-months").get_by_role("button",name="+ Add month").click()
                 page.wait_for_function("briefingView.model.curves.length===2 && $('csv').disabled")
                 source = page.locator("#briefing-subtitle")
@@ -6502,9 +6554,11 @@ def run_case(page, case, url, *, live=False):
             page.locator("#oil-benchmark").select_option("wti")
             page.wait_for_function("briefingView.model.benchmark==='WTI' && !$('csv').disabled")
             if case.get("checkBrentSwitch"):
+                if not page.evaluate(SNAPSHOT, None)["oilCurve"]:
+                    return "miss","Switching from Brent did not open the three latest WTI curves with labels",None
                 page.locator("#oil-benchmark").select_option("brent")
                 page.wait_for_function("briefingView.model.benchmark==='Brent' && $('csv').disabled")
-                if not page.evaluate("""briefingView.model.curves.length===1 &&
+                if not page.evaluate("""briefingView.model.curves.length===3 && $("oil-labels").checked &&
                         !$("briefing-subtitle").textContent.includes("NYMEX")"""):
                     return "miss","WTI labels or dates carried into Brent",None
         if case.get("treasuryView") or case.get("checkTreasurySwitch"):
@@ -6979,6 +7033,7 @@ def run_case(page, case, url, *, live=False):
         if before[2]!="true" or page.evaluate(window)!=before:
             return "miss","Comparison changed the one-year window",[before,page.evaluate(window)]
     if case.get("checkOilReturn"):
+        keep_latest_oil_month(page)
         page.locator("#oil-months").get_by_role("button",name="+ Add month").click()
         page.wait_for_function("chart.data.datasets.length===2")
         reveal_command_box(page)
@@ -7385,6 +7440,8 @@ def run_case(page, case, url, *, live=False):
         if not control.is_visible():
             return "miss", "Recessions missing after returning to time series", case["request"]
         page.locator("#chart-options summary").click()
+    if case.get("oilWorkbookPrices") or case.get("checkOilMonths"):
+        keep_latest_oil_month(page)
     if prices := case.get("oilWorkbookPrices"):
         menu = page.locator("#oil-months select").first
         latest = menu.input_value()
@@ -7398,6 +7455,38 @@ def run_case(page, case, url, *, live=False):
                 arg=[day, price],timeout=6000)
         menu.select_option(latest)
         page.wait_for_function("day=>briefingView.model.date===day",arg=latest,timeout=6000)
+    if spec := case.get("checkOilDefaults"):
+        dates = page.evaluate("briefingView.model.curves.map(c=>c.asOf)")
+        if len(dates) != spec["months"]:
+            return "miss", "Wrong number of oil curves", dates
+        states = [spec["labels"]]
+        if spec.get("toggle"):
+            states.extend([False, True])
+        for step, enabled in enumerate(states):
+            if step:
+                page.locator("#oil-labels").click()
+            valid = page.evaluate("""([dates,enabled])=>{
+                const model=briefingView.model, ctx=chart.ctx, write=ctx.fillText, labels=[];
+                ctx.fillText=function(text,x,y,...rest){
+                    if(x>chart.chartArea.right && model.curves.some(c=>c.color===this.fillStyle))
+                        labels.push({text,y});
+                    return write.call(this,text,x,y,...rest);
+                };
+                try { chart.draw(); } finally { ctx.fillText=write; }
+                const menus=[...document.querySelectorAll("#oil-months select")];
+                return $("oil-labels")?.checked===enabled && model.directLabels===enabled &&
+                    chart.options.plugins.legend.display===(!enabled && dates.length>1) &&
+                    labels.length===(enabled?dates.length:0) &&
+                    labels.every((l,i)=>labels.slice(i+1).every(r=>Math.abs(r.y-l.y)>=12)) &&
+                    dates.every((d,i)=>{
+                        const c=model.curves[i];
+                        const caption=chart.width<560?c.through.slice(0,3)+" ’"+d.slice(2,4):c.through;
+                        return c.asOf===d && menus[i]?.value===d &&
+                            (!enabled || labels.some(l=>l.text.endsWith(caption)));
+                    });
+            }""", [dates, enabled])
+            if not valid:
+                return "miss", "Oil dates, direct labels or legend did not match the toggle", [dates, enabled]
     if case.get("checkOilMonths"):
         controls = page.locator("#oil-months")
         for count in (2, 3):
@@ -7407,7 +7496,8 @@ def run_case(page, case, url, *, live=False):
         page.wait_for_function("""()=>briefingView.model.date==="2025-12-04" &&
             chart.data.datasets[0].label.includes("Dec 4, 2025") &&
             chart.data.datasets.length===3 && chart.data.datasets.every((line,i)=>
-              briefingView.model.curves[i].points.every(([,p],j)=>line.data[j]===p)) &&
+              briefingView.model.curves[i].points.every(([,p],j)=>
+                line.data[j+briefingView.model.curves[i].offset-1]===p)) &&
             briefingView.engine.csvRows(briefingView.model).some(row=>row[2]==="2025-12-04")""", timeout=6000)
         controls.locator("button[aria-label^='Remove']").last.click()
         page.wait_for_function("()=>chart.data.datasets.length===2", timeout=6000)

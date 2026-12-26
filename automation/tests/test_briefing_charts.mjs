@@ -83,7 +83,9 @@ assert.equal(display.displayOnly,true);
 assert.deepEqual(csvRows(display),[]);
 assert.deepEqual(configuration(display).data.datasets[0].data,[]);
 assert.equal(configuration(display).options.plugins.briefingLabels.enabled,false);
-assert.equal(configuration(display).data.labels.length,brentSource.count);
+assert.equal(configuration(display).data.labels.length,Math.max(...display.curves.map(c=>c.offset+c.months.length))-
+  Math.min(...display.curves.map(c=>c.offset)));
+assert.equal(configuration(makeModel({...brent,oilDates:[brentSource.asOf]},null,brentSource)).data.labels.length,brentSource.count);
 assert.throws(()=>makeModel(brent,null,{...brentSource,offset:1}),/unavailable/);
 assert.throws(()=>makeModel(brent,null,{...brentSource,image:undefined}),/unavailable/);
 for (const text of ["WTI crude oil","oil prices","Brent spot price","oil futures in 2020","oil futures vs CPI"])
@@ -91,6 +93,7 @@ for (const text of ["WTI crude oil","oil prices","Brent spot price","oil futures
 const oilData={asOf:"2026-12-03",points:[84.648,83.544,82.39,81.192,80.004,78.838,77.718,76.652,75.646,74.696,73.836,73.05]
   .map((p,i)=>["2027-"+String(i+1).padStart(2,"0"),p])};
 const curve=makeModel(oil,null,oilData);
+assert.equal(curve.curves.length,1);
 assert.equal(curve.source,"EIA Short-Term Energy Outlook");
 assert.ok(csvRows(curve).slice(1).every(row=>row.at(-1)===curve.source));
 assert.deepEqual(configuration(curve).data.datasets[0].data,oilData.points.map(p=>p[1]));
@@ -99,6 +102,21 @@ assert.throws(()=>makeModel(oil,null,{...oilData,points:oilData.points.slice(1)}
 assert.equal(edit("September 2025",oil),null);
 
 const archive=JSON.parse(readFileSync(new URL("../../assets/wti-futures.json",import.meta.url)));
+for (const [command,source] of [[brent,brentSource],[oil,archive]]) {
+  const latest=makeModel(command,null,source);
+  const dates=[source,...source.history.slice(0,2)].map(row=>row.asOf);
+  assert.deepEqual(latest.curves.map(c=>c.asOf),dates);
+  assert.equal(latest.directLabels,true);
+  const legend=makeModel({...command,directLabels:false},null,source);
+  for (const exporting of [true,false]) {
+    assert.equal(configuration(latest,exporting).options.plugins.legend.display,false);
+    assert.equal(configuration(legend,exporting).options.plugins.legend.display,true);
+  }
+  const previous=makeModel({...command,oilDates:[dates[1]]},null,source);
+  assert.deepEqual(previous.curves.map(c=>c.asOf),[dates[1]]);
+  const repeated=makeModel(command,null,{...source,history:[source,...source.history]});
+  assert.deepEqual(repeated.curves.map(c=>c.asOf),dates);
+}
 const january=makeModel(parse("show WTI crude oil futures curve for January 2024"),null,archive);
 assert.equal(january.date,"2024-01-04");
 assert.equal(january.curves.length,1);

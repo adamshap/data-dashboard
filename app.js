@@ -3968,7 +3968,18 @@ function oilControls(model) {
       $("oil-benchmark")?.focus({preventScroll:true});
     } finally {host.inert=false;}
   };
-  host.append(select,oilMonthControls(model));
+  const label=document.createElement("label"), toggle=document.createElement("input");
+  toggle.type="checkbox";toggle.id="oil-labels";toggle.checked=model.directLabels;
+  toggle.onchange=()=>{
+    const before=captureChartEdit(), focused=document.activeElement===toggle;
+    briefingView.command={...briefingView.command,directLabels:toggle.checked};
+    model.directLabels=toggle.checked;
+    draw();
+    rememberChartEdit(before);
+    if (focused) $("oil-labels")?.focus({preventScroll:true});
+  };
+  label.append(toggle,"Labels");
+  host.append(select,label,oilMonthControls(model));
   if (!model.displayOnly) slideshowButton(host,"oil");
   $("briefing-subtitle").append(" · ",oilSource(model),host);
 }

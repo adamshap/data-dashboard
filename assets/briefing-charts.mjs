@@ -329,11 +329,23 @@ export function makeModel(command,snapshot,extra,recessions) {
     const {history=[],...latest}=extra || {};
     const available=[latest,...history];
     const days=available.map(r=>r.asOf);
+    // Both feeds list the newest snapshot first. An explicit month or edited
+    // comparison must stay intact, including a single remaining curve.
+    const directLabels=command.directLabels!==false;
     let dates=command.oilDates;
-    if (!dates) {
-      const selected=command.oilMonth ? resolveOilMonth(command.oilMonth,days,benchmark) : {date:latest.asOf};
+    if (!dates && command.oilMonth) {
+      const selected=resolveOilMonth(command.oilMonth,days,benchmark);
       if (!selected || selected.error) throw Error(selected?.error || "Invalid "+benchmark+" month.");
       dates=[selected.date];
+    }
+    if (!dates) {
+      const months=new Map();
+      for (const day of days) {
+        const month=day?.slice(0,7);
+        if (!months.has(month)) months.set(month,day);
+        if (months.size===3) break;
+      }
+      dates=[...months.values()];
     }
     const colors=["#115c92","#a13850","#087664","#8353a1","#aa5a00","#506278"];
     if (!dates.length || dates.length>colors.length || new Set(dates).size!==dates.length)
@@ -363,12 +375,12 @@ export function makeModel(command,snapshot,extra,recessions) {
     });
     const first=curves[0],multi=curves.length>1;
     if (brent) return {kind:"oilCurve",benchmark,displayOnly:true,title:"Brent crude oil futures curve",
-      date:first.asOf,curves,available:days,limit:colors.length,
+      date:first.asOf,curves,directLabels,available:days,limit:colors.length,
       subtitle:"USD per barrel · "+(multi?"Settlement dates shown below":"As of "+first.through),
       note:"Brent futures settlements by delivery month.",source:"Intercontinental Exchange (ICE)"};
     const approximate=curves.some(c=>c.estimated);
     return {kind:"oilCurve",benchmark,title:"WTI crude oil futures curve",date:first.asOf,points:first.points,
-      curves,available:days,limit:colors.length,
+      curves,directLabels,available:days,limit:colors.length,
       subtitle:"USD per barrel · Five trading days ending "+(multi?"on each date shown":first.through)+
         (approximate?" · ≈ estimated from EIA charts":""),
       note:"Average NYMEX settlement prices by delivery month.",
@@ -842,9 +854,56 @@ export async function prepareBrent(model) {
     ctx.globalCompositeOperation="source-in";
     ctx.fillStyle=curve.color;
     ctx.fillRect(0,0,layer.width,layer.height);
-    brentImages.set(curve,layer);
+    // Anchor the date to the last marker in this display layer. Only use
+    // transparency in the marker column, leaving the chart in pixel space.
+    const column=ctx.getImageData(layer.width-12,0,1,1024).data;
+    let first=0,last=1023;
+    while (first<1024 && !column[first*4+3]) first++;
+    while (last>=0 && !column[last*4+3]) last--;
+    brentImages.set(curve,{layer,marker:(first+last+1)/2048});
     delete curve.image;
   }));
+}
+
+function oilLayout(model,exporting) {
+  const compact=typeof window!=="undefined" && window.innerWidth<560;
+  return {padding:{right:model.directLabels?(exporting?236:compact?65:100):0}};
+}
+
+function drawOilDates(chart,model,exporting,points) {
+  if (!model.directLabels) return;
+  const {ctx,chartArea:area,width}=chart, size=exporting?28:12;
+  const rows=points.map(({x,y},i)=>({x,y,anchor:y,curve:model.curves[i]})).sort((a,b)=>a.y-b.y);
+  const gap=Math.min(size*1.5,(area.height-size)/Math.max(1,rows.length-1));
+  let edge=area.top+size/2;
+  for (const row of rows) {
+    row.y=Math.max(edge,row.y);
+    edge=row.y+gap;
+  }
+  edge=area.bottom-size/2;
+  for (let i=rows.length-1;i>=0;i--) {
+    rows[i].y=Math.min(edge,rows[i].y);
+    edge=rows[i].y-gap;
+  }
+  ctx.save();
+  ctx.font='600 '+size+'px "Source Sans",sans-serif';
+  ctx.textAlign="left";
+  ctx.textBaseline="middle";
+  ctx.lineWidth=size/10;
+  const left=area.right+size;
+  for (const {x,y,anchor,curve} of rows) {
+    ctx.fillStyle=ctx.strokeStyle=curve.color;
+    // Shorter contracts can end several ticks before the rightmost point.
+    // A dotted leader keeps that gap distinct from observed prices.
+    ctx.setLineDash(x<area.right-1?[size/6,size/4]:[]);
+    ctx.beginPath();
+    ctx.moveTo(x,anchor);
+    ctx.lineTo(left-size/4,y);
+    ctx.stroke();
+    const date=!exporting && width<560 ? curve.through.slice(0,3)+" ’"+curve.asOf.slice(2,4) : curve.through;
+    ctx.fillText((curve.estimated?"≈ ":"")+date,left,y,width-left-2);
+  }
+  ctx.restore();
 }
 
 function brentConfig(model,exporting) {
@@ -860,24 +919,27 @@ function brentConfig(model,exporting) {
       const i=args.inChartArea && type!=="mouseout"?chart.scales.x.getValueForPixel(x):null;
       if (hover!==i) {hover=i;args.changed=true;}
     },
-    afterDatasetsDraw({ctx,chartArea:area,scales:{x,y}}) {
-      const captions=[];
+    afterDatasetsDraw(chart) {
+      const {ctx,chartArea:area,scales:{x,y}}=chart;
+      const captions=[],ends=[];
       ctx.save();
       ctx.beginPath();
       ctx.rect(area.left-4,area.top,area.width+8,area.height);
       ctx.clip();
       ctx.imageSmoothingQuality="high";
       for (const c of rows) {
-        const picture=brentImages.get(c),start=c.offset-origin;
+        const {layer:picture,marker}=brentImages.get(c),start=c.offset-origin;
         const a=x.getPixelForValue(start),b=x.getPixelForValue(start+c.months.length-1);
         const top=y.getPixelForValue(c.high),bottom=y.getPixelForValue(c.low);
         // A 12px inset at each end keeps the endpoint markers intact.
         const margin=(b-a)*12/(2304-24);
         ctx.drawImage(picture,0,0,2304,1024,a-margin,top,b-a+2*margin,bottom-top);
+        ends.push({x:b,y:top+marker*(bottom-top)});
         const index=hover-start;
         if (hover!=null && c.months[index]) captions.push({picture,index,c});
       }
       ctx.restore();
+      drawOilDates(chart,model,exporting,ends);
       if (!captions.length || exporting) return;
       const px=x.getPixelForValue(hover),width=multi?211:104;
       const left=Math.max(area.left,Math.min(px+width+12<area.right?px+10:px-width-10,area.right-width));
@@ -904,10 +966,11 @@ function brentConfig(model,exporting) {
   return {type:"line",plugins:[layer],data:{labels,datasets:rows.map(c=>({
     label:c.through,data:[],borderColor:c.color,backgroundColor:c.color
   }))},options:{responsive:!exporting,maintainAspectRatio:false,animation:false,
+    layout:oilLayout(model,exporting),
     // drawBriefing uses this option to dispose of a briefing chart before
     // reusing its canvas for a time series, including when labels are off.
     plugins:{briefingLabels:{enabled:false},tooltip:{enabled:false},
-      legend:{display:multi,onClick:()=>{},labels:{font:{size},boxWidth:size*1.4}}},
+      legend:{display:multi && !model.directLabels,onClick:()=>{},labels:{font:{size},boxWidth:size*1.4}}},
     scales:{x:{grid:{display:false},ticks:{font:{size},maxRotation:45,callback:i=>multi?labels[i]:
       labels[i].slice(0,3)+" ’"+rows[0].months[i].slice(2,4)},
       title:{display:true,text:multi?"Months from price date to delivery":"Delivery month",font:{size}}},
@@ -929,10 +992,15 @@ export function configuration(model,exporting=false) {
       borderColor:c.color,backgroundColor:c.color,borderWidth:exporting?5:2.5,
       pointRadius:exporting?6:2.5,pointHoverRadius:5
     }));
-    return {type:"line",plugins:[briefingLabels],data:{labels,datasets},
+    const dates={id:"oilDates",afterDatasetsDraw(chart){
+      if (model.directLabels) drawOilDates(chart,model,exporting,
+        model.curves.map((_,i)=>chart.getDatasetMeta(i).data.at(-1)));
+    }};
+    return {type:"line",plugins:[briefingLabels,dates],data:{labels,datasets},
       options:{responsive:!exporting,maintainAspectRatio:false,animation:false,
+      layout:oilLayout(model,exporting),
       interaction:{mode:"index",intersect:false},
-      plugins:{briefingLabels:{enabled:false},legend:{display:multi,labels:{font:{size},boxWidth:size*1.4},onClick:()=>{}},
+      plugins:{briefingLabels:{enabled:false},legend:{display:multi && !model.directLabels,labels:{font:{size},boxWidth:size*1.4},onClick:()=>{}},
         tooltip:{callbacks:{label:p=>{
           const c=model.curves[p.datasetIndex],j=p.dataIndex-(multi?c.offset-1:0);
           return (multi?c.through+" · "+monthLabel(c.points[j][0])+" · ":"WTI: ")+
