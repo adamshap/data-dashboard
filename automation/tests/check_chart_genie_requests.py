@@ -273,7 +273,8 @@ SNAPSHOT = """async text => {
             chart.canvas.getClientRects().length>0 && chart.data.labels.length>=17 &&
             chart.data.datasets.every(row=>!row.data.length) && $("csv").disabled &&
             $("oil-benchmark").value==="brent" && briefingView.engine.csvRows(briefingView.model).length===0 &&
-            document.querySelector('#briefing-subtitle a[href*="ice.com/products/219"]')?.textContent==="Intercontinental Exchange (ICE)" : null,
+            !$("briefing-subtitle").querySelector("a") &&
+            $("briefing-subtitle").textContent.includes("Intercontinental Exchange (ICE)") : null,
         oilCurve: briefingView?.model.benchmark==="WTI" ? chart.config.type==="line" &&
             chart.canvas.getClientRects().length>0 && chart.data.datasets.length===1 &&
             briefingView.model.points.length>=6 && chart.data.labels.length===briefingView.model.points.length &&
@@ -6428,6 +6429,9 @@ def run_case(page, case, url, *, live=False):
                     return "miss","Brent CSV handler exposed a download",None
                 page.locator("#oil-months").get_by_role("button",name="+ Add month").click()
                 page.wait_for_function("briefingView.model.curves.length===2 && $('csv').disabled")
+                source = page.locator("#briefing-subtitle")
+                if source.locator("a").count() or case["brentSourceText"] not in source.text_content():
+                    return "miss","Brent comparison needs a plain-text ICE credit",None
             page.locator("#oil-benchmark").select_option("wti")
             page.wait_for_function("briefingView.model.benchmark==='WTI' && !$('csv').disabled")
             if case.get("checkBrentSwitch"):
@@ -6451,6 +6455,22 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Preset waited for command search", calls
         if field.input_value() != "unfinished request" or page.locator(".command-heading details[open]").count():
             return "miss", "Tools did not close or lost the draft", field.input_value()
+        if maturities := case.get("maturityLabels"):
+            spacing = page.evaluate("""labels=>{
+                const plot=treasuryCurveChart, axis=plot.scales.x;
+                const ticks=axis.ticks.map(t=>t.label);
+                const pixels=axis.ticks.map((_,i)=>axis.getPixelForTick(i));
+                const points=plot.data.datasets[0].data, dots=plot.getDatasetMeta(0).data;
+                const step=pixels[1]-pixels[0];
+                const aligned=points.every(({tenor},i)=>{
+                    const label=tenor.replace(" mo","M").replace(" yr","Y"),j=labels.indexOf(label);
+                    return (j<0 || Math.abs(dots[i].x-pixels[j])<.5) &&
+                           (!i || dots[i].x>dots[i-1].x);
+                });
+                return {ticks,aligned,even:step>0 && pixels.every((x,i)=>Math.abs(x-pixels[0]-i*step)<.5)};
+            }""",maturities)
+            if spacing != {"ticks":maturities,"aligned":True,"even":True}:
+                return "miss","Treasury maturity labels or plotted positions are incorrect",spacing
         if case.get("checkTreasurySwitch"):
             if problem:=check_treasury_switch(page):
                 return "miss",problem,None

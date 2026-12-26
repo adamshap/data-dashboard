@@ -3936,7 +3936,18 @@ function oilSummary(model) {
   return model.benchmark+" futures · "+(model.displayOnly?"Settlements on ":"Five-day averages ending ")+
     model.curves.map(c=>c.through).join(" · ")+".";
 }
-function oilControls(model,link) {
+function oilSource(model) {
+  if (model.displayOnly) return model.source;
+  const link=document.createElement("a");
+  const c=model.curves[0],latest=model.curves.length===1 && c.asOf===model.available[0];
+  const archive="https://www.eia.gov/outlooks/steo/";
+  link.href=latest?archive+"xls/Fig1.xlsx":model.curves.length>1?archive+"outlook.php":
+    c.capture?"https://web.archive.org/web/"+c.capture+"id_/"+archive+"xls/"+c.workbook+".xlsx":
+    archive+"archives/"+c.through.slice(0,3).toLowerCase()+c.asOf.slice(2,4)+".pdf"+(c.page?"#page="+c.page:"");
+  link.textContent=latest?"EIA · NYMEX settlements (XLSX)":model.curves.length===1 && c.capture?"EIA archive (XLSX)":"EIA archive";
+  return link;
+}
+function oilControls(model) {
   const select=document.createElement("select"), host=document.createElement("span");
   host.id="oil-controls";
   select.id="oil-benchmark";
@@ -3957,13 +3968,9 @@ function oilControls(model,link) {
       $("oil-benchmark")?.focus({preventScroll:true});
     } finally {host.inert=false;}
   };
-  if (model.displayOnly) {
-    link.href="https://www.ice.com/products/219/Brent-Crude-Futures";
-    link.textContent=model.source;
-  }
   host.append(select,oilMonthControls(model));
   if (!model.displayOnly) slideshowButton(host,"oil");
-  $("briefing-subtitle").append(" · ",link,host);
+  $("briefing-subtitle").append(" · ",oilSource(model),host);
 }
 function oilMonthControls(model) {
   const host=document.createElement("span");
@@ -4079,16 +4086,7 @@ function drawBriefing() {
   const title=comparison ? "Inflation change by category · "+model.measure : model.title;
   $("briefing-title").textContent=chartText.sfFed ? chartTitle() : chartText.title || title;
   $("briefing-subtitle").textContent=comparison ? "12-month inflation (%) · Changes in percentage points" : model.subtitle;
-  if (model.kind==="oilCurve") {
-    const link=document.createElement("a");
-    const c=model.curves[0],latest=model.curves.length===1 && c.asOf===model.available[0];
-    const archive="https://www.eia.gov/outlooks/steo/";
-    link.href=latest?archive+"xls/Fig1.xlsx":model.curves.length>1?archive+"outlook.php":
-      c.capture?"https://web.archive.org/web/"+c.capture+"id_/"+archive+"xls/"+c.workbook+".xlsx":
-      archive+"archives/"+c.through.slice(0,3).toLowerCase()+c.asOf.slice(2,4)+".pdf"+(c.page?"#page="+c.page:"");
-    link.textContent=latest?"EIA · NYMEX settlements (XLSX)":model.curves.length===1 && c.capture?"EIA archive (XLSX)":"EIA archive";
-    oilControls(model,link);
-  }
+  if (model.kind==="oilCurve") oilControls(model);
   $("briefing-exit").onclick=async ()=>{
     // Opening a briefing clears custom titles. A true return restores the
     // original chart, while the separate underlying-view action stays local.
@@ -14081,11 +14079,22 @@ async function showTreasuryCurve(command,origin) {
   $("treasury-curve-title").textContent=title;
   $("treasury-curve-canvas").setAttribute("aria-label",title+" at "+observed.join(", "));
   treasuryCurveChart?.destroy();
-  const realOnly=mode==="real" || mode==="breakeven";
+  // Space benchmark maturities evenly. Keep the additional bill quotes
+  // between ticks, with their actual tenors for tooltips and downloads.
+  const months=mode==="real" || mode==="breakeven" ? [60,84,120,240,360] :
+    [1,3,6,12,24,36,60,84,120,240,360];
+  const labels=months.map(m=>m<12?m+"M":m/12+"Y");
+  function maturityPosition(years) {
+    const m=years*12, i=months.findIndex(end=>end>=m);
+    if (i<0) return months.length-1;
+    if (!i || months[i]===m) return i;
+    return i-1+(m-months[i-1])/(months[i]-months[i-1]);
+  }
   treasuryCurveChart=new Chart($("treasury-curve-canvas"),{
     plugins:[chartAxisEditPlugin],
     type:"line",data:{datasets:curves.map(({label,points},i)=>({
-      label,data:points.filter(point=>Number.isFinite(point.y)),borderColor:colors[i%colors.length],
+      label,data:points.filter(point=>Number.isFinite(point.y))
+        .map(point=>({...point,x:maturityPosition(point.x)})),borderColor:colors[i%colors.length],
       backgroundColor:colors[i%colors.length],borderWidth:2.2,pointRadius:0,pointHoverRadius:0,
     }))},
     options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"nearest",axis:"xy",intersect:false},
@@ -14093,8 +14102,10 @@ async function showTreasuryCurve(command,origin) {
         title:([item])=>item.raw.tenor.replace(" yr","-year").replace(" mo","-month"),
         label:item=>item.dataset.label+" · "+format(item.raw.y)+"%",
       }}},
-      scales:applyAuxiliaryAxisStyles(applyGridlineMode({x:{type:"linear",min:realOnly ? 5 : 0,max:30,grid:{display:false},
-        title:{display:true,text:"Maturity"},ticks:{stepSize:5,callback:value=>value===0 ? "" : value+"y"}},
+      scales:applyAuxiliaryAxisStyles(applyGridlineMode({x:{type:"linear",min:0,max:months.length-1,grid:{display:false},
+        title:{display:true,text:"Maturity"},
+        ticks:{stepSize:1,autoSkip:false,maxRotation:0,callback:value=>labels[value],
+          font:{size:({chart})=>labels.length>5 && chart.width<320?10:12}}},
         y:{title:{display:true,text:"Percent"}}}),"treasury")},
   });
   treasuryCurveChart.pathTitle=defaultTitle;
