@@ -173,17 +173,23 @@
           <details id="basket-help">
             <summary>Custom inflation help</summary>
             <p>See what inflation would have been without certain purchases. For example, select PCE, open <strong>Choose categories</strong>, and exclude used cars and health care. Check <strong>Show Headline PCE inflation</strong> to compare your rate with the original.</p>
+            <p>Choose <strong>+ Add series</strong> to compare up to three lines. Select a line’s name to change its index or exclusions. The rate and dates apply to all three.</p>
             <p><strong>Exclude by volatility</strong> ranks detailed categories by the standard deviation of monthly price changes over each category’s full history. We round the number of categories to the nearest whole number. Changing the dates or rate keeps the same exclusions.</p>
           </details>
-          <div class="basket-toolbar interactive-controls">
+          <div id="basket-compare-header" hidden>
+            <h2>Custom inflation</h2>
+            <span id="basket-as-of"></span>
+          </div>
+          <div id="basket-series" role="group" aria-label="Custom inflation series" hidden></div>
+          <div class="basket-toolbar interactive-controls" id="basket-editor">
             <label>Index
               <select id="basket-index">
                 <option value="pce">PCE</option>
                 <option value="cpi">CPI</option>
               </select>
             </label>
-            <label>Rate
-              <select id="basket-rate">
+            <label id="basket-rate-control"><span>Rate</span>
+              <select id="basket-rate" aria-label="Inflation rate">
                 <option value="monthly">m/m</option>
                 <option value="annualized">1m ann.</option>
                 <option value="three">3m ann.</option>
@@ -205,6 +211,10 @@
                 <summary>Choose categories</summary>
                 <div class="basket-popover">
                   <input type="search" id="basket-search" aria-label="Find a category" placeholder="Search categories" autocomplete="off" />
+                  <div id="basket-browse" role="group" aria-label="Browse exclusions">
+                    <button type="button" aria-pressed="true">All categories</button>
+                    <button type="button" aria-pressed="false">Detailed items</button>
+                  </div>
                   <div id="basket-tree"></div>
                   <div id="basket-warning" role="alert"></div>
                   <div class="basket-footer">
@@ -215,7 +225,14 @@
               </details>
             </div>
             <label class="basket-original"><input type="checkbox" id="basket-original" /><span id="basket-original-label">Show Headline PCE inflation</span></label>
+            <button type="button" id="basket-add">+ Add series</button>
+            <div id="basket-actions" hidden>
+              <button type="button" id="basket-style">Style</button>
+              <button type="button" id="basket-remove">Remove</button>
+              <button type="button" id="basket-close">Done</button>
+            </div>
           </div>
+          <p id="basket-series-warning" role="alert" hidden></p>
           <p id="basket-comparison-hint" role="status" hidden>Exclude a category to compare your custom rate with headline inflation.</p>
           <div id="basket-chips" aria-label="Excluded categories"></div>
         </section>
@@ -583,6 +600,10 @@
           <label>From<span id="mobile-start" aria-hidden="true">Choose month</span><input type="month" id="start" /></label
           ><label>To<span id="mobile-end" aria-hidden="true">Choose month</span><input type="month" id="end" /></label>
         </div>
+        <details id="basket-series-notes" hidden>
+          <summary>Excluded categories</summary>
+          <div></div>
+        </details>
         <details id="basket-volatility-note" hidden>
           <summary></summary>
           <p id="basket-ranking-method"></p>

@@ -4118,6 +4118,78 @@ def check_custom_inflation_controls(page, scenario):
         page.get_by_role("button", name="Close chart style").click()
 
     ready()
+    if scenario=="compareSeries":
+        def wait_lines(n):
+            page.wait_for_function("""n=>!$('inflation-builder').busy &&
+                document.querySelectorAll("#basket-series [data-slot]").length===n &&
+                chart.data.datasets.length===n""",arg=n,timeout=12000)
+
+        def detailed_item(item,count):
+            page.locator("#basket-choices summary").click()
+            page.locator("#basket-browse button").last.click()
+            if page.locator("#basket-tree input").count()!=count:
+                return "Detailed item list differs from the weighted leaf categories"
+            page.locator("#basket-search").fill("eggs")
+            page.locator(f'#basket-tree input[value="{item}"]').check()
+            ready()
+            page.locator("#basket-done").click()
+
+        def values():
+            return page.evaluate("""chart.data.datasets.map(d=>d.data.filter(Number.isFinite).at(-1))""")
+
+        def edit_line(n):
+            page.locator("#basket-series [data-slot]").nth(n).click()
+            ready()
+
+        for n in [2,3]:
+            page.locator("#basket-add").click()
+            wait_lines(n)
+            page.locator("#basket-close").click()
+        before=values()
+        if len(set(before))!=3 or page.locator("#basket-add").is_visible():
+            return "The three lines should be distinct with no fourth add button"
+        if not page.evaluate("""chartAnalysis.map(e=>e.basketSlot.percent).join()==="0,10,25" &&
+                !$("chart-analysis-legend").childElementCount && $("basket-editor").hidden"""):
+            return "Expected the headline, 10% and 25% comparison with a single compact legend"
+        edit_line(0)
+        n=page.evaluate("""JSON.parse($("genie-volatility")?.textContent || "{}").pce?.ranking.length""")
+        if issue:=detailed_item("88",n or 245):
+            return issue
+        after=values()
+        if before[0]==after[0] or before[1:]!=after[1:]:
+            return "Adding a detailed PCE exclusion changed the wrong line"
+        choose("index","cpi")
+        n=page.evaluate("""JSON.parse($("genie-volatility")?.textContent || "{}").cpi?.ranking.length""")
+        if issue:=detailed_item("cpi_detail_sefh",n or 174):
+            return issue
+        if not page.evaluate("""chartAnalysis[0].basketCategories.includes("cpi_detail_sefh") &&
+                $("basket-series-notes").textContent.toLowerCase().includes("eggs")"""):
+            return "Detailed CPI item or exclusion note is missing"
+        choose("index","pce")
+        if values()!=after:
+            return "Switching the first line back to PCE lost its exclusions"
+        choose("rate","monthly")
+        if not page.evaluate("""chartAnalysis.every(e=>e.exclusionRate==="monthly") &&
+                [...document.querySelectorAll(".basket-reading")].every(v=>v.textContent.endsWith("%")) &&
+                document.documentElement.scrollWidth<=innerWidth+1"""):
+            return "The comparison rate, readings or mobile layout is incorrect"
+        page.locator("#basket-close").click()
+        edit_line(1)
+        page.locator("#basket-remove").click()
+        wait_lines(2)
+        if not page.locator("#basket-add").is_visible():
+            return "Removing a series should allow another to be added"
+        page.locator("#chart-undo").click()
+        wait_lines(3)
+        if not page.evaluate("""$("basket-rate").value==="monthly" && chartAnalysis[0].basketCategories.includes(88)"""):
+            return "Undo lost the rate or detailed exclusion"
+        saved=values()
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector("body:not([data-chart-loading])",timeout=20000)
+        wait_lines(3)
+        if values()!=saved or page.locator("#chart-analysis-legend").is_visible():
+            return "Reload changed the three series or duplicated the editable legend"
+        return
     if scenario=="volatility":
         for family in ("pce","cpi"):
             if family=="cpi":
@@ -5290,6 +5362,10 @@ def check_custom_review(page, spec):
     elif scenario == "pickerFocus":
         summary.click()
         field("#basket-search").fill(spec["search"])
+        for i, button in enumerate(("All categories", "Detailed items")):
+            page.keyboard.press("Tab")
+            if not field("#basket-browse button").nth(i).evaluate("b=>b===document.activeElement"):
+                return f"Expected keyboard access to {button} after category search"
         for _ in range(3):
             page.keyboard.press("Tab")
         if (field("#basket-choices").get_attribute("open") is not None
