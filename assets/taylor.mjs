@@ -573,6 +573,10 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
  <div id="tr-update" role="status" hidden></div>
  <div class="tr-grid">
  <div class="tr-main">
+ <div class="tr-phone-controls" hidden>
+  <label>Compare<select id="tr-compare"><option value="rules">Policy rules</option><option value="stars">r* estimates</option></select></label>
+  <label>Frequency<select id="tr-frequency"><option value="meeting">By meeting</option><option value="quarter">Quarterly</option></select></label>
+ </div>
  <div class="tr-chart-top"><h3 id="tr-chart-title">Implied federal funds rate</h3>
  <div class="tr-seg" role="group" aria-label="Comparison"><button type="button" data-do="rules">By policy rule</button><button type="button" data-do="stars">By r* estimate</button></div></div>
  <p id="tr-scenario"></p>
@@ -629,7 +633,35 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
  const plotBox=$('#tr-plot'),tip=$('#tr-tip');
 
  const sheet=$('#tr-dialog'),panel=$('.tr-side'),controlsBox=$('#tr-controls'),alertBox=$('#tr-alert');
- const compact=matchMedia('(max-width: 850px)');
+ const compact=matchMedia('(max-width: 850px), (max-width: 960px) and (max-height: 500px) and (pointer: coarse)');
+ const phone=matchMedia('(max-width: 640px), (max-width: 960px) and (max-height: 500px) and (pointer: coarse)');
+ // Keep one set of editing actions, below the plot on phones and in the desktop header.
+ function placeActions(){
+   if(request?.portable)return;
+   const small=phone.matches;
+   $('.tr-phone-controls').hidden=!small;
+   if(small){
+     $('.tr-chart-top').append($('.tr-choose'));
+     $('.tr-guide').before($('.tr-buttons'));
+     $('.tr-method summary').after($('#tr-range'),$('#tr-scenario'));
+     placeCalendarNote();
+   }else{
+     $('#tr-toolbar').append($('.tr-choose'));
+     $('.tr-head').append($('.tr-buttons'));
+     $('.tr-title').append($('#tr-range'));
+     $('.tr-chart-top').after($('#tr-scenario'));
+     $('#tr-plot').after($('#tr-calendar-note'));
+   }
+ }
+ function placeCalendarNote(){
+   if(!phone.matches||request?.portable)return;
+   // A calendar fallback affects the displayed frequency and must stay visible.
+   const note=$('#tr-calendar-note');
+   const after=geometry?.firstQuarter===1?$('#tr-plot'):$('#tr-scenario');
+   if(after.nextElementSibling!==note)after.after(note);
+ }
+ if(phone.matches)placeActions();
+ phone.addEventListener('change',placeActions);
  function resizeSheet(){
    if(!sheet.open)return;
    const vv=window.visualViewport;
@@ -824,9 +856,12 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
    const list=ticks.slice(1).map((t,i)=>`<option value="${i+1}"${t.date?' data-decision="'+t.date+'"':''}>${t.title}</option>`).join('');
    if($('#tr-date').innerHTML!==list)$('#tr-date').innerHTML=list;
    $('#tr-now').textContent=per(live.mid,3);
+   $('#tr-compare').value=s.mode;
+   $('#tr-frequency').value=s.frequency;
    for(const k of ['meeting','quarter'])$(`[data-do="${k}"]`).setAttribute('aria-pressed',String(k===s.frequency));
    const tip=$('#tr-calendar-note');
    tip.hidden=!meeting;
+   placeCalendarNote();
    tip.textContent=firstQuarter===1?'No future decision dates published. Showing quarterly estimates.':
     'Estimates split each quarter’s rate change evenly across decisions.'+(firstQuarter>1?' Shading marks quarter ends after '+ticks[firstQuarter-1].title+'.':'');
    pick(selectedDate);
@@ -940,6 +975,15 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
    marketNote.hidden=!open;
    if(open)marketNote.scrollIntoView({block:'nearest'});
  }
+ function changeView(action){
+   if(action==='meeting'||action==='quarter'){
+     s.frequency=action;selectedDate=1;update();
+   }else{
+     s.mode=action;focused='';drawer=false;$('#tr-alert').hidden=true;rebuild();
+   }
+   onChange?.();
+ }
+ $('#tr-compare').onchange=$('#tr-frequency').onchange=e=>changeView(e.target.value);
  root.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.focus)return chooseFocus(b.dataset.focus);
@@ -955,7 +999,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
   if(a==='market-close'){toggleMarketNote(false);marketInfo.focus({preventScroll:true});return}
   if(a==='choose'||a==='done'){showDrawer(a==='choose'&&!drawer);if(!drawer)$('[data-do="choose"]').focus();return}
   if(a==='prevDate'||a==='nextDate'){pick(selectedDate+(a==='nextDate'?1:-1));return}
-  if(a==='meeting'||a==='quarter'){s.frequency=a;selectedDate=1;update();onChange?.();return}
+  if(['meeting','quarter','rules','stars'].includes(a))return changeView(a);
   if(a==='hide-treasury'){
     $('#tr-treasury').click();
     if(e.detail===0)$('#tr-treasury').focus({preventScroll:true});
@@ -984,7 +1028,6 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
    focused='';collapsed=false;selectedDate=1;s=initial();$('#tr-update').hidden=true;$('#tr-advanced').open=false;drawer=false;$('#tr-alert').hidden=true;
   }
   if(a==='reset')refreshTreasury();
-  if(a==='rules'||a==='stars'){s.mode=a;focused='';drawer=false;$('#tr-alert').hidden=true}
   if(a==='use-sep-u'){s.uStar=live.longU;s.customU=false}
   if(a==='clear'){
    s.edit={};
@@ -1159,6 +1202,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
  return {refresh:()=>synchronize(),snapshot:()=>({type:'taylor',state:structuredClone(s)}),close(){
    closed=true;clearInterval(timer);document.removeEventListener('visibilitychange',visible);
    observer.disconnect();cancelAnimationFrame(resizeFrame);compact.removeEventListener('change',sideBar);
+   phone.removeEventListener('change',placeActions);
    window.visualViewport?.removeEventListener('resize',resizeSheet);window.visualViewport?.removeEventListener('scroll',resizeSheet);
    if(sheet.open)sheet.close();
    if(!request?.portable && new URLSearchParams(location.search).get('calculator')==='taylor'){

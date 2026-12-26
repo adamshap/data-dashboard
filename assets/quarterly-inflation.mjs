@@ -265,12 +265,12 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     </header>
     <div class="qi-main">
       <div class="qi-controls">
-        <select id="qi-measure" aria-label="Inflation measure">${options}</select>
-        <select id="qi-method" aria-label="Calculate">
+        <label><span class="calc-phone">Measure</span><select id="qi-measure" aria-label="Inflation measure">${options}</select></label>
+        <label><span class="calc-phone">Method</span><select id="qi-method" aria-label="Calculate">
           <option value="clarify" disabled hidden>Choose a method</option>
           <option value="months">Set monthly rates</option>
           <option value="target">Set quarterly target</option>
-        </select>
+        </select></label>
         <button type="button" id="qi-reset">Reset</button>
       </div>
       <p id="qi-error" role="status" hidden></p>
@@ -290,6 +290,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
         </label>
         <div id="qi-rows" hidden></div>
         <p id="qi-validation" role="status" hidden></p>
+        <button type="button" class="calc-phone" id="qi-show-references" aria-expanded="false" aria-controls="qi-references">Nowcast and forecast</button>
         <dl id="qi-references" hidden>
           <div id="qi-nowcast" hidden><dt>Monthly nowcast</dt><dd></dd></div>
           <div id="qi-forecast" hidden><dt>3-month forecast</dt><dd></dd></div>
@@ -312,6 +313,10 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       </details>
     </div>`;
   const get=id=>root.querySelector("#qi-"+id);
+  const showReferences=get("show-references");
+  showReferences.onclick=()=>{
+    showReferences.setAttribute("aria-expanded",String(showReferences.getAttribute("aria-expanded")!=="true"));
+  };
   const measure=get("measure"),method=get("method"),target=get("target"),unit=get("unit"),solve=get("solve");
   const references=JSON.parse(document.getElementById("inflation-references")?.textContent || "{}");
   measure.value=Object.hasOwn(measures,saved?.measure)?saved.measure:request.measure;
@@ -357,6 +362,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     const affected=count===0 ? months.join(", ").replace(", "+months[2],", and "+months[2]) : months.slice(count).join(" and ");
     get("note").textContent=reverse ? "Required monthly rates are calculated from your quarterly target." :
       Math.abs(diff)>=.005 ? `Annualized inflation is ${format(Math.abs(diff))} percentage points ${diff>0?"higher":"lower"} than with a 0.20% m/m forecast for each unpublished month.` :
+      count===2 ? `Edit the ${months[count]} forecast to see how it affects ${label.slice(0,2)} inflation.` :
       `Change the ${months[count]} m/m forecast to update ${affected}. Each month counts equally in ${label.slice(0,2)}.`;
   }
   function monthlyReference(month,value,units) {
@@ -394,6 +400,8 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       monthlyReference(implied.third,implied.rate,"%")
     ]:[]));
     get("references").hidden=nowcast.hidden && forecast.hidden;
+    showReferences.hidden=get("references").hidden;
+    showReferences.textContent=nowcast.hidden?"3-month forecast":forecast.hidden?"Monthly nowcast":"Nowcast and forecast";
   }
   function render() {
     const id=measure.value;

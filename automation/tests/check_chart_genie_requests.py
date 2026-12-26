@@ -85,7 +85,8 @@ SNAPSHOT = """async text => {
         return {type:"taylor",quarters:headers.length,ruleIds,ruleLines:document.querySelectorAll("#tr-figure polyline").length,
                 dashboardColors:getComputedStyle(document.body).backgroundColor==="rgb(255, 255, 255)" &&
                     getComputedStyle(document.querySelector(".dashboard-tabs")).backgroundColor==="rgb(241, 244, 248)" &&
-                    getComputedStyle(document.querySelector("#taylor")).backgroundColor==="rgb(239, 244, 248)",
+                    getComputedStyle(document.querySelector("#taylor")).backgroundColor===
+                        ($("genie-ask").getClientRects().length?"rgb(255, 255, 255)":"rgb(239, 244, 248)"),
                 currentMidpoint:document.querySelector("#tr-now")?.textContent===mid.toFixed(3)+"%" &&
                     Number(document.querySelector("#tr-figure [data-today]")?.dataset.today)===mid,
                 decisionCalendar:document.querySelector('#taylor [data-do="meeting"]')?.getAttribute("aria-pressed")==="true" &&
@@ -5224,6 +5225,67 @@ def check_command_box(page, case):
         heading = page.locator(case["calculatorHeading"])
         expect(heading).to_be_visible()
         if mobile:
+            kind=case.get("phoneCalculator")
+            if kind=="qi":
+                expect(page.locator("#qi-references")).to_be_hidden()
+                expect(page.locator("#qi-show-references")).to_be_visible()
+                expect(page.locator("#qi-rows input").first).to_be_visible()
+            elif kind=="cp":
+                expect(page.locator("#cp-intro-text")).to_be_hidden()
+                expect(page.locator("#cp-key")).to_be_visible()
+            elif kind=="ok":
+                box=page.locator("#okun-calibrator")
+                expect(box.locator("#restore")).to_be_visible()
+                expect(box.locator("#history")).to_be_hidden()
+                if box.locator("#restore").bounding_box()["y"] < box.locator("#modes").bounding_box()["y"]:
+                    return "Reset to SEP must stay beside the annual forecast"
+                if case.get("checkQuarterlyResize"):
+                    page.evaluate("""()=>{
+                        window.okResizeErrors=[];
+                        window.okResizeListener=e=>{
+                            if (e.message.includes('ResizeObserver')) window.okResizeErrors.push(e.message);
+                        };
+                        window.addEventListener("error",window.okResizeListener);
+                    }""")
+                box.locator("#quarterly").click()
+                expect(box.locator("#ok-fit")).to_be_visible()
+                if not box.evaluate("""el=>{
+                    const rect=q=>el.querySelector(q).getBoundingClientRect();
+                    return rect('#ok-fit').top>=rect('#ok-table-scroll').bottom &&
+                        rect('#ok-fit').bottom<=rect('.ok-setup').top;
+                }"""):
+                    return "Quarterly fit must follow the inputs without covering settings"
+                if case.get("checkQuarterlyResize"):
+                    portrait=page.viewport_size
+                    try:
+                        for w,h in [(320,680),(844,390)]:
+                            page.set_viewport_size({"width":w,"height":h})
+                            page.wait_for_function("""()=>{
+                                const plot=$("ok-charts"), svg=plot.querySelector("svg");
+                                return svg && svg.clientWidth>0 && Math.abs(svg.viewBox.baseVal.width-plot.clientWidth)<2;
+                            }""",timeout=5000)
+                    finally:
+                        page.set_viewport_size(portrait)
+                        page.evaluate("removeEventListener('error',window.okResizeListener)")
+                    if page.evaluate("window.okResizeErrors.length"):
+                        return "Quarterly Okun charts caused a resize loop"
+                box.locator("#yearly").click()
+            elif kind=="taylor":
+                expect(page.locator("#tr-compare")).to_have_value("rules")
+                expect(page.locator("#tr-frequency")).to_have_value("meeting")
+                if not page.evaluate("""()=>{
+                    const rect=q=>document.querySelector(q).getBoundingClientRect();
+                    return rect('#tr-plot').bottom<=rect('.tr-buttons').top && rect('#tr-plot').top<innerHeight;
+                }"""):
+                    return "Taylor chart should be visible before detailed assumptions"
+            if kind in ("cp","qi","taylor"):
+                selectors={"cp":"#cp-measure,#cp-horizon","qi":"#qi-measure,#qi-method","taylor":"#tr-compare,#tr-frequency"}
+                if not page.locator(selectors[kind]).evaluate_all("""els=>{
+                    const [a,b]=els.map(el=>el.getBoundingClientRect());
+                    return Math.abs(a.top-b.top)<2 && a.right<=b.left && b.right<=innerWidth &&
+                        a.height>=44 && b.height>=44;
+                }"""):
+                    return "Calculator controls should share one row with full touch targets"
             check_active_tab(heading, calculators)
             portrait = page.viewport_size
             try:
@@ -5906,6 +5968,17 @@ def check_iterate_custom(page, spec):
         raise ValueError("Unknown custom interaction "+scenario)
 
 
+def select_taylor_view(page, setting):
+    select=page.locator("#tr-frequency" if setting in ("meeting","quarter") else "#tr-compare")
+    button=page.locator(f'#taylor [data-do="{setting}"]')
+    if select.is_visible():
+        select.select_option(setting)
+        expect(select).to_have_value(setting)
+    else:
+        button.click()
+    expect(button).to_have_attribute("aria-pressed","true")
+
+
 def check_taylor_treasury(page, spec):
     toggle = page.locator("#tr-treasury")
     path = page.locator("#tr-figure [data-treasury]")
@@ -5951,7 +6024,7 @@ def check_taylor_treasury(page, spec):
     # Compare the actual plot coordinates to the latest blue curve, including
     # short forward periods that can fall entirely between two Taylor dates.
     for frequency in ("quarter", "meeting"):
-        page.locator(f'#taylor [data-do="{frequency}"]').click()
+        select_taylor_view(page, frequency)
         matches = page.evaluate("""async spec=>{
             const {daily,points}=impliedPathData(await recentImpliedPath()),row=daily.at(-1);
             const steps=points(row).filter(p=>12*p.x<spec.end);
@@ -5982,7 +6055,7 @@ def check_taylor_treasury(page, spec):
 
 
 def check_taylor_star_labels(page, spec):
-    page.locator('#taylor [data-do="stars"]').click()
+    select_taylor_view(page, "stars")
     expect(page.locator("#tr-chart-title")).to_have_text("Federal funds rate paths")
     expect(page.locator("#tr-figure")).to_contain_text("Federal funds rate (%)")
     page.locator('#taylor [data-do="choose"]').click()
@@ -5990,7 +6063,7 @@ def check_taylor_star_labels(page, spec):
     page.locator('#tr-pop [data-do="done"]').click()
     keys = [*spec["fixed"], spec["forecast"]]
     for scale in ("meeting", "quarter"):
-        page.locator(f'#taylor [data-do="{scale}"]').click()
+        select_taylor_view(page, scale)
         with page.expect_download() as saved:
             page.locator('#taylor [data-do="csv"]').click()
         with saved.value.path().open(encoding="utf-8-sig", newline="") as stream:
@@ -10096,6 +10169,15 @@ def run_case(page, case, url, *, live=False):
             return "miss", "Quarterly inflation should recalculate without the flat-month comparison", None
     if not problem and case.get("checkQuarterlyInflationReferenceButtons"):
         calculator=page.locator("#quarterly-inflation")
+        toggle=calculator.locator("#qi-show-references")
+        if page.locator("#genie-ask").is_visible():
+            expect(toggle).to_have_text(case["phoneReferences"])
+            expect(calculator.locator("#qi-references")).to_be_hidden()
+            toggle.click()
+            expect(toggle).to_have_attribute("aria-expanded","true")
+        else:
+            expect(toggle).to_be_hidden()
+        expect(calculator.locator("#qi-references")).to_be_visible()
         references=json.loads(page.locator("#inflation-references").text_content())
         inputs=calculator.locator("#qi-rows input")
         assumptions=inputs.evaluate_all("(fields) => fields.map(field => field.value)")

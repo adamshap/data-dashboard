@@ -651,7 +651,16 @@ function quarterCharts(root,base) {
       inspect(quarterForKey[e.key]);
     }
   };
-  const observer=new ResizeObserver(()=>{if (host.clientWidth!==lastWidth) draw();});
+  // Each plot's height depends on its width. Finish the current layout pass
+  // before updating the SVGs, including when the annual editor is dismissed.
+  let resizeFrame;
+  const observer=new ResizeObserver(()=>{
+    if (host.clientWidth===lastWidth || !host.clientWidth || resizeFrame) return;
+    resizeFrame=requestAnimationFrame(()=>{
+      resizeFrame=undefined;
+      if (host.clientWidth!==lastWidth) draw();
+    });
+  });
   observer.observe(host);
   return {
     inspect,
@@ -666,7 +675,7 @@ function quarterCharts(root,base) {
       cursor.setAttribute("aria-valuemax",points.at(-1).q);
       draw();
     },
-    destroy(){observer.disconnect();}
+    destroy(){observer.disconnect();cancelAnimationFrame(resizeFrame);}
   };
 }
 

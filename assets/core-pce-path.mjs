@@ -200,7 +200,7 @@ function plot(svg,model) {
     center(j){return j===path.length?xb:x(j);}
   };
 }
-const choice=key=>`<label><span id="cp-${key}-name"></span><select id="cp-${key}"></select></label>`;
+const choice=key=>`<label><span id="cp-${key}-name"></span><span class="calc-phone" aria-hidden="true">${key==="measure"?"Measure":"Time to target"}</span><select id="cp-${key}"></select></label>`;
 export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   const root=document.createElement("section");
   root.id="core-pce-path";
