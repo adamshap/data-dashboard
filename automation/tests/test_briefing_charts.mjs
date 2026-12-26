@@ -8,6 +8,7 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolv
     spf_inflation:{survey:"2024 Q2",pce:{1:{estimate:2.14}}},
     series:seriesIds(request).map(id=>({id,rates:{reported:[1,2,id==="exp_market_1"?null:3]}}))};
   snapshot.series.push({id:"exp_spf_pce_next",rates:{reported:[9,9,9]}});
+  snapshot.series.find(s=>s.id==="exp_spf_pce_1").rates.reported=[2.25,2.14,2.05];
   snapshot.series.find(s=>s.id==="exp_mich_5_10").rates.reported=[3.1,3.2,3.3];
   snapshot.series.find(s=>s.id==="exp_ny_5").rates.reported=[null,2.9,3.1];
   const model=makeModel(request,snapshot);
@@ -19,15 +20,19 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolv
     ["2024-05","5 years","NY Fed","Fifth year only",2.9]
   ]);
   const prior=makeModel(edit("February 2024",request),snapshot);
-  assert.equal(prior.groups[0].bars[4].value,null);
+  assert.equal(prior.groups[0].bars[4].value,2.25);
   assert.equal(prior.groups[1].bars[1].value,null);
-  assert.equal(csvRows(prior)[5][4],"");
+  assert.deepEqual(csvRows(prior)[5],["2024-02","1 year","SPF PCE","Next 4 quarters",2.25]);
+  snapshot.series.find(s=>s.id==="exp_spf_pce_1").rates.reported[0]=null;
+  const missing=makeModel({...request,end:"2024-02"},snapshot);
+  assert.equal(missing.groups[0].bars[4].value,null);
+  assert.equal(csvRows(missing)[5][4],"");
   assert.throws(()=>makeModel({...request,end:"2024-03"},snapshot),/survey month/);
   snapshot.series.find(s=>s.id==="exp_market_1").rates.reported[2]=0;
   const updated=makeModel(request,snapshot);
   assert.equal(updated.date,"2024-08");
   assert.equal(updated.groups[0].bars[5].value,0);
-  assert.equal(updated.groups[0].bars[4].value,null);
+  assert.equal(updated.groups[0].bars[4].value,2.05);
 }
 
 // A named index belongs to the series picker, even after a horizon chart.

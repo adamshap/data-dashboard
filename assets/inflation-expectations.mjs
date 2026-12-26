@@ -2,7 +2,7 @@
 // history intact, including before the NY Fed started asking about year five.
 const sources=["Michigan","NY Fed","Cleveland Fed","SPF CPI","SPF PCE","Treasury"];
 const horizons=[
-  ["mich_1","ny_1","cleveland_1","spf_cpi_1",null,"market_1"],
+  ["mich_1","ny_1","cleveland_1","spf_cpi_1","spf_pce_1","market_1"],
   ["mich_5_10","ny_5","cleveland_5","spf_cpi_5","spf_pce_5","market_5"],
   [null,null,"cleveland_10","spf_cpi_10","spf_pce_10","market_10"]
 ];
@@ -26,21 +26,15 @@ export function expectationModel(command,snapshot) {
   const date=command.end || dates[0], t=snapshot.dates.indexOf(date);
   if (!dates.includes(date)) throw Error("Choose an available survey month for inflation expectations.");
   const read=id=>Number.isFinite(values(id)?.[t]) ? values(id)[t] : null;
-  // Only the current SPF summary has the median over the next four quarters.
-  // exp_spf_pce_next is a single quarter annualized and cannot fill this slot.
-  const survey=snapshot.spf_inflation;
-  const surveyDate=survey?.survey?.replace(/^(\d{4}) Q([1-4])$/,(_,year,q)=>year+"-"+["","02","05","08","11"][q]);
-  const pce=surveyDate===date ? survey.pce?.[1]?.estimate : null;
   const groups=horizons.map((row,g)=>({
     label:["1 year","5 years","10 years"][g],
     bars:row.flatMap((id,index)=>{
-      if (!id && g===2) return [];
+      if (!id) return [];
       const exception=g===1 && index<2;
       const horizon=id==="mich_5_10" ? "Next 5–10 years" : id==="ny_5" ? "Fifth year only" :
         index===3 || index===4 ? ["Next 4 quarters","Current and next 4 calendar years","Current and next 9 calendar years"][g] :
         ["Next year","Next 5 years","Next 10 years"][g];
-      return [{index,label:sources[index]+(exception?"*":""),horizon,
-        value:id ? read(id) : Number.isFinite(pce) ? pce : null}];
+      return [{index,label:sources[index]+(exception?"*":""),horizon,value:read(id)}];
     })
   }));
   const extra=Object.entries(other).map(([id,label])=>({label,value:read(id)}));

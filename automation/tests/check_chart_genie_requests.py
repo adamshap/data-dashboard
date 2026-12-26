@@ -162,13 +162,14 @@ SNAPSHOT = """async text => {
             const month=$("expectations-month"), i=data.dates.indexOf(month.value);
             const survey=data.spf_inflation, q=month.value.slice(0,4)+" Q"+Math.ceil(+month.value.slice(5)/3);
             return i>=0 && month.offsetWidth>0 && month.value===expectations.date &&
+                (month.value<"2007-02" ? set.data[4]===null : Number.isFinite(set.data[4])) &&
+                (q!==survey.survey || set.data[4]===survey.pce[1].estimate) &&
                 chart.config.type==="bar" && expectations.groups.map(g=>g.label).join()==="1 year,5 years,10 years" &&
                 bars.length===16 && bars[6].label==="Michigan*" && bars[7].label==="NY Fed*" &&
                 $("expectations-note").offsetWidth>0 &&
                 $("expectations-note").textContent.includes("Michigan asks about the next 5–10 years. NY Fed asks about the fifth year alone.") &&
                 ids.every((id,j)=>{
-                    const value=id==="spf_pce_1" ? (q===survey.survey ? survey.pce[1].estimate : null) :
-                        data.series.find(s=>s.id==="exp_"+id).rates.reported[i];
+                    const value=data.series.find(s=>s.id==="exp_"+id).rates.reported[i];
                     return set.data[j]===value && set.backgroundColor[j]===SFFedFormat.palette[(j<12?j:j+2)%6];
                 });
         })(),
@@ -8947,11 +8948,14 @@ def run_case(page, case, url, *, live=False):
                     return bars.every(({index},j)=>chart.data.datasets[0].backgroundColor[j]===
                         SFFedFormat.palette[index]+(focus && index!==bars[i].index ? "48" : ""));
                 }""", arg=[index,focused],timeout=3000)
-        for date in [dates[1],"2008-11",dates[-1],current]:
+        pce_history = case.get("checkSpfPceHistory", {})
+        for date in [dates[1],"2008-11",dates[-1],*pce_history,current]:
             month.select_option(date)
             page.wait_for_function("date=>briefingView.model.date===date",arg=date)
             if not page.evaluate(SNAPSHOT,None)["expectations"]:
                 return "miss","Wrong survey period, labels, colors or estimates",date
+            if date in pce_history and page.evaluate("chart.data.datasets[0].data[4]") != pce_history[date]:
+                return "miss","Incorrect one-year SPF PCE reading",date
     if spec := case.get("checkToolTransitions"):
         if problem := check_tool_transitions(page,spec,prior_series):
             return "miss", problem, case["request"]
