@@ -5,7 +5,10 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-from check_chart_genie_requests import SITE, expect_hidden_command_box, open_chart, route_site, wait_for_release
+from check_chart_genie_requests import (
+    SITE, expect_hidden_command_box, open_chart, route_site, series_signature,
+    wait_for_genie_section, wait_for_release,
+)
 
 
 CASES = (
@@ -82,9 +85,13 @@ def check(page, case, url, mobile=False, *, live=False):
 
 
 def check_mobile_horizons(page):
+    original = series_signature(page)
+    assert original[0] == ["cpi"]
     submit(page, "PCE frequency chart April 2020")
     panels = page.locator(".briefing-panel canvas")
     title = page.locator("#mobile-chart-title")
+    options = page.locator(":is(#chart-options, #chart-history-options):visible")
+    summary = options.locator(":scope > summary")
     # Negative and positive readings must stay labeled, even after rotating twice.
     for width in (390, 844, 320):
         page.set_viewport_size({"width": width, "height": 844 if width < 844 else 390})
@@ -95,6 +102,20 @@ def check_mobile_horizons(page):
         expect(title.locator("button, [role=button]")).to_have_count(0)
         expect_hidden_command_box(page)
         expect(page.locator("#return-to-series")).to_be_hidden()
+        expect(page.locator("#briefing-exit")).to_be_hidden()
+        expect(options).to_have_count(1)
+        expect(summary).to_have_text("Options")
+        expect(summary).to_be_visible()
+        assert summary.evaluate("""el => {
+            const heading = document.getElementById("mobile-chart-title").getBoundingClientRect();
+            const button = el.getBoundingClientRect();
+            return heading.left >= 0 && heading.right <= button.left + 1 && button.right <= innerWidth + 1 &&
+                Math.abs(heading.top + heading.height/2 - button.top - button.height/2) < 3;
+        }"""), f"Options must sit beside the horizon title at {width}px"
+        summary.tap()
+        expect(options.locator(".control-panel .chart-history button:visible")).to_have_text(["Undo", "Redo"])
+        summary.press("Escape")
+        expect(options).to_have_js_property("open", False)
         if width == 844:
             expect(panels).to_have_count(0)
             assert page.evaluate("chart.data.datasets.length") == 5
@@ -133,15 +154,15 @@ def check_mobile_horizons(page):
     expect(menu.locator(".command-tools-panel")).to_be_visible()
     tab.press("Escape")
     expect(menu).to_have_js_property("open", False)
-    # Show as lines keeps the horizon measures. Ask Genie would restore CPI.
-    lines = page.locator("#briefing-exit")
-    expect(lines).to_have_accessible_name("Show as lines")
-    lines.tap()
+    page.locator("#genie-ask").tap()
+    wait_for_genie_section(page)
     expect(panels).to_have_count(0)
     expect(page.locator("#chart")).to_be_visible()
     expect(page.locator(".chart-commands")).to_have_attribute("data-mobile-section", "ask")
-    assert page.evaluate("!briefingView && selected.join()==='headline,core'")
-    print("Touch PCE: all ten readings, shared scale, rotation and exit passed.")
+    expect(page.locator("#chart-command")).to_be_visible()
+    assert page.evaluate("!briefingView && chart.data.datasets[0].seriesId==='cpi'")
+    assert series_signature(page) == original
+    print("Touch PCE passed for all ten readings, shared scale, rotation, Options and CPI restoration.")
 
 
 def main():
@@ -212,11 +233,19 @@ def main():
             page.keyboard.press("Escape")
         for special in ("scatter CPI vs unemployment", "PCE trend bar chart"):
             submit(page, "show core PCE")
+            if special == "PCE trend bar chart":
+                original = series_signature(page)
+                assert original[0] == ["core"]
             submit(page, special)
             picker = page.locator("#series-picker > summary")
             if special == "PCE trend bar chart":
                 expect(picker).to_be_hidden()
-                page.locator("#briefing-exit").click()
+                back = page.locator("#briefing-exit")
+                expect(back).to_have_accessible_name("Back to time series")
+                back.click()
+                expect(back).to_be_hidden()
+                assert page.evaluate("!briefingView && chart.data.datasets[0].seriesId==='core'")
+                assert series_signature(page) == original
             expect(picker).to_be_visible()
             picker.click()
             page.locator("#series-search").fill("WTI")

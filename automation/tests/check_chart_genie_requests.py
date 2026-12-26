@@ -694,8 +694,9 @@ def check_mobile_hover(page, spec, decimals=None):
         return "miss", "Keep full desktop hover labels", card
     if spec.get("labelToggle"):
         toggle=page.locator("#series-label-toggle")
+        open_chart_menu(page, "#chart-options")
         expect(toggle).to_be_visible()
-        expect(toggle).to_have_text("Labels")
+        expect(toggle).to_have_text("Label series")
         toggle.click()
         expect(toggle).to_have_attribute("aria-pressed","true")
         page.wait_for_function("seriesLabelInteractions.get(chart)?.boxes.length===selected.length")
@@ -703,6 +704,7 @@ def check_mobile_hover(page, spec, decimals=None):
             return "miss", "Line and hover labels should agree", card
         toggle.press("Space")
         expect(toggle).to_have_attribute("aria-pressed","false")
+        page.keyboard.press("Escape")
         expect(page.locator("#legend")).to_be_visible()
 
 
@@ -1147,7 +1149,11 @@ def check_treasury_switch(page, case):
     }"""
     if not toggle.is_checked() or not page.evaluate(visible_labels,case["curveEndLabels"]):
         return "Expected short, separated labels at the ends of the three Treasury curves"
-    toggle.click()
+    grouped=case.get("groupCurveLabels") and page.locator("#genie-ask").is_visible()
+    if grouped:
+        expect(page.locator("#chart-history-options #curve-labels")).to_have_count(1)
+        expect(page.locator("#chart-history-options #path-labels")).to_have_count(0)
+    click_chart_action(page, "#curve-labels")
     if toggle.is_checked() or not page.evaluate("""expected=>treasuryCurveChart.legend.options.display &&
         treasuryCurveChart.legend.legendItems.map(i=>i.text).join()===expected.join()""",case["defaultCurveLabels"]):
         return "Turning off curve labels should restore the legend"
@@ -1164,6 +1170,9 @@ def check_treasury_switch(page, case):
     palette="treasuryCurveChart.data.datasets.slice(0,3).map(d=>d.borderColor)"
     colors=page.evaluate(palette)
     select_treasury_view(page,"impliedPath")
+    if grouped:
+        expect(page.locator("#chart-history-options #path-labels")).to_have_count(1)
+        expect(page.locator("#chart-history-options #curve-labels")).to_have_count(0)
     if toggle.is_visible() or not page.locator("#path-labels").is_checked():
         return "Only the rate path label switch should be visible"
     if case.get("matchCurveColors") and (len(set(colors))!=3 or colors!=page.evaluate(palette)):
@@ -1180,7 +1189,7 @@ def check_treasury_switch(page, case):
     select_treasury_view(page,"nominal")
     if toggle.is_checked() or not page.evaluate("treasuryCurveChart.legend.options.display"):
         return "Switching views lost the Treasury label preference"
-    toggle.click()
+    click_chart_action(page, "#curve-labels")
     if not page.evaluate(visible_labels,case["curveEndLabels"]):
         return "Turning curve labels back on failed"
     if page.locator("#path-dates").is_visible() or not page.locator('#treasury-curve-source a[href*="home.treasury"]').count():
@@ -1413,6 +1422,41 @@ def check_presentation(page, spec, groups=None):
             return "Direct labels cover the mobile plot"
 
 
+def check_horizon_series_return(page, category=None, *, keyboard=False):
+    original=page.evaluate("""() => {
+        const view=standardSeriesView;
+        return view && [view.selected,view.range.start,view.range.end];
+    }""")
+    if not original:
+        return "Missing original time series before leaving the horizon chart"
+    if category:
+        page.select_option("#trend-category",category)
+        page.wait_for_function("!$('trend-category').disabled")
+        expect(page.locator("#trend-category")).to_have_value(category)
+
+    button=page.locator("#briefing-exit")
+    ask=page.locator("#genie-ask")
+    mobile=ask.is_visible()
+    expect(button).to_have_attribute("data-restore","series")
+    expect(button).to_be_visible(visible=not mobile)
+    expect(page.locator("#return-to-series")).to_be_hidden()
+    expect(page.get_by_role("button",name="Show as lines",exact=True)).to_have_count(0)
+    if not mobile:
+        expect(button).to_have_accessible_name("Back to time series")
+    if keyboard:
+        (ask if mobile else button).press("Enter")
+        wait_for_genie_section(page)
+    else:
+        return_to_series(page,button)
+    page.wait_for_function("!briefingView && !$('return-to-series').disabled && !pendingChartLoad()")
+    if mobile:
+        expect(page.locator(".chart-commands")).to_have_attribute("data-mobile-section","ask")
+    if keyboard:
+        expect(ask if mobile else page.locator("#chart-command")).to_be_focused()
+    if series_signature(page)[:3]!=original or page.evaluate("chart.data.datasets.map(d=>d.seriesId)")!=original[0]:
+        return "Horizon return lost the original plotted series or date range"
+
+
 def check_return_state(page, spec):
     if spec in ("path-hide-legend","trend-clean-lines"):
         add_basket_comparison(page)
@@ -1427,9 +1471,12 @@ def check_return_state(page, spec):
         if page.locator("#chart-analysis-legend .remove-series").first.is_visible():
             return "Hidden chart still editable"
     if spec=="trend-clean-lines":
-        page.locator("#briefing-exit").click()
-        if page.evaluate("!!briefingView || chartAnalysis.length>0 || !$('inflation-builder').hidden"):
+        if page.evaluate("briefingView?.command.kind!=='headline' || chartAnalysis.length>0 || !$('inflation-builder').hidden"):
             return "Exclusions leaked into horizons"
+        if problem:=check_horizon_series_return(page):
+            return problem
+        if page.evaluate("chartAnalysis.length>0 || !$('inflation-builder').hidden"):
+            return "Exclusions leaked into the restored time series"
     if spec.endswith("previous-labels"):
         page.locator("#briefing-exit").click()
         if page.locator("#series-label-toggle").get_attribute("aria-pressed")!="true":
@@ -1534,19 +1581,7 @@ def check_chart_keys(page, spec):
         page.keyboard.press("Escape")
     else:
         choice={"line-focus":"cpi-core","pce-component-lines":"pce-components","cpi-component-exit":"components"}[spec]
-        page.select_option("#trend-category",choice)
-        page.wait_for_function("!$('trend-category').disabled")
-        button=page.locator("#briefing-exit")
-        if spec=="cpi-component-exit":
-            if button.inner_text()=="Show as lines":
-                return "Unavailable CPI category lines offered"
-            return
-        button.press("Enter")
-        page.wait_for_function("!briefingView")
-        if spec=="pce-component-lines" and page.evaluate("selected.join()")!="pce_nonhousing_services,housing,core_goods":
-            return "PCE category lines lost on exit"
-        if page.evaluate("document.activeElement===document.body"):
-            return "No focus after switching to lines"
+        return check_horizon_series_return(page,choice,keyboard=True)
 
 
 def check_history_keys(page, spec):
@@ -2139,6 +2174,8 @@ def check_path_toggle(page,spec):
         }""")
     # A date commits on blur, while a pointer click is still in progress.
     # Click at the visible location once, without auto-retrying a moved target.
+    if page.locator("#genie-ask").is_visible():
+        open_chart_menu(page,"#chart-history-options")
     toggle.scroll_into_view_if_needed()
     pos=toggle.bounding_box()
     page.mouse.click(pos["x"]+pos["width"]/2,pos["y"]+pos["height"]/2,delay=95)
@@ -2491,10 +2528,8 @@ def check_headline_removal(page,spec):
 
 
 def check_horizon_range(page,spec):
-    page.select_option("#trend-category",spec)
-    page.wait_for_function("!$('trend-category').disabled")
-    page.locator("#briefing-exit").click()
-    page.wait_for_function("!briefingView")
+    if problem:=check_horizon_series_return(page,spec):
+        return problem
     periods="[$('start').value,$('end').value,chart.data.labels.length]"
     initial=page.evaluate(periods)
     page.locator('[data-years="10"][aria-pressed="true"]').click(timeout=4000)
@@ -4758,9 +4793,9 @@ def check_custom_inflation_controls(page, scenario, expected=None):
         return
     if scenario=="directLabels":
         toggle=page.locator("#series-label-toggle")
-        if not toggle.is_visible() or toggle.text_content()!="Label series":
-            return "Custom inflation must expose Label series outside the Options menu"
-        toggle.click()
+        expect(toggle).to_have_text("Label series")
+        expect(page.locator("#chart-options #series-label-toggle")).to_have_count(1)
+        click_chart_action(page, "#series-label-toggle")
         names=["PCE"]
         for percent in (None,10,33):
             if percent:
@@ -4778,7 +4813,7 @@ def check_custom_inflation_controls(page, scenario, expected=None):
                     document.documentElement.scrollWidth<=innerWidth+1;
             }""",names):
                 return f"Expected short, separate custom inflation labels for {names}"
-        toggle.click()
+        click_chart_action(page, "#series-label-toggle")
         if not page.evaluate("""$("series-label-toggle").getAttribute("aria-pressed")==="false" &&
                 !seriesLabelInteractions.get(chart).boxes.length &&
                 $("basket-series").querySelectorAll("[data-slot]").length===3"""):
@@ -5248,6 +5283,35 @@ def check_command_box(page, case):
                 return f"{key}: {issue}"
             expect(field).to_have_value(draft)
             expect(page.locator(".command-result")).to_be_visible()
+            if mobile and case.get("sharedOptionOrder"):
+                expect(page.locator("#chart-options:visible,#chart-history-options:visible")).to_have_count(1)
+                menu = open_chart_menu(page, history)
+                expect(menu.locator("summary")).to_have_accessible_name("Options")
+                rows=menu.evaluate("""menu=>{
+                    const box=el=>el.getBoundingClientRect(), title=box($("mobile-chart-title"));
+                    const trigger=box(menu.querySelector("summary")), panel=box(menu.querySelector(".control-panel"));
+                    if (Math.abs(title.top+title.height/2-trigger.top-trigger.height/2)>3 ||
+                        trigger.left<title.right-1 || trigger.height<44 || panel.right>innerWidth || panel.left<0 ||
+                        Math.abs(panel.right-trigger.right)>2 || panel.top<trigger.bottom) return [];
+                    const items=[...menu.querySelectorAll("input,button")].filter(el=>el.checkVisibility());
+                    const visual=items.slice().sort((a,b)=>box(a).top-box(b).top || box(a).left-box(b).left);
+                    if (items.some((el,i)=>el!==visual[i])) return "Tab order differs from the visible order";
+                    return items.map(el=>el.id);
+                }""")
+                shared=case["sharedOptionOrder"]
+                settings=[]
+                if key in ("inflation","inflation-bands"):
+                    settings.append("stack-show")
+                if key in ("path","oil"):
+                    settings.append("curve-labels" if key=="path" else "oil-labels")
+                elif key not in ("trend","waterfall"):
+                    settings.extend(["recessions","series-label-toggle"])
+                if key in ("inflation","inflation-bands","inflation-timing"):
+                    settings.append("edit-series")
+                if rows!=settings+shared:
+                    return f"Options placement or row order on {key}: {rows}"
+                page.keyboard.press("Escape")
+                expect(menu.locator("summary")).to_be_focused()
         return
     if scenario == "entry":
         click_chart_history(page)
@@ -7138,6 +7202,8 @@ def check_iterate_rates(page, spec):
             return "Clicking inside a keyboard-edited comparison discarded its pending date"
     elif scenario == "pathLabels":
         toggle = page.locator("#path-labels")
+        if page.locator("#genie-ask").is_visible():
+            open_chart_menu(page,"#chart-history-options")
         toggle.press("Space")
         page.wait_for_function("!$('path-labels').disabled",timeout=20000)
         if (toggle.is_checked()!=spec["checked"] or not toggle.evaluate(focused)
@@ -7286,10 +7352,11 @@ def click_chart_history(page, action="Undo"):
 
 
 def click_chart_action(page, selector):
-    if selector in ("#recessions", "#series-label-toggle") and page.locator(selector).is_visible():
+    settings = selector in ("#recessions", "#series-label-toggle", "#curve-labels", "#path-labels", "#oil-labels")
+    if settings and page.locator(selector).is_visible():
         page.locator(selector).click()
         return
-    menu = open_chart_menu(page, "#chart-options" if selector in ("#recessions", "#series-label-toggle") else "#chart-export")
+    menu = open_chart_menu(page, ".control-menu:has("+selector+")" if settings else "#chart-export")
     page.locator(selector).click()
     if menu.evaluate("el=>el.open"):
         menu.locator("summary").click()
@@ -7828,7 +7895,9 @@ def run_case(page, case, url, *, live=False):
         if controls := case.get("briefingControls"):
             if page.locator("#series-picker:visible, .range-group:visible, #date-slider:visible, #series-label-toggle:visible").count():
                 return "miss", "Unrelated time-series controls on a briefing chart", controls
-            if page.locator(".recession-option").is_visible() != (controls=="outlook") or page.locator("#chart-options").is_visible():
+            outlook=controls=="outlook"
+            grouped=outlook and page.locator("#genie-ask").is_visible()
+            if page.locator(".recession-option").is_visible() != (outlook and not grouped) or page.locator("#chart-options").is_visible()!=grouped:
                 return "miss", "Recession option does not match the chart", controls
             if page.locator("#chart-style-hint").is_visible() != (controls!="oil" and page.viewport_size["width"]>640):
                 return "miss", "Bar width hint does not match the chart", controls
@@ -8134,14 +8203,15 @@ def run_case(page, case, url, *, live=False):
             expect(page.locator("#return-to-series")).to_be_hidden()
             expect(page.locator("#genie-ask")).to_be_visible()
             if not page.evaluate("""()=>{
-                const nodes=[".slideshow-launch","#chart-options summary"].map(
-                    s=>document.querySelector(".chart-tools "+s)?.getBoundingClientRect());
+                const nodes=["#mobile-chart-title",".chart-commands #chart-options summary"].map(
+                    s=>document.querySelector(s)?.getBoundingClientRect());
                 return nodes.every(b=>b?.width && b.left>=0 && b.right<=innerWidth &&
                     Math.abs(b.top+b.height/2-nodes[0].top-nodes[0].height/2)<3) &&
                     !document.querySelector("#chart-options #stack-show").checkVisibility() &&
                     !document.querySelector("#chart-options #edit-series").checkVisibility();
             }"""):
-                return "miss","Expected a single mobile toolbar with series editing under Options",case["request"]
+                return "miss","Expected Options beside the title with average and series editing inside",case["request"]
+            expect(page.locator(".chart-tools .slideshow-launch:visible")).to_have_count(1)
         if issue := check_command_box(page, case):
             return "miss", issue, scenario
     if scenario:=case.get("checkSwitch"):
@@ -8170,13 +8240,19 @@ def run_case(page, case, url, *, live=False):
     if case.get("checkNoChartOptions"):
         if page.locator("#chart-options:visible, .recession-option:visible, #series-label-toggle:visible").count():
             return "miss", "An unavailable setting is shown on the scatterplot", case["request"]
-    if view := case.get("checkInlineRecessions"):
+    if view := case.get("checkRecessionOptions"):
         control=page.locator("#recessions")
         expect(control).to_have_count(1)
-        expect(page.locator("#chart-options")).to_be_hidden()
-        expect(page.locator(".range-options > .recession-option")).to_be_visible()
+        grouped=view!="outlook" or page.locator("#genie-ask").is_visible()
+        if grouped:
+            expect(control).to_be_hidden()
+            open_chart_menu(page, "#chart-options")
+        else:
+            expect(page.locator("#chart-options")).to_be_hidden()
+        host="#chart-options .control-panel" if grouped else ".range-options"
+        expect(page.locator(host+" > .recession-option")).to_be_visible()
         if view!="outlook":
-            expect(page.locator(".range-options > #series-label-toggle")).to_be_visible()
+            expect(page.locator(host+" > #series-label-toggle")).to_be_visible()
         before=control.is_checked()
         for target in (not before,before):
             page.locator("label.recession-option").click()
@@ -8187,6 +8263,8 @@ def run_case(page, case, url, *, live=False):
             box=page.locator("label.recession-option").bounding_box()
             if box["height"]<44 or box["x"]<0 or box["x"]+box["width"]>page.viewport_size["width"]:
                 return "miss","Recessions tap target clipped or too small",box
+        if grouped:
+            page.keyboard.press("Escape")
     if heading := case.get("singleChartHeading"):
         confirmation=page.locator(".command-result")
         mobile=page.viewport_size["width"]<=640
@@ -8838,7 +8916,7 @@ def run_case(page, case, url, *, live=False):
             states.extend([False, True])
         for step, enabled in enumerate(states):
             if step:
-                page.locator("#oil-labels").click()
+                click_chart_action(page, "#oil-labels")
             valid = page.evaluate("""([dates,enabled])=>{
                 const model=briefingView.model, ctx=chart.ctx, write=ctx.fillText, labels=[];
                 ctx.fillText=function(text,x,y,...rest){
@@ -9058,27 +9136,26 @@ def run_case(page, case, url, *, live=False):
             actual = page.locator("#briefing-title").text_content()
             if actual != title:
                 return "miss", f"Expected {title}", actual
-    if target := case.get("exitHorizon"):
-        # Show as lines follows the current selection, including a switch from
-        # the default CPI chart to PCE categories.
-        family,other,ids={
-            "pce-components":("PCE","CPI",["pce_nonhousing_services","housing","core_goods"]),
-            "cpi":("CPI","PCE",["cpi","core_cpi"]),
-        }[target]
+    if target := case.get("checkHorizonReturn"):
+        family="PCE" if target.startswith("pce") else "CPI"
+        ids=case.get("returnSeries", ["headline","core"])
         page.select_option("#trend-category", target)
         page.wait_for_function("""([family,target])=>!$('trend-category').disabled &&
             $('trend-category').value===target && briefingView.model.title.includes(family)""",arg=[family,target])
         button=page.locator("#briefing-exit")
-        if button.inner_text()!="Show as lines":
-            return "miss", "Missing horizon line conversion", button.inner_text()
-        button.click()
-        message = page.locator(".chart-commands .command-result").inner_text()
-        if family not in message or other in message or not page.evaluate("""ids=>
+        expect(page.get_by_role("button",name="Show as lines",exact=True)).to_have_count(0)
+        if page.locator("#genie-ask").is_visible():
+            expect(button).to_be_hidden()
+        else:
+            expect(button).to_have_accessible_name("Back to time series")
+        return_to_series(page, button)
+        page.wait_for_function("!briefingView && !$('return-to-series').disabled")
+        if not page.evaluate("""ids=>
             !briefingView && chart.data.datasets.map(d=>d.seriesId).join()===ids.join() &&
             chart.data.datasets.every((d,i)=>d.type==="line" && chart.getDatasetMeta(i).type==="line" && d.data.some(Number.isFinite)) &&
             document.querySelector(".chart-commands .command-result").textContent==="Showing "+chartTitle()+"."
         """,arg=ids):
-            return "miss", "Horizon exit must describe the selected "+family+" lines", message
+            return "miss", "Horizon exit must restore the original series and caption", page.evaluate("selected")
     if steps := case.get("linkedContributionRates"):
         page.select_option("#contribution-basket", label="Core")
         page.wait_for_function("!$('contribution-basket').disabled")
@@ -9240,7 +9317,8 @@ def run_case(page, case, url, *, live=False):
         if "https://www.newyorkfed.org/research/data_indicators/term-premia-tabs" not in links:
             return "miss", "Missing ACM link", links
         for enabled in (False, True):
-            page.locator("#path-labels").set_checked(enabled)
+            if page.locator("#path-labels").is_checked()!=enabled:
+                click_chart_action(page, "#path-labels")
             page.wait_for_function("enabled=>treasuryCurveQuery.directLabels===enabled && treasuryCurveChart.options.plugins.legend.display!==enabled",arg=enabled)
         await_dates = """dates=>[...document.querySelectorAll("#path-dates input")].map(e=>e.value).join()===dates &&
             treasuryCurveChart.data.datasets.filter(d=>d.stepped).slice(1).map(d=>d.label).join()===dates"""
@@ -9437,7 +9515,8 @@ def run_case(page, case, url, *, live=False):
         summary=page.locator("#series-picker > summary")
         if summary.is_visible():
             return "miss", "Choose series should be hidden on the horizon chart", None
-        page.locator("#briefing-exit").click()
+        return_to_series(page, page.locator("#briefing-exit"))
+        page.wait_for_function("!briefingView")
         if not summary.is_visible():
             return "miss", "Choose series should return with the time series", None
     if not problem and (picker := case.get("checkSeriesPicker")):

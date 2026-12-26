@@ -4120,6 +4120,8 @@ function barAtClick(instance,event) {
 function drawBriefing() {
   const header=$("briefing-heading");
   if (!header) return false;
+  // Oil controls are rebuilt on each draw, including the switch moved to Options.
+  $("oil-labels")?.parentElement.remove();
   header.hidden=!briefingView;
   const trend=$("trend-category");
   if (trend) updateTrendMenu(trend);
@@ -5253,20 +5255,19 @@ function positionChartOptions() {
   if (!menu) return;
   const panel=menu.querySelector(".control-panel"), label=$("series-label-toggle");
   const shading=$("recessions").closest("label"), edit=$("edit-series");
-  const shortcut=activeLaborPanel() || (!$("inflation-builder").hidden &&
-    !briefingView && !scatterView && !treasuryCurveQuery && !recessionQuery);
+  const phone=Boolean(document.querySelector(".chart-commands[data-mobile-section]"));
+  const compact=phone && interactiveChartOpen({underCalculator:true}) && !treasuryCurveQuery;
   const canEdit=!briefingView && !scatterView && !edit.hidden && matchMedia("(max-width:640px)").matches;
   const available=[shading, label, edit].filter(item=>{
     if (item===edit) return canEdit;
-    if (item===label) return !shortcut && !label.hidden && !label.disabled;
+    if (item===label) return !label.hidden && !label.disabled;
     return !shading.hidden && !$("recessions").disabled;
   });
   const average=panel.querySelector("#stack-average:not([hidden])");
-  const single=!average && available.length===1 && available[0];
+  const single=!compact && !average && available.length===1 && available[0];
   const focus=document.activeElement;
-  const inline=el=>el===single || (el===label && shortcut);
   for (const el of [label,shading,edit]) {
-    if (inline(el)) {
+    if (el===single) {
       if (panel.contains(el)) menu.before(el);
     } else if (!panel.contains(el)) {
       if (el===shading) panel.prepend(el);
@@ -5274,7 +5275,9 @@ function positionChartOptions() {
       else panel.append(el);
     }
   }
-  menu.hidden=!average && available.length<2;
+  // Keep keyboard navigation in the same order as the visible settings.
+  if (average && panel.firstElementChild!==average) panel.prepend(average);
+  menu.hidden=!average && available.length<(compact?1:2);
   if (menu.hidden) menu.open=false;
   if (focus===menu.querySelector("summary") && single) {
     (single===shading ? $("recessions") : single).focus({preventScroll:true});
@@ -5299,7 +5302,7 @@ function draw() {
   if (menu) updateContributionMenu(menu);
   const labelToggle=$("series-label-toggle");
   const laborPanel=chartGenie && activeLaborPanel();
-  if (chartGenie && labelToggle) labelToggle.textContent=laborPanel ? "Labels" : "Label series";
+  if (chartGenie && labelToggle) labelToggle.textContent="Label series";
   const stackControls=chartGenie && typeof StackAverage!=="undefined" && $("stack-average");
   const coverage=chartGenie && $("inflation-coverage");
   if (coverage) coverage.hidden=true;
@@ -21362,8 +21365,27 @@ function initChartExportLayout(mobile) {
 }
 function initChartHistoryLayout(mobile,edit) {
   const group=$("chart-undo").parentElement, options=$("chart-options"), fallback=$("chart-history-options");
+  const toolbar=options.parentElement;
   fallback.querySelector("summary").prepend(options.querySelector("summary svg").cloneNode(true));
-  // Standalone charts hide the toolbar, so place history beside their title.
+  // Shared settings keep their listeners and state when they move to the title.
+  // Standalone charts hide the toolbar and use the smaller history menu instead.
+  function placeOptions(inTitle) {
+    const onCurve=inTitle && treasuryCurveQuery;
+    const primary=inTitle && !onCurve;
+    if (primary && options.parentElement===toolbar) fallback.before(options);
+    else if (!primary && options.parentElement!==toolbar) toolbar.append(options);
+    // Share the actual switch with the menu. Keep inactive and desktop
+    // switches beside their own view's controls.
+    const market=onCurve?.mode || (inTitle && briefingView?.command.kind);
+    for (const [id,anchor,mode] of [["curve-labels","treasury-curve-close","nominal"],
+          ["path-labels","path-compare","impliedPath"],["oil-labels","oil-months","oilCurve"]]) {
+      const labels=$(id)?.parentElement, inside=market===mode;
+      if (!labels || inside===fallback.contains(labels)) continue;
+      labels.lastChild.textContent=inside?"Label series":"Labels";
+      if (inside) fallback.querySelector(".control-panel").prepend(labels);
+      else $(anchor).before(labels);
+    }
+  }
   function placeHistory() {
     const menu=mobile.matches ? (options.getClientRects().length ? options : fallback) : null;
     const host=menu ? menu.querySelector(".control-panel") : fallback.parentElement;
@@ -21388,6 +21410,7 @@ function initChartHistoryLayout(mobile,edit) {
   placeHistory();
   mobile.addEventListener("change",placeHistory);
   new ResizeObserver(placeHistory).observe(options);
+  return placeOptions;
 }
 function chartCommandFocusTarget() {
   const title=$("mobile-chart-title");
@@ -21425,7 +21448,7 @@ function initGenieSections(phone,panel,input,guide) {
     syncCommandBox();
     input.focus();
   };
-  initChartHistoryLayout(phone,edit);
+  const placeOptions=initChartHistoryLayout(phone,edit);
   const busy=()=>panel.hasAttribute("aria-busy") || input.readOnly || historyBusy || pendingChartLoad();
   function chartCaption() {
     if (treasuryCurveQuery) return treasuryCurveChart?.curveDates ? yieldCurveCaption() : treasuryCurveChart?.pathSummary || "";
@@ -21505,6 +21528,7 @@ function initGenieSections(phone,panel,input,guide) {
     if (guide.hidden) guide.open=false;
     form.hidden=mobile && section==="calculators";
     title.hidden=!mobile || section!=="charts";
+    placeOptions(!title.hidden);
     edit.hidden=title.hidden;
     if (!title.hidden) title.textContent=mobileChartTitle();
   };
@@ -21558,19 +21582,19 @@ function initChartCommands() {
         ["inflation-builder","job-flows","labor-outcomes"].some(id=>!$(id).hidden) ||
         cycleView() || selected.some(id=>/^(?:bands_|above_|timing_)/.test(id)) ||
         chartSeries().some(s=>contributionBreakdowns[s.contribution_scope]));
-      const lines=Boolean(active && !treasuryCurveQuery && !nested && briefingView?.model.rateSeriesIds?.length);
       if (overlay) {
-        overlay.dataset.restore=active && !nested && !lines ? "series" : "underlying";
-        if (active) overlay.textContent=nested?"Previous chart":lines?"Show as lines":"Back to time series";
+        overlay.dataset.restore=active && !nested ? "series" : "underlying";
+        if (active) overlay.textContent=nested?"Previous chart":"Back to time series";
         else if (overlay.id==="briefing-exit") overlay.textContent="Back to time series";
         // Decorative arrows must not change the accessible name on mobile.
         overlay.setAttribute("aria-label",overlay.textContent);
       }
-      back.hidden=!active || Boolean(overlay && !nested && !lines);
+      back.hidden=!active || Boolean(overlay && !nested);
       setSection(active,reset);
     };
     phone.addEventListener("change",()=>{
       syncCommandBox();
+      positionChartOptions();
       if (!$("stack-average").hidden && !briefingView && !treasuryCurveQuery && !recessionQuery && !scatterView) draw();
     });
     mobile.addEventListener("change",()=>{
