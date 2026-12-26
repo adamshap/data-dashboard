@@ -46,12 +46,12 @@ function benchmarkMatch(q) {
 }
 
 const oilMonthPattern=new RegExp("^(?:\\d{4}-\\d{2}|"+monthWord+" +\\d{4})$");
-export function resolveOilMonth(text,available) {
+export function resolveOilMonth(text,available,benchmark="WTI") {
   const q=normalizedRequest(text);
   if (!oilMonthPattern.test(q)) return null;
   const month=dateKey(q);
   const date=available.find(day=>day?.startsWith(month+"-"));
-  return date ? {date} : {error:"Choose a month available in the WTI dropdown."};
+  return date ? {date} : {error:"Choose a month available in the "+benchmark+" dropdown."};
 }
 
 export function parse(text, previous) {
@@ -59,9 +59,12 @@ export function parse(text, previous) {
   // Let the series parser handle ISMI. Bare "CPI momentum" still opens the horizon chart.
   if (/\b(?:ismi|inflation (?:shock )?momentum(?: index)?)\b/.test(q)) return null;
   const oil=q.replace(/^(?:please |(?:can|could) you |(?:show|plot|graph|chart)(?: me)? |the |a |latest )+/,"");
-  const curve=oil.match(/^(?:wti(?: (?:crude )?oil)?|(?:crude )?oil) (?:futures?(?: prices?)?(?: (?:yield )?curve| chart)?|forward curve)(?: (?:(?:for|as of|in) )?(.+))?$/);
-  if (curve && !curve[1]) return {kind:"oilCurve"};
-  if (curve && oilMonthPattern.test(curve[1])) return {kind:"oilCurve",oilMonth:curve[1]};
+  const curve=oil.match(/^(?:(?:ice )?(?:wti|brent)(?: (?:crude(?: oil)?|oil))?|(?:crude )?oil) (?:futures?(?: prices?)?(?: (?:yield )?curve| chart)?|forward curve|yield curve)(?: (?:(?:for|as of|in) )?(.+))?$/);
+  if (curve && (!curve[1] || oilMonthPattern.test(curve[1]))) {
+    const request={kind:"oilCurve",benchmark:/\bwti\b/.test(oil)?"wti":"brent"};
+    if (curve[1]) request.oilMonth=curve[1];
+    return request;
+  }
   const spf=spfInflationRequest(q);
   if (spf) return spf;
   const ownsCpi=/\b(?:cpi|consumer price index)\b/.test(q);
@@ -321,34 +324,50 @@ function signedPoints(value) {
 export function makeModel(command,snapshot,extra,recessions) {
   if (command.kind==="waterfall") return inflationWaterfall(command,snapshot,extra);
   if (command.kind==="oilCurve") {
+    const brent=command.benchmark==="brent";
+    const benchmark=brent?"Brent":"WTI";
     const {history=[],...latest}=extra || {};
     const available=[latest,...history];
     const days=available.map(r=>r.asOf);
     let dates=command.oilDates;
     if (!dates) {
-      const selected=command.oilMonth ? resolveOilMonth(command.oilMonth,days) : {date:latest.asOf};
-      if (!selected || selected.error) throw Error(selected?.error || "Invalid WTI month.");
+      const selected=command.oilMonth ? resolveOilMonth(command.oilMonth,days,benchmark) : {date:latest.asOf};
+      if (!selected || selected.error) throw Error(selected?.error || "Invalid "+benchmark+" month.");
       dates=[selected.date];
     }
     const colors=["#115c92","#a13850","#087664","#8353a1","#aa5a00","#506278"];
     if (!dates.length || dates.length>colors.length || new Set(dates).size!==dates.length)
-      throw Error("Choose distinct EIA months.");
+      throw Error("Choose distinct "+benchmark+" months.");
     const curves=dates.map((day,i)=>{
       const row=available.find(r=>r.asOf===day);
+      if (!row || !day) throw Error("That "+benchmark+" curve is unavailable.");
       const date=new Date(day+"T00:00:00Z");
       const delivery=n=>new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+n,1)).toISOString().slice(0,7);
-      if (!row || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(date.getTime()) ||
-          !Array.isArray(row.points) || row.points.length<6)
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(date.getTime()))
+        throw Error("Invalid "+benchmark+" price date.");
+      const through=date.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
+      if (brent) {
+        const {offset,count,low,high,image}=row;
+        if (![2,3].includes(offset) || ![17,18].includes(count) || !Number.isFinite(low) ||
+            !Number.isFinite(high) || low>=high || !image?.startsWith("iVBOR"))
+          throw Error("This Brent curve is unavailable.");
+        return {asOf:day,through,offset,low,high,image,color:colors[i],
+          months:Array.from({length:count},(_,i)=>delivery(i+offset))};
+      }
+      if (!Array.isArray(row.points) || row.points.length<6)
         throw Error("The EIA oil futures curve is unavailable for that month.");
       const offset=(row.estimated || row.workbook) && row.points[0][0]===delivery(2)?2:1;
       if (row.points.some(([month,value],j)=>!Number.isFinite(value) || month!==delivery(j+offset)))
         throw Error("The EIA delivery months are incomplete.");
-      const through=date.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
       return {...row,through,offset,color:colors[i]};
     });
     const first=curves[0],multi=curves.length>1;
+    if (brent) return {kind:"oilCurve",benchmark,displayOnly:true,title:"Brent crude oil futures curve",
+      date:first.asOf,curves,available:days,limit:colors.length,
+      subtitle:"USD per barrel · "+(multi?"Settlement dates shown below":"As of "+first.through),
+      note:"Brent futures settlements by delivery month.",source:"Intercontinental Exchange (ICE)"};
     const approximate=curves.some(c=>c.estimated);
-    return {kind:"oilCurve",title:"WTI crude oil futures curve",date:first.asOf,points:first.points,
+    return {kind:"oilCurve",benchmark,title:"WTI crude oil futures curve",date:first.asOf,points:first.points,
       curves,available:days,limit:colors.length,
       subtitle:"USD per barrel · Five trading days ending "+(multi?"on each date shown":first.through)+
         (approximate?" · ≈ estimated from EIA charts":""),
@@ -430,6 +449,7 @@ function laborModel(command,{dates},series,{compensation,payrolls},recessions) {
 }
 
 export function csvRows(model) {
+  if (model.displayOnly) return [];
   if (model.kind==="waterfall") return [["Category",model.from,model.to,"Change (percentage points)"],
     [model.title,model.bars[0].high,model.bars.at(-1).high,model.change],
     ...model.bars.slice(1,-1).map(b=>[b.label,b.first,b.last,b.delta])];
@@ -806,7 +826,97 @@ function waterfallConfig(model,exporting) {
       tooltip:{callbacks:{label:ctx=>reading(bars[ctx.dataIndex])+(bars[ctx.dataIndex].total?"":" pp")}}},
     scales:{x:{grid:{display:false},ticks:{padding:size*3.6,autoSkip:false,maxRotation:90,font:{size:exporting?37:ctx=>ctx.chart.width<groupedBarWidth?12:16}}},y:{beginAtZero:true,ticks:{font:{size},maxTicksLimit:7},grid:{color:"#dce7ef"}}}}};
 }
+// ICE quotes are display-only. The client receives the plotted line and
+// hover captions as pixels, with a calendar and rounded scale boundaries.
+const brentImages=new WeakMap();
+export async function prepareBrent(model) {
+  await Promise.all(model.curves.map(async curve=>{
+    const img=new Image();
+    img.src="data:image/png;base64,"+curve.image;
+    await img.decode();
+    if (img.naturalWidth!==2304 || img.naturalHeight!==1088) throw Error("Invalid Brent display.");
+    const layer=document.createElement("canvas");
+    layer.width=img.naturalWidth; layer.height=img.naturalHeight;
+    const ctx=layer.getContext("2d");
+    ctx.drawImage(img,0,0);
+    ctx.globalCompositeOperation="source-in";
+    ctx.fillStyle=curve.color;
+    ctx.fillRect(0,0,layer.width,layer.height);
+    brentImages.set(curve,layer);
+    delete curve.image;
+  }));
+}
+
+function brentConfig(model,exporting) {
+  const rows=model.curves,multi=rows.length>1,size=exporting?28:12;
+  const origin=multi?Math.min(...rows.map(c=>c.offset)):rows[0].offset;
+  const count=Math.max(...rows.map(c=>c.offset+c.months.length-origin));
+  const labels=Array.from({length:count},(_,i)=>multi?(i+origin)+"M":monthLabel(rows[0].months[i]));
+  let hover=null;
+  const layer={
+    id:"brentDisplay",
+    afterEvent(chart,args) {
+      const {x,type}=args.event;
+      const i=args.inChartArea && type!=="mouseout"?chart.scales.x.getValueForPixel(x):null;
+      if (hover!==i) {hover=i;args.changed=true;}
+    },
+    afterDatasetsDraw({ctx,chartArea:area,scales:{x,y}}) {
+      const captions=[];
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(area.left-4,area.top,area.width+8,area.height);
+      ctx.clip();
+      ctx.imageSmoothingQuality="high";
+      for (const c of rows) {
+        const picture=brentImages.get(c),start=c.offset-origin;
+        const a=x.getPixelForValue(start),b=x.getPixelForValue(start+c.months.length-1);
+        const top=y.getPixelForValue(c.high),bottom=y.getPixelForValue(c.low);
+        // A 12px inset at each end keeps the endpoint markers intact.
+        const margin=(b-a)*12/(2304-24);
+        ctx.drawImage(picture,0,0,2304,1024,a-margin,top,b-a+2*margin,bottom-top);
+        const index=hover-start;
+        if (hover!=null && c.months[index]) captions.push({picture,index,c});
+      }
+      ctx.restore();
+      if (!captions.length || exporting) return;
+      const px=x.getPixelForValue(hover),width=multi?211:104;
+      const left=Math.max(area.left,Math.min(px+width+12<area.right?px+10:px-width-10,area.right-width));
+      const top=area.top+6;
+      ctx.save();
+      ctx.strokeStyle="#8aa0b4";
+      ctx.beginPath();ctx.moveTo(px,area.top);ctx.lineTo(px,area.bottom);ctx.stroke();
+      ctx.fillStyle="rgba(255,255,255,.97)";
+      ctx.beginPath();ctx.roundRect(left,top,width,30+captions.length*25,6);ctx.fill();ctx.stroke();
+      ctx.font='600 14px "Source Sans", sans-serif';
+      ctx.fillStyle="#1f354d";
+      ctx.fillText(labels[hover],left+10,top+19);
+      captions.forEach(({picture,index,c},i)=>{
+        const cy=top+39+i*25;
+        if (multi) {
+          ctx.fillStyle=c.color;ctx.font='14px "Source Sans", sans-serif';
+          ctx.fillText(c.through+" · "+monthLabel(c.months[index]),left+9,cy+4,width-80);
+        }
+        ctx.drawImage(picture,index*128,1024,128,64,left+(multi?width-69:4),cy-16,64,32);
+      });
+      ctx.restore();
+    }
+  };
+  return {type:"line",plugins:[layer],data:{labels,datasets:rows.map(c=>({
+    label:c.through,data:[],borderColor:c.color,backgroundColor:c.color
+  }))},options:{responsive:!exporting,maintainAspectRatio:false,animation:false,
+    // drawBriefing uses this option to dispose of a briefing chart before
+    // reusing its canvas for a time series, including when labels are off.
+    plugins:{briefingLabels:{enabled:false},tooltip:{enabled:false},
+      legend:{display:multi,onClick:()=>{},labels:{font:{size},boxWidth:size*1.4}}},
+    scales:{x:{grid:{display:false},ticks:{font:{size},maxRotation:45,callback:i=>multi?labels[i]:
+      labels[i].slice(0,3)+" ’"+rows[0].months[i].slice(2,4)},
+      title:{display:true,text:multi?"Months from price date to delivery":"Delivery month",font:{size}}},
+      y:{suggestedMin:Math.min(...rows.map(c=>c.low)),suggestedMax:Math.max(...rows.map(c=>c.high)),
+        ticks:{font:{size},callback:v=>"$"+Number(v.toFixed(2))}}}}};
+}
+
 export function configuration(model,exporting=false) {
+  if (model.displayOnly) return brentConfig(model,exporting);
   if (model.kind==="waterfall") return waterfallConfig(model,exporting);
   if (model.kind==="oilCurve") {
     const size=exporting?28:12;

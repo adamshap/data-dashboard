@@ -104,7 +104,20 @@ SNAPSHOT = """async text => {
         const gap=data.series.find(s=>s.id==="output_gap")?.rates.reported?.[data.dates.indexOf(date)];
         return Number.isFinite(gap) && okun.querySelector("#ok-gap").value===gap.toFixed(2);
     }
+    // Display-only Brent intentionally has no numeric dataset. Verify the
+    // actual plotted pixels in each fifth of the chart, excluding the axes.
+    const brentPainted=briefingView?.model.displayOnly && (()=>{
+        const {ctx,chartArea:a,currentDevicePixelRatio:r}=chart;
+        const w=Math.floor(a.width*r),h=Math.floor(a.height*r);
+        if (!w || !h || !chart.isPluginEnabled("brentDisplay")) return false;
+        const ink=ctx.getImageData(Math.ceil(a.left*r),Math.ceil(a.top*r),w,h).data;
+        const counts=[0,0,0,0,0];
+        for (let i=0;i<ink.length;i+=4)
+            if (ink[i+3]>35 && ink[i+2]>ink[i]+65) counts[Math.floor((i/4%w)*5/w)]++;
+        return counts.every(n=>n>5);
+    })();
     const rendered = chart.data.datasets.filter(line =>
+        brentPainted ||
         line.data.some(value => Number.isFinite(value) || Number.isFinite(value?.y) ||
             (briefingView?.model.kind==="waterfall" && Array.isArray(value) &&
              value.length===2 && value.every(Number.isFinite))));
@@ -256,7 +269,12 @@ SNAPSHOT = """async text => {
             treasuryCurveChart.data.datasets[0].data.filter(p => Number.isFinite(p.y)).length >= 10
                 ? (treasuryCurveQuery.dates[0] === "latest" ? "latest" : treasuryCurveChart.data.datasets[0].label)
                 : null,
-        oilCurve: briefingView?.model.kind==="oilCurve" ? chart.config.type==="line" &&
+        brentCurve: briefingView?.model.displayOnly ? brentPainted && chart.config.type==="line" &&
+            chart.canvas.getClientRects().length>0 && chart.data.labels.length>=17 &&
+            chart.data.datasets.every(row=>!row.data.length) && $("csv").disabled &&
+            $("oil-benchmark").value==="brent" && briefingView.engine.csvRows(briefingView.model).length===0 &&
+            document.querySelector('#briefing-subtitle a[href*="ice.com/products/219"]')?.textContent==="Intercontinental Exchange (ICE)" : null,
+        oilCurve: briefingView?.model.benchmark==="WTI" ? chart.config.type==="line" &&
             chart.canvas.getClientRects().length>0 && chart.data.datasets.length===1 &&
             briefingView.model.points.length>=6 && chart.data.labels.length===briefingView.model.points.length &&
             briefingView.model.points.every(([,p],i)=>Number.isFinite(p) && chart.data.datasets[0].data[i]===p) &&
@@ -318,6 +336,7 @@ def check_result(result, expected):
                                and len(result["rendered"]) == len(result["projectionVintages"])),
         "firstPoint": result.get("firstPoint") == expected.get("firstPoint"),
         "pathTitle": "pathTitle" not in expected or result.get("pathTitle") == expected["pathTitle"],
+        "brentCurve": result.get("brentCurve") == expected.get("brentCurve"),
         "oilCurve": result.get("oilCurve") == expected.get("oilCurve"),
         "impliedPath": result.get("impliedPath") == expected.get("impliedPath"),
         "treasuryCurve": result.get("treasuryCurve") == expected.get("treasuryCurve"),
@@ -1596,7 +1615,10 @@ def check_overlay_return(page, spec):
             select_treasury_view(page,"impliedPath")
             page.evaluate("()=>runChartCommand('add June 14 2019')")
         elif key=="oil":
+            page.locator("#oil-benchmark").select_option("wti")
+            page.wait_for_function("briefingView?.model.benchmark==='WTI'")
             page.evaluate("()=>runChartCommand('add June 2024')")
+            page.wait_for_function("briefingView.model.curves.length===2")
         if key==spec[0]:
             first=page.evaluate("""()=>JSON.stringify((treasuryCurveChart||chart).data.datasets.map(d=>d.data))""")
     button=page.locator("#treasury-curve-close" if spec[1]=="path" else "#briefing-exit")
@@ -3778,6 +3800,8 @@ def check_market_export(page, check):
             toggle.click()
         item.click()
         page.wait_for_function("briefingView?.model.kind==='oilCurve'")
+        page.locator("#oil-benchmark").select_option("wti")
+        page.wait_for_function("briefingView?.model.benchmark==='WTI'")
         page.locator("#oil-months select").first.select_option("2025-03-06")
         page.wait_for_function("briefingView?.model.date==='2025-03-06'")
         if not page.evaluate("""$("briefing-title").textContent==="WTI crude oil futures curve" &&
@@ -6387,6 +6411,31 @@ def run_case(page, case, url, *, live=False):
         menu.locator(".tool-group").get_by_role("button", name=case["toolButton"], exact=True).click()
         # Calculators deliberately leave the reply empty. Check the actual view below.
         page.wait_for_function("""() => !document.querySelector('#chart-command').readOnly""", timeout=30_000)
+        if case.get("oilBenchmark") or case.get("checkBrentSwitch"):
+            if not page.evaluate("""briefingView?.model.displayOnly && $("oil-benchmark").value==="brent" &&
+                    $("csv").disabled && !briefingView.engine.csvRows(briefingView.model).length"""):
+                return "miss","Oil menu did not open display-only Brent",None
+            if case.get("checkBrentSwitch"):
+                protected = page.evaluate("""async()=>{
+                    const saveCSV=saveChartCSV;
+                    let count=0;
+                    saveChartCSV=()=>count++;
+                    try {await $("csv").onclick();}
+                    finally {saveChartCSV=saveCSV;}
+                    return !count && !$("chart").getAttribute("aria-label").includes("CSV");
+                }""")
+                if not protected:
+                    return "miss","Brent CSV handler exposed a download",None
+                page.locator("#oil-months").get_by_role("button",name="+ Add month").click()
+                page.wait_for_function("briefingView.model.curves.length===2 && $('csv').disabled")
+            page.locator("#oil-benchmark").select_option("wti")
+            page.wait_for_function("briefingView.model.benchmark==='WTI' && !$('csv').disabled")
+            if case.get("checkBrentSwitch"):
+                page.locator("#oil-benchmark").select_option("brent")
+                page.wait_for_function("briefingView.model.benchmark==='Brent' && $('csv').disabled")
+                if not page.evaluate("""briefingView.model.curves.length===1 &&
+                        !$("briefing-subtitle").textContent.includes("NYMEX")"""):
+                    return "miss","WTI labels or dates carried into Brent",None
         if case.get("treasuryView") or case.get("checkTreasurySwitch"):
             if not page.evaluate("""treasuryCurveQuery?.mode==="nominal" && $("treasury-view").value==="nominal" &&
                     $("treasury-view").offsetWidth>0 && treasuryCurveChart.data.datasets[0].data.length>=10"""):
@@ -7726,6 +7775,7 @@ def run_case(page, case, url, *, live=False):
                         for option in clarification["choices"])
                 and result["selected"] == before):
             if case.get("checkInput") or case.get("choose"):
+                reveal_command_box(page)
                 field = page.locator("#chart-command")
                 field.fill(case["request"])
                 field.press("Enter")
@@ -7762,6 +7812,7 @@ def run_case(page, case, url, *, live=False):
     if "decline" in case:
         if result["error"] == case["decline"] and result["selected"] == before:
             if case.get("checkInput"):
+                reveal_command_box(page)
                 field = page.locator("#chart-command")
                 field.fill(case["request"])
                 field.press("Enter")

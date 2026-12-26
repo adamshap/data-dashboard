@@ -68,10 +68,25 @@ for (const name of ["ISMI", "Inflation Shock Momentum Index", "inflation momentu
   assert.throws(()=>makeModel(cmd,data,{}),/unavailable/);
 }
 const oil=parse("Show the WTI crude oil futures curve");
-assert.deepEqual(oil,{kind:"oilCurve"});
-for (const text of ["oil futures","oil future yield curve","WTI futures prices","crude oil forward curve"])
-  assert.deepEqual(parse(text),oil);
-for (const text of ["WTI crude oil","oil prices","Brent futures","oil futures in 2020","oil futures vs CPI"])
+assert.deepEqual(oil,{kind:"oilCurve",benchmark:"wti"});
+assert.deepEqual(parse("WTI futures prices"),oil);
+const brent={kind:"oilCurve",benchmark:"brent"};
+for (const text of ["oil futures","oil future yield curve","oil yield curve","crude oil forward curve",
+    "show Brent crude futures","ICE Brent futures","Brent crude oil futures curve"])
+  assert.deepEqual(parse(text),brent);
+const brentSource=JSON.parse(readFileSync(new URL("../../assets/brent-futures.json",import.meta.url)));
+for (const item of [brentSource,...brentSource.history])
+  assert.deepEqual(Object.keys(item).filter(k=>k!=="history").sort(),["asOf","count","high","image","low","offset"]);
+const display=makeModel(brent,null,brentSource);
+assert.equal(display.source,"Intercontinental Exchange (ICE)");
+assert.equal(display.displayOnly,true);
+assert.deepEqual(csvRows(display),[]);
+assert.deepEqual(configuration(display).data.datasets[0].data,[]);
+assert.equal(configuration(display).options.plugins.briefingLabels.enabled,false);
+assert.equal(configuration(display).data.labels.length,brentSource.count);
+assert.throws(()=>makeModel(brent,null,{...brentSource,offset:1}),/unavailable/);
+assert.throws(()=>makeModel(brent,null,{...brentSource,image:undefined}),/unavailable/);
+for (const text of ["WTI crude oil","oil prices","Brent spot price","oil futures in 2020","oil futures vs CPI"])
   assert.notEqual(parse(text)?.kind,"oilCurve");
 const oilData={asOf:"2026-12-03",points:[84.648,83.544,82.39,81.192,80.004,78.838,77.718,76.652,75.646,74.696,73.836,73.05]
   .map((p,i)=>["2027-"+String(i+1).padStart(2,"0"),p])};

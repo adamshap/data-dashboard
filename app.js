@@ -3932,6 +3932,39 @@ function openScatterStyle(index,date) {
   dialog.showModal();
   if (date) label.focus();
 }
+function oilSummary(model) {
+  return model.benchmark+" futures · "+(model.displayOnly?"Settlements on ":"Five-day averages ending ")+
+    model.curves.map(c=>c.through).join(" · ")+".";
+}
+function oilControls(model,link) {
+  const select=document.createElement("select"), host=document.createElement("span");
+  host.id="oil-controls";
+  select.id="oil-benchmark";
+  select.setAttribute("aria-label","Crude oil benchmark");
+  select.add(new Option("Brent","brent"));
+  select.add(new Option("WTI","wti"));
+  select.value=model.benchmark.toLowerCase();
+  select.onchange=async ()=>{
+    const before=captureChartEdit(),origin=briefingView;
+    const {oilDates,oilMonth,...previous}=origin.command;
+    host.inert=true;
+    try {
+      const reply=await executeBriefing({...previous,benchmark:select.value},origin.engine,{origin});
+      if (reply.cancelled) return;
+      if (reply.error) select.value=model.benchmark.toLowerCase();
+      else rememberChartEdit(before);
+      document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
+      $("oil-benchmark")?.focus({preventScroll:true});
+    } finally {host.inert=false;}
+  };
+  if (model.displayOnly) {
+    link.href="https://www.ice.com/products/219/Brent-Crude-Futures";
+    link.textContent=model.source;
+  }
+  host.append(select,oilMonthControls(model));
+  if (!model.displayOnly) slideshowButton(host,"oil");
+  $("briefing-subtitle").append(" · ",link,host);
+}
 function oilMonthControls(model) {
   const host=document.createElement("span");
   host.id="oil-months";
@@ -3955,7 +3988,7 @@ function oilMonthControls(model) {
   };
   for (const [i,c] of model.curves.entries()) {
     const item=document.createElement("span"), menu=document.createElement("select");
-    menu.setAttribute("aria-label","WTI price month "+(i+1));
+    menu.setAttribute("aria-label",model.benchmark+" price month "+(i+1));
     menu.style.borderLeft="4px solid "+c.color;
     for (const day of model.available) {
       const option=new Option(new Date(day+"T00:00:00Z").toLocaleDateString("en-US",
@@ -4054,8 +4087,7 @@ function drawBriefing() {
       c.capture?"https://web.archive.org/web/"+c.capture+"id_/"+archive+"xls/"+c.workbook+".xlsx":
       archive+"archives/"+c.through.slice(0,3).toLowerCase()+c.asOf.slice(2,4)+".pdf"+(c.page?"#page="+c.page:"");
     link.textContent=latest?"EIA · NYMEX settlements (XLSX)":model.curves.length===1 && c.capture?"EIA archive (XLSX)":"EIA archive";
-    $("briefing-subtitle").append(" · ",link,oilMonthControls(model));
-    slideshowButton($("briefing-subtitle"),"oil");
+    oilControls(model,link);
   }
   $("briefing-exit").onclick=async ()=>{
     // Opening a briefing clears custom titles. A true return restores the
@@ -4123,7 +4155,8 @@ function drawBriefing() {
   if (["bars","waterfall","oilCurve"].includes(model.kind)) renderSources();
   updateChartDownloadControls(true,[]);
   const canvas=$("chart");
-  canvas.setAttribute("aria-label",(chartText.title || model.title)+". "+model.subtitle+". Values are available in the CSV download.");
+  canvas.setAttribute("aria-label",(chartText.title || model.title)+". "+model.subtitle+
+    (model.displayOnly?". Hover or tap to view settlements.":". Values are available in the CSV download."));
   chart?.destroy();
   chart=engine.mount(canvas,model,drawBriefing,(target,config)=>{
     labeledAxes(config.options.scales,12);
@@ -4137,7 +4170,7 @@ function drawBriefing() {
   });
   return true;
 }
-async function executeBriefing(command,engine,{newChart=false}={}) {
+async function executeBriefing(command,engine,{newChart=false,origin}={}) {
   if (command.kind==="exit") {
     if (!briefingView) return {error:"There is no briefing chart open.",keepChart:true};
     // The typed exit should return to the same chart as the forecast's Back button.
@@ -4153,13 +4186,15 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
     if (command.error) return {error:command.error,keepChart:true,clarification:true};
     const references=command.kind==="spfOutlook" ? engine.referenceIds(command) : [];
     const needsCpiWeights=command.family==="cpi" && ["components","waterfall"].includes(command.kind);
-    const source=command.kind==="oilCurve"?"wti-futures":needsCpiWeights?"briefing-cpi-weights":command.kind==="labor"?"briefing-labor":"";
+    const source=command.kind==="oilCurve"?(command.benchmark==="brent"?"brent-futures":"wti-futures"):needsCpiWeights?"briefing-cpi-weights":command.kind==="labor"?"briefing-labor":"";
     const [,extra]=await Promise.all([
       DashboardData.ensure(snapshot,[...engine.seriesIds(command),...references]),
       needsCpiWeights ? inflationPathInputs()?.cpiWeights ?? presetFile(source) : source ? presetFile(source) : null
     ]);
     if (snapshot!==data) return {error:"The data just updated. Try the chart again.",keepChart:true};
     const model=engine.makeModel(command,snapshot,extra,date=>Boolean(snapshot.recessions?.periods.some(p=>p.start<=date&&date<p.end)));
+    if (model.displayOnly) await engine.prepareBrent(model);
+    if (origin && origin!==briefingView) return {cancelled:true,keepChart:true};
     if (command.kind==="oilCurve" && command.oilMonth) {
       command={...command,oilDates:model.curves.map(c=>c.asOf)};
       delete command.oilMonth;
@@ -4194,7 +4229,7 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
     draw();
     if (command.kind==="spfOutlook") renderSources();
     if (command.kind==="oilCurve")
-      return {message:"WTI futures · Five-day averages ending "+model.curves.map(c=>c.through).join(" · ")+".",keepChart:true};
+      return {message:oilSummary(model),keepChart:true};
     if (command.kind==="waterfall") return {message:model.summary,keepChart:true};
     const reading=model.sourceKey && model.sourceKey!=="spf" ? model.barTitle : model.date;
     return {message:model.title+" · "+reading+".",keepChart:true};
@@ -7110,9 +7145,10 @@ function updateChartDownloadControls(hasData,ids) {
   const curve=typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery;
   const comparison=typeof recessionChart!=="undefined" && recessionChart;
   if (curve || comparison) hasData=true;
+  const displayOnly=!curve && !comparison && typeof briefingView!=="undefined" && briefingView?.model.displayOnly;
   const restricted=curve ? false : comparison ? comparison.csvRestricted : chartCSVRestricted(ids);
-  $("csv").disabled=!hasData || restricted;
-  $("csv").title=restricted ? "CSV is unavailable for charts that include Redfin existing home sales." : "";
+  $("csv").disabled=Boolean(!hasData || displayOnly || restricted);
+  $("csv").title=displayOnly ? "Brent prices are available for display only." : restricted ? "CSV is unavailable for charts that include Redfin existing home sales." : "";
   for (const id of ["png","share"]) $(id).disabled=!hasData;
 }
 function chartCSVRows(series,dates,rate,includeRecessions) {
@@ -7183,7 +7219,7 @@ if (!overviewPage) $("csv").onclick = async () => {
     return;
   }
   const ids=briefingView ? [] : displayedScatter ? scatterInputIds(displayedScatter) : chartInputIds();
-  if (chartCSVRestricted(ids)) return;
+  if (briefingView?.model.displayOnly || chartCSVRestricted(ids)) return;
   let rows;
   if (briefingView) rows=briefingView.engine.csvRows(briefingView.model);
   else if (displayedScatter) {
@@ -7228,7 +7264,7 @@ function interactiveExportSuffix() {
 function briefingExportSuffix(model) {
   if (model?.kind==="oilCurve") {
     const dates=model.curves.map(curve=>curve.asOf).sort();
-    return "wti-futures-"+dates[0]+(dates.length>1?"-to-"+dates.at(-1):"");
+    return (model.displayOnly?"brent":"wti")+"-futures-"+dates[0]+(dates.length>1?"-to-"+dates.at(-1):"");
   }
   if (model?.kind==="bars") return model.title.toLowerCase().replaceAll(" ","-")+"-"+model.date;
   if (model?.kind==="waterfall")
@@ -13961,7 +13997,7 @@ function curvePanel(query) {
       clearTreasuryCurve();rememberChartEdit(before);rememberViewPreferences();
       const model=briefingView?.model;
       document.querySelector(".chart-commands .command-result").textContent=model?.kind==="oilCurve"
-        ? "WTI futures · Five-day averages ending "+model.curves.map(c=>c.through).join(" · ")+"."
+        ? oilSummary(model)
         : model || selected.length || chartAnalysis.length || displayedScatter ? restoredChartMessage() : "";
       $("chart-command")?.focus();
     };
@@ -15823,7 +15859,7 @@ async function restoreOpenChartGenieView(saved) {
     } else if (["headline","components","labor","spfOutlook","waterfall","oilCurve"].includes(briefing?.kind)) {
       const reply=await executeBriefing(briefing,await briefingModule());
       if (!curve && !recession) {
-        if (reply.error && briefing.kind==="oilCurve") marketFailure("WTI futures curve");
+        if (reply.error && briefing.kind==="oilCurve") marketFailure(briefing.benchmark==="brent"?"Brent futures curve":"WTI futures curve");
         else document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message || "";
       }
     }
@@ -17328,7 +17364,7 @@ async function runChartPreset(key,request) {
     case "forecast":
       return executeBriefing({kind:"spfOutlook"},await briefingModule(),{newChart:true});
     case "oil":
-      return executeBriefing({kind:"oilCurve"},await briefingModule(),{newChart:true});
+      return executeBriefing({kind:"oilCurve",benchmark:"brent"},await briefingModule(),{newChart:true});
     case "histogram":
       return showChicagoHistogram({requestedEdition:"final"});
     case "path":
@@ -18067,14 +18103,14 @@ async function editInteractiveControl(input,prepared) {
     }
     if (command.kind==="oilCurve") {
       const edit=/^(add|compare with|remove) (.+)$/.exec(text);
-      const resolved=edit && engine.resolveOilMonth(edit[2],model.available);
+      const resolved=edit && engine.resolveOilMonth(edit[2],model.available,model.benchmark);
       if (!resolved) return;
       if (resolved.error) return refuse(resolved.error);
       const {date}=resolved;
       const dates=model.curves.map(c=>c.asOf);
       const remove=edit[1]==="remove";
       if (remove && !dates.includes(date)) return refuse("That month isn’t plotted.");
-      if (remove && dates.length===1) return refuse("Keep at least one WTI curve.");
+      if (remove && dates.length===1) return refuse("Keep at least one "+model.benchmark+" curve.");
       if (!remove && dates.includes(date)) return {message:"That month is already shown.",keepChart:true};
       if (!remove && dates.length>=model.limit) return refuse("Remove a curve before adding another month.");
       return executeBriefing({...command,oilDates:remove?dates.filter(d=>d!==date):[...dates,date]},engine);
@@ -18395,9 +18431,9 @@ async function dispatchChartRequest(input,prepared) {
       if (!data) return {error:"Chart data is temporarily unavailable. Please try again.",keepChart:true};
     }
     await prepareChartRequests();
-    // A named WTI curve replaces the current view. Resolve its month before
+    // A named oil curve replaces the current view. Resolve its month before
     // a rate path can consume the date or a hidden-series guard can block it.
-    if (typeof input==="string" && /\b(?:wti|oil) (?:futures?|forward)\b/i.test(input)) {
+    if (typeof input==="string" && /\b(?:brent|wti|oil|crude) (?:futures?|forward|yield curve)\b/i.test(input)) {
       const engine=await briefingModule().catch(()=>null);
       const request=engine?.parse(input);
       if (request?.kind==="oilCurve") {
@@ -20676,7 +20712,7 @@ function initChartCommands() {
       return;
     }
     if (key==="path" || key==="oil") {
-      if (key==="oil") presetFile("wti-futures");
+      if (key==="oil") presetFile("brent-futures");
       else if ($("genie-path-inputs")) presetFile("implied-path-recent");
       return;
     }
