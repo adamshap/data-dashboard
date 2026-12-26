@@ -83,7 +83,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
     `<div id=modes><button id=yearly>Annual</button><button id=quarterly>Quarterly</button></div>
 <section id=annual hidden>
 <div class=flex><h2>Your forecast</h2><button id=restore>Reset to SEP</button></div>
-<p class=source id=source>SEP</p>
+<p class=source role=status><strong id=annual-pending hidden>Pending · </strong><span id=source>SEP</span></p>
 <p>Tap a value to enter your own forecast. We’ll fill in the quarters for you.</p>
 <div class="yearrow labels"><span>Year</span><span>Real GDP<small>Q4 / Q4 (%)</small></span><span>Unemployment<small>Q4 average (%)</small></span></div>
 <div id=years></div>
@@ -141,7 +141,6 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
     if (root.getBoundingClientRect().top < 0) root.scrollIntoView();
   }
   $("#yearly").onclick = () => showAnnual(true);
-  $("#quarterly").onclick = () => showAnnual(false);
   let appliedAnnual;
   const annualState = () => annualDraft(root.querySelectorAll("#years input"), appliedAnnual, number);
   const markAnnualEdit = x => x.classList.toggle("edited", number(x.value.replace(",", ".")) !== Number(x.defaultValue));
@@ -191,7 +190,8 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
   $("#ok-rows").addEventListener("input", () => (modified = true));
   $("#ok-rows").addEventListener("paste", () => (modified = true));
   $("#ok-load-sep").addEventListener("click", () => (modified = false));
-  $("#apply").onclick = () => {
+  $("#quarterly").onclick = $("#apply").onclick = (event) => {
+    if ($("#annual").hidden) return;
     const data = structuredClone(defaults);
     const { values, pending } = annualState();
     for (const [i, y] of data.years.entries())
@@ -211,7 +211,8 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
         data[k === "g" ? "growth" : "unemployment"][i] = v;
       }
     if (!pending) {
-      if (!modified) model.yearEnd();
+      // Viewing existing quarters must not change the chosen closing quarter.
+      if (!modified && event.currentTarget.id === "apply") model.yearEnd();
       showAnnual(false);
       return;
     }
@@ -795,6 +796,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
     toastTimer = setTimeout(() => (by("toast").hidden = true), 3200);
   }
   function refresh() {
+    by("annual-pending").hidden = !annualState().pending;
     refreshImport();
     const list = [...rowsEl.rows],
       pick = by("quarterPick");
@@ -997,6 +999,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
         ? (snap.pendingAnnual ? null : annualState().values)
         : snap.appliedAnnual;
       modified = snap.modified;
+      if (annualState().pending && $("#annual").hidden) showAnnual(true);
       previous = capture();
       lastEdit = null;
       focused = null;

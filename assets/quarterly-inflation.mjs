@@ -285,6 +285,11 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
           </div>
           <div id="qi-results" aria-live="polite"></div>
         </div>
+        <label id="qi-solve-row" hidden>Solve for
+          <select id="qi-solve"><option value="equal">Same rate each month</option><option value="final">Final month only</option></select>
+        </label>
+        <div id="qi-rows" hidden></div>
+        <p id="qi-validation" role="status" hidden></p>
         <dl id="qi-references" hidden>
           <div id="qi-nowcast" hidden><dt>Monthly nowcast</dt><dd></dd></div>
           <div id="qi-forecast" hidden><dt>3-month forecast</dt><dd></dd></div>
@@ -297,13 +302,9 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
           <div><span id="qi-estimate"></span><strong id="qi-average"></strong></div>
         </div>
         <svg id="qi-levels" role="img"></svg>
-        <div class="qi-grid" id="qi-rows"></div>
-        <label id="qi-solve-row" hidden>Solve for
-          <select id="qi-solve"><option value="equal">Same rate each month</option><option value="final">Final month only</option></select>
-        </label>
+        <div class="qi-grid" id="qi-months"></div>
         <p id="qi-note"></p>
       </div>
-      <p id="qi-validation" role="status" hidden></p>
       <details><summary>Calculation &amp; source</summary>
         <p id="qi-methodology"></p>
         <p>Implied rates are equal in months two and three so that, combined with the nowcast, they match the three-month barometer forecast.</p>
@@ -334,7 +335,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     const metric=(key,label)=>`<div><strong>${result?format(result[key])+"%":"—"}</strong><span>${label}</span></div>`;
     get("results").innerHTML=(reverse && !annualized?"":metric("quarterly","Q/Q"))+
       (reverse && annualized?"":metric("annualized","Q/Q annualized"));
-    get("rows").querySelectorAll("output").forEach(out=>{
+    get("months").querySelectorAll("output").forEach(out=>{
       out.value=result?format(result.rates[Number(out.dataset.index)])+"%":"—";
     });
     get("validation").hidden=Boolean(result);
@@ -430,15 +431,16 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     get("solve-row").hidden=!reverse || period.count===2;
     solve.options[1].textContent=period.months[2]+" only";
     const cell=(month,status,value)=>`<div class="qi-row"><strong>${month.slice(0,3)}</strong><span>${status}</span>${value}</div>`;
-    get("rows").innerHTML=cell(priorMonth,"Published","<span>"+format(priorRate)+"%</span>")+period.months.map((name,i)=>{
-      const actual=i<period.count;
-      const required=!actual && reverse && (solve.value==="equal" || i===2);
-      const label=actual?"Published":required?"Required":"Your forecast (m/m)";
-      const value=actual?`<span>${format(100*(period.levels[i+3]/period.levels[i+2]-1),2)}%</span>`:
-        required?`<output data-index="${i}" aria-label="Required ${name} change"></output>`:
-        `<label class="qi-field"><input type="number" step="0.0001" data-index="${i}" data-month="${period.dates[i]}" aria-label="${name} monthly change, percent" value="${inputValue(assumptions[i])}"><span>%</span></label>`;
-      return cell(name,label,value);
+    const fields=[];
+    get("months").innerHTML=cell(priorMonth,"Published","<span>"+format(priorRate)+"%</span>")+period.months.map((name,i)=>{
+      if (i<period.count) return cell(name,"Published","<span>"+format(100*(period.levels[i+3]/period.levels[i+2]-1))+"%</span>");
+      const required=reverse && (solve.value==="equal" || i===2);
+      if (!required) fields.push(`<label>${name.slice(0,3)}<span class="qi-field"><input type="number" step="0.0001" data-index="${i}" data-month="${period.dates[i]}" aria-label="${name} monthly change, percent" value="${inputValue(assumptions[i])}"><span>%</span></span></label>`);
+      const label=required?"Required":"Forecast";
+      return cell(name,label,`<output data-index="${i}" aria-label="${label} ${name} change"></output>`);
     }).join("");
+    get("rows").hidden=!fields.length;
+    get("rows").innerHTML=fields.length?'<span>Your forecast (m/m)</span><div>'+fields.join("")+'</div>':"";
     renderReferences(id);
     update();
   }

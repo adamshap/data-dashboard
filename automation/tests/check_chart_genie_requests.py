@@ -4100,6 +4100,49 @@ def check_calculator_review(page, review):
             if target.input_value() or not field("#qi-validation").is_visible():
                 return "An incomplete forecast restored a discarded target after Reset"
         field("#qi-reset").click()
+    elif review == "quarterlyEditor":
+        inputs = field("#qi-rows input")
+        if not inputs.evaluate_all("""els => {
+            const box = s => document.querySelector(s).getBoundingClientRect();
+            const answer = box("#qi-results"), chart = box("#qi-levels");
+            const refs = box("#qi-references");
+            return els.length && els.every(el => {
+                const r = el.getBoundingClientRect();
+                return r.top >= answer.bottom && r.bottom <= chart.top &&
+                    (!refs.height || r.bottom <= refs.top) && r.bottom - answer.top < 190;
+            });
+        }"""):
+            return "Unpublished-month forecasts should sit beside the answer, before references and chart"
+        before = field("#qi-results").inner_text()
+        inputs.last.fill("0.55")
+        if field("#qi-results").inner_text() == before or field("#qi-months output").last.inner_text() != "0.55%":
+            return "Editing a forecast should update the implied rate and its chart month together"
+        field("#qi-reset").click()
+    elif review == "pathEditor":
+        field("#cp-measure").select_option("headline")
+        field("#cp-settings summary").click()
+        energy = field("#cp-value-4")
+        energy.evaluate("el => el.scrollIntoView({block:'center'})")
+        energy.fill("7.50")
+        preview = field("#cp-end-rate").inner_text()
+        if preview != field("#cp-target").text_content() or preview not in field("#cp-break-title").inner_text():
+            return "The chart, breakdown and editor should preview the same rate while typing"
+        energy.press("Tab")
+        rate = field("#cp-target").text_content()
+        gap = round(float(rate.rstrip("%").replace("−", "-")) - 2, 2)
+        if (gap <= 0 or preview != rate or field("#cp-end-rate").inner_text() != rate
+                or field("#cp-end-gap").inner_text() != f"{gap:.2f} pp above 2%"):
+            return "The live Energy edit should show the same end rate as the chart and the gap to 2%"
+        if not energy.evaluate("""el => {
+            const r = document.querySelector("#cp-editor-result").getBoundingClientRect();
+            const e = el.getBoundingClientRect();
+            return r.top >= 0 && r.bottom <= e.top && e.bottom <= innerHeight && r.right <= innerWidth;
+        }"""):
+            return "The end rate and target gap must remain visible while editing Energy"
+        field("#cp-reset").click()
+        if field("#cp-end-rate").inner_text() != "2.00%" or field("#cp-end-gap").inner_text() != "At 2% target":
+            return "Reset should clear the scenario gap"
+        field("#cp-measure").select_option("core")
     elif review == "pathBounds":
         field("#cp-settings summary").click()
         if "middle third" not in field("#cp-range-note").inner_text():
@@ -4114,6 +4157,43 @@ def check_calculator_review(page, review):
         field("#cp-reset").click()
         if "Not applied" in warning.text_content():
             return "Reset did not clear the category warning"
+    elif review == "okunQuarterlyTab":
+        field("#yearly").click()
+        growth, pending = field("#g1"), field("#annual-pending")
+        year = int(growth.get_attribute("aria-label").split()[0])
+        row = field(f'#ok-rows tr[data-period="{4 * year}"] input').first
+        growth.fill("-100")
+        field("#quarterly").click()
+        if not pending.is_visible() or not field("#err").is_visible() or not growth.is_visible():
+            return "Quarterly must validate the annual forecast and keep invalid changes pending"
+        growth.fill("3.1")
+        field("#quarterly").click()
+        if field("#annual").is_visible() or float(row.input_value()) != 3.1:
+            return "Quarterly should apply 3.1% growth to the first quarter of the edited year"
+        if field("#quarterPick").is_visible():
+            field("#quarterPick").select_option(str(4 * year))
+        row.fill("3.4")
+        field("#yearly").click()
+        if pending.is_visible():
+            return "Applied annual changes should no longer be pending"
+        growth.fill("3.2")
+        prompts = []
+        def confirm(dialog):
+            prompts.append(dialog.type)
+            if len(prompts) == 1:
+                dialog.dismiss()
+            else:
+                dialog.accept()
+        page.on("dialog", confirm)
+        try:
+            field("#quarterly").click()
+            if prompts != ["confirm"] or not pending.is_visible() or float(row.input_value()) != 3.4:
+                return "Cancelling must retain both the annual draft and the manual quarter"
+            field("#quarterly").click()
+            if prompts != ["confirm", "confirm"] or field("#annual").is_visible() or float(row.input_value()) != 3.2:
+                return "Only a confirmed annual replacement may overwrite manual quarters"
+        finally:
+            page.remove_listener("dialog", confirm)
     elif review == "okunRestore":
         if field("#annual").is_visible():
             field("#quarterly").click()

@@ -230,6 +230,9 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
         <details id="cp-settings">
           <summary>Set inflation targets by category</summary>
           <p id="cp-range-note" class="cp-caption"></p>
+          <div id="cp-editor-result">
+            <span id="cp-end-date"></span><strong id="cp-end-rate"></strong><span id="cp-end-gap"></span>
+          </div>
           <div id="cp-sliders"></div>
           <div class="cp-settings-footer">
             <div class="cp-base-option">
@@ -367,6 +370,13 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   }
   const list=new Intl.ListFormat("en-US");
   const cents=x=>Number(x.toFixed(2));
+  function editorResult(rate) {
+    const gap=cents(rate)-2;
+    get("end-date").textContent=stamp(model.end);
+    get("end-rate").textContent=pct(rate);
+    get("end-gap").textContent=gap===0?"At 2% target":
+      number(Math.abs(gap))+" pp "+(gap>0?"above":"below")+" 2%";
+  }
   function sliders() {
     get("sliders").innerHTML=data.names.map((name,i)=>{
       const [low,high]=data.ranges[i].map(cents);
@@ -381,10 +391,10 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       </div>`;
     }).join("");
   }
-  function render() {
+  function render(rates=targets,editing=null) {
     if (!data) return;
     const horizon=+get("horizon").value;
-    model=calculate(data,{horizon,targets,base:get("base").checked});
+    model=calculate(data,{horizon,targets:rates,base:get("base").checked});
     const {current,benchmark,goal,date,names,key,headline,isCpi,count}=model;
     const name=measures[key],order=headline?[2,4,3,1,0]:[2,1,0];
     get("key").innerHTML='<span>━ '+name+' (%)</span>'+order.map(i=>"<span>"+square(i)+names[i]+"</span>").join("");
@@ -399,7 +409,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       const [min,max]=data.bounds[i];
       entry.min=Math.min(cents(min),cents(current[i]),cents(benchmark[i]));
       entry.max=Math.max(cents(max),cents(current[i]),cents(benchmark[i]));
-      if (entry.valueAsNumber!==value || document.activeElement!==entry) entry.value=value.toFixed(2);
+      if (entry!==editing && (entry.valueAsNumber!==value || document.activeElement!==entry)) entry.value=value.toFixed(2);
       const outside=get("outside-"+i);
       outside.hidden=value>=lo && value<=hi;
       outside.textContent=outside.hidden?"":value<lo?"Below range":"Above range";
@@ -409,6 +419,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     const unchanged=!shares;
     const move=unchanged?"stays at "+to:(delta<0?"falls":"rises")+" from "+from+" to "+to;
     get("result").textContent=name+" inflation "+move+" by "+stamp(model.end)+".";
+    editorResult(model.line.at(-1));
     const missing=model.history.flatMap((r,i)=>r?[]:[stamp(month(date,i-model.now))]);
     get("caption").hidden=!missing.length;
     get("caption").textContent=missing.length?"No annual reading for "+list.format(missing)+".":"";
@@ -462,17 +473,16 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   }
   get("close").onclick=()=>onClose(true);
   root.onkeydown=e=>{if(e.key==="Escape"){e.preventDefault();onClose(true);}};
-  const changeRate=field=>{
-    const i=Number(field.dataset.rate);
-    if (!field.validity.valid || !Number.isFinite(field.valueAsNumber)) return false;
-    const value=field.valueAsNumber;
-    targets[i]=value===cents(model.benchmark[i])?null:value;
-    render();
-    return true;
+  const changeRate=(field,preview=false)=>{
+    const i=Number(field.dataset.rate),value=field.valueAsNumber;
+    const valid=field.validity.valid && Number.isFinite(value);
+    // Preview the entire scenario while typing. Invalid drafts retain the last committed rates.
+    const rates=preview?targets.slice():targets;
+    if (valid) rates[i]=value===cents(model.benchmark[i])?null:value;
+    render(rates,preview?field:null);
+    return valid;
   };
-  get("sliders").oninput=e=>{
-    if (e.target.type==="range") changeRate(e.target);
-  };
+  get("sliders").oninput=e=>changeRate(e.target,e.target.type==="number");
   get("sliders").onfocusout=e=>{
     const field=e.target;
     if (field.type==="number") field.value=model.goal[+field.dataset.rate].toFixed(2);
