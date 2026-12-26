@@ -3885,6 +3885,7 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 #chart-options:has(:checked,[aria-pressed=true]) > summary { background:#eaf4ff; border-color:#afcfea; }
 @media (max-width: 370px) {
   .chart-tools { gap:5px; }
+  #inflation-builder:not([hidden]) ~ .chart-tools .control-menu > summary svg { display:none; }
   .chart-tools .control-menu > summary { padding-inline:7px; gap:4px; font-size:13px; }
   #chart-options .control-panel { right:-36px; }
 }

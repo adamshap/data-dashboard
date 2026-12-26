@@ -4190,6 +4190,33 @@ def check_custom_inflation_controls(page, scenario):
         if values()!=saved or page.locator("#chart-analysis-legend").is_visible():
             return "Reload changed the three series or duplicated the editable legend"
         return
+    if scenario=="directLabels":
+        toggle=page.locator("#series-label-toggle")
+        if not toggle.is_visible() or toggle.text_content()!="Label series":
+            return "Custom inflation must expose Label series outside the Options menu"
+        toggle.click()
+        names=["PCE"]
+        for percent in (None,10,33):
+            if percent:
+                page.locator("#basket-add").click()
+                ready()
+                choose("volatility",str(percent))
+                page.locator("#basket-close").click()
+                names.append(f"PCE ex top {percent}%")
+            if not page.evaluate("""names=>{
+                const boxes=seriesLabelInteractions.get(chart)?.boxes || [];
+                return $("series-label-toggle").getAttribute("aria-pressed")==="true" &&
+                    boxes.map(b=>b.text).sort().join()===names.sort().join() &&
+                    boxes.every((b,i)=>b.right<=chart.width && (!i || b.y>=boxes[i-1].bottom)) &&
+                    document.documentElement.scrollWidth<=innerWidth+1;
+            }""",names):
+                return f"Expected short, separate custom inflation labels for {names}"
+        toggle.click()
+        if not page.evaluate("""$("series-label-toggle").getAttribute("aria-pressed")==="false" &&
+                !seriesLabelInteractions.get(chart).boxes.length &&
+                $("basket-series").querySelectorAll("[data-slot]").length===3"""):
+            return "Hiding labels should keep the three editable series"
+        return
     if scenario=="volatility33":
         def check_cut(family, slot):
             return page.evaluate("""async ([family,slot])=>{

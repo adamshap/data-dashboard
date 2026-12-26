@@ -5172,6 +5172,16 @@ function syncStackAverage(datasets,items,rate,dates) {
     })
   }));
 }
+// Move the same control so keyboard, undo and export keep one label mode.
+function positionSeriesLabelToggle(laborPanel) {
+  const toggle=$("series-label-toggle"), options=$("chart-options");
+  if (!toggle || !options) return;
+  const promote=laborPanel || ($("inflation-builder")?.hidden===false &&
+    !briefingView && !scatterView && !treasuryCurveQuery && !recessionQuery);
+  if (promote && options.contains(toggle)) options.before(toggle);
+  if (!promote && !options.contains(toggle)) options.querySelector(".control-panel").append(toggle);
+  toggle.textContent=laborPanel ? "Labels" : "Label series";
+}
 function draw() {
   if (chartGenie) {syncJobFlows();syncInflationBands();}
   const builder=chartGenie && $("inflation-builder");
@@ -5190,13 +5200,7 @@ function draw() {
   const labelToggle=$("series-label-toggle");
   const laborPanel=chartGenie && !briefingView && !scatterView && !treasuryCurveQuery && !recessionQuery &&
     [$("labor-outcomes"),$("job-flows")].find(panel=>panel && !panel.hidden);
-  // Promote the existing control so keyboard, undo and export keep one label mode.
-  if (chartGenie && labelToggle) {
-    const options=$("chart-options");
-    if (laborPanel && options.contains(labelToggle)) options.before(labelToggle);
-    if (!laborPanel && !options.contains(labelToggle)) options.querySelector(".control-panel").append(labelToggle);
-    labelToggle.textContent=laborPanel ? "Labels" : "Label series";
-  }
+  if (chartGenie) positionSeriesLabelToggle(laborPanel);
   const stackControls=chartGenie && typeof StackAverage!=="undefined" && $("stack-average");
   const coverage=chartGenie && $("inflation-coverage");
   if (coverage) coverage.hidden=true;
@@ -10252,7 +10256,7 @@ function compactBasketLabels(series,overlays) {
     const ids=entry.basketCategories || [];
     let label="Headline "+family;
     if (entry.volatility) {
-      label=volatilityLabel(family,entry.volatility);
+      label=volatilityLabel(family,entry.volatility,true);
       const nodes=inflationChoices(data,family.toLowerCase()).nodes;
       const all=[...new Set([...entry.volatility.ids,...entry.volatility.manual])];
       d.basketNote=family+" excluding "+new Intl.ListFormat("en").format(all.map(id=>nodes.get(id)?.label || String(id)));
@@ -10275,7 +10279,7 @@ function compactBasketLabels(series,overlays) {
           const name=list || full.split(" excluding ").at(-1);
           summary=name.length>20 ? name.slice(0,19).replace(/\s+\S*$/,"")+"…" : name;
         } else summary=parts[0] && parts[0].length<=12
-          ? parts[0]+" +"+(parts.length-1)+" more" : parts.length+" categories";
+          ? parts[0]+" +"+(parts.length-1) : parts.length+" items";
         d.basketNote=full;
       }
       label=base+" ex "+summary;
@@ -17150,9 +17154,11 @@ async function basketRanking(family) {
 function volatilityCut(ranking,percent) {
   return ranking.slice(0,Math.round(ranking.length*percent/100)).map(([id])=>id);
 }
-function volatilityLabel(family,filter) {
+function volatilityLabel(family,filter,compact=false) {
   const more=filter.manual.filter(id=>!filter.ids.includes(id)).length;
-  return family+" ex top "+filter.percent+"% by volatility"+(more?" +"+more+" more":"");
+  const name=family+" ex top "+filter.percent+"%";
+  if (compact) return name+(more?" +"+more:"");
+  return name+" by volatility"+(more?" +"+more+" more":"");
 }
 
 async function customInflationPreset(savedBasket) {
@@ -17195,7 +17201,7 @@ async function customInflationPreset(savedBasket) {
     const {family,percent,sets}=line.basketSlot;
     const base=family.toUpperCase(), categories=sets[family];
     if (line.chartLabel) return line.chartLabel;
-    if (!categories.length) return percent ? base+" ex most volatile "+percent+"%" : "Headline "+base;
+    if (!categories.length) return percent ? volatilityLabel(base,line.volatility,true) : "Headline "+base;
     const first=inflationChoices(data,family).nodes.get(categories[0])?.label || "";
     const short=first.replace(/ and /g," & ").replace(/^Used cars & trucks$/,"Used vehicles");
     const manual=short.length>23 ? short.slice(0,21).trim()+"…" : short;
@@ -17693,6 +17699,7 @@ async function customInflationPreset(savedBasket) {
     panel.matchesPlot=()=>active!==null ? lines().length>0 : basketBase ? selected.includes(basketBase) : chartAnalysis.includes(entry);
     panel.syncRate=syncPublishedBasketRate;
     panel.hidden=false;
+    positionSeriesLabelToggle();
     setWarning();
     showControls();
     renderNote();
@@ -17768,6 +17775,8 @@ async function customInflationPreset(savedBasket) {
         panel.matchesPlot=()=>entry ? chartAnalysis.includes(entry) : selected.includes(base);
         panel.syncRate=syncPublishedBasketRate;
         panel.hidden=false;
+        // The preset draws the initial series before opening this panel.
+        if (initial) positionSeriesLabelToggle();
         if (reference) chartAnalysis.push(reference);
         // Keep one plotted line for identical inputs at the same horizon.
         // Store only the comparison's presentation on the shared line.
