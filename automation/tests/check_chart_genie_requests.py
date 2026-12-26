@@ -1056,6 +1056,40 @@ def open_taylor_calculator(page):
     page.wait_for_function("() => !$('chart-command').readOnly && !!$('taylor')")
 
 
+def select_treasury_view(page, mode):
+    page.locator("#treasury-view").select_option(mode)
+    page.wait_for_function("""mode=>treasuryCurveQuery?.mode===mode && !$("treasury-view").disabled &&
+        $("treasury-view").value===mode && treasuryCurveChart.canvas.offsetWidth>0""",arg=mode)
+
+
+def check_treasury_switch(page):
+    help_button=page.locator("#treasury-view-help")
+    note=page.locator("#treasury-view-note")
+    if note.is_visible() or help_button.get_attribute("aria-expanded")!="false":
+        return "Treasury help should start collapsed"
+    help_button.click()
+    if not note.is_visible() or any(word not in note.inner_text() for word in ("maturity","term premium","13–24")):
+        return "Treasury comparison help missing"
+    help_button.press("Escape")
+    if note.is_visible() or help_button.get_attribute("aria-expanded")!="false":
+        return "Treasury help did not close"
+    select_treasury_view(page,"impliedPath")
+    if not page.locator("#path-dates").is_visible() or not page.locator('#treasury-curve-source a[href*="newyorkfed"]').count():
+        return "Missing path controls or source"
+    page.evaluate(SNAPSHOT,"compare with 2025-06-13")
+    if not page.evaluate("treasuryCurveChart.data.datasets.some(d=>d.label==='2025-06-13')"):
+        return "Implied path lost the selected comparison"
+    select_treasury_view(page,"nominal")
+    if page.locator("#path-dates").is_visible() or not page.locator('#treasury-curve-source a[href*="home.treasury"]').count():
+        return "Curve has the wrong controls or source"
+    select_treasury_view(page,"impliedPath")
+    if not page.evaluate("treasuryCurveChart.data.datasets.some(d=>d.label==='2025-06-13')"):
+        return "Changing views reset the comparison"
+    select_treasury_view(page,"nominal")
+    if page.evaluate("document.documentElement.scrollWidth>innerWidth+1"):
+        return "Treasury dropdown overflow"
+
+
 def check_tool_transitions(page, spec, initial):
     """Each menu entry must work after every other tool, including a repeated choice."""
     if initial[0]!=spec["returnTo"] or initial[3:]!=[spec["title"],spec["color"]]:
@@ -1254,6 +1288,8 @@ def check_return_state(page, spec):
         click_chart_action(page, "#series-label-toggle")
     key=spec.split("-")[0]
     page.evaluate("""key=>runChartCommand("",{action:"preset",key})""",key)
+    if key=="path":
+        select_treasury_view(page,"impliedPath")
     if spec=="path-hide-legend":
         page.wait_for_selector("#treasury-curve-canvas")
         if page.locator("#chart-analysis-legend .remove-series").first.is_visible():
@@ -1532,7 +1568,7 @@ def check_date_recovery(page, spec):
         before=page.evaluate("JSON.stringify(treasuryCurveChart.data.datasets.map(d=>d.data))")
         field.click(position={"x":13,"y":15})
         field.press("Delete")
-        page.locator("#treasury-curve-title").click()
+        page.locator("#treasury-curve").click(position={"x":3,"y":3})
         if (field.input_value()!=old or "Kept "+old not in page.locator(".chart-commands .command-result").inner_text()
                 or before!=page.evaluate("JSON.stringify(treasuryCurveChart.data.datasets.map(d=>d.data))")):
             return "Did not preserve and identify the prior comparison date"
@@ -1557,6 +1593,7 @@ def check_overlay_return(page, spec):
     for key in spec:
         page.evaluate("key=>runChartCommand('',{action:'preset',key})",key)
         if key=="path":
+            select_treasury_view(page,"impliedPath")
             page.evaluate("()=>runChartCommand('add June 14 2019')")
         elif key=="oil":
             page.evaluate("()=>runChartCommand('add June 2024')")
@@ -3679,13 +3716,13 @@ def check_market_curve_controls(page, check):
         for invalid in ("2099-01-01", ""):
             field.fill(invalid)
             # Tab can move between date segments without leaving the field.
-            page.locator("#treasury-curve-title").click()
+            page.locator("#treasury-curve").click(position={"x":3,"y":3})
             if field.input_value() != "2024-02-23":
                 return "Rejected comparison did not restore the plotted observation date"
         page.locator("#path-add-date").click()
         extra = page.locator("#path-date-1")
         extra.fill("1950-01-01")
-        page.locator("#treasury-curve-title").click()
+        page.locator("#treasury-curve").click(position={"x":3,"y":3})
         if not page.locator("#path-add-date").is_visible() or page.locator("#path-dates input").count()!=1:
             return "An invalid added date displaced the Add date button"
         page.evaluate(SNAPSHOT, "remove the second line")
@@ -5795,7 +5832,7 @@ def check_iterate_rates(page, spec):
         page.keyboard.press("ArrowRight")
         page.keyboard.press("ArrowUp")
         date.click(position={"x":14,"y":12})
-        page.locator("#treasury-curve-title").click()
+        page.locator("#treasury-curve").click(position={"x":3,"y":3})
         page.wait_for_function("!$('path-dates').inert")
         if (date.input_value()!=spec["end"] or
                 page.evaluate("treasuryCurveChart.data.datasets[1].label")!=spec["end"]):
@@ -6249,7 +6286,7 @@ def run_case(page, case, url, *, live=False):
                             "labor-outcomes":!briefingView && !$("labor-outcomes").hidden &&
                                 chart.data.datasets.map(d=>d.seriesId).join()==="lns11300001,lns11300002",
                             inflation:!briefingView && selected.includes("headline") && stackedChartDatasets().length===5,
-                            path:treasuryCurveQuery?.mode==="impliedPath" &&
+                            path:treasuryCurveQuery?.mode==="nominal" && $("treasury-view").value==="nominal" &&
                                 ![...document.querySelectorAll(".interactive-controls select")].some(s=>s.offsetWidth),
                             "custom-inflation":!briefingView && !treasuryCurveQuery && !$("inflation-builder").hidden &&
                                 chart.data.datasets[0].seriesId==="headline"
@@ -6350,6 +6387,12 @@ def run_case(page, case, url, *, live=False):
         menu.locator(".tool-group").get_by_role("button", name=case["toolButton"], exact=True).click()
         # Calculators deliberately leave the reply empty. Check the actual view below.
         page.wait_for_function("""() => !document.querySelector('#chart-command').readOnly""", timeout=30_000)
+        if case.get("treasuryView") or case.get("checkTreasurySwitch"):
+            if not page.evaluate("""treasuryCurveQuery?.mode==="nominal" && $("treasury-view").value==="nominal" &&
+                    $("treasury-view").offsetWidth>0 && treasuryCurveChart.data.datasets[0].data.length>=10"""):
+                return "miss", "Treasury Yield Curve did not open the latest nominal curve", None
+            if case.get("treasuryView"):
+                select_treasury_view(page,case["treasuryView"])
         if case.get("checkDirectPreset"):
             calls=page.evaluate("""() => {
                 Object.assign(window,window.presetOriginals);
@@ -6359,6 +6402,9 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Preset waited for command search", calls
         if field.input_value() != "unfinished request" or page.locator(".command-heading details[open]").count():
             return "miss", "Tools did not close or lost the draft", field.input_value()
+        if case.get("checkTreasurySwitch"):
+            if problem:=check_treasury_switch(page):
+                return "miss",problem,None
         if case.get("calculatorIntro") and page.locator("#cp-intro-text").inner_text()!=case["calculatorIntro"]:
             return "miss", "Wrong calculator introduction", None
         if case.get("calculatorTitle") and page.locator("#cp-title").inner_text()!=case["calculatorTitle"]:

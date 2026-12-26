@@ -2324,6 +2324,16 @@ body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden
       #inflation-controls, #inflation-builder, #inflation-bands, #cyclical-pce, #inflation-coverage, #job-flows, #labor-outcomes) {
   display: none !important;
 }
+#treasury-curve .recession-comparison-header {align-items:center; margin-bottom:6px}
+#treasury-curve-close {margin-left:auto}
+#treasury-curve-title {margin:0 0 6px; font-size:clamp(16px,2vw,20px)}
+#treasury-view-controls:not([hidden]) {display:flex; align-items:center; min-width:0; max-width:100%; gap:2px}
+#treasury-view {min-width:0; max-width:100%; font:inherit; font-size:16px; color:#123e63; background:#f5f8fb; border:1px solid #c5d9ed; border-radius:8px; padding:8px 10px; cursor:pointer}
+#treasury-view-help {display:grid; place-items:center; flex:0 0 42px; min-height:44px; padding:0; cursor:pointer}
+#treasury-view-help span {display:grid; place-items:center; width:20px; height:20px; border:1.4px solid currentColor; border-radius:50%; font-size:14px; font-weight:600; line-height:1}
+#treasury-view-help:is(:hover,[aria-expanded=true]) span {background:#174f7c; color:white; border-color:#174f7c}
+#treasury-view-note {margin:0 0 10px; padding:10px 12px; background:#f3f7fc; color:#193f5f; border-radius:8px; font-size:14px; line-height:1.5}
+#treasury-view-note div + div {margin-top:4px}
 #treasury-curve:not(.implied-path) .path-controls, .path-style .style-chart-types {display:none}
 .path-controls {display:flex; align-items:center; flex-wrap:wrap; gap:4px 16px; margin-bottom:6px}
 .path-controls label {display:inline-flex; align-items:center; min-height:36px; gap:6px; font-size:14px; cursor:pointer}

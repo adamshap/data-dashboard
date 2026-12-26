@@ -121,7 +121,7 @@ async function corePcePathCalculator(measure="core") {
 }
 const briefingModule=()=>import("./assets/briefing-charts.mjs?v="+chartCommandParserVersion);
 let recessionChart, recessionQuery;
-let treasuryCurveChart, treasuryCurveQuery, treasuryCurveData;
+let treasuryCurveChart, treasuryCurveQuery, treasuryCurveData, alternateTreasuryView;
 let failedMarketRestore;
 let treasuryCurveChecked=0;
 let recessionComparisonSequence=0;
@@ -4072,7 +4072,7 @@ function drawBriefing() {
         let reply;
         if (previous.path) {
           briefingView=undefined;
-          reply=await showImpliedPath(previous.path);
+          reply=await showTreasuryCurve(previous.path);
           if (reply.error) briefingView=current;
           draw();
         } else reply=await executeBriefing(previous.briefing,current.engine);
@@ -4168,7 +4168,7 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
     // Preserve the tool that this overlay replaces, independently of the
     // toolbar shortcut back to the original time series. Keep one level.
     if (newChart && ["waterfall","oilCurve"].includes(command.kind)) {
-      if (treasuryCurveQuery?.mode==="impliedPath") command={...command,previousTool:{path:treasuryCurveQuery}};
+      if (treasuryCurveQuery && interactiveChartOpen()) command={...command,previousTool:{path:treasuryCurveQuery}};
       else if (briefingView) {
         const {previousTool,...prior}=briefingView.command;
         if (prior.kind===command.kind) command={...command,previousTool};
@@ -13228,6 +13228,7 @@ function resetPathControls() {
   $("path-labels").disabled=false;
 }
 function clearTreasuryCurve(redraw=true) {
+  alternateTreasuryView=undefined;
   resetPathControls();
   treasuryCurveChart?.destroy();
   treasuryCurveChart=undefined;
@@ -13400,6 +13401,7 @@ function editCurveText({key,text,clear}) {
     query.title=clear ? undefined : text;
     const title=query.title || instance.pathTitle;
     $("treasury-curve-title").textContent=title;
+    $("treasury-curve-title").hidden=!query.title && (query.mode==="nominal" || path && !query.history);
     if (path) pathStyleButtons();
     else instance.canvas.setAttribute("aria-label",title+" at "+instance.curveDates.join(", "));
   } else {
@@ -13798,7 +13800,7 @@ async function showImpliedPath(query,edit) {
   const before=edit && captureChartEdit();
   // An open editor follows its comparison slot even if the date or position changes.
   const openKey=edit && chartStyleMenu?.open ? treasuryCurveChart.data.datasets[styledSeries?.pathIndex]?.pathKey : undefined;
-  const panel=curvePanel(true);
+  const panel=curvePanel(query);
   if (!$("path-styles")) {
     const controls=document.createElement("div");
     controls.id="path-styles";
@@ -13894,7 +13896,33 @@ async function showImpliedPath(query,edit) {
 }
 
 
-function curvePanel(impliedPath=false) {
+async function switchTreasuryView(select) {
+  const active=treasuryCurveQuery;
+  const mode=select.value;
+  if (!active || mode===active.mode) return;
+  const target=alternateTreasuryView?.mode===mode ? alternateTreasuryView :
+    mode==="nominal" ? {mode,dates:["latest"]} : {mode,months:1,futures:false};
+  const result=document.querySelector(".chart-commands .command-result");
+  const origin=treasuryCurveChart;
+  const before=captureChartEdit();
+  select.disabled=true;
+  try {
+    const reply=await showTreasuryCurve(target,origin);
+    if (reply.cancelled) return;
+    if (!reply.error) {
+      alternateTreasuryView=active;
+      rememberChartEdit(before);
+    }
+    result.textContent=reply.error || reply.message;
+  } finally {
+    select.disabled=false;
+    if (treasuryCurveQuery) select.value=treasuryCurveQuery.mode;
+    if (document.activeElement===document.body && select.offsetWidth) select.focus({preventScroll:true});
+  }
+}
+
+function curvePanel(query) {
+  const impliedPath=query.mode==="impliedPath";
   resetPathControls();
   let panel=$("treasury-curve");
   if (!panel) {
@@ -13902,11 +13930,32 @@ function curvePanel(impliedPath=false) {
     panel.id="treasury-curve";
     panel.className="recession-comparison";
     panel.setAttribute("aria-labelledby","treasury-curve-title");
-    panel.innerHTML='<div class="recession-comparison-header"><h3 id="treasury-curve-title"></h3>'+
+    panel.innerHTML='<div class="recession-comparison-header">'+
+      '<div id="treasury-view-controls"><select id="treasury-view" aria-label="Treasury chart">'+
+      '<option value="nominal">Treasury Yield Curve</option>'+
+      '<option value="impliedPath">Treasury-implied rate path</option></select>'+
+      '<button type="button" id="treasury-view-help" aria-label="How do the Treasury charts differ?" aria-controls="treasury-view-note" aria-expanded="false"><span>?</span></button></div>'+
       '<button type="button" id="treasury-curve-close">Close curve</button></div>'+
+      '<div id="treasury-view-note" hidden>'+
+      '<div><strong>Yield curve</strong> shows Treasury yields by maturity. The 2-year yield covers both years.</div>'+
+      '<div><strong>Implied path</strong> estimates average short-term rates after removing the term premium. Year 2 covers months 13–24 only.</div></div>'+
+      '<h3 id="treasury-curve-title"></h3>'+
       '<div class="recession-plot"><canvas id="treasury-curve-canvas" role="img" aria-describedby="treasury-curve-source"></canvas></div>'+
       '<p class="note" id="treasury-curve-source"><a href="https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics">U.S. Treasury par yield curves</a></p>';
     document.querySelector(".chart-commands").after(panel);
+    const select=$("treasury-view"), help=$("treasury-view-help"), note=$("treasury-view-note");
+    select.onchange=()=>switchTreasuryView(select);
+    help.onclick=()=>{
+      note.hidden=!note.hidden;
+      help.setAttribute("aria-expanded",String(!note.hidden));
+    };
+    panel.addEventListener("keydown",event=>{
+      if (event.key==="Escape" && !note.hidden) {
+        event.stopPropagation();
+        help.click();
+        help.focus({preventScroll:true});
+      }
+    });
     $("treasury-curve-close").onclick=()=>{
       const before=captureChartEdit();
       clearTreasuryCurve();rememberChartEdit(before);rememberViewPreferences();
@@ -13919,21 +13968,40 @@ function curvePanel(impliedPath=false) {
   }
   panel.hidden=false;
   panel.classList.toggle("implied-path",impliedPath);
+  const switchable=query.mode==="nominal" || (impliedPath && !query.history);
+  $("treasury-view-controls").hidden=!switchable;
+  $("treasury-view").value=query.mode;
+  $("treasury-view-note").hidden=true;
+  $("treasury-view-help").setAttribute("aria-expanded","false");
+  $("treasury-curve-title").hidden=switchable && !query.title;
   $("treasury-curve-close").textContent=impliedPath?"Back to time series":"Close curve";
   $("treasury-curve-source").innerHTML='<a href="https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics">U.S. Treasury par yield curves</a>';
   return panel;
 }
 
-async function showTreasuryCurve(command) {
+async function showTreasuryCurve(command,origin) {
   if (command.mode==="impliedPath") return showImpliedPath(command);
-  if (!treasuryCurveData || Date.now()-treasuryCurveChecked>120000) {
-    treasuryCurveChecked=Date.now();
-    treasuryCurveData=DashboardData.download("treasury-curves.json","no-store")
-      .catch(error=>{treasuryCurveData=undefined;throw error;});
-  }
+  // The menu warms both default views in one small request. Historical and
+  // custom curves still load the full archive, as do older releases.
   let history;
-  try {history=await treasuryCurveData;}
-  catch {return {error:"The Treasury curve data could not be loaded. Try again.",keepChart:true,downloadFailed:true};}
+  if ((command.preset || origin) && command.mode==="nominal" && command.dates.length===1 &&
+      command.dates[0]==="latest" && $("genie-path-inputs")) {
+    try {
+      const {nominal}=await presetFile("implied-path-recent");
+      if (nominal?.rows?.[0]?.length===nominal?.tenors?.length+1) history={nominal};
+    } catch { /* Fall through to the full curve on a partial publish. */ }
+  }
+  if (!history) {
+    if (!treasuryCurveData || Date.now()-treasuryCurveChecked>120000) {
+      treasuryCurveChecked=Date.now();
+      treasuryCurveData=DashboardData.download("treasury-curves.json","no-store")
+        .catch(error=>{treasuryCurveData=undefined;throw error;});
+    }
+    try {history=await treasuryCurveData;}
+    catch { /* Preserve the existing chart and allow retry. */ }
+  }
+  if (origin && origin!==treasuryCurveChart) return {cancelled:true,keepChart:true};
+  if (!history) return {error:"The Treasury curve data could not be loaded. Try again.",keepChart:true,downloadFailed:true};
   const mode=command.mode;
   const keys=mode==="both" || mode==="breakeven" ? ["nominal","real"] : [mode];
   const common=keys.length===2 ? new Set(history.real.rows.map(([day])=>day)) : null;
@@ -13971,7 +14039,8 @@ async function showTreasuryCurve(command) {
   const defaultTitle={nominal:"Treasury yield curve",real:"Real Treasury yield curve (TIPS)",
     both:"Nominal and real Treasury yield curves",breakeven:"Treasury breakeven inflation curve"}[mode];
   const title=command.title || defaultTitle;
-  curvePanel();
+  if (command.preset && recessionQuery) showPrimaryChart();
+  curvePanel(command);
   if (observed.length===1) $("treasury-curve-source").prepend(observed[0]+" · ");
   $("treasury-curve-title").textContent=title;
   $("treasury-curve-canvas").setAttribute("aria-label",title+" at "+observed.join(", "));
@@ -17263,7 +17332,8 @@ async function runChartPreset(key,request) {
     case "histogram":
       return showChicagoHistogram({requestedEdition:"final"});
     case "path":
-      outcome=await showImpliedPath({mode:"impliedPath",months:1,futures:false});
+      outcome=await showTreasuryCurve({mode:"nominal",dates:["latest"],preset:true});
+      if (!outcome.error) alternateTreasuryView=undefined;
       break;
     case "cyclical-pce":
     case "inflation-bands":
@@ -20143,7 +20213,7 @@ function reportChartSubmission(text,outcome,reason,failedStep) {
 // A calculator covers the chart without replacing its Back to time series destination.
 function interactiveChartOpen({underCalculator=false}={}) {
   if ((calculatorView && !underCalculator) || recessionQuery || scatterView) return false;
-  if (treasuryCurveQuery) return treasuryCurveQuery.mode==="impliedPath";
+  if (treasuryCurveQuery) return ["nominal","impliedPath"].includes(treasuryCurveQuery.mode);
   if (briefingView) return ["headline","components","spfOutlook","waterfall","oilCurve"].includes(briefingView.command.kind);
   return ["inflation-builder","inflation-bands","cyclical-pce","basket-control","job-flows","labor-outcomes"]
     .some(id=>$(id)?.hidden===false);

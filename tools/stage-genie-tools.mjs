@@ -58,6 +58,9 @@ assert.equal(bills.at(-1)[0],effr[0],"Bill rates and effective fed funds must sh
 const last=source.daily.findLastIndex(row=>row[0]===effr[0]);
 assert.ok(last>=48,"Missing matching ACM observation");
 const recent={daily:[source.daily[0],...source.daily.slice(last-47,last+1)],effr,bills:[bills[0],...bills.slice(-48)]};
+const {tenors,rows}=json("treasury-curves.json").nominal;
+assert.equal(rows.at(-1).length,tenors.length+1,"Invalid latest nominal yield curve");
+recent.nominal={tenors,rows:[rows.at(-1)]};
 fs.writeFileSync(file("assets/implied-path-recent.json"),JSON.stringify(recent));
 console.log("Prepared four inflation calibrations and the latest Treasury comparison.");
 
