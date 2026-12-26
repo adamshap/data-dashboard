@@ -21326,8 +21326,8 @@ function initChartCommands() {
         overlay.dataset.restore=active && !nested && !lines ? "series" : "underlying";
         if (active) overlay.textContent=nested?"Previous chart":lines?"Show as lines":"Back to time series";
         else if (overlay.id==="briefing-exit") overlay.textContent="Back to time series";
-        // Keep the decorative arrow and mobile Back prefix out of the accessible name.
-        if (overlay.id==="treasury-curve-close") overlay.setAttribute("aria-label",overlay.textContent);
+        // Decorative arrows must not change the accessible name on mobile.
+        overlay.setAttribute("aria-label",overlay.textContent);
       }
       back.hidden=!active || Boolean(overlay && !nested && !lines);
       const compact=mobile.matches && active;

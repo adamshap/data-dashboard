@@ -7964,7 +7964,9 @@ def run_case(page, case, url, *, live=False):
         if problem := check_tool_transitions(page,spec,prior_series):
             return "miss", problem, case["request"]
     if spec := case.get("checkForecastReturn"):
-        page.get_by_role("button", name="Back to time series", exact=True).click()
+        button_name = spec.get("buttonName", "Back to time series")
+        expect(page.locator("#briefing-exit")).to_have_accessible_name(button_name)
+        page.get_by_role("button", name=button_name, exact=True).click()
         page.wait_for_function("!briefingView && !$('return-to-series').disabled && !pendingChartLoad()")
         restored=series_signature(page)
         if restored!=prior_series or page.evaluate("chartRangeSnapshot().years")!=spec["years"]:
