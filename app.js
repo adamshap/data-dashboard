@@ -268,7 +268,7 @@ if(savedView) {
     /^(?:x|y|right|sentiment|sentimentLeft|ismi|analysis|unit\d+|(?:path|treasury):[xy]|recession:y)$/.test(key) && value===true);
   if(hiddenTitles.length)chartText.hiddenAxisTitles=Object.fromEntries(hiddenTitles);
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(validViewId(id) && /^(?:left|right|unit[3-9])$/.test(axis)) chartAxes[id]=axis;
-  for(const [id,style] of Object.entries(savedView.styles || {})) if(validViewId(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed","dotted"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,barWidth:Number.isFinite(style.barWidth) && style.barWidth>=.15 && style.barWidth<=1 ? style.barWidth : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
+  for(const [id,style] of Object.entries(savedView.styles || {})) if(validViewId(id) && style && typeof style==="object") chartStyles[id]={paletteIndex:Number.isInteger(style.paletteIndex) && colors[style.paletteIndex] ? style.paletteIndex : undefined,color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed","dotted"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,barWidth:Number.isFinite(style.barWidth) && style.barWidth>=.15 && style.barWidth<=1 ? style.barWidth : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
   if(["bar","line"].includes(savedView.chartType)) activityChartStyle=savedView.chartType;
   // Old saved breadth views used one red bar for all inflation above 4%.
   const legacy=selected[0]?.match(/^(bands_(?:core_)?(?:pce|cpi)_(?:weighted|equal)_)[0-4]$/);
@@ -477,12 +477,8 @@ function compactSeriesSelect(select, text) {
   control.append(value, select);
   return control;
 }
-function seriesRateControl(s) {
-  const select=document.createElement("select");select.className="series-rate";
-  select.dataset.rateSeries=s.id;select.dataset.rateContext="series";
-  select.setAttribute("aria-label","Chart rate: "+s.name);
+function seriesRateOptions(s) {
   const item=quarterlyChart() ? {...s,frequency:"Quarterly"} : s;
-  const compactRate=value=>chartGenie && seriesRateSummary(item,value);
   const linked=chartGenie && inflationRateGroup(s);
   const current=selectedSeriesRate(item,"series");
   const explicitQuarterly=isExplicitQuarterlyRate(chartRates[s.id]);
@@ -494,6 +490,14 @@ function seriesRateControl(s) {
     options.set(value==="three" && explicitQuarterly ? "quarterAnnualized" : value,label);
   }
   if (isQuarterGrowthRate(current)) options.set(current,seriesRateLabel(item,current));
+  return {item,linked,current,explicitQuarterly,options};
+}
+function seriesRateControl(s) {
+  const select=document.createElement("select");select.className="series-rate";
+  select.dataset.rateSeries=s.id;select.dataset.rateContext="series";
+  select.setAttribute("aria-label","Chart rate: "+s.name);
+  const {item,linked,current,explicitQuarterly,options}=seriesRateOptions(s);
+  const compactRate=value=>chartGenie && seriesRateSummary(item,value);
   for (const [value,label] of options) {
     const option=document.createElement("option");option.value=value;option.textContent=compactRate(value) || label;option.title=label;select.append(option);
   }
@@ -582,7 +586,9 @@ function valuesFor(s, rate) {
   return rate === "reported" ? s.rates.reported || s.rates.year : s.rates[rate];
 }
 function plottedUnit(s) {
-  const rate=selectedSeriesRate(s,"series");
+  return seriesUnitAtRate(s,selectedSeriesRate(s,"series"));
+}
+function seriesUnitAtRate(s,rate) {
   if (s.measure_type==="published_finance") {
     if (s.unit==="usd_billions") return "Billions of current dollars";
     return s.horizon || s.unit;
@@ -687,7 +693,8 @@ function seriesColor(s, index, contribution=false, defaultsOnly=false) {
   }
   if (spendingView && s.id === "real_gdp") return "#174f7c";
   if (spendingView && s.id === "real_pce") return "#b56f4d";
-  return colors[index];
+  const slot=!defaultsOnly && !contribution && typeof chartStyles!=="undefined" && chartStyles[s.id]?.paletteIndex;
+  return colors[Number.isInteger(slot) ? slot : index];
 }
 const chartStylePointerQuery = "(any-pointer: fine) and (any-hover: hover)";
 let chartMouseSeen=false;
@@ -2159,6 +2166,31 @@ function changeSelection(next,options) {
 function clearCustomChartText() {
   for (const key of Object.keys(chartText)) delete chartText[key];
 }
+// Retain the palette slots of surviving lines without turning them into manual
+// color overrides. Both the slot and any explicit color travel with Undo.
+function retainSeriesColors(next) {
+  if (!selected.length || !next.some(id=>selected.includes(id)) || interactiveChartOpen() ||
+      scatterView || briefingView || treasuryCurveQuery || recessionQuery || chartText.sfFed ||
+      seriesWithIds([...selected,...next]).some(s=>contributionScope(s) || s.timing_scope || s.measure_type==="inflation_band")) return;
+  const slots=new Map(), used=new Set();
+  for (const id of next) {
+    const style=chartStyles[id], index=selected.indexOf(id);
+    if (style?.color) used.add(style.color.toLowerCase());
+    else if (index>=0) {
+      const slot=style?.paletteIndex ?? index;
+      slots.set(id,slot);
+      used.add(colors[slot]);
+    }
+  }
+  for (const [index,id] of next.entries()) {
+    if (chartStyles[id]?.color) continue;
+    const slot=slots.get(id) ?? colors.findIndex(color=>!used.has(color));
+    if (slot<0) continue;
+    used.add(colors[slot]);
+    if (slot!==index) (chartStyles[id]??={}).paletteIndex=slot;
+    else if (chartStyles[id]) delete chartStyles[id].paletteIndex;
+  }
+}
 function applySelection(next,{preserveDateRange=false,newChart=false,standalone=false,analysis=[],deferRender=false}={}) {
   if (newChart) {
     // Sharing a headline series does not make a new chart a custom basket.
@@ -2180,6 +2212,7 @@ function applySelection(next,{preserveDateRange=false,newChart=false,standalone=
   $("chart-feedback").textContent="";
   const preset=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years;
   const followLatest = !preserveDateRange && (preset==="all" || $("end").value === latest());
+  if (chartGenie && !newChart && !standalone && !deferRender) retainSeriesColors(next);
   selected = next;
   if (spendingRankingContext && !selected.includes(spendingRankingContext.id)) spendingRankingContext=undefined;
   if (data.nativeDates) for (const side of ["start","end"]) {
@@ -2391,6 +2424,13 @@ function pickerOption(row) {
     if (input.checked && choice.length >= 5) {
       input.checked = false;
       return;
+    }
+    // A selected row is now visible only as a chip. Keep keyboard focus
+    // on the next unselected choice, or on Done when the chart is full.
+    if (chartGenie && input.checked && document.activeElement===input) {
+      const rows=[...$("series-menu").querySelectorAll("input")], index=rows.indexOf(input);
+      const next=rows.slice(index+1).find(row=>!row.checked);
+      (choice.length<4 && next || $("series-done")).focus({preventScroll:true});
     }
     const before=chartGenie && captureChartEdit();
     const changed=await changeSelection(input.checked ? [...choice,id] : choice.filter(item=>item!==id));
@@ -5390,6 +5430,7 @@ function draw() {
   const legend=$("legend");
   legend.replaceChildren();
   const compact=chartGenie && Boolean($("series-editor"));
+  legend.classList.toggle("series-grid",compact && datasets.length>=3 && !interactiveChartOpen() && !stackItem);
   const editable=compact || desktopChartStyling();
   if (compact && (directLabels || !datasets.some(d=>d.seriesId===editingSeries))) closeSeriesEditor();
   datasets.forEach(d => {
@@ -8446,6 +8487,20 @@ function compactSeriesChip(chip,swatch,name,remove,series,dataset,fixed,reading)
     $("series-editor").scrollIntoView({block:"nearest"});
   };
 }
+// A one-shot copy, separate from the linked rates used by interactive charts.
+function commonSeriesRate(series) {
+  if (selected.length<2 || chartAnalysis.length || interactiveChartOpen() || pendingSelection) return;
+  const items=chartSeries(), rate=selectedSeriesRate(series,"series");
+  if (items.every(s=>selectedSeriesRate(s,"series")===rate)) return;
+  const native=seriesWithIds(selected);
+  if (new Set(native.map(s=>s.frequency || "Monthly")).size!==1) return;
+  const unit=plottedUnit(series);
+  if (!items.every(s=>hasSeriesRates(s) && !s.timing_scope && !inflationRateGroup(s) &&
+      isBreadthRate(s)===isBreadthRate(series) && isEmploymentCount(s)===isEmploymentCount(series) &&
+      plottedUnit(s)===unit && seriesUnitAtRate(s,rate)===unit &&
+      seriesRateOptions(s).options.has(rate))) return;
+  return chartRates[series.id]==="twoQuarterAnnualized" ? "twoQuarterAnnualized" : rate;
+}
 function renderSeriesEditor(series,dataset,name,fixed) {
   const editor=$("series-editor");
   editor.replaceChildren();
@@ -8457,26 +8512,80 @@ function renderSeriesEditor(series,dataset,name,fixed) {
     editor.append(label);
   };
   if (!fixed) {
-    if (hasSeriesRates(series)) field("Rate",seriesRateControl(series));
+    if (hasSeriesRates(series)) {
+      field("Rate",seriesRateControl(series));
+      const rate=commonSeriesRate(series);
+      if (rate) {
+        const apply=document.createElement("button");
+        apply.type="button";
+        apply.className="series-apply-rate";
+        apply.textContent="Apply to all";
+        apply.setAttribute("aria-label","Apply to all series: "+editor.querySelector(".series-rate").selectedOptions[0].textContent);
+        apply.onclick=()=>{
+          if (commonSeriesRate(series)!==rate) return;
+          const before=captureChartEdit();
+          for (const id of selected) chartRates[id]=rate;
+          renderSources();
+          draw();
+          rememberChartEdit(before);
+          editor.querySelector(".series-rate")?.focus({preventScroll:true});
+        };
+        editor.append(apply);
+      }
+    }
     field("Axis",seriesAxisControl(series));
   }
+  const visual=!interactiveChartOpen() && !fixed && dataset.stack!=="contributions";
+  editor.classList.toggle("series-visual",visual);
   const style=(key,caption,choices,value,change)=>{
+    const update=(id,trigger,focus)=>{
+      if (id==="custom") {
+        openChartStyle(series.id,trigger.getBoundingClientRect(),"color");
+        return;
+      }
+      const before=captureChartEdit();
+      chartStyles[series.id]={...chartStyles[series.id],...change(id)};
+      draw();
+      renderSources();
+      rememberChartEdit(before);
+      editor.querySelector(focus)?.focus({preventScroll:true});
+    };
+    if (visual) {
+      const group=document.createElement("div");
+      group.className=key+"-samples";
+      group.setAttribute("role","group");
+      group.setAttribute("aria-label",caption);
+      for (const [id,text] of choices) {
+        const button=document.createElement("button");
+        button.type="button";
+        button.dataset.sample=id;
+        button.title=text;
+        button.setAttribute("aria-label",caption+": "+text);
+        if (id==="custom") {
+          button.className="series-color";
+          if (!choices.some(([color])=>color===value)) {
+            button.style.setProperty("--sample",value);
+            button.setAttribute("aria-pressed","true");
+          }
+          button.setAttribute("aria-haspopup","dialog");
+        } else {
+          button.setAttribute("aria-pressed",String(id===value));
+          button.style.setProperty("--sample",key==="series-color" ? id : dataset.borderColor);
+        }
+        button.onclick=()=>update(id,button,'[data-sample="'+id+'"]');
+        group.append(button);
+      }
+      editor.append(group);
+      return;
+    }
     const select=document.createElement("select");
     select.className=key;
     for (const [id,text] of choices) select.add(new Option(text,id));
     select.value=value;
     select.onchange=()=>{
-      if (select.value==="custom") {
-        select.value=value;
-        openChartStyle(series.id,select.getBoundingClientRect(),"color");
-        return;
-      }
-      const before=captureChartEdit();
-      chartStyles[series.id]={...chartStyles[series.id],...change(select.value)};
-      draw();
-      renderSources();
-      rememberChartEdit(before);
-      editor.querySelector("."+key)?.focus({preventScroll:true});
+      const id=select.value;
+      if (id==="custom") select.value=value;
+      update(id,select,"."+key);
     };
     field(caption,select);
   };
@@ -8485,7 +8594,7 @@ function renderSeriesEditor(series,dataset,name,fixed) {
     value=>value==="bar" ? {type:"bar"} : {type:"line",line:value,width:undefined});
   const palette=seriesPalette();
   const color=dataset.borderColor;
-  if (!palette.some(([id])=>id===color)) palette.push([color,"Current"]);
+  if (!visual && !palette.some(([id])=>id===color)) palette.push([color,"Current"]);
   palette.push(["custom","Custom…"]);
   style("series-color","Color",palette,color,value=>({color:value}));
   if (dataset.type==="bar") {
@@ -8500,6 +8609,7 @@ function renderSeriesEditor(series,dataset,name,fixed) {
   const done=document.createElement("button");
   done.type="button";
   done.textContent="Done";
+  done.className="series-done";
   done.onclick=()=>closeSeriesEditor(true);
   editor.append(done);
   editor.onkeydown=event=>{

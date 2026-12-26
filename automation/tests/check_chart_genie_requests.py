@@ -3795,6 +3795,76 @@ def check_range_below_plot(page):
             return f"Choosing {years}Y should update the chart and slider dates"
 
 
+def check_series_editing(page, spec):
+    chips = page.locator("#legend .series-choice")
+    editor = page.locator("#series-editor")
+    apply = editor.locator(".series-apply-rate")
+    if "add" in spec:
+        def add(ids):
+            page.locator("#series-picker summary").click()
+            for key in ids:
+                page.locator(f'#series-menu input[value="{key}"]').first.check()
+                page.wait_for_function("id=>!pendingSelection && selected.includes(id)", arg=key)
+            if page.locator("#series-menu input:checked:visible").count() or page.locator("#picker-selected-list button:visible").count()!=5:
+                return "Show each selection once, as a removable chip"
+            page.locator("#series-done").click()
+
+        def colors():
+            return page.evaluate("chart.data.datasets.map(d=>d.borderColor)")
+
+        if issue := add(spec["add"]):
+            return issue
+        if page.viewport_size["width"]==390 and not chips.evaluate_all("""items=>items.length===5 &&
+            items[0].parentNode.offsetHeight<180 && items.every(chip=>{
+                const edit=chip.querySelector(".series-options").getBoundingClientRect();
+                const x=chip.querySelector(".remove-series").getBoundingClientRect();
+                return Math.min(edit.width,edit.height,x.width,x.height)>=40 && x.left-edit.right>=6 &&
+                    x.right<=innerWidth && chip.scrollWidth<=chip.clientWidth+1;
+            })"""):
+            return "Five lines should wrap compactly with separate edit and remove targets"
+        original = colors()
+        chips.first.locator(".remove-series").click()
+        if colors()!=original[1:]:
+            return "Surviving series changed color after removal"
+        if issue := add([spec["reuse"]]):
+            return issue
+        if colors()!=original[1:]+original[:1]:
+            return "The new line should reuse the freed palette slot"
+        click_chart_history(page)
+        page.wait_for_function("selected.length===4 && !historyBusy")
+        click_chart_history(page)
+        page.wait_for_function("selected[0]==='headline' && !historyBusy")
+        if colors()!=original:
+            return "Undo should restore all original line colors"
+        return
+
+    chips.first.locator(".series-options").click()
+    editor.locator(".series-rate").select_option(spec.get("rate","three"))
+    if "incompatible" in spec:
+        if apply.count() or not page.evaluate("id=>chart.data.datasets.some(d=>d.seriesId===id && d.economicRate==='reported')",spec["incompatible"]):
+            return "An incompatible published series should retain its own units and rate"
+        return
+    if not page.evaluate("r=>chart.data.datasets.map(d=>d.economicRate).join()===r+',year'",spec["rate"]):
+        return "Rate edits must remain independent by default"
+    apply.click()
+    if not page.evaluate("r=>chart.data.datasets.every(d=>d.economicRate===r)",spec["rate"]):
+        return "Apply to all should copy the rate to both PCE series"
+    click_chart_history(page)
+    page.wait_for_function("chart.data.datasets[1].economicRate==='year' && !historyBusy")
+    if page.evaluate("chart.data.datasets[0].economicRate")!=spec["rate"]:
+        return "Undo should reverse only the shared rate edit"
+    if not editor.is_visible():
+        chips.first.locator(".series-options").click()
+    pattern=editor.locator(f'[data-sample="{spec["pattern"]}"]')
+    if pattern.evaluate("el=>getComputedStyle(el,'::before').borderTopStyle")!=spec["pattern"]:
+        return "The line sample should preview its actual pattern"
+    pattern.click()
+    editor.locator(f'[data-sample="{spec["color"]}"]').click()
+    chips.last.locator(".remove-series").click()
+    if not page.evaluate("color=>chart.data.datasets[0].borderColor===color && chart.data.datasets[0].borderDash.length",spec["color"]):
+        return "A custom color and line pattern must survive removal of another line"
+
+
 def check_compact_toolbar(page, single):
     chips = page.locator("#legend .series-choice")
     editor = page.locator("#series-editor")
@@ -3820,7 +3890,7 @@ def check_compact_toolbar(page, single):
     if not editor.is_visible() or editor.locator("select.series-rate").count()!=int(not single):
         return "Missing editor or incorrect rate choices for published units"
     if single:
-        editor.locator(".series-line").select_option("bar")
+        editor.locator('[data-sample="bar"]').click()
         editor.locator(".series-bars").click()
         width=page.locator("dialog[open] .style-bar-width input")
         width.press("Home")
@@ -3834,8 +3904,8 @@ def check_compact_toolbar(page, single):
         return
     editor.locator(".series-rate").select_option("monthly")
     editor.locator(".series-axis").select_option("right")
-    editor.locator(".series-line").select_option("dashed")
-    editor.locator(".series-color").select_option("#669c99")
+    editor.locator('[data-sample="dashed"]').click()
+    editor.locator('[data-sample="#669c99"]').click()
     if not page.evaluate("""()=>{
         const [a,b]=chart.data.datasets;
         return a.seriesId==="headline" && a.economicRate==="monthly" && a.yAxisID==="right" &&
@@ -4385,7 +4455,11 @@ def check_custom_inflation_controls(page, scenario, expected=None):
     def recolor(selector):
         page.locator(selector+" .series-style-trigger").first.click()
         if selector=="#legend":
-            page.locator("#series-editor .series-color").select_option("custom")
+            color=page.locator("#series-editor .series-color")
+            if color.evaluate("el=>el.tagName==='SELECT'"):
+                color.select_option("custom")
+            else:
+                color.click()
         page.locator('dialog[open] [data-color="#669c99"]').click()
         page.get_by_role("button", name="Close chart style").click()
 
@@ -5240,7 +5314,7 @@ def check_chart_interaction_review(page, scenario):
             page.locator("#legend .series-options").first.click()
             color = page.locator("#series-editor .series-color")
             color.focus()
-            color.select_option("custom")
+            color.click()
             page.locator('dialog[open] [data-color="#669c99"]').click()
             page.keyboard.press("Escape")
             page.wait_for_function("document.activeElement === document.querySelector('#series-editor .series-color')", timeout=3000)
@@ -5263,7 +5337,7 @@ def check_chart_interaction_review(page, scenario):
             if scenario == "styleRotation":
                 page.set_viewport_size({"width": 360, "height": 780})
                 page.locator("#legend .series-style-trigger").first.click()
-                page.locator("#series-editor .series-color").select_option("custom")
+                page.locator("#series-editor .series-color").click()
             else:
                 if not page.evaluate("desktopChartStyling()"):
                     return
@@ -7898,6 +7972,8 @@ def run_case(page, case, url, *, live=False):
         page.locator("#series-search").fill("job openings")
         for key in ("jtsjol", "jtsjor", "jts1000jol", "jts1000jor"):
             choice = page.locator(f'#series-picker label:has(input[value="{key}"])')
+            if page.evaluate("id=>selected.includes(id)",key):
+                choice=page.locator("#picker-selected-list .picker-selected-name").nth(page.evaluate("id=>selected.indexOf(id)",key))
             choice.first.wait_for(state="visible", timeout=5000)
             labels = [choice.first.inner_text(),page.evaluate("id=>legendSeriesName(data.series.find(s=>s.id===id))",key)]
             if any(("thousand" if key.endswith("jol") else "%") not in name.lower() for name in labels):
@@ -8966,6 +9042,8 @@ def run_case(page, case, url, *, live=False):
             return "miss", "Mobile edit and remove targets are too small or too close", None
     if not problem and case.get("checkRangeBelowPlot"):
         problem = check_range_below_plot(page)
+    if not problem and (spec := case.get("checkSeriesEditing")):
+        problem = check_series_editing(page, spec)
     if not problem and (case.get("checkCompactToolbar") or case.get("checkCompactSingle")):
         problem = check_compact_toolbar(page, bool(case.get("checkCompactSingle")))
     if not problem and case.get("checkPickerAfterBriefing"):
@@ -9008,11 +9086,14 @@ def run_case(page, case, url, *, live=False):
             return "miss","Wrong category after scrolling",None
         page.locator('button[data-family="All"]').click()
         search.fill(picker["id"])
-        target.wait_for()
-        if not target.is_checked():
-            return "miss","Picker lost the selected series",picker["id"]
-        target.uncheck()
+        target.wait_for(state="attached")
+        chip = page.locator("#picker-selected-list button").last
+        if not target.is_checked() or target.is_visible() or not chip.is_visible():
+            return "miss","Picker should show the selected match only as a removable chip",picker["id"]
+        chip.click()
         page.wait_for_function("selected.join()==='cpi' && !pendingSelection")
+        if not target.is_visible() or target.is_checked():
+            return "miss","Removing a chip must restore its unselected search result",picker["id"]
         page.keyboard.press("Escape")
     if not problem and case.get("checkAboveShare"):
         for key,value in [("weight","weighted"), ("index","cpi"), ("cut","3"), ("cut","4"),
@@ -10060,8 +10141,8 @@ def run_case(page, case, url, *, live=False):
             return page.evaluate("""() => [selected.join(),chart.data.datasets[0]?.borderDash?.length>0,
                 $("start").value,$("end").value,$("recessions").checked]""")
         page.locator("#legend .series-options").first.click()
-        page.locator("#series-editor .series-line").select_option("dashed")
-        page.locator("#series-editor button").click()
+        page.locator('#series-editor [data-sample="dashed"]').click()
+        page.locator("#series-editor .series-done").click()
         styled = history_state()
         page.locator("#legend .remove-series").last.click()
         removed = history_state()
@@ -10191,7 +10272,7 @@ def run_case(page, case, url, *, live=False):
             return "miss", "series label placement", "Label did not move clear of its line."
     if not problem and case.get("checkColorSpectrum") and page.evaluate("desktopChartStyling()"):
         page.locator("#legend .series-style-trigger").first.click()
-        page.locator("#series-editor .series-color").select_option("custom")
+        page.locator("#series-editor .series-color").click()
         spectrum = page.locator(".style-color-plane")
         background = spectrum.evaluate("element => getComputedStyle(element).backgroundImage")
         spectrum.hover()
