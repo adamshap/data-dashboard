@@ -392,7 +392,7 @@ ${Object.values(rules).map(([name,formula,note])=>`<div class="tr-eqn"><strong>$
 <p>We run each rule once per quarter and treat the result as the quarter-end rate. The meeting view divides the change from the previous rate into equal steps across the remaining decision dates in that quarter. For example, if two meetings remain, the first reaches the halfway point and the second reaches the full rate. These are illustrative estimates, without rounding to 25 basis points. The Fed does not publish these paths.</p>
 <p>Dates come from the ${link('https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm','FOMC calendar')}. We exclude meetings devoted to strategy. Dates may change. After the last announced date, the chart uses quarter ends. For an incomplete calendar, the final step goes to quarter end. Points are evenly spaced by decision or quarter.</p>
 <h4>Treasury-implied path</h4>
-<p>The blue steps show the latest Treasury-implied short-rate averages from Chart Genie for months 1–3, 4–6, 7–12 and 13–24. Each step starts on its own calendar date, even between Fed decisions. The first step is a three-month average. The black dot marks today’s target midpoint. The line ends two years after the Treasury observation, and a dash marks dates beyond that window. Your edits affect the policy rules only.</p>
+<p>The blue steps show the latest Treasury-implied short-rate averages from Chart Genie for months 1–3, 4–6, 7–12 and 13–24. We convert 13- and 26-week Treasury bill yields to continuously compounded rates and subtract the San Francisco Fed’s estimated term premiums. For the one- and two-year averages, we use the New York Fed’s ACM estimates with the term premium removed. Each step starts on its own calendar date, even between Fed decisions. The first step is a three-month average. The black dot marks today’s target midpoint. The line ends two years after the Treasury observation, and a dash marks dates beyond that window. Your edits affect the policy rules only.</p>
 <h4>How the paths work</h4>
 <p>The next eight full quarters begin after ${label(live.q)}, the current quarter in New York. ${live.current?'There are also decisions left in the current quarter. We calculate that quarter’s rate first, then use it as the prior rate for the next full quarter.':''} These paths use your assumptions. Each recursive rule uses its own prior rate, with no rounding or feedback into inflation or unemployment.</p>
 <p>The chart starts at the current federal funds target midpoint of ${per(live.mid,3)}, effective ${stamp(live.asof.midpoint.date,true)}. Rules that use a prior rate start there by default. More settings lets you use a different prior rate without moving today’s marker. The alternative effective funds rate averages the New York Fed’s daily readings through ${stamp(live.asof.effr.date,true)}. The most recent reading carries through weekends and the rest of the quarter.</p>
@@ -590,7 +590,22 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
  <p id="tr-calendar-note"></p>
  <div id="tr-explain" hidden aria-live="polite"></div>
  <div class="tr-guide">
- <label id="tr-market-label"><input type="checkbox" id="tr-treasury" aria-label="Treasury-implied path" aria-describedby="tr-asof">${stepIcon}Treasury-implied path<span id="tr-asof" role="status"></span></label>
+ <div id="tr-market">
+  <label id="tr-market-label"><input type="checkbox" id="tr-treasury" aria-label="Treasury-implied path" aria-describedby="tr-asof">${stepIcon}Treasury-implied path</label>
+  <div id="tr-market-help">
+   <button type="button" id="tr-market-info" data-do="market-info" aria-label="How is the Treasury-implied path calculated?" aria-expanded="false" aria-controls="tr-market-note"><span aria-hidden="true">?</span></button>
+   <section id="tr-market-note" hidden aria-labelledby="tr-market-title">
+    <button type="button" data-do="market-close" aria-label="Close Treasury explanation">×</button>
+    <h4 id="tr-market-title">How we calculate the path</h4>
+    <p>Each step is an average short-term rate. Steps change 3, 6 and 12 months after the quote date, even between FOMC meetings.</p>
+    <table aria-label="Treasury-implied short rates"><thead><tr><th scope="col" id="tr-market-period">Starts</th><th scope="col">Calculation</th><th scope="col" id="tr-market-rate">Rate</th></tr></thead><tbody id="tr-market-steps"></tbody></table>
+    <p>The 6m rate averages two equal periods. Double it and subtract the 3m rate to get the average for months 4–6.</p>
+    <p>We adjust 3- and 6-month Treasury bill yields using San Francisco Fed term premiums. The New York Fed’s ACM model supplies the 1- and 2-year averages.</p>
+    <a href="chart-genie.html?chart=implied-path" target="_blank" rel="noopener">Open interactive Treasury chart <span aria-hidden="true">↗</span></a>
+   </section>
+  </div>
+  <span id="tr-asof" role="status"></span>
+ </div>
  <label><input type="checkbox" data-key="dots"><span class="tr-dia"></span>FOMC year-end median</label>
  <div class="tr-export" role="group" aria-label="Download chart or data">${icon('down')}<button type="button" data-do="png" title="Download a high-resolution PNG" aria-label="Download PNG">PNG</button><button type="button" data-do="csv" title="Download inputs and rates" aria-label="Download CSV">CSV</button></div></div>
  <p id="tr-export-error" role="alert" hidden></p>
@@ -909,6 +924,12 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
   }
   onChange?.();
  }
+ const marketInfo=$('#tr-market-info'),marketNote=$('#tr-market-note');
+ function toggleMarketNote(open){
+   marketInfo.setAttribute('aria-expanded',String(open));
+   marketNote.hidden=!open;
+   if(open)marketNote.scrollIntoView({block:'nearest'});
+ }
  root.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.focus)return chooseFocus(b.dataset.focus);
@@ -920,6 +941,8 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
   }
   if(b.dataset.toggle)return toggle(b.dataset.toggle,e.detail===0);
   const a=b.dataset.do;
+  if(a==='market-info')return toggleMarketNote(marketNote.hidden);
+  if(a==='market-close'){toggleMarketNote(false);marketInfo.focus({preventScroll:true});return}
   if(a==='choose'||a==='done'){showDrawer(a==='choose'&&!drawer);if(!drawer)$('[data-do="choose"]').focus();return}
   if(a==='prevDate'||a==='nextDate'){pick(selectedDate+(a==='nextDate'?1:-1));return}
   if(a==='meeting'||a==='quarter'){s.frequency=a;selectedDate=1;update();onChange?.();return}
@@ -1000,8 +1023,14 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
   if(e.key==='Enter'&&e.target.type==='number'){e.preventDefault();e.target.blur()}
  });
  root.addEventListener('focusin',e=>{if(e.target.type==='number')e.target.select()});
- const outside=e=>{if(drawer&&!$('.tr-choose').contains(e.target))showDrawer(false);if(!plotBox.contains(e.target))hideTip()};
- const escape=e=>{if(e.key!=='Escape'||sheet.open)return;if(drawer){showDrawer(false);$('[data-do="choose"]').focus()}else if(hover>=0)hideTip();else if(focused)chooseFocus('');else if(!request?.portable&&root.contains(e.target))onClose(true)};
+ const dismissMarketNote=e=>{
+   if(!marketNote.hidden&&!$('#tr-market-help').contains(e.target))toggleMarketNote(false);
+ };
+ document.addEventListener('focusin',dismissMarketNote);
+ const outside=e=>{dismissMarketNote(e);if(drawer&&!$('.tr-choose').contains(e.target))showDrawer(false);if(!plotBox.contains(e.target))hideTip()};
+ const escape=e=>{if(e.key!=='Escape'||sheet.open)return;
+   if(!marketNote.hidden){toggleMarketNote(false);marketInfo.focus({preventScroll:true});return}
+   if(drawer){showDrawer(false);$('[data-do="choose"]').focus()}else if(hover>=0)hideTip();else if(focused)chooseFocus('');else if(!request?.portable&&root.contains(e.target))onClose(true)};
  document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);
  $('#tr-calc-q').onchange=()=>{$('#tr-worked').innerHTML=worked(s,paths,Number($('#tr-calc-q').value))};
 
@@ -1026,11 +1055,20 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
  // A pending release waits for the user to finish editing so keyboard input is safe.
  let closed=false,checking=false,checkedAt=Date.now(),pending=null;
  const marketToggle=$('#tr-treasury'),marketDate=$('#tr-asof');
- $('#tr-market-label').hidden=!loadTreasury;
+ $('#tr-market').hidden=!loadTreasury;
  function showTreasury(curve,message){
    treasury=curve;
    marketToggle.checked=s.treasury;
    marketDate.textContent=message;
+   const annual=curve?.steps.length===2;
+   const formulas=annual?['1y','2 × 2y − 1y']:['3m','2 × 6m − 3m','2 × 1y − 6m','2 × 2y − 1y'];
+   const periods=['1–3','4–6','7–12','13–24'];
+   $('#tr-market-period').textContent=curve?'Starts':'Months';
+   $('#tr-market-rate').hidden=!curve;
+   $('#tr-market-steps').innerHTML=formulas.map((formula,i)=>{
+     const step=curve?.steps[i];
+     return `<tr><th scope="row">${step?stamp(step.date,true):periods[i]}</th><td>${formula}</td>${step?`<td>${p2(step.rate)}</td>`:''}</tr>`;
+   }).join('');
    for(const b of root.querySelectorAll('.tr-export button'))b.disabled=Boolean(loadTreasury&&s.treasury&&!curve);
    marketChip();update();
  }
@@ -1111,6 +1149,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
     const url=new URL(location.href);url.searchParams.delete('calculator');
     history.replaceState(history.state,'',url);
    }
+   document.removeEventListener('focusin',dismissMarketNote);
    document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);root.remove();container.classList.remove('show-taylor')
  }};
 }

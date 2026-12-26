@@ -4769,6 +4769,42 @@ def check_taylor_treasury(page, spec):
     expect(toggle).to_be_checked()
     expect(page.locator("#tr-market-label")).to_contain_text(spec["label"])
     expect(path).to_be_visible(timeout=25_000)
+    if spec.get("help"):
+        info = page.get_by_role("button", name=spec["help"], exact=True)
+        note = page.locator("#tr-market-note")
+        expect(note).to_be_hidden()
+        info.press("Enter")
+        expect(note).to_be_visible()
+        expect(toggle).to_be_checked()
+        expect(info).to_have_attribute("aria-expanded", "true")
+        expect(note).to_contain_text("FOMC meetings")
+        expect(note).to_contain_text("ACM model")
+        expect(note.locator("tbody td:nth-child(2)")).to_have_text(
+            ["3m", "2 × 6m − 3m", "2 × 1y − 6m", "2 × 2y − 1y"])
+        if not note.evaluate("el => el.scrollWidth <= el.clientWidth + 1"):
+            return "Treasury explanation clips its calculations"
+        page.keyboard.press("Escape")
+        expect(note).to_be_hidden()
+        expect(info).to_be_focused()
+        info.click()
+        link = note.get_by_role("link", name="Open interactive Treasury chart")
+        expect(link).to_have_attribute("href", "chart-genie.html?chart=" + spec["chart"])
+        with page.expect_popup() as opened:
+            link.click()
+        chart_page = opened.value
+        try:
+            chart_page.wait_for_selector('#treasury-view')
+            chart_page.wait_for_function("""() => treasuryCurveQuery?.mode==="impliedPath" &&
+                $("treasury-view").value==="impliedPath" && treasuryCurveChart?.canvas.offsetWidth>0""")
+            rates = chart_page.evaluate("""() => treasuryCurveChart.data.datasets[0].data
+                .filter(point=>point.x<2).map(point=>point.y.toFixed(2)+"%")""")
+            expect(note.locator("tbody td:last-child")).to_have_text(rates)
+        finally:
+            chart_page.close()
+        page.bring_to_front()
+        expect(toggle).to_be_checked()
+        page.locator("#tr-now").click()
+        expect(note).to_be_hidden()
     # Compare the actual plot coordinates to the latest blue curve, including
     # short forward periods that can fall entirely between two Taylor dates.
     for frequency in ("quarter", "meeting"):

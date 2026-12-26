@@ -171,7 +171,8 @@ function linkedDefinitionView() {
   const valid=validViewId(id) && ["year","monthly","reported"].includes(rate);
   return {fromDefinition:true,selected:valid ? [id] : [],rates:valid ? {[id]:rate} : {}};
 }
-const linkedCycle=chartGenie && window.location?.search && new URLSearchParams(window.location.search).get("chart")==="cyclical-pce";
+const linkedChart=chartGenie && window.location?.search && new URLSearchParams(window.location.search).get("chart");
+const linkedPreset=["cyclical-pce","implied-path"].includes(linkedChart) && linkedChart;
 const savedView=linkedDefinitionView() || readViewPreferences();
 if(savedView) {
   const original=savedView.seriesOrigin;
@@ -336,13 +337,13 @@ function rememberViewPreferences() {
       failedMarketRestore=undefined;
     }
     sessionStorage.setItem(viewStorageKey,raw);
-    if ((savedView?.fromDefinition || linkedCycle) && !linkedEntry) {
+    if ((savedView?.fromDefinition || linkedPreset) && !linkedEntry) {
       // Leave a fresh link copyable until the first edit. Replacing this
       // entry keeps Back pointed at the dashboard that opened the chart.
       initialLinkedView ??= raw;
       if (raw===initialLinkedView) return;
       const url=new URL(window.location.href);
-      if (linkedCycle) url.searchParams.delete("chart");
+      if (linkedPreset) url.searchParams.delete("chart");
       url.searchParams.delete("series");
       url.searchParams.delete("rate");
       const id=Date.now().toString(36);
@@ -6941,8 +6942,8 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   renderSources();
   if (initial) {
     restoreViewRange(savedView);
-    if (chartGenie && linkedCycle) {
-      const reply=await runChartCommand("",{action:"preset",key:"cyclical-pce"});
+    if (chartGenie && linkedPreset) {
+      const reply=await runChartCommand("",{action:"preset",key:linkedPreset});
       document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
     } else if (chartGenie && window.location?.search && new URLSearchParams(window.location.search).get("calculator")==="taylor") {
       // A direct calculator link keeps the user's underlying chart available on Back.
@@ -17440,7 +17441,8 @@ async function runChartPreset(key,request) {
     case "histogram":
       return showChicagoHistogram({requestedEdition:"final"});
     case "path":
-      outcome=await showTreasuryCurve({mode:"nominal",dates:["latest"],preset:true});
+    case "implied-path":
+      outcome=await showTreasuryCurve(key==="implied-path"?defaultRatePath():{mode:"nominal",dates:["latest"],preset:true});
       if (!outcome.error) alternateTreasuryView=undefined;
       break;
     case "cyclical-pce":
