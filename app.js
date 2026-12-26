@@ -13724,6 +13724,12 @@ async function recentImpliedPath() {
   }
   return presetFile("implied-path");
 }
+// Supply the very same latest curve to the Taylor comparison, without opening the Treasury panel.
+async function latestTreasuryPath() {
+  const {daily,points}=impliedPathData(await recentImpliedPath());
+  const row=daily.at(-1);
+  return {asOf:row[0],points:points(row),color:colors[0]};
+}
 async function showImpliedPath(query,edit) {
   const previousChart=treasuryCurveChart;
   // Older saved views kept removed comparisons as hidden date slots.
@@ -15886,7 +15892,7 @@ async function mountCalculator({engine,ids,request},saved) {
   if (snapshot!==data) throw Error("Data just refreshed.");
   closeCalculator();
   calculatorView=engine.mount(document.querySelector(".chart-section"),snapshot,request,closeCalculator,
-    {saved,onChange:rememberViewPreferences});
+    {saved,onChange:rememberViewPreferences,loadTreasury:latestTreasuryPath});
   document.querySelector(".chart-commands .command-result").textContent="";
   // Okun saves the draft locally. Only the open calculator belongs to the tab.
   if (ids===okunIds) calculatorView.snapshot=()=>({type:"okun"});

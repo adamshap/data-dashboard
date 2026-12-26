@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {initial,calculate,inputs,neutral,lines,restore,seed,configure,timeline,buildWindow} from '../../assets/taylor.mjs';
+import {initial,calculate,inputs,neutral,lines,restore,seed,configure,timeline,buildWindow,treasuryCurve,treasuryTrack} from '../../assets/taylor.mjs';
 import {readFileSync} from 'node:fs';
 const published=JSON.parse(readFileSync(new URL('../../assets/taylor-data.json',import.meta.url)));
 // The December regression stays fixed while the production vintage rolls.
@@ -202,6 +202,31 @@ assert.equal(agenda.ticks.at(-1).title,'2028 Q4');
 assert.equal(agenda.ticks.some(t=>t.date==='2027-10-27'),false);
 assert.equal(agenda.ticks[7].dot,4.6);
 const quarterView=timeline({...meetingState,frequency:'quarter'},arr);
+// The Treasury series is a calendar step function, independent of the decision cadence.
+assert.equal(meetingState.treasury,true);
+assert.equal(restore({state:{treasury:false}}).treasury,false);
+const market=treasuryCurve({asOf:'2026-12-23',points:[
+ {x:0,y:4.44},{x:.25,y:4.78},{x:.5,y:4.79},{x:1,y:4.62},{x:2,y:4.53}
+]});
+assert.equal(market.rateOn('2026-12-22'),null);
+assert.equal(market.rateOn('2027-03-22'),4.44);
+assert.equal(market.rateOn('2027-03-23'),4.78);
+assert.equal(market.rateOn('2027-06-23'),4.79);
+assert.equal(market.rateOn('2027-12-23'),4.62);
+assert.equal(market.rateOn('2028-12-23'),4.62);
+assert.equal(market.rateOn('2028-12-24'),null);
+const monthEnd=treasuryCurve({asOf:'2027-08-31',points:[{x:0,y:1},{x:.25,y:2},{x:.5,y:3},{x:1,y:4}]});
+assert.deepEqual(monthEnd.steps.map(p=>p.date),['2027-08-31','2027-11-30','2028-02-29','2028-08-31']);
+for(const view of [agenda,quarterView]){
+ const overlay=treasuryTrack(market,view.ticks);
+ assert.deepEqual(overlay.points.map(p=>p.rate),[4.44,4.44,4.78,4.78,4.79,4.79,4.62,4.62]);
+ assert.equal(overlay.values.at(-1),null);
+ assert.ok(overlay.points.at(-1).i<view.ticks.length-1);
+}
+close(treasuryTrack(market,agenda.ticks).points[1].i,2+6/42);
+close(treasuryTrack(market,quarterView.ticks).points[1].i,88/96);
+assert.deepEqual(treasuryTrack(market,quarterView.ticks).values,[4.44,4.78,4.79,4.79,4.62,4.62,4.62,4.62,null]);
+assert.throws(()=>treasuryCurve({asOf:'2026-12-23',points:[]}),/Incomplete/);
 for(const [j,track] of agenda.tracks.entries()){
  close(track.values[0],4.125);
  close(track.values[1],(4.125+arr[j].values[0])/2);

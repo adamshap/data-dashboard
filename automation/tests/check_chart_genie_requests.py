@@ -4719,6 +4719,45 @@ def check_iterate_custom(page, spec):
         raise ValueError("Unknown custom interaction "+scenario)
 
 
+def check_taylor_treasury(page, spec):
+    toggle = page.locator("#tr-treasury")
+    path = page.locator("#tr-figure [data-treasury]")
+    expect(toggle).to_be_checked()
+    expect(page.locator("#tr-market-label")).to_contain_text(spec["label"])
+    expect(path).to_be_visible(timeout=25_000)
+    # Compare the actual plot coordinates to the latest blue curve, including
+    # short forward periods that can fall entirely between two Taylor dates.
+    for frequency in ("quarter", "meeting"):
+        page.locator(f'#taylor [data-do="{frequency}"]').click()
+        matches = page.evaluate("""async spec=>{
+            const {daily,points}=impliedPathData(await recentImpliedPath()),row=daily.at(-1);
+            const steps=points(row).filter(p=>12*p.x<spec.end);
+            const svg=document.querySelector('#tr-figure svg'),line=svg.querySelector('[data-treasury]');
+            const grid=[...svg.querySelectorAll(':scope > text[text-anchor=end]')];
+            const y=t=>Number(t.getAttribute('y'))-4;
+            const [a,b]=grid, scale=(y(b)-y(a))/(Number(b.textContent)-Number(a.textContent));
+            const vertices=line.getAttribute('d').split(/[ML]/).slice(1).map(p=>p.trim().split(' ').map(Number));
+            return line.dataset.treasury===row[0] && line.getAttribute('stroke')===colors[0] &&
+                steps.length===spec.months.length && vertices.length===2*steps.length &&
+                steps.every(({x,y:rate},i)=>{
+                    const [left,right]=vertices.slice(2*i,2*i+2);
+                    return x*12===spec.months[i] && left[0]<right[0] && left[1]===right[1] &&
+                        (!i || left[0]===vertices[2*i-1][0]) &&
+                        Math.abs(left[1]-y(a)-(rate-Number(a.textContent))*scale)<1e-6;
+                });
+        }""", spec)
+        if not matches:
+            return "Treasury overlay disagrees with the latest implied path in " + frequency
+    rules = page.locator("#tr-results").locator("tr").first.inner_text()
+    toggle.uncheck()
+    expect(path).to_have_count(0)
+    expect(page.locator('#tr-chips [data-pick="treasury"]')).to_have_count(0)
+    toggle.check()
+    expect(path).to_be_visible(timeout=25_000)
+    if page.locator("#tr-results tr").first.inner_text() != rules:
+        return "Toggling the Treasury overlay changed the rule projection"
+
+
 def check_taylor_rule_chips(page, spec, defaults):
     if spec.get("checkVersion") and not page.evaluate("""()=>
         new URL($('taylor-layout').href).searchParams.get('v')===chartCommandParserVersion"""):
@@ -8420,6 +8459,9 @@ def run_case(page, case, url, *, live=False):
             return "miss", "Date edit did not restore the requested rolling window", case["request"]
     if not problem and case.get("checkTargetUnit") and page.locator("#qi-unit").input_value() != case["checkTargetUnit"]:
         return "miss", "Quarterly calculator misread the target units", case["request"]
+    if not problem and (spec := case.get("checkTreasuryOverlay")):
+        if issue := check_taylor_treasury(page, spec):
+            return "miss", issue, case["request"]
     if not problem and (formats := case.get("taylorDownloads")):
         buttons = page.locator("#taylor .tr-export button")
         if buttons.all_text_contents() != formats:

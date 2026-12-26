@@ -216,6 +216,23 @@ body[data-dashboard="genie"] main:has(.show-taylor){max-width:1284px}
 #tr-pop .tr-help p{padding:0;margin:5px 0}
 #taylor .tr-guide{border-top:1px solid #edf0f3;margin-top:12px;padding-top:8px;justify-content:space-between;gap:5px 10px;font-size:14px}
 #taylor .tr-guide label{padding:7px 0}
+#taylor #tr-market-label{flex-wrap:wrap;gap:3px 6px}
+#taylor #tr-asof{font-size:12px;color:var(--secondary)}
+#taylor #tr-asof:not(:empty)::before{content:"·  "}
+@media(max-width:360px){
+ #taylor #tr-asof:not(:empty){flex-basis:100%;padding-left:20px}
+ #taylor #tr-asof:not(:empty)::before{content:none}
+}
+#taylor .tr-market-key>span{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:1px 5px;font-size:14px;font-weight:570;color:var(--line);padding:6px 1px 6px 3px}
+#taylor .tr-market-key button{color:#66707b;font-size:16px;width:24px;height:30px;padding:0;font-weight:400}
+#taylor .tr-export button:disabled{opacity:.45;cursor:wait}
+@media(max-width:700px){
+ #taylor .tr-market-key>span{font-size:12.5px;padding:5px 0 5px 1px}
+ #taylor #tr-market-label{flex-basis:100%}
+}
+@media(hover:hover) and (pointer:fine){
+ #taylor .tr-market-key:not(:hover):not(:focus-within) button{opacity:0}
+}
 #taylor .tr-export{gap:3px;color:#667384}
 #taylor .tr-export button{font-size:13px;font-weight:600;padding:8px}
 #taylor .tr-export button:last-child{padding-right:4px}

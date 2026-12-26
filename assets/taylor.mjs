@@ -167,7 +167,7 @@ const rules={
 const colors={t99:'#135ab5',smooth:'#008273',fd:'#c35019',t93:'#984495',short:'#976400',elb:'#b62b68',smooth93:'#53647a',forward:'#007a9f',ow:'#8b4026',cgg:'#526d20',custom:'#4c55a2',
  sep:'#135ab5',lw:'#007d70',hlw:'#8753ae',lm:'#c35019',taylor:'#946000',dsge:'#b62b68',zaman:'#9a4974'};
 const initial=()=>({mode:'rules',measure:'core',star:'sep',real:live.star,uStar:live.longU,baseU:live.longU,originQuarter:live.q,rho:.85,
- frequency:'meeting',seed:'mid',rate:live.mid,alpha:.5,beta:2,inertia:.5,rule:'t99',selected:['t99','t93','smooth'],stars:['sep','lw','hlw','lm'],dots:true,edit:{},unemploymentWeights:true,customU:false});
+ frequency:'meeting',seed:'mid',rate:live.mid,alpha:.5,beta:2,inertia:.5,rule:'t99',selected:['t99','t93','smooth'],stars:['sep','lw','hlw','lm'],dots:true,treasury:true,edit:{},unemploymentWeights:true,customU:false});
 const per=(x,d=2)=>x.toFixed(d)+'%';
 function neutral(s,k,i){const v=estimates[k][1];return v===null?s.real:Array.isArray(v)?(i<0?live.frame.dsge:v[i]):v}
 function inputs(s){
@@ -224,7 +224,7 @@ function restore(saved){
  const s=initial(),o=saved?.state;
  if(!o)return s;
  for(const k in s)if(bounds[k]&&valid(k,o[k]))s[k]=o[k];
- for(const [k,choices] of Object.entries({mode:['rules','stars'],frequency:['meeting','quarter'],star:starKeys,rule:realRules,measure:['core','headline'],seed:['avg','mid','effr','user'],dots:[true,false]}))
+ for(const [k,choices] of Object.entries({mode:['rules','stars'],frequency:['meeting','quarter'],star:starKeys,rule:realRules,measure:['core','headline'],seed:['avg','mid','effr','user'],dots:[true,false],treasury:[true,false]}))
   if(choices.includes(o[k]))s[k]=o[k];
  for(const [k,choices] of [['selected',rKeys],['stars',starKeys]]){
   const a=Array.isArray(o[k])?[...new Set(o[k].filter(x=>choices.includes(x)))]:[];
@@ -247,16 +247,62 @@ function restore(saved){
 }
 export {initial,calculate,lines,inputs,restore,neutral,seed};
 
-const keyNames={hlw:'HLW',lw:'LW',lm:'Lubik–Matthes',sep:'SEP-implied',smooth:'Smoothed ’99',fd:'First difference',t99:'Taylor (1999)',t93:'Taylor (1993)',elb:'ELB adjusted',forward:'Forward',short:'Shortfalls',ow:'O–W',cgg:'Low weight',taylor:'Taylor 2%',dsge:'NY Fed DSGE',zaman:'Zaman',custom:'Custom',smooth93:'Smoothed ’93'};
+const keyNames={treasury:'Treasury',hlw:'HLW',lw:'LW',lm:'Lubik–Matthes',sep:'SEP-implied',smooth:'Smoothed ’99',fd:'First difference',t99:'Taylor (1999)',t93:'Taylor (1993)',elb:'ELB adjusted',forward:'Forward',short:'Shortfalls',ow:'O–W',cgg:'Low weight',taylor:'Taylor 2%',dsge:'NY Fed DSGE',zaman:'Zaman',custom:'Custom',smooth93:'Smoothed ’93'};
 const f2=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const p2=x=>f2.format(x)+'%';
 const dash=k=>({t93:'6 8',short:'3 4',elb:'1 4',smooth93:'8 3',cgg:'3 3',custom:'8 4',taylor:'5 3',ow:'10 3'})[k]||'none';
-function plot(s,quarterly,w,{height=0,mini=false,focus=''}={}){
- const {ticks,tracks:series,meeting,firstQuarter}=timeline(s,quarterly);
+const quarterDate=i=>isoDay(startDay(live.q+i+2)-86400000);
+const tickDate=t=>t.date??quarterDate(t.index);
+
+// Treasury forwards are averages over specific periods. Keep each boundary on
+// its calendar date even when the chart spaces policy decisions evenly.
+export function treasuryCurve({asOf,points,color}){
+ const start=Date.parse(asOf);
+ if(!Number.isFinite(start)||isoDay(start)!==asOf)throw Error('Invalid Treasury date');
+ const month=m=>{
+   const date=new Date(start),day=date.getUTCDate();
+   date.setUTCMonth(date.getUTCMonth()+m+1,0);
+   date.setUTCDate(Math.min(day,date.getUTCDate()));
+   return isoDay(date);
+ };
+ const forward=points.filter(p=>p.x<2);
+ const months=forward.length===2?[0,12]:[0,3,6,12];
+ if(forward.length!==months.length||forward.some(({x,y},i)=>12*x!==months[i]||!Number.isFinite(y)))
+   throw Error('Incomplete Treasury path');
+ const steps=forward.map(({x,y},i)=>({
+   date:month(12*x),rate:y,period:`Months ${months[i]+1}–${months[i+1]??24}`
+ }));
+ const end=month(24);
+ const stepOn=date=>date>end?null:steps.findLast(p=>p.date<=date);
+ const rateOn=date=>stepOn(date)?.rate??null;
+ return {asOf,steps,end,stepOn,rateOn,k:'treasury',name:'Treasury-implied',color};
+}
+export function treasuryTrack(curve,ticks){
+ const days=ticks.map(t=>Date.parse(tickDate(t)));
+ const position=date=>{
+   const day=Date.parse(date);
+   const i=days.findIndex(d=>d>=day);
+   if(i<0)return days.length-1;
+   return i===0?0:i-1+(day-days[i-1])/(days[i]-days[i-1]);
+ };
+ const end=Math.min(Date.parse(curve.end),days.at(-1));
+ const values=ticks.map(t=>curve.rateOn(tickDate(t)));
+ const points=[{i:0,rate:values[0]}];
+ for(const {date,rate} of curve.steps){
+   if(Date.parse(date)<=days[0]||Date.parse(date)>=end)continue;
+   const i=position(date);
+   points.push({i,rate:points.at(-1).rate},{i,rate});
+ }
+ points.push({i:position(curve.end),rate:points.at(-1).rate});
+ return {...curve,values,points};
+}
+function plot(s,quarterly,w,{height=0,mini=false,focus='',treasury}={}){
+ const {ticks,tracks,meeting,firstQuarter}=timeline(s,quarterly);
+ const series=treasury?[...tracks,treasuryTrack(treasury,ticks)]:tracks;
  const mobile=w<555,W=Math.max(w,235),L=mobile?32:44,R=W-(mobile?60:179),T=mini?13:24;
  const H=height||Math.max(mobile?274:362,series.length*24+79),D=H-(mini?41:54);
  const spacing=Math.min(mini?17:22,(D-T)/Math.max(1,series.length-1)),labelEnds=spacing>=13;
- const data=series.flatMap(l=>l.values).concat(s.dots?ticks.map(t=>t.dot).filter(Number.isFinite):[]);
+ const data=series.flatMap(l=>l.points?l.points.map(p=>p.rate):l.values).concat(s.dots?ticks.map(t=>t.dot).filter(Number.isFinite):[]);
  let lo=Math.min(...data),hi=Math.max(...data);
  const step=[.1,.2,.25,.5,1,2,2.5,5,10,20,25,50,100,200,500].find(v=>(hi-lo)/v<=6.5)||1000;
  lo=Math.floor((lo-.12*step)/step)*step;hi=Math.ceil((hi+.12*step)/step)*step;
@@ -264,7 +310,7 @@ function plot(s,quarterly,w,{height=0,mini=false,focus=''}={}){
  const X=i=>L+(R-L)*i/(ticks.length-1),Y=v=>T+(D-T)*(hi-v)/(hi-lo);
  const text=(x,y,str,style='',anchor='middle')=>`<text x="${x}" y="${y}" text-anchor="${anchor}" ${style}>${str}</text>`;
  const line=(a,b,c,d,style='stroke="#dce6ed"')=>`<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" ${style}/>`;
- let out=`<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Current midpoint ${per(live.mid,3)} and implied rates by ${meeting?'decision date and quarter':'quarter'}." viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Arial, sans-serif" font-size="${mobile||mini?12:15}" fill="#53697a" style="font-variant-numeric:tabular-nums"><rect x="0" y="0" width="100%" height="100%" fill="white"/>`;
+ let out=`<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Current midpoint ${per(live.mid,3)} and implied rates by ${meeting?'decision date and quarter':'quarter'}.${treasury?' Treasury-implied path as of '+stamp(treasury.asOf,true)+'.':''}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Arial, sans-serif" font-size="${mobile||mini?12:15}" fill="#53697a" style="font-variant-numeric:tabular-nums"><rect x="0" y="0" width="100%" height="100%" fill="white"/>`;
  for(let v=lo;v<hi+.01*step;v+=step){
   out+=line(L,Y(v),R,Y(v))+text(L-8,Y(v)+4,Math.abs(v)<1e-8?'0':String(+v.toFixed(2)),'','end');
  }
@@ -295,13 +341,21 @@ function plot(s,quarterly,w,{height=0,mini=false,focus=''}={}){
    if(slot*(end-start+1)>=31||!mobile)out+=text(X((start+end)/2),D+(mini?35:41),year,`font-size="${labelSize}" font-weight="650" fill="#223e56"`);
  }
  if(!mini&&!height)out+=`<g class="tr-selected" transform="translate(${X(1)},0)"><rect x="${-Math.min(14,slot*.34)}" y="${T-6}" width="${Math.min(28,slot*.68)}" height="${D-T+10}" rx="6" fill="#1778e8" opacity=".075"/></g>`;
- const ends=series.map((l,j)=>({...l,y:Y(l.values.at(-1)),j})).sort((a,b)=>a.y-b.y);
+ const ends=series.map(l=>{
+   const last=l.points?.at(-1),rate=last?.rate??l.values.at(-1);
+   return {...l,rate,x:last?X(last.i):R,y:Y(rate)};
+ }).sort((a,b)=>a.y-b.y);
  let previous=0;
  for(const e of ends){e.label=Math.max(previous+spacing,e.y);previous=e.label}
  let ceiling=D+5;
  for(const e of [...ends].reverse()){e.label=Math.min(ceiling,e.label);ceiling=e.label-spacing;}
  // Draw the dashed path over the solid one when both rules prescribe the same rate.
- for(const {k,color,values} of [...series].sort((a,b)=>2*(Number(a.k===focus)-Number(b.k===focus))+Number(a.k==='t93')-Number(b.k==='t93'))){
+ for(const {k,color,values,points} of [...series].sort((a,b)=>2*(Number(a.k===focus)-Number(b.k===focus))+Number(a.k==='t93')-Number(b.k==='t93'))){
+  if(points){
+    const d=points.map(({i,rate},j)=>(j?'L':'M')+X(i)+' '+Y(rate)).join(' ');
+    out+=`<path data-treasury="${treasury.asOf}" d="${d}" fill="none" stroke="${color}" stroke-linejoin="round" stroke-width="${mobile?2.3:2.8}" opacity="${focus ? .35:1}"/>`;
+    continue;
+  }
   const pts=values.map((v,i)=>{
     const hold=meeting&&i>0&&ticks[i].kind==='meeting'?X(i)+','+Y(values[i-1])+' ':'';
     return hold+X(i)+','+Y(v);
@@ -312,7 +366,7 @@ function plot(s,quarterly,w,{height=0,mini=false,focus=''}={}){
 
  out+=`<g data-today="${live.mid}"><circle cx="${X(0)}" cy="${Y(live.mid)}" r="8" fill="#172e4c" opacity=".12"/><circle cx="${X(0)}" cy="${Y(live.mid)}" r="5.5" fill="#162a46" stroke="white" stroke-width="2"/></g>`;
  if(!mini){
-   const near=series.flatMap(l=>l.values.slice(1,1+Math.ceil(48/slot))).map(Y);
+   const near=series.flatMap(l=>l.values.slice(l.points?0:1,1+Math.ceil(48/slot))).filter(Number.isFinite).map(Y);
    const y=Y(live.mid);
    const under=near.every(v=>v>=0&&v<=y+6)&&y+21<D+4;
    const above=near.every(v=>v>=y-6)&&y-13>=T-12;
@@ -322,9 +376,9 @@ function plot(s,quarterly,w,{height=0,mini=false,focus=''}={}){
  if(labelEnds)for(const e of ends){
    out+='<g opacity="'+(focus&&focus!==e.k ? .45:1)+'">';
    const st=`fill="${e.color}" font-weight="650"`;
-   out+=line(R+4,e.y,R+13,e.label,`stroke="${e.color}" opacity=".65"`);
+   out+=line(e.x+4,e.y,R+13,e.label,`stroke="${e.color}" opacity=".65"`);
    if(!mobile)out+=text(R+17,e.label+4,keyNames[e.k],st+' font-size="14"','start');
-   out+=text(W-1,e.label+4,p2(e.values.at(-1)),st,'end')+'</g>';
+   out+=text(W-1,e.label+4,p2(e.rate),st,'end')+'</g>';
  }
  out+=`<g class="tr-hair" visibility="hidden"><line x1="0" x2="0" y1="${T-4}" y2="${D}" stroke="#607688" stroke-width="1" stroke-dasharray="3 3"/></g></svg>`;
  return {out,L,R,W,H,X,Y,ticks,tracks:series,meeting,firstQuarter};
@@ -337,6 +391,8 @@ ${Object.values(rules).map(([name,formula,note])=>`<div class="tr-eqn"><strong>$
 <h4>From quarters to policy decisions</h4>
 <p>We run each rule once per quarter and treat the result as the quarter-end rate. The meeting view divides the change from the previous rate into equal steps across the remaining decision dates in that quarter. For example, if two meetings remain, the first reaches the halfway point and the second reaches the full rate. These are illustrative estimates, without rounding to 25 basis points. The Fed does not publish these paths.</p>
 <p>Dates come from the ${link('https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm','FOMC calendar')}. We exclude meetings devoted to strategy. Dates may change. After the last announced date, the chart uses quarter ends. For an incomplete calendar, the final step goes to quarter end. Points are evenly spaced by decision or quarter.</p>
+<h4>Treasury-implied path</h4>
+<p>The blue steps show the latest Treasury-implied short-rate averages from Chart Genie for months 1–3, 4–6, 7–12 and 13–24. Each step starts on its own calendar date, even between Fed decisions. The first step is a three-month average. The black dot marks today’s target midpoint. The line ends two years after the Treasury observation, and a dash marks dates beyond that window. Your edits affect the policy rules only.</p>
 <h4>How the paths work</h4>
 <p>The next eight full quarters begin after ${label(live.q)}, the current quarter in New York. ${live.current?'There are also decisions left in the current quarter. We calculate that quarter’s rate first, then use it as the prior rate for the next full quarter.':''} These paths use your assumptions. Each recursive rule uses its own prior rate, with no rounding or feedback into inflation or unemployment.</p>
 <p>The chart starts at the current federal funds target midpoint of ${per(live.mid,3)}, effective ${stamp(live.asof.midpoint.date,true)}. Rules that use a prior rate start there by default. More settings lets you use a different prior rate without moving today’s marker. The alternative effective funds rate averages the New York Fed’s daily readings through ${stamp(live.asof.effr.date,true)}. The most recent reading carries through weekends and the rest of the quarter.</p>
@@ -437,16 +493,17 @@ function saveBlob(blob,ext){
  a.href=url;a.download='chart-genie-taylor-'+qkey(live.q+1)+'-'+qkey(live.q+8)+'.'+ext;
  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),45000);
 }
-function chartSVG(s,paths,caption){
- const cols=s.mode==='rules'?Math.min(4,paths.length):Math.min(3,paths.length===4?2:paths.length);
- const rows=Math.ceil(paths.length/cols),y0=107+rows*27;
- const chart=plot(s,paths,1130,{height:425}),H=y0+chart.H+78;
+function chartSVG(s,paths,caption,treasury){
+ const legend=treasury?[...paths,treasury]:paths;
+ const cols=s.mode==='rules'?Math.min(4,legend.length):Math.min(3,legend.length===4?2:legend.length);
+ const rows=Math.ceil(legend.length/cols),y0=107+rows*27;
+ const chart=plot(s,paths,1130,{height:425,treasury}),H=y0+chart.H+78;
  const text=(x,y,value,size=15,weight=500,color='#465566')=>`<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${color}">${value}</text>`;
  let body=text(40,50,'Implied federal funds rate',30,700,'#192330')+text(1042,47,'Chart Genie',20,650,'#0066cf');
  body+=text(41,81,'Today '+per(live.mid,3)+'   ·   Through '+dates[7]+'   ·   '+caption,16);
- paths.forEach((l,j)=>{
+ legend.forEach((l,j)=>{
    const x=42+j%cols*(1120/cols),y=117+Math.floor(j/cols)*27;
-   const label=(s.mode==='stars'&&l.k==='hlw'&&cols===3?'HLW':l.name)+(s.mode==='stars'?' · '+(l.k==='dsge'?'variable':per(neutral(s,l.k,0)))+'':'');
+   const label=l===treasury?'Treasury · '+stamp(l.asOf,true):(s.mode==='stars'&&l.k==='hlw'&&cols===3?'HLW':l.name)+(s.mode==='stars'?' · '+(l.k==='dsge'?'variable':per(neutral(s,l.k,0)))+'':'');
    body+=`<path stroke="${l.color}" stroke-width="3.3" stroke-linecap="round" stroke-dasharray="${dash(l.k)}" d="M${x} ${y-5}h26"/>`+text(x+38,y,label,15,600,l.color);
  });
  body+=chart.out.replace('<svg ','<svg x="35" y="'+y0+'" ');
@@ -455,8 +512,8 @@ function chartSVG(s,paths,caption){
  body+=text(930,H-24,'EconHeatmap   /   Chart Genie',14,600);
  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${H}" viewBox="0 0 1200 ${H}" font-family="Arial, sans-serif"><title>Chart Genie · Implied federal funds rate</title><rect width="100%" height="100%" fill="white"/>${body}</svg>`;
 }
-async function downloadPNG(s,paths,caption){
- const svg=new Blob([chartSVG(s,paths,caption)],{type:'image/svg+xml;charset=utf-8'});
+async function downloadPNG(s,paths,caption,treasury){
+ const svg=new Blob([chartSVG(s,paths,caption,treasury)],{type:'image/svg+xml;charset=utf-8'});
  const url=URL.createObjectURL(svg);
  try{
   const img=new Image();img.src=url;await img.decode();
@@ -490,7 +547,9 @@ function loadStyle(){
  return sheet.ready;
 }
 
-export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
+export function mount(container,snapshot,request,onClose,{saved,onChange,loadTreasury}={}){
+ let treasury=null,treasuryRequest=0;
+ const stepIcon='<svg aria-hidden="true" width="17" height="12" viewBox="0 0 17 12"><path d="M1 9H5V3H11V6H16" fill="none" stroke="#174f7c" stroke-width="2" stroke-linejoin="round"/></svg>';
  let s=restore(saved),paths=[],geometry,selectedDate=1,hover=-1,advanced=false,drawer=false,collapsed=false,focused='';
  const root=document.createElement('section');root.id='taylor';root.setAttribute('aria-label','Taylor rule calculator');
  const $=sel=>root.querySelector(sel);
@@ -530,7 +589,9 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  <div id="tr-plot" tabindex="0" role="group" aria-label="Implied policy rates. Use left and right arrow keys for values."><div id="tr-figure"></div><div hidden id="tr-tip" aria-live="polite"></div></div>
  <p id="tr-calendar-note"></p>
  <div id="tr-explain" hidden aria-live="polite"></div>
- <div class="tr-guide"><label><input type="checkbox" data-key="dots"><span class="tr-dia"></span>FOMC year-end median</label>
+ <div class="tr-guide">
+ <label id="tr-market-label"><input type="checkbox" id="tr-treasury" aria-label="Treasury-implied path" aria-describedby="tr-asof">${stepIcon}Treasury-implied path<span id="tr-asof" role="status"></span></label>
+ <label><input type="checkbox" data-key="dots"><span class="tr-dia"></span>FOMC year-end median</label>
  <div class="tr-export" role="group" aria-label="Download chart or data">${icon('down')}<button type="button" data-do="png" title="Download a high-resolution PNG" aria-label="Download PNG">PNG</button><button type="button" data-do="csv" title="Download inputs and rates" aria-label="Download CSV">CSV</button></div></div>
  <p id="tr-export-error" role="alert" hidden></p>
  </div>
@@ -564,8 +625,9 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
    const box=$('#tr-live'),w=Math.floor(box.getBoundingClientRect().width);
    if(!w)return;
    const h=Math.round(Math.min(w<555?226:247,Math.max(126,(window.visualViewport?.height||window.innerHeight)*.29)));
-   box.innerHTML=plot(s,shown,w,{height:h,mini:true,focus:focused}).out;
-   $('#tr-live-names').innerHTML=shown.map(l=>`<span style="color:${l.color}"><i></i>${l.name}</span>`).join('');
+   box.innerHTML=plot(s,shown,w,{height:h,mini:true,focus:focused,treasury}).out;
+   const legend=treasury?[...shown,treasury]:shown;
+   $('#tr-live-names').innerHTML=legend.map(l=>`<span style="color:${l.color}"><i></i>${l.name}</span>`).join('');
  }
  function sideBar(){
    const open=compact.matches?sheet.open&&sheet.dataset.view==='settings':!collapsed;
@@ -668,13 +730,19 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
 
   labelSmoothing();sideBar();
   $('[data-key="dots"]').checked=s.dots;
+  $('#tr-treasury').checked=s.treasury;
   for(const k of ['rules','stars'])$('[data-do="'+k+'"]').setAttribute('aria-pressed',String(s.mode===k));
  }
 
+ function marketChip(){
+   $('#tr-chips .tr-market-key')?.remove();
+   if(treasury)$('#tr-chips').insertAdjacentHTML('beforeend',`<span class="tr-key tr-market-key" style="--line:${treasury.color}"><span>${stepIcon}Treasury<b data-pick="treasury"></b></span><button type="button" data-do="hide-treasury" aria-label="Hide Treasury-implied path">×</button></span>`);
+ }
  function chips(){
   const r=rulesView(),list=s[selectedKey()],all=r?rules:estimates;
   $('#tr-chips').innerHTML=list.map(k=>`<span class="tr-key" style="--line:${colors[k]}"><button type="button" data-focus="${k}" aria-pressed="${focused===k}" aria-controls="tr-explain" title="Explain ${all[k][0]}"><i></i>${r?all[k][0]:summary(k,true)}${icon('info')}<b data-pick="${k}"></b></button>
    ${list.length>1?`<button type="button" data-toggle="${k}" title="Remove ${all[k][0]}" aria-label="Remove ${all[k][0]}">×</button>`:''}</span>`).join('');
+  marketChip();
   const button=$('[data-do="choose"]');button.innerHTML=icon('add')+(r?'Rules':'Estimates');
   $('#tr-pop').innerHTML=`<div class="tr-pophead">${r?'Policy rules':'Real rate estimates'}<button data-do="done" type="button">Done</button></div>`+
     Object.keys(all).map(k=>`<div class="tr-option"><label><input type="checkbox" data-toggle="${k}" ${list.includes(k)?'checked':''} ${list.includes(k)&&list.length===1?'disabled':''}><span>${r?all[k][0]:summary(k)}</span></label><button type="button" data-help="${k}" aria-label="About ${all[k][0]}" aria-expanded="false" aria-controls="tr-help-${k}">${icon('info')}</button></div><div id="tr-help-${k}" class="tr-help" hidden></div>`).join('')+
@@ -721,7 +789,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
    $('[data-do=nextDate]').disabled=selectedDate===ticks.length-1;
    for(const l of tracks){
      const badge=$(`[data-pick="${l.k}"]`);
-     if(badge)badge.textContent=p2(l.values[selectedDate]);
+     if(badge)badge.textContent=l.values[selectedDate]==null?'—':p2(l.values[selectedDate]);
    }
    const spot=$('#tr-figure .tr-selected');
    spot?.setAttribute('transform',`translate(${X(selectedDate)},0)`);
@@ -742,11 +810,15 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
 
  function draw(){
   const w=Math.floor(plotBox.getBoundingClientRect().width); if(!w)return;
-  geometry=plot(s,paths,w,{focus:focused});$('#tr-figure').innerHTML=geometry.out; scaleControls();hideTip();previewChart();
+  geometry=plot(s,paths,w,{focus:focused,treasury});$('#tr-figure').innerHTML=geometry.out; scaleControls();hideTip();previewChart();
  }
  function renderValues(shown){
   $('#tr-results').innerHTML=shown.map(l=>`<tr><th scope="row" style="color:${l.color}">${l.name}</th>${l.values.map(v=>`<td>${f2.format(v)}</td>`).join('')}</tr>`).join('')+
-    (s.dots?`<tr><th scope="row">FOMC year-end</th>${sepDots.map(v=>`<td>${v===null?'—':f2.format(v)}</td>`).join('')}</tr>`:'');
+    (s.dots?`<tr><th scope="row">FOMC year-end</th>${sepDots.map(v=>`<td>${v===null?'—':f2.format(v)}</td>`).join('')}</tr>`:'')+
+    (treasury?`<tr><th scope="row" style="color:${treasury.color}">Treasury-implied</th>${dates.slice(0,8).map((_,i)=>{
+      const rate=treasury.rateOn(quarterDate(i));
+      return `<td>${rate==null?'—':f2.format(rate)}</td>`;
+    }).join('')}</tr>`:'');
  }
  function update(){
   $('#tr-range').innerHTML='Today – '+dates[7]+' <span>·</span> SEP '+live.sepDate;
@@ -774,8 +846,12 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
   const hair=$('.tr-hair');hair.setAttribute('visibility','visible');hair.setAttribute('transform','translate('+x+' 0)');
   tip.innerHTML=i===0?`<b>Today · ${stamp(live.today,true)}</b><div>Target midpoint <b>${per(live.mid,3)}</b></div>`:
     `<b>${t.title} · ${t.kind==='meeting'?'FOMC estimate':'Quarter end'}</b>`+
-    tracks.map(l=>`<div><span style="color:${l.color}">${l.name}</span><b>${p2(l.values[i])}</b></div>`).join('')+
+    tracks.filter(l=>!l.points).map(l=>`<div><span style="color:${l.color}">${l.name}</span><b>${p2(l.values[i])}</b></div>`).join('')+
     (s.dots&&t.dot!=null?`<div><span>FOMC median</span><b>${p2(t.dot)}</b></div>`:'');
+  if(treasury){
+   const step=treasury.stepOn(tickDate(t));
+   tip.innerHTML+=`<div><span style="color:${treasury.color}">Treasury · ${step?.period??'Beyond 2 years'}</span><b>${step?p2(step.rate):'—'}</b></div>`;
+  }
   tip.hidden=false;tip.style.left=Math.max(0,Math.min(geometry.W-tip.offsetWidth,x<geometry.W/2?x+12:x-tip.offsetWidth-12))+'px';
  }
  function pointer(e){
@@ -804,16 +880,17 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
   const {tracks,ticks}=timeline(s,paths);
   const names=tracks.map(l=>rulesView()?l.name:rules[s.rule][0]+' '+l.name);
   const rows=[['Date','Period','Quarter','Outlook','Inflation measures','Core PCE 4Q','Headline PCE 4Q','Headline PCE QoQ annualized','Unemployment','Unemployment lag 4','u*','Inflation target','Smoothing','Initial rate','Custom alpha','Custom unemployment beta','Custom inertia','Unemployment t-1','Unemployment t-2','Headline PCE 4Q t+3','Annualized headline PCE QoQ t+1','Unemployment t+1',
-   ...real.map(k=>'r* '+estimates[k][0]),...names,'SEP funds median']];
+   ...real.map(k=>'r* '+estimates[k][0]),...names,...(treasury?['Treasury-implied (%) as of '+treasury.asOf]:[]),'SEP funds median']];
   ticks.forEach((tick,j)=>{
     const i=tick.index;
     const values=tracks.map(l=>l.values[j]);
+    if(treasury)values.push(treasury.rateOn(tickDate(tick)));
     if(!j){
       rows.push([live.today,'Current midpoint',label(live.q),...Array(rows[0].length-4-values.length).fill(null),...values,null]);
       return;
     }
     const input=k=>d[k][i];
-    rows.push([tick.date??isoDay(startDay(qid(live.today)+i+2)-86400000),tick.kind==='meeting'?'Meeting estimate':'Quarter end',tick.quarter,
+    rows.push([tickDate(tick),tick.kind==='meeting'?'Meeting estimate':'Quarter end',tick.quarter,
      outlookName()+(edited()?' edited':''),basis,input('core'),input('headline'),input('qoq'),input('u'),i<0?live.frame.yearAgo:lags[i],
      s.uStar,TARGET,s.rho,seed(s),s.alpha,s.beta,s.inertia,lags[i+3],lags[i+2],d.headline[i+3],d.qoq[i+1],d.u[i+1],...real.map(k=>neutral(s,k,i)),...values,tick.dot]);
   });
@@ -846,10 +923,15 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
   if(a==='choose'||a==='done'){showDrawer(a==='choose'&&!drawer);if(!drawer)$('[data-do="choose"]').focus();return}
   if(a==='prevDate'||a==='nextDate'){pick(selectedDate+(a==='nextDate'?1:-1));return}
   if(a==='meeting'||a==='quarter'){s.frequency=a;selectedDate=1;update();onChange?.();return}
+  if(a==='hide-treasury'){
+    $('#tr-treasury').click();
+    if(e.detail===0)$('#tr-treasury').focus({preventScroll:true});
+    return;
+  }
   if(a==='csv')return csv();
   if(a==='png'){
     const err=$('#tr-export-error');err.hidden=true;
-    downloadPNG(s,paths,scenario()).catch(()=>{err.textContent='Could not save the chart. Try again.';err.hidden=false});return;
+    downloadPNG(s,paths,scenario(),treasury).catch(()=>{err.textContent='Could not save the chart. Try again.';err.hidden=false});return;
   }
   if(a==='edit')return openSheet('edit');
   if(a==='finish')return endSheet(a);
@@ -868,6 +950,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
    if(a!=='reset')return;
    focused='';collapsed=false;selectedDate=1;s=initial();$('#tr-update').hidden=true;$('#tr-advanced').open=false;drawer=false;$('#tr-alert').hidden=true;
   }
+  if(a==='reset')refreshTreasury();
   if(a==='rules'||a==='stars'){s.mode=a;focused='';drawer=false;$('#tr-alert').hidden=true}
   if(a==='use-sep-u'){s.uStar=live.longU;s.customU=false}
   if(a==='clear'){
@@ -942,6 +1025,37 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  // Recheck on return to the tab, after a dashboard refresh and at the quarter boundary.
  // A pending release waits for the user to finish editing so keyboard input is safe.
  let closed=false,checking=false,checkedAt=Date.now(),pending=null;
+ const marketToggle=$('#tr-treasury'),marketDate=$('#tr-asof');
+ $('#tr-market-label').hidden=!loadTreasury;
+ function showTreasury(curve,message){
+   treasury=curve;
+   marketToggle.checked=s.treasury;
+   marketDate.textContent=message;
+   for(const b of root.querySelectorAll('.tr-export button'))b.disabled=Boolean(loadTreasury&&s.treasury&&!curve);
+   marketChip();update();
+ }
+ async function refreshTreasury(){
+   const id=++treasuryRequest;
+   if(!loadTreasury||!s.treasury){showTreasury(null,'');return}
+   if(treasury&&treasury.end<live.today)treasury=null;
+   if(!treasury)showTreasury(null,'Loading…');
+   try{
+     const curve=treasuryCurve(await loadTreasury());
+     if(closed||id!==treasuryRequest)return;
+     if(curve.rateOn(live.today)==null||treasury&&curve.asOf<treasury.asOf)throw Error('No current Treasury path');
+     if(curve.asOf!==treasury?.asOf||JSON.stringify(curve.steps)!==JSON.stringify(treasury.steps))
+       showTreasury(curve,stamp(curve.asOf,true));
+     else marketDate.textContent=stamp(curve.asOf,true);
+   }catch{
+     if(closed||id!==treasuryRequest)return;
+     if(!treasury)s.treasury=false;
+     showTreasury(treasury,treasury?stamp(treasury.asOf,true)+' · Refresh unavailable':'Unavailable · Select to retry');
+   }
+ }
+ marketToggle.onchange=()=>{
+   s.treasury=marketToggle.checked;
+   refreshTreasury();onChange?.();
+ };
  function adopt(){
    if(closed||!pending||drawer||sheet.open||root.contains(document.activeElement)&&document.activeElement.matches('input,select'))return;
    const prev=live,v=pending;pending=null;
@@ -966,6 +1080,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
    if(roll){pending=pending||live.asof;adopt()}
    if(!force&&!roll&&Date.now()-checkedAt<15*60*1000){adopt();return}
    checking=true;checkedAt=Date.now();
+   if(s.treasury)refreshTreasury();
    try{
      const v=await getRelease();
      if(closed)return;
@@ -985,7 +1100,8 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}){
  root.addEventListener('focusout',resume);
  sheet.addEventListener('close',resume);
 
- alignDates();rebuild();const observer=new ResizeObserver(draw);observer.observe(plotBox);observer.observe($('#tr-dialog'));
+ alignDates();rebuild();if(loadTreasury&&s.treasury)refreshTreasury();
+ const observer=new ResizeObserver(draw);observer.observe(plotBox);observer.observe($('#tr-dialog'));
  return {refresh:()=>synchronize(),snapshot:()=>({type:'taylor',state:structuredClone(s)}),close(){
    closed=true;clearInterval(timer);document.removeEventListener('visibilitychange',visible);
    observer.disconnect();compact.removeEventListener('change',sideBar);
