@@ -2981,9 +2981,9 @@ select.dashboard-select {
 #chart-history-feedback:empty { display:none; }
 #chart-history-feedback button { padding:2px 6px; min-height:28px; background:none; border:0; color:var(--dash-accent); text-decoration:underline; }
 @media (max-width:480px) {
-  .chart-commands form:has(.chart-history) { gap:4px; }
-  .chart-commands .chart-history button { width:32px; }
-  .chart-commands form:has(.chart-history) > button { padding-inline:10px; }
+  /* Keep the input width stable when Undo and Redo move into Options. */
+  .chart-commands form { gap:4px; }
+  .chart-commands form > button[type="submit"] { padding-inline:10px; }
 }
 .presets { border-radius: 11px; padding: 3px; background: var(--dash-fill); }
 .presets button { border-radius: 8px; }
