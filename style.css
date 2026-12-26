@@ -2911,6 +2911,26 @@ body[data-overview] .inflation-pressure { border: 0; padding-top: 6px; }
 .barometer-history summary, .barometer-method summary { color: var(--dash-accent); font-weight: 500; }
 .barometer-method { margin-top: 4px; }
 .barometer-method summary { font-size: 13px; }
+.barometer-method .method-intro, .barometer-method dl {
+  font-size: 14px;
+  line-height: 1.45;
+  margin: 8px 0;
+}
+.barometer-method dl {
+  display: grid;
+  grid-template-columns: 10rem minmax(0, 1fr);
+  gap: 10px 16px;
+  border-block: 1px solid var(--dash-line);
+  padding: 12px 0;
+}
+.barometer-method dt { color: var(--dash-ink); font-weight: 600; }
+.barometer-method dd { margin: 0; }
+.barometer-method dd:last-child { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
+.barometer-method dd a { color: var(--dash-accent); text-underline-offset: 3px; }
+@media (max-width: 640px) {
+  .barometer-method dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .barometer-method dd + dt { margin-top: 8px; }
+}
 .barometer-needle { stroke-width: 4; }
 .barometer-reading { display:inline-block; letter-spacing: -.025em; }
 @media (min-width: 641px) {
