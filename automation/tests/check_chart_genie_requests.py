@@ -425,13 +425,15 @@ def open_chart(page, url, *, live=False):
             print(f"Retrying live Chart Genie startup before submitting: {str(error).splitlines()[0]}", flush=True)
 
 
-def check_view_resume(page, kind):
+def check_view_resume(page, case):
+    kind=case["checkViewResume"]
     calculator=page.locator("#quarterly-inflation")
     if kind=="monthly":
-        field=calculator.locator("#qi-rows input").last
+        forecasts=calculator.locator("#qi-rows")
+        expect(forecasts.get_by_text(case["forecastLabel"], exact=True)).to_be_visible()
+        field=forecasts.locator("input").last
         field.fill("0.37")
-        if field.locator("xpath=../preceding-sibling::span").inner_text()!="Your forecast (m/m)":
-            return "incorrect monthly forecast label"
+        expect(calculator.locator("#qi-months output").last).to_have_text("0.37%")
     elif kind=="target":
         calculator.locator("#qi-target").fill("1.23")
     capture="""() => {
@@ -9556,7 +9558,7 @@ def run_case(page, case, url, *, live=False):
         if not matches:
             return "miss", "wrong plotted values or units", result
     if not problem and case.get("checkViewResume"):
-        if resume_problem := check_view_resume(page, case["checkViewResume"]):
+        if resume_problem := check_view_resume(page, case):
             return "miss", resume_problem, None
     if not problem and case.get("checkRollingWindow"):
         if not page.evaluate("""years=>{

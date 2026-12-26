@@ -1300,7 +1300,7 @@
   {"group":"Okun calibrator","setup":["inf calc"],"request":"Okuns law calculator","checkOkunGapConversion":true,"result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
   {"group":"Okun calibrator","setup":["okun calc"],"request":"pi calc","result":{"calculator":{"measure":"headline","mode":"months"}}},
   {"group":"Okun calibrator","setup":["okun calculator"],"request":"show core CPI","result":{"series":["core_cpi"],"calculator":null}},
-  {"group":"Quarterly inflation calculator","setup":["show unemployment rate"],"request":"quarterly core PCE calculator","checkViewResume":"monthly","result":{"calculator":{"measure":"core","mode":"months"}}},
+  {"group":"Quarterly inflation calculator","setup":["show unemployment rate"],"request":"quarterly core PCE calculator","checkViewResume":"monthly","forecastLabel":"Your forecast (m/m)","result":{"calculator":{"measure":"core","mode":"months"}}},
   {"group":"Quarterly inflation calculator","request":"convert monthly CPI to quarterly","result":{"calculator":{"measure":"cpi","mode":"months"}}},
   {"group":"Slideshow comparisons","request":"Inflation breadth","toolButton":"Inflation breadth","toolSection":"Interactive charts","checkDirectPreset":true,"result":{"series":["bands_pce_weighted_0","bands_pce_weighted_1","bands_pce_weighted_2","bands_pce_weighted_3","bands_pce_weighted_4","bands_pce_weighted_5"]},"checkSlideComparison":"pairedShare"},
   {"group":"Slideshow comparisons","request":"Inflation rates by horizon","toolButton":"Inflation rates by horizon","toolSection":"Interactive charts","checkDirectPreset":true,"result":{"trendFamily":"cpi","selected":["cpi","core_cpi"]},"checkSlideComparison":"pairedHorizon"},
