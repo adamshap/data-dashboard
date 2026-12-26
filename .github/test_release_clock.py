@@ -6,6 +6,15 @@ import release_clock as clock
 
 
 class ClockTest(unittest.TestCase):
+    def test_brent_evening_checks(self):
+        for label in ["2026-12-23 18:43", "2027-06-23 19:43"]:
+            target = clock.parse_target("data-dashboard", label)
+            with patch.object(clock.time, "time", return_value=target.timestamp()), \
+                    patch.object(clock, "runs", return_value=[]), \
+                    patch.object(clock, "dispatch") as start:
+                clock.fire("data-dashboard", label)
+                start.assert_called_once_with("update-brent.yml")
+
     def test_real_delayed_trigger_leaves_enough_time(self):
         # Last regular price job before the Wednesday release actually began at 05:40 ET.
         seed = datetime.fromisoformat("2026-12-23T10:40:05+00:00")

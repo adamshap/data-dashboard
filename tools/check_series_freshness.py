@@ -149,13 +149,26 @@ def coverage_issues(root, data, openings, today, archives):
     return issues
 
 
+def brent_issues(stamp, today):
+    # Only count completed weekdays. Allow one market holiday without
+    # treating the weekend or a session still in progress as missing.
+    session = date.fromisoformat(stamp)
+    if session > today or session.weekday() >= 5:
+        return [f"Brent futures: unexpected ICE session date {stamp}"]
+    if sum((today - timedelta(days=i)).weekday() < 5
+           for i in range(1, min(8, (today - session).days))) >= 2:
+        return [f"Brent futures: no new ICE settlement since {stamp}"]
+    return []
+
+
 def supplemental_issues(root, today):
     curves = json.loads(gzip.decompress((root / "treasury-curves.json.gz").read_bytes()))
     path = json.loads((root / "assets/implied-path.json").read_bytes())
     oil = json.loads((root / "automation/heatmap-oil.json").read_bytes())
     futures = json.loads((root / "assets/wti-futures.json").read_bytes())
+    brent = json.loads((root / "assets/brent-futures.json").read_bytes())
     states = json.loads((root / "assets/state-education.json").read_bytes())
-    issues = []
+    issues = brent_issues(brent["asOf"], today)
     if path["bills"][-1][0] != path["effr"][0] or not any(r[0] == path["effr"][0] for r in path["daily"]):
         issues.append("Treasury path dates disagree across adjusted bills, ACM and effective fed funds")
     stamps = [(key, curves[key]["rows"][-1][0], 7) for key in ("nominal", "real")]

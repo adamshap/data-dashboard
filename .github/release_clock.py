@@ -14,6 +14,7 @@ LABOR = "update-labor.yml"
 ACTIVITY = "update-spending.yml"
 GDP = "update-gdp.yml"
 MARKETS = "update-financial-fiscal.yml"
+BRENT = "update-brent.yml"
 CURVES = "update-chart-price-curves.yml"
 PUBLIC = "update-genie-public.yml"
 RECOVERY = "recover-dashboard-updates.yml"
@@ -38,6 +39,8 @@ SLOTS = {
     "16:47": (MARKETS, RECOVERY),
     "17:17": (PUBLIC,),
     "18:33": (CURVES,),
+    "18:43": (BRENT,),
+    "19:43": (BRENT,),
     "20:33": (CURVES,),
     "21:47": (MARKETS, RECOVERY),
 }

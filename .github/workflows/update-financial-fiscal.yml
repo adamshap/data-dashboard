@@ -35,12 +35,6 @@ jobs:
         with:
           python-version: '3.13'
       - run: pip install openpyxl==3.1.5 pillow==12.3.0 requests==2.34.2
-      - name: Refresh ICE Brent display
-        id: brent
-        continue-on-error: true
-        run: |
-          python -m unittest discover -s automation/tests -p test_brent_futures.py
-          python automation/brent_futures.py
       - name: Refresh EIA WTI futures curve
         id: oil
         continue-on-error: true
@@ -59,7 +53,7 @@ jobs:
       - name: Save changed source data
         id: commit
         run: |
-          git add assets/brent-futures.json assets/wti-futures.json financial-data.json financial-manifest.json fiscal-data.json fiscal-manifest.json assets/chicago-fed-labor-probabilities.json
+          git add assets/wti-futures.json financial-data.json financial-manifest.json fiscal-data.json fiscal-manifest.json assets/chicago-fed-labor-probabilities.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
@@ -69,11 +63,6 @@ jobs:
             python automation/push_updates.py
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
-      - name: Check ICE curve refresh
-        if: always() && steps.brent.outcome == 'failure'
-        run: |
-          echo "::error::Brent refresh failed. Retained the previous ICE display."
-          exit 1
       - name: Check EIA curve refresh
         if: always() && steps.oil.outcome == 'failure'
         run: |

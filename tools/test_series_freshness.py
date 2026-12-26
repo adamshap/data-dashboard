@@ -18,6 +18,18 @@ from check_series_freshness import atlanta_periods, check_period, compare_spendi
 
 
 class Freshness(unittest.TestCase):
+    def test_brent_missed_sessions_and_publication(self):
+        key = "assets/brent-futures.json"
+        self.assertIn(key, deployed.SUPPLEMENT)
+        expected = fingerprint(key, lambda _: b'{"asOf":"2026-12-24"}')
+        with self.assertRaisesRegex(ValueError, "brent-futures"):
+            compare(key, expected, lambda _: b'{"asOf":"2026-12-23"}')
+        # Allow a holiday and weekend, but flag a second missed weekday.
+        for day in (24, 25, 26, 27, 28):
+            self.assertEqual(freshness.brent_issues("2026-12-24", date(2026, 12, day)), [])
+        self.assertTrue(freshness.brent_issues("2026-12-24", date(2026, 12, 29)))
+        self.assertTrue(freshness.brent_issues("2026-12-28", date(2026, 12, 24)))
+
     def run_calendar_check(self, now, bls, *, updated="2027-01-13T13:30:00Z",
                            late=False, supplement=(), bea=RuntimeError("offline")):
         # Run the monitor end to end with small local panels and offline HTTP responses.

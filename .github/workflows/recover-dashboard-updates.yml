@@ -9,6 +9,7 @@ on:
       - Update real activity and sentiment
       - Update GDP release packets
       - Update financial and fiscal data
+      - Update ICE Brent curve
       - Update CPI indexes and Treasury curves
       - Update Chart Genie PCE detail
       - Update Chart Genie public series
