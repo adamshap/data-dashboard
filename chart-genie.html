@@ -84,7 +84,7 @@
                     <button data-preset="waterfall" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#waterfall"/></svg>Inflation change by category</button>
                     <button data-preset="inflation-bands" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#inflation-bands"/></svg>Inflation breadth</button>
                     <button data-preset="custom-inflation" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#custom-inflation"/></svg>Custom inflation</button>
-                    <button data-preset="trend" type="button" data-request="Show me the CPI trend bar chart"><svg aria-hidden="true"><use href="assets/genie-menu.svg#trend"/></svg>Inflation rates by horizon</button>
+                    <button data-preset="trend" type="button" data-request="Show me the PCE trend bar chart"><svg aria-hidden="true"><use href="assets/genie-menu.svg#trend"/></svg>Inflation rates by horizon</button>
                     <button data-preset="inflation-timing" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#inflation-timing"/></svg>12-month inflation by 3-month period</button>
                     <button data-preset="cyclical-pce" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#cyclical-pce"/></svg>Cyclical and acyclical inflation</button>
                   </div>
@@ -394,18 +394,10 @@
             </div>
             <label id="trend-control" hidden>Measure
               <select id="trend-category">
-                <optgroup label="CPI">
-                  <option value="cpi">Headline &amp; core CPI</option>
-                  <option value="cpi-headline">Headline CPI</option>
-                  <option value="cpi-core">Core CPI</option>
-                  <option value="components">Core CPI by category</option>
-                </optgroup>
-                <optgroup label="PCE">
-                  <option value="pce">Headline &amp; core PCE</option>
-                  <option value="pce-headline">Headline PCE</option>
-                  <option value="pce-core">Core PCE</option>
-                  <option value="pce-components">Core PCE by category</option>
-                </optgroup>
+                <option value="pce">Headline &amp; core PCE</option>
+                <option value="pce-components">Core PCE by category</option>
+                <option value="cpi">Headline &amp; core CPI</option>
+                <option value="components">Core CPI by category</option>
               </select>
             </label>
             <label id="index-control" hidden>Index

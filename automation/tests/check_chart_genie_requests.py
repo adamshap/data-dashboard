@@ -1580,7 +1580,7 @@ def check_chart_keys(page, spec):
             return "Keyboard could not reach bar width"
         page.keyboard.press("Escape")
     else:
-        choice={"line-focus":"cpi-core","pce-component-lines":"pce-components","cpi-component-exit":"components"}[spec]
+        choice={"line-focus":"cpi","pce-component-lines":"pce-components","cpi-component-exit":"components"}[spec]
         return check_horizon_series_return(page,choice,keyboard=True)
 
 
@@ -2584,7 +2584,8 @@ def check_slide_comparison(page, spec):
         choose("band-weight", "equal")
         choose("band-index", "core_pce")
     elif spec == "pairedHorizon":
-        choose("trend-category", "pce-core")
+        page.evaluate(SNAPSHOT, "switch to core")
+        expect(page.locator("#trend-category")).to_have_value("pce-core")
     state = page.evaluate("JSON.stringify(chartHistoryState())")
     size = page.viewport_size
     page.emulate_media(reduced_motion="reduce")
@@ -2686,7 +2687,7 @@ def check_slide_state(page, spec):
         choose("band-view", "bands")
     elif spec == "partialBenchmark":
         page.evaluate(SNAPSHOT, "average 2025-2026")
-        choose("trend-category", "cpi-core")
+        choose("trend-category", "cpi")
         page.wait_for_function("$('briefing-subtitle').innerText.includes('Partial benchmark')")
     elif spec == "missingTiming":
         choose("contribution-index", "CPI")
@@ -9117,13 +9118,24 @@ def run_case(page, case, url, *, live=False):
                     return to===dates.at(-1) && n(to)-n(from)===lag;
                 }""", lag):
                     return "miss", "Unexpected recent comparison", lag
+    if single := case.get("trendSingle"):
+        menu = page.locator("#trend-category")
+        expect(menu.locator("option:checked")).to_have_text(single)
+        expect(menu.locator("option:not([hidden])")).to_have_count(4)
+        family = single.split()[-1].lower()
+        menu.select_option(family)
+        page.wait_for_function("!$('trend-category').disabled && briefingView.model.groups.length===2")
+        expect(menu).to_have_value(family)
+        expect(menu.locator("option")).to_have_count(4)
     if case.get("checkTrendMenu"):
         menu = page.locator("#trend-category")
+        expect(menu).to_have_value("pce")
+        expect(menu.locator("option")).to_have_text(case["trendChoices"])
         for title, (value, labels) in zip(case["trendTitles"], [
-            ("pce", ["Headline PCE", "Core PCE"]), ("pce-core", ["Core PCE"]),
+            ("pce", ["Headline PCE", "Core PCE"]),
             ("pce-components", case["pceCategories"]),
-            ("pce-headline", ["Headline PCE"]), ("components", ["Supercore", "Housing (shelter)", "Core goods"]),
-            ("cpi-core", ["Core CPI"]), ("cpi-headline", ["Headline CPI"]), ("cpi", ["Headline CPI", "Core CPI"])
+            ("cpi", ["Headline CPI", "Core CPI"]),
+            ("components", ["Supercore", "Housing (shelter)", "Core goods"])
         ], strict=True):
             menu.select_option(value, timeout=4000)
             page.wait_for_function("""([value, labels]) => {

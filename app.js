@@ -4819,8 +4819,19 @@ function updateTrendMenu(menu) {
   const visible=command?.kind==="headline" || command?.kind==="components";
   menu.parentElement.hidden=!visible;
   if (!visible) return;
-  menu.value=command.kind==="components" ? (command.family==="pce" ? "pce-components" : "components") :
+  const value=command.kind==="components" ? (command.family==="pce" ? "pce-components" : "components") :
     command.family+(command.only ? "-"+command.only : "");
+  // A single measure requested in Ask Genie still needs an accurate caption.
+  // Keep it out of the list of choices and discard it on the next selection.
+  const single=menu.querySelector("option[hidden]");
+  if (single && single.value!==value) single.remove();
+  if (command.kind==="headline" && command.only && single?.value!==value) {
+    const name=command.only==="core" ? "Core" : "Headline";
+    const option=new Option(name+" "+command.family.toUpperCase(),value);
+    option.hidden=true;
+    menu.add(option);
+  }
+  menu.value=value;
   menu.onchange=async ()=>{
     const before=captureChartEdit();
     const [category,only=null]=menu.value.split("-");
@@ -18426,7 +18437,7 @@ async function runChartPreset(key,request) {
       return executeBriefing({kind:"waterfall",family:"pce",only:"headline",from:null,to:null},
         await briefingModule(),{newChart:true});
     case "trend":
-      return executeBriefing({kind:"headline",family:"cpi",end:null,years:["2016","2019"],only:null},
+      return executeBriefing({kind:"headline",family:"pce",end:null,years:["2016","2019"],only:null},
         await briefingModule(),{newChart:true});
     case "forecast":
       return executeBriefing({kind:"spfOutlook"},await briefingModule(),{newChart:true});
@@ -22012,7 +22023,7 @@ function initChartCommands() {
       key==="cyclical-pce" ? Object.values(cycleSeries).flat() :
       key==="inflation-timing" ? timingSeriesIds("headline") :
       key==="inflation" ? ["headline",...contributionBreakdowns.headline.groups.map(g=>"pce_contrib_headline_"+g)] :
-      key==="trend" ? ["cpi","core_cpi"] : null;
+      key==="trend" ? ["headline","core"] : null;
     if (ids) DashboardData.ensure(data,ids).catch(()=>{});
   }
   for (const tools of menus) {
