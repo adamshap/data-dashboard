@@ -514,8 +514,13 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   container.append(root);
   container.classList.add("show-core-pce-path");
   resize();
-  const observer=new ResizeObserver(resize);
+  // Rotation can change the plot height. Redraw outside the resize callback.
+  let frame;
+  const observer=new ResizeObserver(()=>{
+    cancelAnimationFrame(frame);
+    frame=requestAnimationFrame(resize);
+  });
   observer.observe(get("main"));
   return {ids,preparedInputs:request.preparedInputs,refresh,snapshot:()=>({type:"corePcePath",...settings()}),
-    close(){document.removeEventListener("pointerdown",outside,true);observer.disconnect();root.remove();container.classList.remove("show-core-pce-path");}};
+    close(){document.removeEventListener("pointerdown",outside,true);observer.disconnect();cancelAnimationFrame(frame);root.remove();container.classList.remove("show-core-pce-path");}};
 }

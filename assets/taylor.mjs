@@ -1149,10 +1149,16 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
  sheet.addEventListener('close',resume);
 
  alignDates();rebuild();if(loadTreasury&&s.treasury)refreshTreasury();
- const observer=new ResizeObserver(draw);observer.observe(plotBox);observer.observe($('#tr-dialog'));
+ // The generated SVG can resize the observed plot itself during rotation.
+ let resizeFrame;
+ const observer=new ResizeObserver(()=>{
+   cancelAnimationFrame(resizeFrame);
+   resizeFrame=requestAnimationFrame(draw);
+ });
+ observer.observe(plotBox);observer.observe(sheet);
  return {refresh:()=>synchronize(),snapshot:()=>({type:'taylor',state:structuredClone(s)}),close(){
    closed=true;clearInterval(timer);document.removeEventListener('visibilitychange',visible);
-   observer.disconnect();compact.removeEventListener('change',sideBar);
+   observer.disconnect();cancelAnimationFrame(resizeFrame);compact.removeEventListener('change',sideBar);
    window.visualViewport?.removeEventListener('resize',resizeSheet);window.visualViewport?.removeEventListener('scroll',resizeSheet);
    if(sheet.open)sheet.close();
    if(!request?.portable && new URLSearchParams(location.search).get('calculator')==='taylor'){

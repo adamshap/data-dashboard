@@ -3135,7 +3135,6 @@ def check_slide_scope(page, family):
     dialog.locator("#ic-exit").click()
     if remaining!=page.evaluate("selected.join()"):
         return "Exiting slideshow restored removed series"
-    reveal_command_box(page)
     click_chart_history(page)
     page.wait_for_function("ids=>!historyBusy && selected.join()===ids",arg=original)
     if button.inner_text().strip()!="Slideshow":
@@ -4896,46 +4895,125 @@ def check_basket_horizons(page):
             return "Custom inflation overlay lost its horizon, explicit rate or shared axis at "+rate
 
 
+def expect_hidden_command_box(page):
+    # The opt-in belongs in closed Help, never in either Options menu.
+    expect(page.locator("details.command-guide #command-toggle")).to_have_attribute("aria-expanded", "false")
+    expect(page.locator("#command-toggle")).to_be_hidden()
+    expect(page.locator("#chart-command:visible, .chart-commands .command-field:visible, "
+                        ".chart-commands form button[type=submit]:visible, "
+                        ".chart-commands > .command-assist:visible, .chart-commands > .command-examples:visible")).to_have_count(0)
+
+
 def reveal_command_box(page):
-    toggle = page.locator('#command-toggle[aria-expanded="false"]')
-    if toggle.count():
-        open_chart_history(page)
-        expect(toggle).to_have_accessible_name("Type a command")
-        toggle.click()
+    field = page.locator("#chart-command")
+    if field.is_visible():
+        return
+    run = page.locator(".chart-commands form button[type=submit]")
+    guide = page.locator("details.command-guide")
+    if not guide.evaluate("el => el.open"):
+        page.locator("details.command-guide > summary").click()
+    toggle = guide.locator("#command-toggle")
+    expect(toggle).to_have_accessible_name("Type a command")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(field).to_be_hidden()
+    expect(run).to_be_hidden()
+    toggle.click()
+    expect(page.locator("details.command-guide[open]")).to_have_count(0)
+    expect(page.locator(".chart-commands form #command-toggle")).to_have_attribute("aria-expanded", "true")
+    expect(field).to_be_focused()
+    expect(run).to_be_visible()
 
 
-def check_command_box(page, scenario):
+def check_command_box(page, case):
+    scenario = case["checkCommandBox"]
     narrow = page.viewport_size["width"] <= 640
     field = page.locator("#chart-command")
     toggle = page.locator("#command-toggle")
-    run = page.locator(".chart-commands button[type=submit]")
+    run = page.locator(".chart-commands form button[type=submit]")
 
     def layout(compact):
-        return (page.locator("#mobile-chart-title").is_visible() == compact and field.is_visible() != compact
-                and run.is_visible() != compact
+        calculator = compact and scenario == "calculator"
+        if compact:
+            expect_hidden_command_box(page)
+        else:
+            expect(field).to_be_visible()
+            expect(run).to_be_visible()
+            expect(toggle).to_be_hidden()
+        if calculator:
+            expect(page.locator(".chart-commands > form")).to_be_hidden()
+            expect(page.locator("#chart-history-options")).to_be_hidden()
+            expect(page.locator("#chart-options")).to_be_hidden()
+        # A ResizeObserver moves history between menus after the toolbar changes.
+        summary = page.locator(".control-menu:has(.chart-history) > summary")
+        if narrow and not calculator:
+            expect(summary).to_be_visible()
+        else:
+            expect(summary).to_be_hidden()
+        return (page.locator("#mobile-chart-title").is_visible() == (compact and not calculator)
                 and page.locator("#chart-undo").is_visible() == (not narrow)
                 and page.locator("#chart-redo").is_visible() == (not narrow)
-                and page.locator(".control-menu:has(.chart-history) > summary").is_visible() == narrow
-                and (not compact or toggle.get_attribute("aria-expanded") == "false")
                 and page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"))
 
     if not layout(narrow):
-        return "Unexpected command box or history controls on the interactive chart"
+        return "Unexpected command box, title or history controls on " + scenario
+    if narrow and case.get("compactTitle"):
+        expect(page.locator("#mobile-chart-title")).to_have_text(case["compactTitle"])
+    if scenario == "calculator":
+        heading = page.locator(case["calculatorHeading"])
+        expect(heading).to_be_visible()
+        if narrow:
+            portrait = page.viewport_size
+            try:
+                page.set_viewport_size({"width":844,"height":390})
+                expect(heading).to_be_visible()
+                if page.evaluate("matchMedia('(pointer: coarse)').matches"):
+                    expect_hidden_command_box(page)
+            finally:
+                page.set_viewport_size(portrait)
+            if not layout(True):
+                return "Rotating the calculator left the chart controls visible"
+            expect(heading).to_be_visible()
+    if narrow and scenario == "menus":
+        options = open_chart_history(page)
+        expect_hidden_command_box(page)
+        expect(options.locator(".chart-history button:visible")).to_have_text(["Undo", "Redo"])
+        page.keyboard.press("Escape")
+
+    # Explicit Help opt-in must keep the current tool and the unfinished draft.
+    reveal_command_box(page)
     if scenario == "contributions":
-        reveal_command_box(page)
-        if not field.is_visible() or not run.is_visible():
-            return "Cannot enter a follow-up after a contributions request"
         field.fill("LFP of Women · High")
         page.get_by_role("button",name="LFP of Women · High school, no college",exact=True).wait_for(timeout=7000)
-        return
+    elif scenario == "entry":
+        field.fill("unfinished request")
+    else:
+        expect(field).to_have_value("unfinished request")
+    draft = field.input_value()
+    if narrow:
+        expect(toggle).to_have_accessible_name("Hide command")
+        toggle.click()
+        if not layout(True) or field.input_value() != draft:
+            return "Collapsing the command box lost the draft or left the form open"
+
+    # Older replay reports predate the explicit Back selector.
+    back = page.locator(case.get("commandReturn", "#treasury-curve-close" if scenario == "entry" else "#return-to-series"))
+    back.click()
+    expect(back).to_be_hidden()
+    expect(field).to_be_editable()
+    expect(run).to_be_enabled()
+    expect(field).to_have_value(draft)
+    if not layout(False):
+        return "Back did not restore regular chart entry and history"
+    if narrow:
+        options = open_chart_history(page)
+        expect(options.locator(".chart-history button:visible")).to_have_text(["Undo", "Redo"])
+        page.keyboard.press("Escape")
+
     if scenario == "menus":
         menu = page.locator("#menu-interactive")
         keys = menu.locator("[data-preset]").evaluate_all("buttons => buttons.map(b=>b.dataset.preset)")
         for key in keys:
-            if narrow:
-                reveal_command_box(page)
-                if not field.evaluate("el=>el===document.activeElement") or not run.is_visible():
-                    return "Opening the command box must focus the input and show Run"
+            reveal_command_box(page)
             menu.locator("summary").click()
             button = page.locator(f'[data-preset="{key}"]')
             expand_chart_topic(page, button)
@@ -4946,24 +5024,27 @@ def check_command_box(page, scenario):
             if not page.locator(".command-result").is_visible():
                 return f"Hidden reply after opening {key}"
         return
-    if narrow:
+    if scenario == "entry":
+        # Undo Back to exercise both a refused and a successful typed follow-up.
+        click_chart_history(page)
+        page.wait_for_function("treasuryCurveQuery?.mode==='impliedPath' && !historyBusy")
+        if not layout(narrow):
+            return "Undo did not restore the standalone rate path"
         reveal_command_box(page)
-        field.fill("unfinished request")
-        toggle.click()
-        if not layout(True) or field.input_value() != "unfinished request":
-            return "Collapsing the command box lost the draft or left the form open"
-        reveal_command_box(page)
-    field.fill("add CPI")
-    run.click()
-    page.wait_for_function("""!$('chart-command').readOnly &&
-        document.querySelector('.command-result').textContent.includes("Close the curve first")""")
-    if not (field.is_visible() and field.input_value() == "add CPI" and page.locator(".command-result").is_visible()):
-        return "A rejected edit must leave the command and reply visible"
+        expect(field).to_have_value(draft)
+        field.fill("add CPI")
+        run.click()
+        page.wait_for_function("""!$('chart-command').readOnly &&
+            document.querySelector('.command-result').textContent.includes("Close the curve first")""")
+        if not (field.is_visible() and field.input_value() == "add CPI" and page.locator(".command-result").is_visible()):
+            return "A rejected edit must leave the command and reply visible"
     field.fill("show unemployment rate")
     field.press("Enter")
     page.wait_for_function("!$('chart-command').readOnly && selected.join()==='unrate' && !treasuryCurveQuery")
     if not layout(False):
         return "Regular charts must restore the full command box"
+    if scenario != "entry":
+        return
     click_chart_history(page)
     page.wait_for_function("treasuryCurveQuery?.mode==='impliedPath' && !historyBusy")
     if not layout(narrow):
@@ -7753,12 +7834,15 @@ def run_case(page, case, url, *, live=False):
             return "miss",issue,restore_kind
     if history_menu := case.get("checkHistoryMenu"):
         if page.viewport_size["width"] <= 640:
+            expect_hidden_command_box(page)
             expect(page.locator("#chart-options:visible, #chart-history-options:visible")).to_have_count(1)
             expect(page.locator(".chart-commands form > .chart-history")).to_have_count(0)
             menu = open_chart_history(page)
             expect(menu).to_have_id(history_menu)
+            expect_hidden_command_box(page)
+            expect(menu.get_by_role("button", name="Type a command", exact=True)).to_have_count(0)
             expect(menu.locator("summary")).to_have_text("Options")
-            expect(menu.locator(".chart-history button")).to_have_text(["Undo", "Redo"])
+            expect(menu.locator(".chart-history button:visible")).to_have_text(["Undo", "Redo"])
             for button in menu.locator(".chart-history button").all():
                 box = button.bounding_box()
                 if not box or min(box["width"],box["height"])<44 or box["x"]<0 or box["x"]+box["width"]>page.viewport_size["width"]:
@@ -7770,8 +7854,15 @@ def run_case(page, case, url, *, live=False):
             open_chart_history(page)
             try:
                 page.set_viewport_size({"width":844,"height":390})
+                if page.evaluate("matchMedia('(pointer: coarse)').matches"):
+                    # A landscape phone stays compact. Cross to desktop separately.
+                    expect_hidden_command_box(page)
+                    expect(page.locator(".control-menu:has(.chart-history) > summary")).to_be_visible()
+                    page.set_viewport_size({"width":1280,"height":850})
                 expect(page.locator(".chart-commands form > .chart-history button")).to_have_text(["↶","↷"])
                 expect(page.locator("#chart-undo")).to_be_visible()
+                expect(page.locator("#chart-command")).to_be_visible()
+                expect(page.locator(".chart-commands form button[type=submit]")).to_be_visible()
             finally:
                 page.set_viewport_size(portrait)
             expect(page.locator(f"#{history_menu} .chart-history button")).to_have_text(["Undo","Redo"])
@@ -7779,10 +7870,9 @@ def run_case(page, case, url, *, live=False):
         else:
             expect(page.locator(".chart-commands form > .chart-history button")).to_have_text(["↶","↷"])
     if scenario := case.get("checkCommandBox"):
-        if case.get("compactTitle") and page.viewport_size["width"]<=640:
+        if scenario == "contributions" and page.viewport_size["width"]<=640:
             expect(page.get_by_role("heading", name=case["compactTitle"], exact=True)).to_be_visible()
             expect(page.locator("#return-to-series")).to_be_visible()
-            expect(page.locator("#command-toggle")).to_be_hidden()
             if not page.evaluate("""()=>{
                 const nodes=[".slideshow-launch","#stack-show","#chart-options summary"].map(
                     s=>document.querySelector(".chart-tools "+s)?.getBoundingClientRect());
@@ -7791,7 +7881,7 @@ def run_case(page, case, url, *, live=False):
                     !document.querySelector("#chart-options #edit-series").checkVisibility();
             }"""):
                 return "miss","Expected a single mobile toolbar with series editing under Options",case["request"]
-        if issue := check_command_box(page, scenario):
+        if issue := check_command_box(page, case):
             return "miss", issue, scenario
     if scenario:=case.get("checkSwitch"):
         if issue:=check_chart_transition(page,scenario,case.get("unsupportedEdits", [])):

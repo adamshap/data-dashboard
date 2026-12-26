@@ -4185,7 +4185,7 @@ function drawBriefing() {
     rememberChartEdit(before);
     if (focus) {
       const first=[...$("legend").querySelectorAll("button:enabled")].find(el=>el.getClientRects().length);
-      (first || $("chart-command")).focus({preventScroll:true});
+      (first || chartCommandFocusTarget()).focus({preventScroll:true});
     }
     document.querySelector(".chart-commands .command-result").textContent=restoredChartMessage();
   };
@@ -5896,7 +5896,7 @@ for (const menu of document.querySelectorAll("details.control-menu")) {
   });
   // Keep focus on the trigger when an action closes its menu.
   menu.addEventListener("click",event=>{
-    if (menu.open && event.target.closest(".filter-done, #chart-export button, .chart-history button, #command-toggle")) closeMenu();
+    if (menu.open && event.target.closest(".filter-done, #chart-export button, .chart-history button")) closeMenu();
   },true);
 }
 let activePicker;
@@ -14313,7 +14313,7 @@ function curvePanel(query,direct=null) {
       document.querySelector(".chart-commands .command-result").textContent=model?.kind==="oilCurve"
         ? oilSummary(model)
         : model || selected.length || chartAnalysis.length || displayedScatter ? restoredChartMessage() : "";
-      $("chart-command")?.focus();
+      chartCommandFocusTarget()?.focus({preventScroll:true});
     };
   }
   panel.hidden=false;
@@ -16313,7 +16313,10 @@ function closeCalculator(focus=false) {
   calculatorView=undefined;
   rememberViewPreferences();
   chart?.resize();
-  if (focus) $("chart-command")?.focus({preventScroll:true});
+  if (focus) {
+    syncCommandBox?.(true);
+    chartCommandFocusTarget()?.focus({preventScroll:true});
+  }
 }
 async function calculatorRequest(input) {
   if (!chartGenie) return null;
@@ -21358,11 +21361,10 @@ function initChartExportLayout(mobile) {
     }
   });
 }
-function initChartHistoryLayout(mobile, toggle) {
+function initChartHistoryLayout(mobile) {
   const group=$("chart-undo").parentElement, options=$("chart-options"), fallback=$("chart-history-options");
   fallback.querySelector("summary").prepend(options.querySelector("summary svg").cloneNode(true));
-  // Some standalone charts and calculators hide the entire toolbar. Give
-  // them the same history controls in the command row's Options disclosure.
+  // Standalone charts hide the toolbar, so place history beside their title.
   function placeHistory() {
     const menu=mobile.matches ? (options.getClientRects().length ? options : fallback) : null;
     const host=menu ? menu.querySelector(".control-panel") : fallback.parentElement;
@@ -21374,10 +21376,8 @@ function initChartHistoryLayout(mobile, toggle) {
     fallback.hidden=menu!==fallback;
     $("chart-undo").textContent=menu ? "Undo" : "↶";
     $("chart-redo").textContent=menu ? "Redo" : "↷";
-    if (menu) {
-      if (toggle.getAttribute("aria-expanded")==="false") host.append(toggle);
-      host.append(group);
-    } else fallback.before(group);
+    if (menu) host.append(group);
+    else fallback.before(group);
     if (wasFocused) {
       const next=menu?.querySelector("summary") || group.querySelector("button:enabled") || $("chart-command");
       next.focus({preventScroll:true});
@@ -21387,10 +21387,13 @@ function initChartHistoryLayout(mobile, toggle) {
   mobile.addEventListener("change",placeHistory);
   new ResizeObserver(placeHistory).observe(options);
 }
+function chartCommandFocusTarget() {
+  const title=$("mobile-chart-title");
+  return title && !title.hidden ? title : $("chart-command");
+}
 function mobileChartTitle() {
   if (treasuryCurveQuery) return treasuryCurveQuery.mode==="impliedPath"?"Implied rate path":"Treasury yield curve";
   if (briefingView) {
-    if (briefingView.command.kind==="oilCurve") return "Oil futures";
     if (briefingView.command.kind==="waterfall") return "Inflation change";
     if (briefingView.command.kind==="spfOutlook") return "Forecasts";
     return chartText.title || briefingView.model.title;
@@ -21418,8 +21421,11 @@ function initChartCommands() {
   const followupHint=panel.querySelector(".command-followup-hint");
   const form=panel.querySelector("form");
   const submit=form.querySelector('button[type="submit"]');
+  const guide=panel.querySelector(".command-guide");
   if (chartGenie) {
     const mobile=matchMedia("(max-width: 640px)");
+    // Keep the command row tucked away when a phone rotates to landscape.
+    const phone=matchMedia("(max-width: 640px), (max-width: 960px) and (max-height: 500px) and (pointer: coarse)");
     initChartExportLayout(mobile);
     const title=$("mobile-chart-title");
     const toggle=document.createElement("button");
@@ -21427,22 +21433,26 @@ function initChartCommands() {
     toggle.id="command-toggle";
     toggle.setAttribute("aria-controls",input.id);
     toggle.hidden=true;
-    initChartHistoryLayout(mobile,toggle);
+    initChartHistoryLayout(phone);
+    const helpBar=guide.querySelector(".help-tabs");
     const setOpen=open=>{
       const restoreFocus=!open && (document.activeElement===input || document.activeElement===toggle);
       toggle.setAttribute("aria-expanded",String(open));
       toggle.textContent=open ? "Hide command" : "Type a command";
-      title.hidden=open;
+      // Calculators already supply their own heading, Back and editing controls.
+      // Chart history belongs to the chart underneath, not to the calculator.
+      form.hidden=!open && Boolean(calculatorView);
+      title.hidden=open || form.hidden;
       if (open) form.prepend(toggle);
       else {
-        title.textContent=mobileChartTitle();
-        const history=$("chart-undo").parentElement;
-        if (toggle.parentElement!==history.parentElement) history.before(toggle);
-        if (restoreFocus) title.focus({preventScroll:true});
+        if (!title.hidden) title.textContent=mobileChartTitle();
+        if (toggle.previousElementSibling!==helpBar) helpBar.after(toggle);
+        if (restoreFocus) (form.hidden ? $("menu-calculators").querySelector("summary") : title).focus({preventScroll:true});
       }
     };
     toggle.onclick=()=>{
       const opening=toggle.getAttribute("aria-expanded")==="false";
+      if (opening) guide.open=false;
       setOpen(opening);
       if (opening) input.focus();
     };
@@ -21481,18 +21491,19 @@ function initChartCommands() {
         overlay.setAttribute("aria-label",overlay.textContent);
       }
       back.hidden=!active || Boolean(overlay && !nested && !lines);
-      const compact=mobile.matches && active;
+      const compact=phone.matches && (active || calculatorView);
       if (compact && (toggle.hidden || reset || toggle.getAttribute("aria-expanded")==="false")) {
         toggle.hidden=false;
         setOpen(false);
       } else if (!compact && !toggle.hidden) {
+        form.hidden=false;
         title.hidden=true;
         toggle.hidden=true;
         toggle.removeAttribute("aria-expanded");
       }
     };
+    phone.addEventListener("change",()=>syncCommandBox());
     mobile.addEventListener("change",()=>{
-      syncCommandBox();
       positionChartOptions();
       syncSlideshowLaunchers();
       if ((chartText.seriesLabels==="direct" || !$("stack-average").hidden) &&
@@ -21545,7 +21556,6 @@ function initChartCommands() {
   };
   unanswered?.querySelector("button").addEventListener("click",()=>markUnanswered(false));
   const suggestions=panel.querySelector(":scope > .command-examples");
-  const guide=panel.querySelector(".command-guide");
   const exportCases=$("genie-export-cases");
   if (exportCases) {
     guide.addEventListener("toggle",()=>{
