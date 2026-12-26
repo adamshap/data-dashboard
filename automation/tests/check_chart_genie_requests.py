@@ -5243,15 +5243,15 @@ def choose_chart_window(page, spec):
 
 def check_command_window(page, case):
     spec = case["checkCommandWindow"]
-    for action in ("add", "undo", "redo", "remove"):
-        if action in ("undo", "redo"):
-            page.locator(f"#chart-{action}").click()
+    for action in ("add", *spec["history"], "remove"):
+        if action in ("Undo", "Redo"):
+            click_chart_history(page, action)
             page.wait_for_function("!historyBusy && !pendingChartLoad()")
         elif action == "remove":
             reply = page.evaluate(SNAPSHOT, spec["remove"])
             if reply["error"] or reply["clarifies"]:
                 return "Could not remove the added series"
-        added = action in ("add", "redo")
+        added = action in ("add", "Redo")
         series = case["result"]["series"] if added else ["headline", "core"]
         start = case["result"]["start"] if added else spec["before"]
         end = spec.get("to") or page.evaluate("latest()")
@@ -9228,7 +9228,7 @@ def run_case(page, case, url, *, live=False):
             share.click()
             page.wait_for_function("() => !!window.sharedPNG")
             if page.evaluate("window.sharedPNG") != ["image/png",True,case["shareTitle"]]:
-                return "miss", "Share should send one PNG with the edited title", None
+                return "miss", "Share should send one PNG with the edited title", page.evaluate("window.sharedPNG")
         finally:
             page.evaluate("""() => {
                 delete navigator.canShare; delete navigator.share;

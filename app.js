@@ -21343,10 +21343,13 @@ function initChartExportLayout(mobile) {
   }
   placeExport();
   mobile.addEventListener("change",placeExport);
+  // Initialize before the next input event. A deferred toggle can overwrite
+  // an edit made immediately after the menu opens.
+  new MutationObserver(()=>{
+    if (menu.open) $("png-title").value=currentExportTitle();
+  }).observe(menu,{attributes:true,attributeFilter:["open"]});
   menu.addEventListener("toggle",()=>{
-    if (!menu.open) return;
-    $("png-title").value=currentExportTitle();
-    if (mobile.matches) menu.querySelector(".control-panel").scrollIntoView({block:"nearest"});
+    if (menu.open && mobile.matches) menu.querySelector(".control-panel").scrollIntoView({block:"nearest"});
   });
   $("png-title").addEventListener("keydown",event=>{
     if (event.key==="Enter" && !event.isComposing) {
