@@ -194,6 +194,19 @@ function comparisonConfig(model,exporting,palette) {
       ctx.fillStyle=open?"#fff":color;ctx.fill();
       if(open){ctx.strokeStyle=color;ctx.lineWidth=1.8;ctx.stroke();}
     }
+    // Keep direction legible even when the two rates plot less than a pixel apart.
+    function changeArrow(mid,y,delta,color) {
+      const dir=Math.sign(delta), half=small?6:7, wing=small?3.2:3.7;
+      const tip=mid+dir*half, back=tip-dir*(wing+.5), top=y-(small?12:13);
+      ctx.save();
+      ctx.strokeStyle=color;ctx.lineWidth=small?1.7:1.9;
+      ctx.lineJoin="round";ctx.lineCap="round";
+      ctx.beginPath();
+      ctx.moveTo(mid-dir*half,top);ctx.lineTo(tip,top);
+      ctx.moveTo(back,top-wing);ctx.lineTo(tip,top);ctx.lineTo(back,top+wing);
+      ctx.stroke();
+      ctx.restore();
+    }
     if (range) {
       ctx.fillStyle=band;ctx.fillRect(3,9,18,12);
       text("Middle 50%",27,15);
@@ -227,6 +240,7 @@ function comparisonConfig(model,exporting,palette) {
       if (range) {
         ctx.fillStyle=blue;ctx.fillRect(x(r.estimate)-1.5,y-11,3,22);
       } else {
+        if(r.delta) changeArrow((x(a)+x(b))/2,y,r.delta,color);
         if(a!==null) dot(x(a),y,color,true);
         if(b!==null) dot(x(b),y,color,false,a!==null && Math.abs(x(a)-x(b))<5?2.7:5);
       }

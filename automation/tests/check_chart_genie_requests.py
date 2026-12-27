@@ -9094,6 +9094,31 @@ def run_case(page, case, url, *, live=False):
                 if case.get("oneExpectationHeading"):
                     check_expectation_heading(page)
                 if mode=="change":
+                    if case.get("checkChangeArrows") and not page.evaluate("""()=>{
+                        // Replay just the comparison layer on an isolated canvas. Inspect the
+                        // horizontal shafts and both markers, even for sub-pixel changes.
+                        const ctx=document.createElement("canvas").getContext("2d"), dots=[], arrows=[];
+                        let start;
+                        ctx.arc=(x,y)=>dots.push({x,y});
+                        ctx.moveTo=(x,y)=>{start={x,y}};
+                        ctx.lineTo=(x,y)=>{
+                            if (start.y===y) arrows.push({x:(x+start.x)/2,y,dir:Math.sign(x-start.x)});
+                            start={x,y};
+                        };
+                        chart.config.plugins.find(p=>p.id==="expectationComparison").afterDatasetsDraw({
+                            ctx,width:chart.width,height:chart.height,scales:chart.scales
+                        });
+                        return briefingView.model.rows.every((r,i)=>{
+                            const y=chart.scales.y.getPixelForValue(i);
+                            const marks=dots.filter(d=>d.y===y);
+                            const above=arrows.filter(a=>y-a.y>6 && y-a.y<20);
+                            if (marks.length!==Number(r.before!==null)+Number(r.after!==null)) return false;
+                            if (!r.delta) return !above.length;
+                            return above.length===1 && above[0].dir===Math.sign(r.delta) &&
+                                Math.abs(above[0].x-(marks[0].x+marks[1].x)/2)<.01;
+                        });
+                    }"""):
+                        return "miss","Missing or misplaced expectation change arrow",mode
                     page.select_option("#expectations-compare","2007-02")
                     page.wait_for_function("briefingView.model.from==='2007-02'")
                     if not page.evaluate("""()=>{
