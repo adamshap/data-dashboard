@@ -18430,7 +18430,11 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     if (query || detailed) {
       const items=detailed ? model.details : [...model.nodes.values()];
       const matches=items.filter(n=>query.split(/\s+/).every(w=>n.search.includes(w)));
-      matches.sort((a,b)=>Number(b.label.toLowerCase().startsWith(query))-Number(a.label.toLowerCase().startsWith(query)));
+      const priority=node=>{
+        const label=node.label.toLowerCase();
+        return label===query ? 2 : label.startsWith(query) ? 1 : 0;
+      };
+      matches.sort((a,b)=>priority(b)-priority(a));
       matches.forEach(node=>addRow(node,0,true));
       if (!matches.length) fragment.append("No matching categories.");
     } else {
@@ -18459,7 +18463,8 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     if (current.length || percent) chips.append(button("Clear all",()=>update(family,change,[],false,0)));
     $("basket-count").textContent=current.length+(percent?" excluded manually":" excluded");
     const summary=picker.querySelector("summary");
-    summary.textContent="Exclude categories"+(current.length?" ("+current.length+")":"");
+    $("basket-first").textContent=current.length ? model.nodes.get(current[0]).label : "Choose categories";
+    $("basket-more").textContent=current.length>1 ? " + "+(current.length-1)+" more" : "";
     if (document.activeElement!==document.body) return;
     if (selector && picker.open) tree.querySelectorAll(selector)[occurrence]?.focus({preventScroll:true});
     else if (chip>=0) (chips.children[Math.min(chip,current.length-1)] || summary).focus({preventScroll:true});

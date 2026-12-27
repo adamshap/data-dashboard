@@ -3668,7 +3668,10 @@ body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .remove-series 
   min-width:0; width:100%; font-size:16px; color:#113657; background:#f5f8fb;
   border:1px solid #cbd9e5; border-radius:8px; padding:8px 10px; height:40px;
 }
-#basket-choices summary { cursor:pointer; min-width:205px; }
+#basket-choices summary { cursor:pointer; white-space:nowrap; font-size:14px; }
+#basket-selection { display:inline-flex; max-width:calc(100% - 1.35em); vertical-align:middle; }
+#basket-first { overflow:hidden; text-overflow:ellipsis; }
+#basket-more { flex:none; white-space:pre; }
 #basket-choices[open] summary { border-color:#1461ad; background:#edf6ff; }
 .basket-popover {
   position:absolute; top:auto; left:0; margin-top:6px; z-index:24;
@@ -3706,8 +3709,8 @@ body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .remove-series 
 #basket-chips button:last-child { background:transparent; text-decoration:underline; }
 #inflation-builder[aria-busy=true] #basket-tree { opacity:.65; }
 @media(max-width:640px) {
-  .basket-toolbar { display:grid; grid-template-columns:minmax(0,1fr) minmax(95px,1fr) minmax(172px,1.85fr); gap:8px; }
-  @media(max-width:410px) {
+  .basket-toolbar { display:grid; grid-template-columns:minmax(0,1fr) minmax(95px,1fr) minmax(198px,1.85fr); gap:8px; }
+  @media(max-width:440px) {
     .basket-toolbar { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .basket-toolbar .basket-volatility { grid-column:1/-1; }
   }
@@ -3735,7 +3738,7 @@ body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .remove-series 
 .basket-common .basket-option { display:flex; }
 .basket-common .basket-option label { width:100%; }
 #basket-warning:not(:empty) { color:#8c4020; margin-top:8px; }
-#basket-choices { position:static; }
+#basket-choices { position:static; min-width:0; }
 
 .basket-option:has([aria-expanded=true]) { color:#0a5698; font-weight:600; background:#f2f7fc; }
 .basket-option:has([aria-expanded=true]) small { font-weight:400; }
@@ -3778,7 +3781,6 @@ body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .remove-series 
 #basket-results .basket-latest { color:#113756; font-weight:600; font-size:15px; }
 #basket-results :is(.basket-coverage,.basket-cut) { color:#546e82; }
 #basket-results .basket-coverage { margin-left:auto; }
-#basket-editor #basket-choices > summary { min-width:0; white-space:nowrap; font-size:14px; }
 #basket-editor .basket-volatility { min-width:0; }
 #basket-editor #basket-compare { margin-left:auto; }
 #basket-series #basket-add-menu { order:9; }
@@ -3786,7 +3788,6 @@ body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .remove-series 
 @media (max-width:640px) {
   #basket-start { font-size:12px; gap:4px; }
   #basket-start button { padding:6px; min-height:34px; }
-  #basket-start span { display:none; }
   #basket-editor #basket-compare { margin:0; grid-column:1/3; }
   #basket-editor #basket-add-menu { grid-column:3; }
   #basket-compare > div { left:0; right:auto; }
@@ -3801,7 +3802,7 @@ body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .remove-series 
   #basket-results { order:10; }
   #basket-compare-header { order:-1; }
 }
-@media (max-width:410px) {
+@media (max-width:440px) {
   #basket-editor #basket-compare, #basket-editor #basket-add-menu { grid-column:auto; }
   #basket-editor .basket-menu > summary { padding-inline:5px; }
 }
@@ -3939,7 +3940,7 @@ button:hover .basket-edit { text-decoration:underline; }
 @media(min-width:701px) {
   #basket-editor { gap:10px; }
   #basket-editor > label:has(#basket-index), #basket-editor > #basket-rate-control { min-width:96px; }
-  #basket-editor .basket-picker { min-width:174px; }
+  #basket-editor .basket-picker { min-width:180px; flex-basis:215px; }
 }
 #basket-series #basket-add { border-style:dashed; }
 #basket-add:hover, #basket-actions button:hover { background:#eef5fa; }
@@ -3995,6 +3996,8 @@ button:hover .basket-edit { text-decoration:underline; }
   #inflation-builder[data-comparing] #basket-editor .basket-picker { grid-column:1/-1; max-width:none; }
   #inflation-builder[data-comparing] #basket-editor .basket-volatility { grid-column:auto; }
   #basket-editor #basket-volatility { font-size:14px; padding-inline:8px 22px; }
+  #basket-editor select, #basket-choices > summary { min-height:44px; }
+  #basket-choices > summary { padding-block:11px; }
   #inflation-builder[data-comparing] :is(#basket-editor,#basket-chips,#basket-series-warning) { order:var(--active-order,1); }
   #inflation-builder[data-comparing] #basket-chips:not(:empty) { margin:2px 0 8px; }
   #basket-actions { grid-column:1/-1; }
@@ -4014,6 +4017,7 @@ button:hover .basket-edit { text-decoration:underline; }
   #basket-compare-header select { max-width:100%; font-size:13px; padding-inline:6px 21px; }
 }
 @media(max-width:365px) {
+  #inflation-builder[data-comparing] #basket-editor { grid-template-columns:minmax(0,1fr); }
   #inflation-builder[data-basket-overview] .basket-reading { grid-column:1/3; white-space:nowrap; }
 }
 #basket-help { margin:0 0 6px; }

@@ -4813,6 +4813,7 @@ def check_volatility_default(page, spec):
     page.locator(f'#basket-tree [aria-label="{spec["category"]}"]').first.click()
     page.wait_for_function("!$('inflation-builder').busy")
     page.locator("#basket-done").click()
+    expect(page.locator("#basket-choices summary")).to_have_text(spec["category"])
     page.locator("#basket-close").click()
     if not page.evaluate("""({category,cut})=>{
         const manual=chartAnalysis.filter(e=>e.oilSensitivity?.manual.length);
@@ -5190,13 +5191,58 @@ def check_custom_inflation_controls(page, scenario, expected=None):
         if not page.evaluate("""chartAnalysis[0]?.basketCategories?.join()==="153" && !chartAnalysis[0].oilSensitivity"""):
             return "Turning off oil sensitivity must preserve manual exclusions"
         return
+    if scenario=="exclusionLabels":
+        summary=page.locator("#basket-choices summary")
+        automatic=page.locator("#basket-volatility")
+
+        def check_label(text):
+            reopen_basket_editor(page)
+            expect(summary).to_be_visible()
+            expect(summary).to_have_text(text)
+            expect(summary).to_have_accessible_name(expected["manual"]+" "+text)
+            if summary.evaluate("e=>e.scrollWidth>e.clientWidth || e.getBoundingClientRect().right>innerWidth"):
+                raise AssertionError("The category selection must fit the editor")
+
+        expect(automatic).to_have_accessible_name(expected["automatic"])
+        check_label(expected["empty"])
+        choose("volatility",expected["rule"])
+        expect(automatic.locator("option:checked")).to_have_text(expected["option"])
+        check_label(expected["empty"])
+        summary.click()
+        expect(page.locator("#basket-search")).to_have_attribute("placeholder",expected["search"])
+        start=page.locator("#basket-start span")
+        expect(start).to_be_visible()
+        expect(start).to_have_text(expected["start"])
+        page.locator("#basket-search").fill(expected["query"])
+        first=page.locator("#basket-tree input").first
+        expect(first).to_have_accessible_name(expected["firstMatch"])
+        first.check()
+        ready()
+        page.locator("#basket-done").click()
+        check_label(expected["firstMatch"])
+        for category,label in expected["steps"]:
+            exclude(category)
+            check_label(label)
+        page.get_by_role("button",name="Restore "+expected["restore"],exact=True).click()
+        ready()
+        check_label(expected["remaining"])
+        expect(automatic).to_have_value(expected["rule"])
+        choose("index","cpi")
+        check_label(expected["empty"])
+        choose("index","pce")
+        check_label(expected["remaining"])
+        page.locator("#basket-chips button").last.click()
+        ready()
+        check_label(expected["empty"])
+        expect(automatic).to_have_value("0")
+        return
     if scenario=="rankedCutoffs":
         def check_cut(family, slot):
             return page.evaluate("""async ([family,slot,labels])=>{
                 const ranks=await basketRanking(family);
                 const ids=ranks.slice(0,Math.round(ranks.length*0.25)).map(([id])=>id);
                 const line=chartAnalysis[slot];
-                return $("basket-volatility").selectedOptions[0]?.textContent==="Volatility · 25%" &&
+                return $("basket-volatility").selectedOptions[0]?.textContent===labels.option &&
                     line?.kind===family+"Exclusion" && line.volatility?.percent===25 &&
                     line.volatility.ids.join()===ids.join() &&
                     chart.data.datasets[slot]?.basketLabel.startsWith((innerWidth<=900?labels.short:labels.full)[family==="cpi"?1:0]) &&

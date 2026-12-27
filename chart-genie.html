@@ -218,7 +218,7 @@
             <details id="basket-help">
               <summary>Custom inflation help</summary>
               <p>Switch between <strong>Volatility</strong> and <strong>Oil sensitivity</strong> for all three PCE lines, or use <strong>Edit exclusions</strong> on one line. The percentages count categories. Volatility uses the standard deviation of monthly price changes. Oil sensitivity uses the strength of evidence for a 12-month response to oil supply news.</p>
-              <p>Choose <strong>Build your own</strong> to start with one line. Exclude specific categories or add a ranking. Overlaps count once. <strong>Compare with</strong> adds dashed benchmarks. Gaps show your rate minus each benchmark in percentage points.</p>
+              <p>Choose <strong>Build your own</strong> to start with one line. Combine automatic and manual exclusions. Overlaps count once. <strong>Compare with</strong> adds dashed benchmarks. Gaps show your rate minus each benchmark in percentage points.</p>
             </details>
             <button id="basket-fresh" type="button" hidden>Build your own</button>
             <button id="basket-compact" type="button" aria-expanded="true" aria-controls="basket-editor basket-chips">Done</button>
@@ -248,22 +248,23 @@
                 <option value="year" selected>y/y</option>
               </select>
             </label>
-            <label class="basket-volatility">Exclude by rank
+            <label class="basket-volatility">Automatic exclusions
               <select id="basket-volatility">
                 <option value="0">None</option>
-                <option value="5">Volatility · 5%</option>
-                <option value="10">Volatility · 10%</option>
-                <option value="25">Volatility · 25%</option>
-                <option value="oil-5">Oil sensitivity · 5%</option>
-                <option value="oil-10">Oil sensitivity · 10%</option>
-                <option value="oil-25">Oil sensitivity · 25%</option>
+                <option value="5">Volatility · Top 5%</option>
+                <option value="10">Volatility · Top 10%</option>
+                <option value="25">Volatility · Top 25%</option>
+                <option value="oil-5">Oil sensitivity · Top 5%</option>
+                <option value="oil-10">Oil sensitivity · Top 10%</option>
+                <option value="oil-25">Oil sensitivity · Top 25%</option>
               </select>
             </label>
             <div class="basket-picker">
+              <span id="basket-manual-label">Manual exclusions</span>
               <details id="basket-choices">
-                <summary>Exclude categories</summary>
+                <summary aria-labelledby="basket-manual-label basket-selection"><span id="basket-selection"><span id="basket-first">Choose categories</span><span id="basket-more"></span></span></summary>
                 <div class="basket-popover">
-                  <input type="search" id="basket-search" aria-label="Find a category" placeholder="Search categories" autocomplete="off" />
+                  <input type="search" id="basket-search" aria-label="Search categories to exclude" placeholder="Search categories to exclude" autocomplete="off" />
                   <div id="basket-start" role="group" aria-label="Start from">
                     <span>Start from</span>
                     <button type="button" data-base="headline">Headline</button>
