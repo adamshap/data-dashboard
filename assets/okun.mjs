@@ -699,6 +699,14 @@ export function prepareLayout() {
   document.head.append(layout);
   return layout.ready;
 }
+// A manually extended path can outlast the gap-closing horizon even if
+// every added cell still uses the unedited SEP projection.
+export function forecastEnd(base,end,horizon,drafts,addedThrough) {
+  const length=Number.isInteger(horizon) && horizon>=2 && horizon<=400?horizon:12;
+  const extra=Number.isInteger(addedThrough) && addedThrough<=base+400?addedThrough:base;
+  return Math.max(end,base+length,...drafts.keys(),extra);
+}
+
 export function mount(container,snapshot,request,onClose,preferences) {
   prepareLayout();
   const root=document.createElement("section");
@@ -836,6 +844,7 @@ export function mount(container,snapshot,request,onClose,preferences) {
   }
   get("asof").textContent=quarter(base);
   const drafts=new Map(),overrides=new Map();
+  let addedThrough=null;
   const rateHistory=[];
   let typingRate=null,balanced=false;
   const editKey=(q,k)=>2*q+k;
@@ -1115,7 +1124,8 @@ export function mount(container,snapshot,request,onClose,preferences) {
     get("restore").hidden=!overrides.size;
     get("undo").hidden=!rateHistory.length && !typingRate?.size;
     const adjusted=targets.some(v=>v!==undefined);
-    get("load-sep").hidden=!baseline || (useSep && !balanced && !changed && !overrides.size && longG===sep.longG && longU===sep.longU);
+    get("load-sep").hidden=!baseline || (useSep && !addedThrough && !balanced && !changed && !overrides.size && longG===sep.longG && longU===sep.longU);
+    get("add").disabled=Number(start.value)+rows.rows.length>=base+400;
     get("hint").textContent=exact?"Balanced fit":useSep?(adjusted?"Adjusted SEP":changed?"Edited forecast":sepLabel+
       (Number(start.value)+path.length>baseline.last?" · incl. longer run":" · interpolated")):
       overrides.size?"Edited rates stay fixed.":
@@ -1218,7 +1228,7 @@ export function mount(container,snapshot,request,onClose,preferences) {
     const from=Number(start.value);
     const end=Math.max(from,...published.keys());
     const horizon=number(get("horizon").value,false);
-    const lastRow=Math.max(end,base+(Number.isInteger(horizon) && horizon>=2 && horizon<=400?horizon:12),...drafts.keys());
+    const lastRow=forecastEnd(base,end,horizon,drafts,addedThrough);
     const missing=[];
     for (let q=from+1;q<=lastRow;q++) {
       if (actual(q,1)===null) missing.push(quarter(q));
@@ -1279,6 +1289,7 @@ export function mount(container,snapshot,request,onClose,preferences) {
     useSep=true;
     targets.fill(undefined);
     changed=false;
+    addedThrough=null;
     drafts.clear();
     resetRateEdits();
     get("long-u").value=String(sep.longU);
@@ -1345,7 +1356,7 @@ export function mount(container,snapshot,request,onClose,preferences) {
   // Keep the full precision paths, locks and assumptions together for undo and local restore.
   root.snapshot=()=>{
     saveDrafts()
-    return {drafts:[...drafts],overrides:[...overrides],useSep,changed,balanced,gapEdit,targets:[...targets],options:['start','horizon','unit','long-u','long-g','kind','coefficient'].map(k=>[k,get(k).value])}
+    return {drafts:[...drafts],overrides:[...overrides],useSep,changed,balanced,gapEdit,addedThrough,targets:[...targets],options:['start','horizon','unit','long-u','long-g','kind','coefficient'].map(k=>[k,get(k).value])}
   }
   root.recover=s=>{
     finishTypingRate()
@@ -1355,7 +1366,10 @@ export function mount(container,snapshot,request,onClose,preferences) {
     rateHistory.length=0;overrides.clear();drafts.clear()
     for(const [k,v] of s.overrides)overrides.set(k,v)
     for(const [k,v] of s.drafts)drafts.set(k,v.map(x=>x??undefined))
+    const previousEnd=addedThrough;
+    addedThrough=s.addedThrough??null;
     renderRows()
+    if (addedThrough && addedThrough!==previousEnd) selectQuarter(addedThrough);
   }
   root.sepCell=(input,reset=false)=>{
     const q=periodOf(input.closest('tr')),j=input.closest('td').cellIndex-1
@@ -1396,6 +1410,7 @@ export function mount(container,snapshot,request,onClose,preferences) {
     // Published cells and any explicit constraints on u* and g* stay fixed.
     useSep=false;
     changed=true;
+    addedThrough=null;
     drafts.clear();
     for (const [q,values] of imported) drafts.set(q,values);
     renderRows();
@@ -1453,6 +1468,7 @@ export function mount(container,snapshot,request,onClose,preferences) {
     // whole path. Otherwise a shorter forecast would inherit the old tail.
     if (input===rows.querySelector("input:not([readonly])") && block[0].length===2) {
       useSep=false;
+      addedThrough=null;
       drafts.clear();
       resetRateEdits();
       renderRows();
@@ -1470,9 +1486,25 @@ export function mount(container,snapshot,request,onClose,preferences) {
     });
     update();
   });
-  get("add").onclick=()=>fields(addRow())[0].focus();
+  function selectQuarter(q) {
+    const picker=root.querySelector("#quarterPick");
+    if (!picker || !Number.isInteger(q) || !rows.querySelector('tr[data-period="'+q+'"]')) return;
+    // The pager refresh normally runs after the click. Select the new row
+    // first so its input is visible and focusable in single-quarter mode.
+    if (![...picker.options].some(option=>+option.value===q)) picker.add(new Option(quarter(q),q));
+    picker.value=String(q);
+    picker.dispatchEvent(new Event("change"));
+  }
+  get("add").onclick=()=>{
+    const row=addRow();
+    addedThrough=periodOf(row);
+    update();
+    selectQuarter(addedThrough);
+    fields(row)[0].focus();
+  };
   get("clear").onclick=()=>{
     useSep=false;
+    addedThrough=null;
     resetRateEdits();
     drafts.clear();
     renderRows();
@@ -1487,6 +1519,10 @@ export function mount(container,snapshot,request,onClose,preferences) {
   container.append(root);
   container.classList.add("show-okun");
   const dispose=baseline?setup(root,base,sep,{number,quarter,readQuarter},preferences):null;
+  const picker=root.querySelector("#quarterPick");
+  const saved=preferences?.saved;
+  if (picker && saved?.vintage===root.entryView().vintage && !root.entryView().annual)
+    selectQuarter(saved?.quarter);
   const tableScroll=get("table-scroll");
   const scrollObserver=new ResizeObserver(()=>{
     const scrolls=tableScroll.scrollWidth>tableScroll.clientWidth+1;
@@ -1495,7 +1531,7 @@ export function mount(container,snapshot,request,onClose,preferences) {
     tableScroll.tabIndex=scrolls?0:-1;
   });
   scrollObserver.observe(tableScroll);
-  return {snapshot:()=>({type:'okun',...root.entryView?.()}),close() {
+  return {snapshot:()=>({type:'okun',...root.entryView?.(),quarter:picker?Number(picker.value):undefined}),close() {
     dispose?.();
     scrollObserver.disconnect();
     charts.destroy();

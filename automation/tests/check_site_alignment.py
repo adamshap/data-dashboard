@@ -114,6 +114,10 @@ def audit(browser, args, view, results):
             page.locator("#econ-about").wait_for(state="hidden")
             if overview:
                 page.locator("#heat-filters summary").click()
+                page.wait_for_function("""() => {
+                    const box = document.querySelector('#heat-filters .control-panel').getBoundingClientRect();
+                    return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight + 1;
+                }""")
                 page.select_option("#heatmap-sort", "importance")
                 page.select_option("#heatmap-rate", "monthly")
                 page.select_option("#heatmap-importance", "2")

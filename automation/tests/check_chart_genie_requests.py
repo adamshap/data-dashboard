@@ -1371,6 +1371,11 @@ def choose_measure(page, key, value):
 
 
 def check_control_parity(page, spec):
+    if view := spec.get("expectView"):
+        button = page.locator(f'#expectations-tools [data-expect-view="{view}"]')
+        button.click()
+        expect(button).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("#"+spec["expect"])).to_be_visible()
     before=page.evaluate("""()=>JSON.stringify((treasuryCurveChart||chart).data.datasets.map(d=>[d.label,d.data]))""")
     for step, command in enumerate(spec["commands"]):
         reveal_command_box(page)
@@ -8155,9 +8160,30 @@ def run_case(page, case, url, *, live=False):
         expect(menu).to_have_js_property("open", True)
         expect(menu.locator(".topic-charts:visible")).to_have_count(1)
         expect(menu.locator("#topic-" + topic).get_by_role("button", name=case["toolButton"], exact=True)).to_be_visible()
+        if preset := case.get("checkTopicReload"):
+            menu.locator(f'[data-preset="{preset}"]').click()
+            page.wait_for_function("() => !$('chart-command').readOnly && !$('menu-interactive').open")
+            page.wait_for_function("() => !new URL(location.href).searchParams.has('topic')", timeout=5000)
+            # A second dashboard link can replace the tab's general saved chart.
+            # The chart under this history entry must survive independently.
+            original = page.evaluate("selected")
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_function("typeof initialReleaseCheck !== 'undefined'")
+            page.evaluate("async () => { await initialReleaseCheck; }")
+            if not page.evaluate("""([ids, key]) => {
+                const entry = history.state?.chartGenieEntry;
+                const saved = entry && JSON.parse(sessionStorage.getItem(viewStorageKey + ":" + entry));
+                return saved?.selected.join()===ids.join() && selected.join()===ids.join() &&
+                    (key==="inflation" ? stackedChartDatasets().length===5 : !$('job-flows').hidden);
+            }""", [original, preset]):
+                return "miss", "The linked chart did not survive a reload", original
+            expect(menu).to_have_js_property("open", False)
+            open_genie_menu(page, menu)
         page.keyboard.press("Escape")
         expect(menu).to_have_js_property("open", False)
         expect(menu.locator("[data-linked]")).to_have_count(0)
+        if preset:
+            return_to_series(page, page.locator("#return-to-series"))
     if case.get("openCyclicalLink") and not page.evaluate("""()=>
         $("cyclical-pce").offsetWidth>0 && selected.join()==="pce_contrib_cyclical,pce_contrib_acyclical" &&
         stackedChartDatasets().length===2"""):
@@ -11128,6 +11154,62 @@ def run_case(page, case, url, *, live=False):
             event_command("Undo")
             if page.evaluate("chartEvents.map(e=>e.label)")!=snapshot["labels"]:
                 return "miss", "Undo did not restore all events", snapshot
+    if not problem and (spec := case.get("checkTaylorAssumptions")):
+        size = page.viewport_size
+        touch = spec["touch"] and not page.evaluate("matchMedia('(pointer:coarse)').matches")
+        session = page.context.new_cdp_session(page) if touch else None
+        try:
+            if session:
+                session.send("Emulation.setTouchEmulationEnabled", {"enabled": True})
+            for width, height in spec["viewports"]:
+                page.set_viewport_size({"width": width, "height": height})
+                page.wait_for_function("matchMedia('(pointer:coarse)').matches", timeout=2500)
+                button = page.locator('#taylor [data-do="assumptions"]')
+                expect(button).to_be_visible(timeout=2500)
+                expect(button).to_contain_text(spec["button"])
+                button.click()
+                dialog = page.locator(spec["dialog"])
+                expect(dialog).to_have_attribute("data-view", spec["view"])
+                expect(dialog.locator('[data-key="uStar"]')).to_be_visible()
+                dialog.locator('[data-do="finish"]').click()
+                expect(dialog).to_be_hidden()
+        finally:
+            if session:
+                session.send("Emulation.setTouchEmulationEnabled", {"enabled": False})
+                session.detach()
+            page.set_viewport_size(size)
+
+    if not problem and (spec := case.get("checkOkunQuarterRestore")):
+        size = page.viewport_size
+        try:
+            width, height = spec["viewport"]
+            page.set_viewport_size({"width": width, "height": height})
+            root = page.locator("#okun-calibrator")
+            root.get_by_role("button", name=spec["mode"], exact=True).click()
+            rows = root.locator("#ok-rows tr")
+            n = rows.count()
+            q = str(int(rows.last.get_attribute("data-period")) + 1)
+            def check_added_quarter():
+                expect(rows).to_have_count(n + 1)
+                expect(root.locator("#quarterPick")).to_have_value(q)
+                expect(root.locator("#ok-rows tr.selected")).to_have_attribute("data-period", q)
+                expect(root.locator("#ok-cursor")).to_have_attribute("aria-valuemax", q)
+                expect(rows.last.locator(".ok-rate")).to_have_count(2)
+                for rate in rows.last.locator(".ok-rate").all():
+                    expect(rate).to_have_value(re.compile(r"\d.*%"))
+            root.locator("#ok-add").click()
+            check_added_quarter()
+            root.locator("#back").click()
+            expect(rows).to_have_count(n)
+            root.locator("#forward").click()
+            check_added_quarter()
+            page.locator("#genie-ask").click()
+            expect(root).to_be_hidden()
+            page.locator("#menu-calculators > summary").click()
+            check_added_quarter()
+        finally:
+            page.set_viewport_size(size)
+
     if not problem and case.get("checkFlowViews"):
         if issue:=check_flow_views(page,case["checkFlowViews"]):
             return "miss",issue,case["request"]

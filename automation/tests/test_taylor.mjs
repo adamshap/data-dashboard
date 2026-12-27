@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
-import {initial,calculate,inputs,neutral,lines,restore,seed,configure,timeline,buildWindow,treasuryCurve,treasuryTrack,bindPlotPointer} from '../../assets/taylor.mjs';
+import {initial,calculate,inputs,neutral,lines,restore,seed,configure,timeline,buildWindow,treasuryCurve,treasuryTrack,bindPlotPointer,assumptionsLayout} from '../../assets/taylor.mjs';
 import {readFileSync} from 'node:fs';
+// The compact dialog must retain its launcher even above 850px in landscape.
+assert.deepEqual(assumptionsLayout(true,false,false),{wide:true,open:false});
+assert.deepEqual(assumptionsLayout(true,false,true),{wide:true,open:true});
+assert.deepEqual(assumptionsLayout(false,false,false),{wide:false,open:true});
+assert.deepEqual(assumptionsLayout(false,true,false),{wide:true,open:false});
 {
  const plot={};
  let visible=false;

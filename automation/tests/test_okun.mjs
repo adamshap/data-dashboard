@@ -1,7 +1,19 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {annualDraft,gdpHeaderUnits,gdpUnitError,importReviewChanged} from "../../assets/okun-entry.mjs";
-import {fit,balanceFit,pastedCells,pastedForecast,forecastDraft,convertGrowthDraft,switchGrowthDraft,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap,gdpGrowthAdjustment} from "../../assets/okun.mjs";
+import {fit,balanceFit,pastedCells,pastedForecast,forecastDraft,forecastEnd,convertGrowthDraft,switchGrowthDraft,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap,gdpGrowthAdjustment} from "../../assets/okun.mjs";
+
+// Added SEP rows have no individual drafts. Undo and older snapshots have no extension.
+{
+  const base=8106, drafts=new Map();
+  const end=extra=>forecastEnd(base,base,12,drafts,extra);
+  assert.equal(end(undefined),base+12);
+  assert.equal(end(base+13),base+13);
+  assert.equal(end(null),base+12);
+  assert.equal(end(base+401),base+12);
+  drafts.set(base+15,["3.47","4.1"]);
+  assert.equal(end(base+13),base+15);
+}
 
 const draft=(growth,applied=[2.5,4.2])=>annualDraft([{value:growth},{value:"4.20"}],applied,Number);
 assert.equal(draft("2.50").pending,false);

@@ -558,6 +558,12 @@ export function bindPlotPointer(plotBox,pointer,hideTip){
  plotBox.onblur=hideTip;
 }
 
+export function assumptionsLayout(compact,collapsed,settingsOpen){
+ // A short landscape phone can be wider than the desktop sidebar breakpoint.
+ // Keep its launcher visible while assumptions live in the dialog.
+ return {wide:compact||collapsed,open:compact?settingsOpen:!collapsed};
+}
+
 export function mount(container,snapshot,request,onClose,{saved,onChange,loadTreasury}={}){
  let treasury=null,treasuryRequest=0;
  const stepIcon='<svg aria-hidden="true" width="17" height="12" viewBox="0 0 17 12"><path d="M1 9H5V3H11V6H16" fill="none" stroke="#174f7c" stroke-width="2" stroke-linejoin="round"/></svg>';
@@ -688,8 +694,8 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
    $('#tr-live-names').innerHTML=legend.map(l=>`<span style="color:${l.color}"><i></i>${l.name}</span>`).join('');
  }
  function sideBar(){
-   const open=compact.matches?sheet.open&&sheet.dataset.view==='settings':!collapsed;
-   root.classList.toggle('tr-wide',collapsed);
+   const {wide,open}=assumptionsLayout(compact.matches,collapsed,sheet.open&&sheet.dataset.view==='settings');
+   root.classList.toggle('tr-wide',wide);
    $('#tr-scenario').hidden=!collapsed&&!compact.matches&&!edited();
    const b=$('[data-do=assumptions]');
    b.setAttribute('aria-expanded',String(open));

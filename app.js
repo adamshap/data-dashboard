@@ -324,6 +324,13 @@ function chartViewSnapshot() {
     recessionQuery,treasuryCurveQuery,contributionStack,spendingRankingContext,scatterView,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,
     range:chartRangeSnapshot()};
 }
+function keepLinkedChartEntry(...parameters) {
+  const url=new URL(window.location.href);
+  for (const key of parameters) url.searchParams.delete(key);
+  const id=linkedEntry || Date.now().toString(36);
+  window.history.replaceState({...window.history.state,chartGenieEntry:id},"",url);
+  linkedEntry=id;
+}
 function rememberViewPreferences() {
   syncCommandBox?.();
   if(restoringView || !data) return;
@@ -344,13 +351,8 @@ function rememberViewPreferences() {
       // entry keeps Back pointed at the dashboard that opened the chart.
       initialLinkedView ??= raw;
       if (raw===initialLinkedView) return;
-      const url=new URL(window.location.href);
-      if (linkedPreset) url.searchParams.delete("chart");
-      url.searchParams.delete("series");
-      url.searchParams.delete("rate");
-      const id=Date.now().toString(36);
-      window.history.replaceState({...window.history.state,chartGenieEntry:id},"",url);
-      linkedEntry=id;
+      if (linkedPreset) keepLinkedChartEntry("chart","series","rate");
+      else keepLinkedChartEntry("series","rate");
     }
     if (linkedEntry) sessionStorage.setItem(viewStorageKey+":"+linkedEntry,raw);
   } catch {} // Private browsing or full storage must never prevent the data from loading.
@@ -7012,6 +7014,22 @@ if (overviewPage) {
     if (id==="inflation-measure" && $("heatmap-sort")?.value==="importance") showHeatmapRanking();
     rememberHeatmapView();
   });
+  // On a short screen, place Filters above its button if it fits there.
+  // Recheck when the importance selector or a reset button adds a row.
+  const filters=$("heat-filters"), panel=filters.querySelector(".control-panel");
+  function fitHeatFilters() {
+    if (!filters.open || activePicker) return;
+    const box=filters.getBoundingClientRect(), height=panel.offsetHeight;
+    if (box.bottom<0 || box.top>innerHeight) return;
+    const above=box.top-10, below=innerHeight-box.bottom-10;
+    const up=height>below && above>below;
+    filters.classList.toggle("opens-up",up);
+    const overflow=height-(up ? above : below);
+    if (overflow>0) window.scrollBy(0,(up?-1:1)*Math.ceil(overflow));
+  }
+  filters.addEventListener("toggle",fitHeatFilters);
+  window.addEventListener("resize",fitHeatFilters);
+  if (typeof ResizeObserver!=="undefined") new ResizeObserver(fitHeatFilters).observe(panel);
   // Browser form restoration may finish after a cached page has rendered.
   window.addEventListener("pageshow",()=>setTimeout(()=>{
     if (restoreHeatFilters(window.history?.state?.heatmap)) renderHeatmap();
@@ -7456,6 +7474,14 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
         for (const toggle of menu.querySelectorAll(".topic-toggle"))
           toggle.setAttribute("aria-expanded",String(section.contains(toggle)));
         section.setAttribute("data-linked","");
+        // Once dismissed, Reload and Back should show this choice, even after
+        // another dashboard shortcut changes the tab's default chart.
+        menu.addEventListener("toggle",function finishTopic() {
+          if (menu.open) return;
+          menu.removeEventListener("toggle",finishTopic);
+          try { keepLinkedChartEntry("topic"); } catch { return; }
+          rememberViewPreferences();
+        });
         menu.open=true;
         menu.querySelector("summary").focus({preventScroll:true});
       }
@@ -17150,7 +17176,17 @@ function spfHistoryRequest(input) {
 }
 function outlookEdit(text) {
   if (!briefingView || /\b(?:label|title|axis|colou?r)\b/i.test(text)) return null;
-  const {engine,command}=briefingView;
+  const {engine,command,model}=briefingView;
+  if (command.kind==="expectations") {
+    const q=text.trim().toLowerCase().replace(/[.!?]+$/,"").replace(/\s+/g," ")
+      .replace(/^(?:please|can you|could you) /,"").replace(/^(?:switch to|change to|use|set (?:the )?index to) /,"");
+    if (model.view==="range" && /^(?:cpi|pce)$/.test(q)) return {...command,expectIndex:q.toUpperCase()};
+    if (model.view==="history") {
+      const years=q.match(/^(?:show )?(?:(?:the )?(?:past|last) )?(5|10)[ -]?(?:years?|yrs?|y)$/);
+      if (years) return {...command,expectYears:years[1]};
+      if (/^(?:show )?(?:all(?: history)?|full history|since 2007)$/.test(q)) return {...command,expectYears:"all"};
+    }
+  }
   const measure=engine.switchMeasure?.(text,command);
   if (measure) return measure;
   return command.kind==="spfOutlook" && !engine.parse(text) ? engine.switchOutlook(text,command) : null;
@@ -17772,6 +17808,7 @@ function showFlowDrivers(panel,snapshot,saved) {
   const history=flowDriverHistory(snapshot), latest=history.keys().next().value;
   box.hidden=!latest;
   if (!latest) {
+    panel.setDriverView=null;
     timeline.hidden=false;
     return;
   }
@@ -17802,13 +17839,18 @@ function showFlowDrivers(panel,snapshot,saved) {
       : "Each arrow points in the direction more people moved. Select a row to see both counts.")+
       " Effects are in percentage points (pp) and reflect changes in both unemployment and the size of the labor force. Rates use seasonally adjusted counts. Population adjustments cover the remaining difference. Totals use unrounded values.";
   }
-  function edit(change) {
-    const {commit}=beginPanelEdit();
+  // Typed commands record their own undo step. Use the same view transition
+  // as a tab or month click, without recording a second undo step.
+  panel.setDriverView=change=>{
     render({...panel.drivers,...change});
     if (!timeline.hidden) {
       chart?.resize();
       draw();
     }
+  };
+  function edit(change) {
+    const {commit}=beginPanelEdit();
+    panel.setDriverView(change);
     commit();
     rememberViewPreferences();
   }
@@ -20818,7 +20860,26 @@ async function runChartCommandOnce(input,prepared) {
   chartEditDepth++;
   let outcome;
   try {
+    const flows=before?.flow && $("job-flows");
+    const summary=flows && !flows.hidden && !$("flow-drivers").hidden && $("flow-history").hidden;
+    // A single month on Net or All flows edits the breakdown, not a hidden plot.
+    const period=summary && command?.action==="range" && !command.series && command.period &&
+      chartDisplayBounds(command.period);
+    if (period && period[0]===period[1]) {
+      const date=period[0];
+      if (![...$("fd-month").options].some(option=>option.value===date))
+        return {error:"No flow breakdown is available for "+month(date)+".",keepChart:true,noSuggestions:true};
+      flows.setDriverView({date});
+      rememberViewPreferences();
+      return {message:"Showing "+month(date)+"."};
+    }
     outcome=await executeSubmittedChartCommand(input,command);
+    if (summary && !flows.hidden && $("flow-history").hidden &&
+        !outcome.error && !outcome.clarification && !outcome.completion && !outcome.stylePrompt &&
+        (command?.action==="range" || primaryChartView(before)!==primaryChartView(chartHistoryState()))) {
+      flows.setDriverView({mode:"history"});
+      rememberViewPreferences();
+    }
     const namedPlot=command?.action==="periodGrowth" && command.mode==="new" ||
       command?.action==="style" && ChartCommands.chartRequestIntent(command,input)==="replace";
     if (!outcome.error && !outcome.keepScatter && scatterView && command && command.action!=="scatterPlot" &&

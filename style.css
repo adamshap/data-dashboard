@@ -4356,7 +4356,8 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   padding:8px 12px; border:1px solid #d6e3ef; border-radius:12px; background:#fff;
   box-shadow:0 6px 22px #193c5c1c; color:var(--dash-ink);
 }
-#heat-filters .control-panel { width:314px; padding:14px; max-height:78dvh; overflow:auto; }
+#heat-filters .control-panel { width:314px; padding:14px; max-height:min(78dvh, 100dvh - 56px); overflow:auto; }
+#heat-filters.opens-up .control-panel { top:auto; bottom:calc(100% + 5px); }
 #heat-dates { margin-top:9px; border-top:1px solid #e3ebf1; padding-top:4px; }
 #heat-dates .date-endpoint { padding-inline:0; gap:4px; }
 #heat-reset { margin-right:auto; }

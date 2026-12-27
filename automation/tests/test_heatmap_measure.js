@@ -10,7 +10,14 @@ function dashboard(state = {}) {
   const field = (value, ...others) => Object.assign(new EventTarget(), {
     value, options: [value, ...others].map(value => ({value})), parentElement: {}
   });
+  const filters = Object.assign(new EventTarget(), {
+    open: false, top: 508,
+    querySelector: selector => selector === ".control-panel" ? {offsetHeight: 300} : null,
+    getBoundingClientRect() { return {top: this.top, bottom: this.top + 34}; },
+    classList: {toggle(name, on) { filters[name] = on; }}
+  });
   const fields = {
+    "heat-filters": filters,
     "heatmap-sort": field("category", "importance", "distance"),
     "heatmap-importance": field("average", "2"),
     "inflation-measure": field("headline", "cpi"),
@@ -35,7 +42,7 @@ function dashboard(state = {}) {
   const ctx = vm.createContext({
     $, window, document, Event, setTimeout: fn => fn(), overviewPage: true,
     data: {}, heatRange: null, heatPage: 0, heatmapScroller: {}, manufacturingBasis: "real",
-    pendingHeatDates: undefined,
+    pendingHeatDates: undefined, activePicker: null, innerHeight: 568,
     renderHeatmap() {
       const rows = ["a", "b", "c"].map(id => ({series: {id}}));
       const {totals} = ctx.heatmapImportance(rows);
@@ -56,6 +63,21 @@ function dashboard(state = {}) {
 
 const cpi = [["a", .0397], ["c", .03], ["b", .02]];
 const first = dashboard();
+{
+  const menu = first.$("heat-filters");
+  menu.open = true;
+  menu.dispatchEvent(new Event("toggle"));
+  assert.equal(menu["opens-up"], true, "Filters should open upwards near the bottom of a phone");
+  menu.top = 20;
+  first.ctx.window.dispatchEvent(new Event("resize"));
+  assert.equal(menu["opens-up"], false, "Filters should open downwards when space is available");
+  menu.top = 250;
+  let scroll;
+  first.ctx.window.scrollBy = (x,y) => { scroll = y; };
+  menu.dispatchEvent(new Event("toggle"));
+  assert.equal(scroll, 26, "Reveal the menu when neither side fits");
+  menu.open = false;
+}
 for (const [heading, method] of disclosures) {
   const {button} = first.ctx.document.querySelector(heading);
   const panel = first.ctx.document.querySelector("." + method);

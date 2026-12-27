@@ -337,7 +337,6 @@
           position: relative;
           justify-content: space-between;
         }
-        #pdf { position: static; }
         nav button { min-width: 40px; }
         .controls select { min-height: 36px; }
         p {
@@ -660,7 +659,13 @@
         #estimate button { padding: 6px 4px; font-size: 14px; }
         #estimate .quarter { font-size: 14px; }
         .controls:has(#estimate:not([hidden])) label { order: 0; width: auto; }
-        .controls:has(#estimate:not([hidden])) #pdf { margin-left: 0; }
+      }
+      @media screen and (max-width: 319px) {
+        .controls:has(#estimate:not([hidden])) label { order: 3; width: 100%; }
+      }
+      @container (max-width: 275px) {
+        .comparison col:first-child { width: 111px; }
+        .key.bands { column-gap: 8px; }
       }
       @media screen and (max-width: 370px) {
         .controls:has(#estimate:not([hidden])) :is(label, select) { font-size: 13px; padding-inline: 0; }
@@ -825,6 +830,16 @@
         $ = (s) => document.querySelector(s);
       const tabs = ["pce", "cpi", "jobs", "gdp"];
       let selectedMonths = 12;
+      // Consume only the view carried across a release refresh. Keep the
+      // edition in the URL to prevent a reload loop during a partial deploy.
+      const entry = new URL(location.href);
+      const view = /^(12|36|60)-(1990|2015|off)$/.exec(entry.searchParams.get("releaseView"));
+      if (entry.searchParams.has("edition") && view) {
+        selectedMonths = Number(view[1]);
+        $("#average").value = view[2] === "off" ? "" : view[2];
+        entry.searchParams.delete("releaseView");
+        history.replaceState(history.state, "", entry);
+      }
       // GDP_CHARTS
       let page = 0,
         n = 12,
@@ -2181,11 +2196,16 @@
           const current = await response.json();
           const newer = ["jobs", "pce", "cpi"].some(key => /^\d{4}-\d\d$/.test(current[key]) &&
                   current[key] > releases[key].period);
-          if (newer || (/^\d{4}-\d\d-\d\d$/.test(current.gdp) && current.gdp > releases.gdp.at(-1).released)) {
+          // Flows can complete the Jobs PDF after payrolls have already landed.
+          const flowsReady = current.jobsFlows === current.jobs && current.jobs === releases.jobs.period &&
+            !releases.jobs.flows;
+          if (newer || flowsReady || (/^\d{4}-\d\d-\d\d$/.test(current.gdp) && current.gdp > releases.gdp.at(-1).released)) {
             const url = new URL(location.href);
-            const edition = [current.jobs, current.pce, current.cpi, current.gdp].join(".");
+            const edition = [current.jobs, current.pce, current.cpi, current.gdp].join(".") +
+              (current.jobsFlows === current.jobs ? ".flows" : "");
             if (url.searchParams.get("edition") !== edition) {
               url.searchParams.set("edition", edition);
+              url.searchParams.set("releaseView", selectedMonths + "-" + ($("#average").value || "off"));
               location.replace(url.href);
             }
           }

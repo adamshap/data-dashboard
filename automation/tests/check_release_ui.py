@@ -273,6 +273,45 @@ def check_wide_reading(page):
     }""")
 
 
+def check_packet_refresh(page, packets):
+    """A new month and a delayed Jobs PDF can arrive in two separate deployments."""
+    page.set_viewport_size(dict(width=280, height=600))
+    page.locator("nav").get_by_role("button", name="GDP", exact=True).tap()
+    expect(page.locator("#charts")).to_have_attribute("data-report", "gdp")
+    page.select_option("#average", "1990")
+    page.locator('.ranges button[data-months="60"]').tap()
+    page.locator(".export").tap()
+    expect(page.locator("#download")).to_be_visible()
+    assert page.evaluate("""() => {
+        const button = document.querySelector('.export').getBoundingClientRect();
+        const menu = document.querySelector('.pdf-options').getBoundingClientRect();
+        return Math.abs(menu.right - button.right) < 1 && menu.left >= 0 &&
+            [...document.querySelectorAll('.comparison th, .key.bands')].every(
+                el => el.scrollWidth <= el.clientWidth + 1);
+    }""")
+    page.keyboard.press("Escape")
+    page.locator("nav").get_by_role("button", name="Jobs", exact=True).tap()
+    expect(page.locator("#charts")).to_have_attribute("data-report", "jobs")
+    marker = {key: packets[key]["period"] for key in ("jobs", "pce", "cpi")}
+    marker["gdp"] = packets["gdp"][-1]["released"]
+    page.route("**/release-periods.json", lambda route: route.fulfill(json=marker))
+    page.evaluate("releases.jobs.period = '2000-01'")
+    page.locator(".export").tap()
+    page.wait_for_url(re.compile(r"[?&]edition=[^#]+#jobs$"))
+    expect(page.locator("#average")).to_have_value("1990")
+    expect(page.locator("#download")).to_have_attribute("href", re.compile(r"-5y-avg-1990-2019\.pdf\?"))
+
+    # Same dates, but this tab opened before the flow series was published.
+    page.select_option("#average", "")
+    page.evaluate("releases.jobs.flows = null")
+    marker["jobsFlows"] = marker["jobs"]
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait_for_url(re.compile(r"\.flows#jobs$"))
+    expect(page.locator("#average")).to_have_value("")
+    expect(page.locator("#download")).to_have_attribute("href", re.compile(r"-5y\.pdf\?"))
+    expect(page.locator(".baseline")).to_have_count(0)
+
+
 def run(browser, url, mobile):
     context = isolated(browser, mobile)
     if not mobile:
@@ -308,6 +347,7 @@ def run(browser, url, mobile):
     if mobile:
         check_phone_charts(page)
         check_wide_reading(page)
+        check_packet_refresh(page, packets)
     assert not errors, errors
     context.close()
 

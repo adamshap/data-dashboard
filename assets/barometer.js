@@ -92,8 +92,9 @@
     }
     const lo=Math.min(...values),hi=Math.max(...values);
     const {levelDigits}=row;
-    // When the rates round to the same tenth, show the revision in percentage points.
-    const relative=levelDigits!==undefined && lo!==hi && lo.toFixed(levelDigits)===hi.toFixed(levelDigits);
+    // When the rates round to the same label, show the revision in percentage points.
+    const relative=lo!==hi && (monthly ? hundredth(lo)===hundredth(hi) :
+      levelDigits!==undefined && lo.toFixed(levelDigits)===hi.toFixed(levelDigits));
     const middle=(lo+hi)/2;
     let digits=row.unit==="k"?1:row.unit==="V/U"||(hi!==lo && hi-lo<.01)?3:2;
     if (row.unit==="V/U" || relative)
@@ -103,9 +104,8 @@
     const left=relative ? 70+6*Math.max(0,digits-4) : 54;
     const suffix=row.unit==="pp"?"%":row.unit==="k"?"k":"";
     const fixed=(n,precision)=>Number(n.toFixed(precision)).toFixed(precision).replace("-","−");
-    const axis=value=>monthly ? hundredth(value).replace("-","−")+suffix : relative
-      ? fixed(value-values[0],digits)+" pp"
-      : fixed(value,levelDigits ?? digits)+suffix;
+    const axis=value=>relative ? fixed(value-values[0],digits)+" pp"
+      : monthly ? hundredth(value).replace("-","−")+suffix : fixed(value,levelDigits ?? digits)+suffix;
     const duration=dates[last]-dates[0];
     const y=v=>hi===lo?56:96-80*(v-lo)/(hi-lo);
     // Closely timed releases can share a screen pixel. In that case use
@@ -212,8 +212,30 @@
       return dot<0?nearest:dot;
     }
     svg.onclick=e=>select(inspect(e),true);
-    svg.onpointermove=e=>{if (pinned<0 && e.pointerType==="mouse") show(inspect(e));};
-    svg.onpointerleave=svg.onblur=()=>show(pinned<0?last:pinned);
+    // A touch drag suppresses click. Preview the point without expanding the
+    // card under the finger, then commit on release unless the page scrolled.
+    let touch=null;
+    svg.onpointerdown=e=>{
+      if (e.pointerType==="touch" && e.isPrimary)
+        touch={id:e.pointerId,x:e.clientX,y:e.clientY,dragging:false};
+    };
+    svg.onpointermove=e=>{
+      if (touch && e.pointerId===touch.id) {
+        const dx=Math.abs(e.clientX-touch.x);
+        if (dx>6 && dx>Math.abs(e.clientY-touch.y)) touch.dragging=true;
+        if (touch.dragging) show(inspect(e));
+      } else if (pinned<0 && e.pointerType==="mouse") show(inspect(e));
+    };
+    svg.onpointerup=e=>{
+      if (!touch || e.pointerId!==touch.id) return;
+      const {dragging}=touch;
+      touch=null;
+      if (dragging) select(inspect(e),true);
+    };
+    svg.onpointercancel=svg.onpointerleave=svg.onblur=()=>{
+      touch=null;
+      show(pinned<0?last:pinned);
+    };
     svg.onkeydown=e=>{
       if (e.key==="Escape") {
         e.preventDefault();
@@ -872,7 +894,10 @@
       for (let i=1;i<time.length;i++) if (Math.abs(time[i]-target)<Math.abs(time[nearest]-target)) nearest=i;
       show(nearest);
     }
-    svg.onpointermove = event => { if (event.pointerType === "mouse") inspect(event); };
+    svg.style.touchAction = "pan-y pinch-zoom";
+    svg.onpointermove = event => {
+      if (event.pointerType === "mouse" || (event.isPrimary && event.buttons === 1)) inspect(event);
+    };
     svg.onpointerdown = event => { inspect(event);svg.focus({preventScroll:true}); };
     svg.onpointerleave = event => { if (event.pointerType === "mouse") hide(); };
     svg.onpointercancel = hide;

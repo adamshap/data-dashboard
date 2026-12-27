@@ -73,6 +73,14 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   assert.equal(tooltip.querySelector('.barometer-tooltip-date').textContent,month);
   assert.equal(tooltip.querySelector('.barometer-tooltip-value').textContent,value);
  }
+ // Scrub across months without losing the reading. Vertical scrolling cancels inspection.
+ chart.onpointerdown({pointerType:'touch',clientX:12});
+ assert.equal(tooltip.querySelector('.barometer-tooltip-date').textContent,'Jan 2010');
+ chart.onpointermove({pointerType:'touch',isPrimary:true,buttons:1,clientX:588});
+ assert.equal(tooltip.querySelector('.barometer-tooltip-date').textContent,'Dec 2026 · Current');
+ assert.equal(chart.style.touchAction,'pan-y pinch-zoom');
+ chart.onpointercancel();
+ assert.equal(tooltip.hidden,true);
  // A narrow card has its own controls above and its own explanation below.
  {
   const host=card.querySelector('.barometer-history');
@@ -140,12 +148,38 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   const slider=updates.children[0];
   slider.onkeydown({key:'Escape',preventDefault(){}});
   assert.match(slider.attrs['aria-valuetext'],/Dec 18/);
-  ctx.DOMPoint=class {matrixTransform(){return {x:54,y:96};}};
+  ctx.DOMPoint=class {constructor(x=54,y=96){this.x=x;this.y=y;} matrixTransform(){return this;}};
   slider.getScreenCTM=()=>({inverse(){}});
   slider.onpointermove({pointerType:'mouse'});
   assert.match(slider.attrs['aria-valuetext'],/Dec 14/);
   slider.onpointerleave();
   assert.match(slider.attrs['aria-valuetext'],/Dec 18/);
+  // A horizontal drag has no click on phones. Preview while moving, commit on release.
+  const touch={pointerType:'touch',isPrimary:true,pointerId:2,clientX:280,clientY:40};
+  const left={...touch,clientX:54};
+  slider.onpointerdown(touch);
+  slider.onpointermove(left);
+  assert.match(slider.attrs['aria-valuetext'],/Dec 14/);
+  slider.onpointercancel(touch);
+  assert.match(slider.attrs['aria-valuetext'],/Dec 18/);
+  movement.open=false;
+  slider.onpointerdown(touch);
+  slider.onpointermove({...touch,clientX:275,clientY:80});
+  slider.onpointercancel(touch);
+  assert.equal(movement.open,false);
+  slider.onpointerdown(touch);
+  slider.onpointermove(left);
+  assert.equal(movement.open,false);
+  slider.onpointerup(left);
+  slider.onpointerleave();
+  assert.equal(movement.open,true);
+  assert.match(slider.attrs['aria-valuetext'],/Dec 14/);
+  assert.equal(movement.children[1].children[0].children[0].textContent,'Starting estimate');
+  slider.onpointerdown(left);
+  slider.onpointermove(touch);
+  assert.match(slider.attrs['aria-valuetext'],/Dec 18/);
+  slider.onpointercancel(touch);
+  assert.match(slider.attrs['aria-valuetext'],/Dec 14/,'Cancel keeps the previous pin');
   slider.onkeydown({key:'Home',preventDefault(){}});
   history.open=false;
   if (kind==='wage') history.events.toggle();
@@ -498,6 +532,15 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   step('End');
   assert.equal(priorLevel(),prefix+'0.15%');
  }
+ // The rate still uses hundredths when the whole axis would round to one label.
+ row.value=nowcasts.headline.monthly=.176;
+ row.updates=[['2026-12-25T18:00:00Z',.177],['2026-12-26T18:00:00Z',.176]];
+ await publishInflation();
+ const fine=updatesFor(panels[0]).children[0];
+ assert.match(fine.attrs['aria-valuetext'],/0\.18% m\/m/);
+ assert.match(fine.attrs['aria-label'],/changes since Dec 25/);
+ assert.deepEqual(fine.children.filter(n=>n.textContent?.endsWith(' pp')).map(n=>n.textContent),
+   ['0.0000 pp','−0.0005 pp','−0.0010 pp']);
  // A model change rebuilds both forward histories. Only later releases were published on those dates.
  const forward=[rows['headline/3'],rows['headline/12']];
  for (const r of forward) r.recalculatedThrough=r.updates.at(-1)[0];
