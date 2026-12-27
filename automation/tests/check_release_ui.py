@@ -61,6 +61,9 @@ def check_view(page, tab, packet, mobile):
         latest = packet["period"][4:] + " " + packet["period"][:4]
         expect(page.locator("#estimate .quarter")).to_have_text(latest)
         expect(page.locator(".comparison")).to_have_count(2)
+        assert page.locator("article .head > div:first-child small").evaluate_all("""
+            units => units.length === 12 && units.every(unit => /annualized/i.test(unit.textContent))
+        """), slug
         steps = page.locator(".revision-path .step strong")
         expect(steps).to_have_count(packet["stage"] if packet["stage"] > 1 else 0)
         if packet["stage"] > 1:
@@ -120,6 +123,39 @@ def check_view(page, tab, packet, mobile):
     expect(page.locator("#chart-preview")).to_be_hidden()
 
 
+def check_phone_charts(page):
+    """The CPI legend, chart reading and PNG controls must fit a small phone."""
+    def resize(width, height):
+        page.set_viewport_size(dict(width=width, height=height))
+        page.evaluate("new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => ok())))")
+
+    resize(320, 568)
+    legend = page.locator(".key.four")
+    expect(legend.locator("span")).to_have_count(4)
+    assert legend.evaluate("""el => [...el.children].every(entry =>
+        entry.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(entry).lineHeight)))""")
+
+    resize(568, 320)
+    card = page.locator("article:has(.key.bands)").first
+    plot = card.locator(".plot")
+    plot.evaluate("el => el.scrollIntoView({block: 'center'})")
+    plot.tap(position={"x": 215, "y": 70})
+    expect(card.locator(".tip")).to_be_visible()
+    assert card.evaluate("""el => {
+        const tip = el.querySelector('.tip').getBoundingClientRect();
+        const line = el.querySelector('.hair').getBoundingClientRect();
+        return tip.top >= 0 && tip.bottom <= innerHeight &&
+            (tip.right <= line.left || tip.left >= line.right);
+    }""")
+    page.keyboard.press("Escape")
+    card.locator(".share-chart").tap()
+    preview = page.locator("#chart-preview")
+    expect(preview.locator("img")).to_be_visible()
+    expect(preview.locator("#save-chart")).to_be_in_viewport(ratio=1)
+    assert preview.evaluate("el => el.scrollHeight <= el.clientHeight + 1")
+    preview.locator("form button").tap()
+
+
 def run(browser, url, mobile):
     context = isolated(browser, mobile)
     if not mobile:
@@ -152,6 +188,8 @@ def run(browser, url, mobile):
         for packet in packets[tab] if tab == "gdp" else [packets[tab]]:
             check_view(page, tab, packet, mobile)
         print(tab, "mobile" if mobile else "desktop", "passed", flush=True)
+    if mobile:
+        check_phone_charts(page)
     assert not errors, errors
     context.close()
 

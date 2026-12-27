@@ -1951,6 +1951,9 @@ body[data-dashboard="genie"] .chart-commands {
   .command-heading #menu-calculators { position: relative; }
   .command-heading #menu-calculators > div { width: 19rem; }
 }
+@media (min-width:720px) and (max-width:960px) and (max-height:500px) and (pointer:coarse) {
+  .command-heading #menu-calculators > div { inset-inline-start:auto; inset-inline-end:0; }
+}
 @media (max-width: 719px) {
   .command-heading { column-gap: 16px; }
   .command-heading summary { font-size: 15px; padding-block: 8px; }

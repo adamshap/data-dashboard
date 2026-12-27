@@ -765,6 +765,8 @@ def check_heatmap_options(page, label):
     assert page.locator(".heatmap-cell").evaluate_all(r"""cells => cells.length > 0 &&
         cells.every(cell => {
             const text=cell.firstChild.nodeValue;
+            if (!cell.title || cell.title.length>140 || /[+-]0\.0 (SD|standard deviations)/.test(cell.title+" "+cell.dataset.description) ||
+                cell.getAttribute("aria-label")!==cell.dataset.description) return false;
             if (text==="—") return true;
             const key=cell.closest("tr").querySelector('[aria-controls^="definition-heatmap-"]')
                 .getAttribute("aria-controls").slice("definition-heatmap-".length);

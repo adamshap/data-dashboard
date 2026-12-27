@@ -105,6 +105,8 @@ async function chartPNG(article, caption) {
   for (const note of article.querySelectorAll(":scope > small")) {
     text(note.textContent, 0, y += 20, "13px", soft);
   }
+  // The report footer isn't included when a single chart is shared.
+  if (plot.querySelector(".gap")) text(gapNote, 0, y += 20, "13px", soft);
   ctx.fillStyle = "#dce5ec";
   ctx.fillRect(0, y + 15, width, 1);
   const logo = $(".home img");

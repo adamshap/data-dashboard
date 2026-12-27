@@ -590,7 +590,7 @@ function plottedUnit(s) {
 }
 function seriesUnitAtRate(s,rate) {
   if (s.measure_type==="published_finance") {
-    if (s.unit==="usd_billions") return "Billions of current dollars";
+    if (s.unit==="usd_billions" && !/chained/i.test(s.horizon)) return "Billions of current dollars";
     return s.horizon || s.unit;
   }
   if (s.unit==="pp") return "Percentage points";
@@ -1211,9 +1211,30 @@ function manufacturingBasisSelect(context) {
   return select;
 }
 function displayValue(s, value, rate) {
-  if (isLaborView() || s.dashboardOrigin==="Labor Market") return laborDisplay(s,value,rate ?? $("rate").value);
+  if (isLaborSeries(s) || s.measure_type==="labor_level") return laborDisplay(s,value,rate ?? $("rate").value);
   if (value === null || value === undefined) return "—";
   if (s.unit === "billions") return format(value)+" bn";
+  if (s.measure_type==="published_finance") {
+    // This catalog also contains prices, counts, durations and physical quantities.
+    const v=format(value), count=v.replace(/\.0$/,"");
+    switch (s.unit) {
+      case "thousands": return count+"k";
+      case "millions": case "home_sales_millions": return v+" mn";
+      case "count": return count;
+      case "usd_billions_saar": case "real_billions": return "$"+v+" bn";
+      case "real_trillions": return "$"+v+" tn";
+      case "usd_millions": return "$"+v+" mn";
+      case "dollars": return "$"+count;
+      case "usd_weekly": return "$"+count+"/wk";
+      case "usd_hourly": return "$"+v+"/hr";
+      case "price_index": return v+" index";
+      case "temperature": return v+"°C";
+      case "years": return v+" yr";
+      case "months": return v+" mo";
+      case "days": return count+(count==="1"?" day":" days");
+      case "million_miles": return v+" mn mi";
+    }
+  }
   if (s.unit === "usd_billions") return format(value)+" $bn";
   if (s.unit === "usd_share" || s.unit === "commodity_price") return "$"+format(value);
   if (s.unit === "exchange_rate") return format(value);
@@ -2843,6 +2864,7 @@ function legendRateLabel(s,rate) {
   if (s.measure_type === "activity_level") return s.id === "housing_under_construction" ? (quantityChartDivisor(s) === 1 ? "thous., SA" : "mn, SA") : s.unit === "thousands" && quantityChartDivisor(s) === 1 ? "thous., SAAR" : "mn, SAAR";
   if (s.measure_type === "probability") return "probability (%)";
   if (s.id === "vacancy_unemployment" || s.group==="Vacancies · Job openings") return ""; // Already in the legend name.
+  if (s.measure_type==="momentum") return "Momentum index";
   const horizon=isLaborView() && !hasSeriesRates(s) && /12-month/.test(s.horizon || "") ? s.horizon : seriesRateLabel(s,rate);
   return horizon.replace(/Year-over-year/gi,"12-month").replace(/(^| · )Percent$/i,"$1%")
     .replace(/3-month moving average/g,"3-month average").replace(/12-month wage change/g,"12-month");
@@ -3033,7 +3055,7 @@ function chartDataset(s,dates,rate,chartType,j) {
   return {
     label: [stacked ? contributionLabel(s) : legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
     yAxisID: seriesAxis(s),
-    isBls: s.source === "BLS via FRED" || Boolean(s.timing_scope && s.family==="CPI"),
+    isBls: (s.source === "BLS via FRED" && !s.dashboardOrigin && !isLaborView()) || Boolean(s.timing_scope && s.family==="CPI"),
     unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : (isActivityLevel(s) || (supportsSeriesLevels(s) && selectedSeriesRate(s,rate) === "level")) ? s.level_unit || "Index" : isIndexMeasure(s) ? "zscore" : s.measure_type==="cpi_detail" && hasSeriesRates(s) ? "percent" : s.unit || "percent",
     seriesId:s.id,economicRate:chartGenie ? resolvedRate : undefined,
     monthlyGrowth:resolvedRate==="monthly" && !isBreadthRate(s),
@@ -3114,7 +3136,8 @@ function chartTooltipEntry(c,rate,separatePeriod=false) {
   const raw=c.dataset.rawValues?.[c.dataIndex] ?? c.raw;
   const growthRate=isBreadthRate(s) ? "reported" : selectedSeriesRate(s,rate);
   let value=isLaborView() ? (laborNormalized(rate,c.dataset.yAxisID) ? format(c.raw)+" SD · " : "")+laborDisplay(s,raw,rate)
-    : s.dashboardOrigin==="Labor Market" ? laborDisplay(s,raw,rate)
+    : isLaborSeries(s) || s.measure_type==="labor_level" ? laborDisplay(s,raw,rate)
+    : s.measure_type==="reported" && s.unit==="index_level" ? raw==null ? "—" : format(raw)+(/^Standard deviations/.test(s.level_unit)?" SD":" index")
     : s.measure_type==="published_finance" || s.measure_type==="pce_detail" && !hasSeriesRates(s) ? displayValue(s,raw)
     : c.dataset.unit === "zscore" ? format(c.raw)+" SD · index "+format(raw)
     : c.dataset.unit === "share" ? raw==null ? "—" : heatmapNumber(s,raw)+" share"
@@ -3139,11 +3162,7 @@ function chartTooltipLines(c,rate,width=window.innerWidth) {
   if (c.dataset.isAnalysis) return name + ": " + reading;
   const limit=width<=640 ? Math.max(24,Math.min(30,Math.floor((width-80)/9))) : 46;
   if((name+": "+reading).length<=limit) return [name+": "+reading];
-  if(name.length>limit) {
-    const left=Math.floor((limit-1)/2),right=limit-1-left;
-    name=name.slice(0,left).trimEnd()+"…"+name.slice(-right).trimStart();
-  }
-  return [name,reading];
+  return [fitHoverLabel(name,limit),reading];
 }
 // Only hover text gets an ellipsis. Direct labels wrap the abbreviated name.
 function mobileHoverName(name,truncate=true) {
@@ -3162,24 +3181,76 @@ function mobileHoverName(name,truncate=true) {
     .replace(/Transportation/gi,"Transport").replace(/Manufacturing/gi,"Mfg.")
     .replace(/ · (Atlanta|SF|St\. Louis) Fed$/,"")
     .replace(/^(.+? ex )health care & housing$/i,"$1health & housing");
-  if (!truncate || short.length<=24) return short;
-  // Keep both the measure and the distinguishing detail at the end.
-  return short.slice(0,13).trimEnd()+"…"+short.slice(-10).trimStart();
+  return truncate ? fitHoverLabel(short,24) : short;
 }
-function mobileHoverRows(entries,points) {
+// Keep the subject when the catalog name is mostly hierarchy or metadata.
+// The complete name remains available in the accessible label and title.
+function fitHoverLabel(name,limit) {
+  if (name.length<=limit) return name;
+  const short=name
+    .replace(/ · BEA quantity index · (annual|quarterly)$/i,(_,frequency)=>frequency==="annual"?" · A":" · Q")
+    .replace(/^Gross output by industry(?: - detail level| \(underlying detail\))? · /,"Output · ")
+    .replace(/^(Value added|Intermediate inputs) by industry(?: \(underlying detail\))? · /,"$1 · ")
+    .replace(/^(Investment in|Net Stock of|Depreciation of) Private Fixed Assets[^·]*· /i,
+      (_,kind)=>({"Investment in":"Investment","Net Stock of":"Net stock","Depreciation of":"Depreciation"}[kind] || kind)+" · ")
+    .replace(/Nonresidential/gi,"Nonres.")
+    .replace(/Chicago Fed National Activity Index/gi,"CFNAI")
+    .replace(/^Employment level · /,"Emp. · ").replace(/^Unemployment level · /,"Unemp. · ")
+    .replace(/Less than high school/gi,"No HS")
+    .replace(/High school( diploma)?(, no college| only)/gi,"HS only")
+    .replace(/High school diploma or higher/gi,"HS+")
+    .replace(/Some college or associate degree/gi,"Some coll./AA")
+    .replace(/Some college, no degree/gi,"Some college")
+    .replace(/(Bachelor’s|Master’s|Associate) degree (only|or higher)/gi,(_,degree,kind)=>degree+(kind==="only"?" only":"+"))
+    .replace(/ · Share of /i," · ").replace(/ \(age (\d+\+)\)/," $1")
+    .replace(/spending \((real|nominal) PCE\)$/i,"($1 PCE)");
+  if (short.length<=limit) return short;
+  const left=Math.ceil((limit-1)*.55);
+  return short.slice(0,left).trimEnd()+"…"+short.slice(left+1-limit).trimStart();
+}
+function mobileHoverRows(entries,points,mobile=true) {
+  const limit=mobile ? 24 : 46;
   const gdp=entries.every(e=>/^Real GDP(?:, percentage change \(annual rate\)| growth, year\/year) · (CBO |OMB )/.test(e.name));
-  const labels=entries.map(({name},i)=>{
+  const names=entries.map(({name},i)=>{
     const d=points[i].dataset;
+    if (d.laborLabel && d.directLabel) return d.directLabel;
     if (gdp) return name.split(" · ").at(-1);
+    if (!mobile) return name;
     const share=d.seriesId?.match(/^above_(core_)?(cpi|pce)_(weighted|equal)_(\d+)$/);
     if (share) return (share[1]?"Core ":"")+share[2].toUpperCase()+" >"+share[4]+"% · "+share[3];
-    return mobileHoverName(d.chartLabel || name);
+    return mobileHoverName(d.chartLabel || name,false);
+  });
+  const initial=names.map(name=>fitHoverLabel(name,limit));
+  // When the only difference is in the middle, show that portion instead
+  // of expanding every row back to the full catalog name.
+  const labels=names.map((name,i)=>{
+    const peers=names.filter((other,j)=>initial[j]===initial[i] && other!==name);
+    if (!peers.length) return initial[i];
+    let start=0;
+    while (start<name.length && peers.every(n=>n[start]===name[start])) start++;
+    const cut=Math.max(0,name.lastIndexOf(" ",start-1)+1);
+    return fitHoverLabel(name.slice(cut) || name,limit);
+  });
+  // Some BEA tables give distinct series exactly the same name. Preserve
+  // the whole distinguishing code rather than truncating its prefix.
+  const annotated=labels.map((label,i)=>{
+    if (labels.indexOf(label)===labels.lastIndexOf(label)) return label;
+    const id=points[i].dataset.seriesId || "";
+    const bea=id.match(/^bea_qty_(.+)_([aq])$/);
+    const line=id.match(/^pce_detail_(?:price|real|nominal)_(\d+)$/);
+    const tag=bea ? bea[1].toUpperCase()+" "+bea[2].toUpperCase() :
+      line ? "L"+line[1] : id.length<=12 ? id.toUpperCase() : "";
+    if (!tag || tag.length>limit-7) return label;
+    const topic=bea ? names[i].split(" · ").at(-3) || names[i] : names[i];
+    return fitHoverLabel(topic,limit-tag.length-3)+" · "+tag;
   });
   entries.forEach((entry,i)=>{
-    const label=labels[i];
-    // Similar series must remain identifiable even if abbreviations coincide.
-    if (labels.some((other,j)=>other===label && entries[j].name!==entry.name)) return;
-    entry.shortName=label;
+    const label=annotated[i];
+    if (annotated.indexOf(label)===annotated.lastIndexOf(label)) entry.shortName=label;
+    else {
+      const suffix=" · #"+((points[i].datasetIndex ?? i)+1);
+      entry.shortName=fitHoverLabel(label,limit-suffix.length)+suffix;
+    }
   });
   return gdp?"Real GDP growth":"";
 }
@@ -3223,7 +3294,7 @@ function showGenieTooltip({chart,tooltip}) {
   const rate=$("rate").value;
   const mobile=window.innerWidth<=640;
   const entries=tooltip.dataPoints.map(p=>chartTooltipEntry(p,rate,true));
-  const subject=mobile && mobileHoverRows(entries,tooltip.dataPoints);
+  const subject=mobileHoverRows(entries,tooltip.dataPoints,mobile);
   if (subject) title.textContent+=" · "+subject;
   // Keep different horizons beside their own values when comparing rates.
   const period=entries[0].period;
@@ -3232,8 +3303,7 @@ function showGenieTooltip({chart,tooltip}) {
   if (sharedPeriod) title.textContent+=" · "+period;
   const rows=tooltip.dataPoints.map((point,i)=>{
     const {name,reading,period}=entries[i];
-    // The labor controls already identify the measure and population.
-    const shortName=point.dataset.laborLabel ? point.dataset.directLabel : entries[i].shortName;
+    const shortName=entries[i].shortName;
     const row=document.createElement("div");
     row.className="chart-tooltip-row";
     const swatch=document.createElement("span");
@@ -5642,24 +5712,25 @@ function draw() {
       ($("chart-note").textContent ? " " : "") +
       "CPI gaps reflect missing BLS October 2025 data.";
   if (items.some(s=>s.measure_type==="cpi_contribution"))
-    $("chart-note").textContent += " CPI contributions use seasonally adjusted indexes for monthly and annualized rates, and unadjusted indexes for year-over-year rates.";
+    $("chart-note").textContent += " CPI contributions use unadjusted indexes for y/y and seasonally adjusted indexes for monthly and annualized rates.";
   if (items.some(s=>s.contribution_scope==="market"))
-    $("chart-note").textContent += " Estimated contributions in percentage points use BEA market-based spending shares and are adjusted to sum to market-based PCE inflation.";
+    $("chart-note").textContent += " Contributions (pp) use BEA market-based spending shares and sum to market-based PCE inflation.";
   else if (items.some(s=>["headline","core","goods","services","cpiHeadline","cpiCore"].includes(s.contribution_scope)))
-    $("chart-note").textContent += " Estimated contributions are in percentage points. The full breakdown sums to published inflation before rounding.";
+    $("chart-note").textContent += " Estimated contributions (pp) sum to published inflation before rounding for a full breakdown.";
   else if (items.some(s=>["pce_contribution","cpi_contribution"].includes(s.measure_type)))
-    $("chart-note").textContent += " Contributions are in percentage points and may differ slightly from the published total.";
-  if (!isLaborView() && items.some(s=>s.unit==="pp" && !s.contribution_scope))
+    $("chart-note").textContent += " Contributions (pp) may differ slightly from the published total.";
+  const supplyDemand=items.filter(s=>/^(supply|demand|ambiguous)_(core|headline)_pce$/.test(s.id));
+  if (!isLaborView() && supplyDemand.length)
     $("chart-note").textContent +=
       ($("chart-note").textContent ? " " : "") +
       "Supply/demand series are contributions, in percentage points." +
-      (items.some(s=>s.unit === "pp" && !s.contribution_scope && ["three","six"].includes(selectedSeriesRate(s,rate)))
+      (supplyDemand.some(s=>["three","six"].includes(selectedSeriesRate(s,rate)))
         ? " Their 3- and 6-month views are unavailable."
         : "");
   if (items.some(s=>s.contribution_scope==="gdp"))
     $("chart-note").textContent += " GDP contributions are annualized percentage points from BEA Table 1.1.2.";
   if (quarterlyChart())
-    $("chart-note").textContent += " Quarterly view; incomplete quarters omitted." +
+    $("chart-note").textContent += " Complete quarters only." +
       (items.some(s => s.aggregation === "BEA published quarterly levels") ? " PCE uses BEA quarterly data." : "") +
       (items.some(s => s.aggregation === "Quarterly average of monthly levels") ? " Other monthly measures use quarterly averages." : "");
   if (seriesWithIds(selected).some(s => isIndexMeasure(s)))
@@ -5700,7 +5771,7 @@ function draw() {
     seriesWithIds(selected).some((s) => s.measure_type === "expectation")
   )
     $("chart-note").textContent +=
-      " Expectations retain their published horizons; observed inflation uses each series’ selected rate.";
+      " Expectations use published horizons. Actual inflation uses the selected rate.";
   if (selected.some((id) => id.startsWith("exp_market")))
     $("chart-note").textContent +=
       " Market measures are monthly averages and include risk/liquidity premiums.";
@@ -5722,11 +5793,11 @@ function draw() {
   if (items.some(s=>s.seasonal_adjustment === "NSA" && !s.id.startsWith("import_") && s.family !== "Market rents")) $("chart-note").textContent += " NSA series are not seasonally adjusted.";
   if (selected.includes("stl_price_pressures")) $("chart-note").textContent += " Price Pressures Measure: probability of PCE inflation exceeding 2.5% over the next 12 months, not an inflation rate.";
   if (isLaborView()) {
-    $("chart-note").textContent = (laborNormalized(rate) ? "Mixed units on the same axis: standardized to each series’ 2016–2019 average and standard deviation. CSV uses original units. " : "") +
-      (items.some(s=>s.measure_type === "labor_level") ? items.some(s=>s.measure_type !== "labor_level") ? "Choose growth rates beside each series; rates and job counts keep published units. " : "Published values; no growth transformation. " : "") +
-      (quarterlyChart() ? "Quarterly view; monthly levels are averaged over complete quarters. " : "") +
+    $("chart-note").textContent = (laborNormalized(rate) ? "Mixed units use 2016–2019 standard deviations from each series’ mean. CSV retains original units. " : "") +
+      (items.some(s=>s.measure_type === "labor_level") ? items.some(s=>s.measure_type !== "labor_level") ? "Choose growth rates beside each series; rates and job counts keep published units. " : "Published levels. " : "") +
+      (quarterlyChart() ? "Quarterly averages use complete quarters. " : "") +
       (items.some(s=>s.seasonal_adjustment === "NSA") ? "NSA series are not seasonally adjusted. " : "");
-    if (items.some(s=>isEmploymentCount(s) && selectedSeriesRate(s,rate) === "change")) $("chart-note").textContent = $("chart-note").textContent.replace("Published values; no growth transformation. ","")+" Employment changes are in thousands, not percent. ";
+    if (items.some(s=>isEmploymentCount(s) && selectedSeriesRate(s,rate) === "change")) $("chart-note").textContent = $("chart-note").textContent.replace("Published levels. ","")+" Employment changes are in thousands. ";
     if (items.some(s=>/^(LNS|CE16OV|UNRATE|U[1-6]RATE|UEMP)/.test(s.code || "") && dates.some(x=>x.d >= "2025-10" && x.d <= "2026-10" && valuesFor(s,rate)[x.i] == null)))
       $("chart-note").textContent += "Household-survey gaps reflect missing October 2025 observations.";
     if (items.some(s=>s.benchmark_unavailable && laborNormalized(rate,seriesAxis(s)))) $("chart-note").textContent += " Series without the full pre-pandemic history are available in the CSV only.";
@@ -6707,7 +6778,8 @@ function renderHeatmap() {
           score = heatmapScore(value, stats.mean, stats.sd), shown = displayValue(s,value,rate),
           reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${displayValue(s,stats.mean,rate)} (${stats.n} observations)`,
           direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above pre-pandemic average" : value < stats.mean ? "; below pre-pandemic average" : "; at pre-pandemic average",
-          deviation = (ranked || spendingView) && Number.isFinite(score) ? `; ${score > 0 ? "+" : ""}${score.toFixed(1)} standard deviations` : "",
+          sd = (ranked || spendingView) && Number.isFinite(score) ? (score>=.05 ? "+" : "")+format(score) : "",
+          deviation = sd ? "; "+sd+" standard deviations" : "",
           rateLabel = monthlyBreadth ? "Share (%) based on annualized one-month inflation" :
             s.measure_type==="momentum" ? "Momentum index · share" :
             s.id.startsWith("exp_market_") ? heatmapMarketRateLabel(s,date) :
@@ -6727,9 +6799,9 @@ function renderHeatmap() {
         button.dataset.column = column;
         button.dataset.description = description;
         if (!average && !current && Number.isFinite(value)) lastReported=Math.max(lastReported,column);
-        // Only format the extra comparison when the user actually selects this cell.
+        const meanText=Number.isFinite(stats.mean) ? displayValue(s,stats.mean,rate) : "unavailable";
         button.reading=()=>{
-          const baseline="2016–19 average · "+(Number.isFinite(stats.mean) ? displayValue(s,stats.mean,rate) : "unavailable");
+          const baseline="2016–19 average · "+meanText;
           if (average) return [baseline, "", rateLabel];
           const delta=value-stats.mean;
           const distance=Number.isFinite(value) && Number.isFinite(stats.mean)
@@ -6741,7 +6813,11 @@ function renderHeatmap() {
           return [period+" · "+(Number.isFinite(value)?shown:"Data unavailable"), distance, baseline+caveat];
         };
         button.tabIndex = rowIndex === 0 && column === 0 ? 0 : -1;
-        button.title = description;
+        // The row already names the series. Leave the full description for
+        // screen readers and keep the time, rate and benchmark together on hover.
+        const baseline="2016–19 avg. "+meanText;
+        button.title=(average ? baseline : period+" · "+shown+(sd ? " · "+sd+" SD" : ""))+
+          "\n"+rateLabel+caveat+(average ? "" : "\n"+baseline);
         button.setAttribute("aria-label", description);
         if (current && (date || oil) && (!common || observationMonth!==common)) {
           const asOf = document.createElement("span");
@@ -7751,6 +7827,8 @@ function pngDatasetUnits(dataset) {
     return {unit:displayed};
   if (isBreadthRate(series)) return {unit:"% share",horizon:rate==="monthly" ? "annualized m/m inflation" : "12-month inflation",displayed};
   if (series.measure_type==="published_finance") return {unit:displayed};
+  if (series.measure_type==="momentum") return {unit:"share",displayed};
+  if (series.measure_type==="reported" && series.unit==="index_level") return {unit:series.level_unit || "Index",displayed};
   const unit=["zscore","labor_zscore","pp"].includes(dataset.unit) || !horizon ? pngUnitLabel(dataset.unit) : "%";
   const reported=rate==="reported" && series.horizon || "";
   if (!horizon && (unit==="%" && /^percent$/i.test(reported) ||
@@ -7809,29 +7887,50 @@ const exportInsetLegend = {
   afterDraw(instance) {
     exportInsetLegend.layout(instance,false);
   },
-  layout(instance,measure) {
+  layout(instance,measure,size=chartText.seriesLabelSize ? chartText.seriesLabelSize*2 : 26) {
     const {ctx,chartArea:area}=instance;
     if (!area) return;
     const entries=instance.data.datasets.filter(d=>d.data.some(Number.isFinite) &&
       !(instance.data.stackAverage && d.stack==="contributions"));
     if (!entries.length) return;
-    const size=chartText.seriesLabelSize ? chartText.seriesLabelSize*2 : 26;
     ctx.save();ctx.font=size+'px "Source Sans"';
-    const maxWidth=Math.min(1040,area.width*.55),lineHeight=Math.ceil(size*1.2),padding=12;
+    // Layout and paint use the same width, independent of the final axis gutters.
+    const width=instance.width || area.width;
+    const maxWidth=Math.min(1040,width/2-24),lineHeight=Math.ceil(size*1.2),padding=12;
     const swatch=28,textOffset=padding+swatch+12,textWidth=maxWidth-textOffset-padding;
     const base=entries[0].pngRebase?.base;
     const sharedBase=base && entries.length>1 && entries.every(d=>d.pngRebase?.base===base) ? base+" = 100" : "";
     const rows=entries.map(d=>({d,lines:canvasLines(ctx,(sharedBase ? d.pngRebase.label : d.label)
       .replace(" (right axis)"," · right axis"),textWidth)}));
-    const width=Math.min(maxWidth,Math.max(...rows.flatMap(row=>row.lines.map(line=>ctx.measureText(line).width)),
-      sharedBase ? ctx.measureText(sharedBase).width : 0)+textOffset+padding);
-    const height=rows.reduce((total,row)=>total+row.lines.length*lineHeight+4,0)+2*padding-4+(sharedBase ? 30 : 0);
+    const heights=rows.map(row=>row.lines.length*lineHeight+4);
+    const total=heights.reduce((a,b)=>a+b,0);
+    let split=rows.length, tallest=total;
+    // Keep the original reading order, filling the left column first.
+    if (total>210) {
+      let first=0;
+      for (let i=1;i<rows.length;i++) {
+        first+=heights[i-1];
+        const height=Math.max(first,total-first);
+        if (height<tallest) {tallest=height;split=i;}
+      }
+    }
+    const height=tallest+2*padding-4+(sharedBase ? 30 : 0);
+    if (height>390 && size>20) {
+      ctx.restore();
+      return exportInsetLegend.layout(instance,measure,size-2);
+    }
     if (measure) {ctx.restore();return height;}
-    const x=area.left+14,y=instance.data.legendHeight ? 0 : area.top+12;
-    ctx.fillStyle="rgba(255,255,255,.92)";ctx.fillRect(x,y,width,height);
-    let top=y+padding;
+    const y=instance.data.legendHeight ? 0 : area.top+12;
+    const keyWidth=split===rows.length ? Math.min(maxWidth,Math.max(
+      ...rows.flatMap(row=>row.lines.map(line=>ctx.measureText(line).width)),
+      sharedBase ? ctx.measureText(sharedBase).width : 0)+textOffset+padding) : maxWidth*2+12;
+    const left=instance.data.legendHeight ? Math.min(area.left+14,width-keyWidth-12) : area.left+14;
+    ctx.fillStyle="rgba(255,255,255,.92)";
+    ctx.fillRect(left,y,keyWidth,height);
+    let x=left,top=y+padding;
     ctx.textBaseline="middle";
-    for (const {d,lines} of rows) {
+    for (const [j,{d,lines}] of rows.entries()) {
+      if (j===split) {x=left+maxWidth+12;top=y+padding;}
       ctx.strokeStyle=d.borderColor;ctx.fillStyle=d.backgroundColor;ctx.lineWidth=Math.min(d.borderWidth || 4,4);
       ctx.setLineDash(d.borderDash || []);
       if ((d.type || instance.config.type) === "bar") ctx.fillRect(x+padding,top+lineHeight/2-6,swatch,12);
@@ -7843,28 +7942,46 @@ const exportInsetLegend = {
     if (sharedBase) {
       ctx.font='22px "Source Sans"';
       ctx.fillStyle="#526977";
-      ctx.fillText(sharedBase,x+textOffset,top+11,textWidth);
+      ctx.fillText(sharedBase,left+textOffset,y+padding+tallest+11,textWidth);
     }
     ctx.restore();
   }
 };
 function createPathPNG(instance,title,sourceText) {
   const canvas=document.createElement("canvas"), ctx=canvas.getContext("2d");
-  const width=instance.width;
+  const width=1160,height=580;
   ctx.font='12px "Source Sans"';
   const source=canvasLines(ctx,sourceText,width);
   ctx.font='600 18px "Source Sans"';
   const heading=title ? canvasLines(ctx,title,width) : [];
   const top=20+heading.length*24;
   canvas.width=(width+40)*2;
-  canvas.height=(top+instance.height+source.length*16+30)*2;
+  canvas.height=(top+height+source.length*16+30)*2;
   ctx.scale(2,2);
   ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
   ctx.fillStyle="#243640";ctx.font='600 18px "Source Sans"';
   heading.forEach((line,i)=>ctx.fillText(line,20,34+i*24));
-  ctx.drawImage(instance.canvas,20,top,width,instance.height);
+  // Repaint offscreen at print resolution, independent of active touches.
+  const plot=document.createElement("canvas");
+  plot.width=width;plot.height=height;
+  const config=instance.config || instance;
+  const copy=value=>{
+    if (Array.isArray(value)) return value.map(copy);
+    if (value && typeof value==="object" && [Object.prototype,null].includes(Object.getPrototypeOf(value)))
+      return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,copy(v)]));
+    return value;
+  };
+  const options=copy(config.options);
+  Object.assign(options,{responsive:false,animation:false,devicePixelRatio:2,events:[]});
+  options.plugins.tooltip={enabled:false};
+  const datasets=instance.data.datasets.map((line,i)=>({...copy(line),
+    hidden:instance.isDatasetVisible ? !instance.isDatasetVisible(i) : line.hidden}));
+  const rendered=new Chart(plot,{type:config.type,plugins:config.plugins,
+    data:{labels:instance.data.labels?.slice(),datasets},options});
+  try {ctx.drawImage(plot,20,top,width,height);}
+  finally {rendered.destroy();}
   ctx.font='12px "Source Sans"';
-  source.forEach((line,i)=>ctx.fillText(line,20,top+instance.height+20+i*16));
+  source.forEach((line,i)=>ctx.fillText(line,20,top+height+20+i*16));
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("PNG export failed")),"image/png"));
 }
 function laborExportTitle() {
@@ -7954,7 +8071,9 @@ async function createChartPNG(title = currentExportTitle()) {
   const titleLines = canvasLines(ctx, title, 2200);
   titleLines.forEach((line, i) => ctx.fillText(line, 90, 80 + i * headingStep, 2200));
   ctx.font = '22px "Source Sans"';
-  const noteLines = canvasLines(ctx, $("chart-note").textContent.trim().replace("Choose growth rates beside each series; rates and job counts keep published units.","Rates and job counts keep published units; growth rates are labeled in the legend."), 2180);
+  const noteLines = canvasLines(ctx, $("chart-note").textContent.trim().replace("Choose growth rates beside each series; rates and job counts keep published units.","Rates and job counts use published units."), 2180);
+  if (chartGenie && $("inflation-bands")?.hidden===false)
+    noteLines.push(...canvasLines(ctx,$("band-note").textContent,2180));
   const comparison=laborExportTitle();
   if (comparison && comparison!==title) noteLines.unshift(comparison);
   if (chartGenie && chartSeries().some(s=>s.timing_scope && s.contribution_scope))
@@ -13789,12 +13908,12 @@ function pathStyleButtons() {
   });
   const visible=datasets.filter(d=>!d.hidden);
   const sources=[];
-  if (visible.some(d=>!d.pathMarker)) sources.push('Expected average short-term rates from Treasury yields, with the term premium removed. '+
+  if (visible.some(d=>!d.pathMarker)) sources.push('Expected short rates from Treasury yields less term premiums. '+
     '<a href="https://www.newyorkfed.org/research/data_indicators/term-premia-tabs" target="_blank" rel="noopener">New York Fed ACM model</a>');
   if (visible.some(d=>d.billRates)) {
-    sources.push('We convert <a href="https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_bill_rates" target="_blank" rel="noopener">13- and 26-week T-bill yields</a> '+
-      'to continuously compounded rates and subtract <a href="https://www.frbsf.org/research-and-insights/data-and-indicators/treasury-yield-premiums/" target="_blank" rel="noopener">SF Fed premium estimates</a>. '+
-      'The first three steps average to the one-year ACM rate.');
+    sources.push('<a href="https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_bill_rates" target="_blank" rel="noopener">13- and 26-week T-bill yields</a> '+
+      '(continuously compounded) less <a href="https://www.frbsf.org/research-and-insights/data-and-indicators/treasury-yield-premiums/" target="_blank" rel="noopener">SF Fed premium estimates</a>. '+
+      'Year one averages to the one-year ACM rate.');
     if (visible.some(d=>d.stepped && !d.billRates)) sources.push('Annual steps only where bill data are unavailable.');
   }
   if (visible.some(d=>d.pathKey===2)) sources.push('<a href="https://www.newyorkfed.org/markets/reference-rates/effr" target="_blank" rel="noopener">Effective fed funds rate</a>');

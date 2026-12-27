@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import "./test_inflation_expectations_history.mjs";
 import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolveOilMonth} from "../../assets/briefing-charts.mjs";
 
 {

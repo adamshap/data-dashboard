@@ -148,7 +148,7 @@ function gdpCharts(current) {
     if (prior == null) return annual;
     const diff = Number((db[code].q.at(-1) - prior).toFixed(1));
     const revision = diff === 0 ? "unchanged" : (diff > 0 ? "+" : "−") + Math.abs(diff).toFixed(1) + " pp";
-    return ordinal[earlier.stage] + " estimate " + prior.toFixed(1) + "% · " + revision;
+    return "Annualized · " + ordinal[earlier.stage] + " estimate " + prior.toFixed(1) + "% · " + revision;
   }
   const drivers = stack("Contributions to real GDP growth",
     contributions.map(row => row[1]).join(" "),
@@ -158,8 +158,8 @@ function gdpCharts(current) {
   return {
     "Growth and demand": [
       growth("Real GDP", "A191RL"),
-      growth("Real final sales to private domestic purchasers", "PB000003", "Consumer spending and private fixed investment"),
-      growth("Real final sales of domestic product", "A190RL", "Real GDP excluding changes in inventories"),
+      growth("Real final sales to private domestic purchasers", "PB000003", "Consumption + private fixed investment · annualized"),
+      growth("Real final sales of domestic product", "A190RL", "Real GDP less inventory changes · annualized"),
       db.A261RL.q.at(-1) == null
         ? growth("Nominal GDP", "A191RP", "Current dollars · annualized", teal)
         : growth("Real gross domestic income", "A261RL", previousReading("A261RL"), teal),

@@ -415,6 +415,14 @@
         white-space: pre-wrap;
         max-width: 100%;
       }
+      .tip-values {
+        display: grid;
+        grid-template-columns: auto auto auto;
+        gap: 1px 9px;
+        font-variant-numeric: tabular-nums;
+      }
+      .tip-values span:not(:nth-child(3n + 1)) { text-align: right; }
+      .tip-values span:nth-child(3n) { color: #c9dcea; }
       .grid {
         row-gap: 12px;
       }
@@ -718,7 +726,12 @@
       }
       #chart-preview form { justify-content: space-between; color: #587083; border-bottom: 1px solid #dce5ec; }
       #chart-preview form button { margin-right: -12px; width: 44px; height: 44px; font-size: 23px; }
-      #chart-preview img { display: block; width: 100%; }
+      /* On short landscape screens shrink the image before hiding the actions. */
+      @media screen {
+        #chart-preview[open] { display: flex; flex-direction: column; }
+      }
+      #chart-preview :is(form, .chart-actions, #chart-message) { flex: none; }
+      #chart-preview img { display: block; width: 100%; min-height: 0; object-fit: contain; }
       #chart-preview img:not([src]), .chart-actions[hidden] { display: none; }
       #chart-message:not(:empty) { display: block; padding: 10px 16px; }
       .chart-actions { justify-content: flex-end; gap: 16px; border-top: 1px solid #dce5ec; }
@@ -900,7 +913,7 @@
               stack(
                 "Core PCE by category",
                 "pce_contrib_core_core_goods pce_contrib_core_housing pce_contrib_core_supercore",
-                "Core goods|Housing|Other services (supercore)",
+                "Core goods|Housing|Supercore",
               ),
               c(
                 "Supercore PCE",
@@ -967,12 +980,12 @@
               stack(
                 "Headline CPI by category",
                 "cpi_contrib_headline_core_goods cpi_contrib_headline_housing cpi_contrib_headline_supercore cpi_contrib_headline_food_energy",
-                "Core goods|Shelter|Other services (supercore)|Food & energy",
+                "Core goods|Shelter|Supercore|Food & energy",
               ),
               stack(
                 "Core CPI by category",
                 "cpi_contrib_core_core_goods cpi_contrib_core_housing cpi_contrib_core_supercore",
-                "Core goods|Shelter|Other services (supercore)",
+                "Core goods|Shelter|Supercore",
               ),
               mo("Food prices", "cpi_food"),
               mo("Energy prices", "cpi_energy", teal),
@@ -1040,7 +1053,7 @@
               jobs(
                 "Professional and business services",
                 "uspbs_change temphelps_change",
-                "Total|Of which, temp help",
+                "Total|Incl. temp help",
               ),
             ],
             "Labor supply and employment": [
@@ -1231,7 +1244,7 @@
         openReading = null;
       }
       document.addEventListener("pointerdown", (e) => {
-        if (e.target !== openReading?.tip) clearReading();
+        if (!openReading?.tip.contains(e.target)) clearReading();
       }, true);
       window.addEventListener("scroll", () => {
         // A queued scroll from before a tap must not dismiss its new reading.
@@ -1274,7 +1287,8 @@
           const point = x(i);
           guide.setAttribute("d", "M" + point + " " + top + "V" + bottom);
           const missing = rows.every((row) => row[i] == null);
-          tip.textContent = date(i) + "\n" + (missing ? "Data unavailable" : readings(i));
+          const reading = missing ? "Data unavailable" : readings(i);
+          tip.replaceChildren(typeof reading === "string" ? date(i) + "\n" + reading : reading);
           tip.classList.toggle("touch", touch);
           tip.hidden = false;
           const width = tip.offsetWidth;
@@ -1294,6 +1308,9 @@
             else if (below <= limit) y = below;
             else if (box.top - height >= 16) y = box.top - height - 8;
             else if (box.bottom + 8 <= limit) y = box.bottom + 8;
+            // In landscape, keep tall readings clear of the selected bar.
+            else if (box.width - px >= width + gap) left = px + gap;
+            else if (px >= width + gap) left = px - width - gap;
             else y = e.clientY > innerHeight / 2 ? 8 : limit;
           }
           tip.style.left = left + "px";
@@ -1322,6 +1339,7 @@
         if (fullRow) return reportWidth;
         return Math.max(342, (reportWidth - 52) / 2);
       }
+      const gapNote = "Gray bands mark missing months.";
       function gapMarkers(rows, x, dx, left, right, top, bottom) {
         let markers = "";
         for (let i = 0; i < n; i++) {
@@ -1343,9 +1361,8 @@
         const values = series(o),
           names = o.labels.map((t) =>
             t
-              .replace("Private education & health", "Private ed. & health")
-              .replace("Leisure & hospitality", "Leisure & hosp.")
-              .replace("Of which, temp help", "Temp help¹"),
+              .replace("Private education & health", "Ed. & health")
+              .replace("Leisure & hospitality", "Leisure & hosp."),
           ),
           colors = paper.matches ? ["#006983", "#b35f1a"] : [blue, "#b05c1b"];
         let nums = values.flat().filter(Number.isFinite),
@@ -1449,9 +1466,6 @@
             : i
               ? Math.min(H - 42, Math.max(mid + 26, py))
               : Math.max(23, Math.min(mid - 26, py));
-          let t = names[k]
-            .replace("Private ed. & health", "Ed. & health")
-            .replace("Leisure & hosp.", "Leisure & hosp.");
           svg +=
             '<path stroke="' +
             colors[k] +
@@ -1470,7 +1484,7 @@
             '" style="font:600 14px S;fill:' +
             colors[k] +
             '">' +
-            t +
+            names[k] +
             '</text><text class=num x="' +
             (R + 13) +
             '" y="' +
@@ -1568,7 +1582,6 @@
         let lab = names.map((t) =>
           t
             .replace("Production & nonsupervisory", "Prod. & nonsup.")
-            .replace("Of which, temp help", "Temp help¹")
             .replace("Owners’ equivalent", "Owners’ equiv.")
             .replace("Leisure & hospitality", "Leisure & hosp.")
             .replace("Education & health", "Educ. & health"),
@@ -1848,18 +1861,32 @@
             "beforeend",
             '<small class="unavailable">' + averageLabel + " unavailable</small>",
           );
-        bindReadings(art, x, dx, T, B, data, (i) =>
-          data
-            .map(
-              (s, k) =>
-                (b ? (o.tipLabels || names)[k] + "  " : "") +
-                fmt(s[i], o) +
-                (bench ? "  ·  avg. " + formatAverage(avgs[k]) : ""),
-            )
-            .join("\n") + (stack && data.every(s => Number.isFinite(s[i]))
-              ? "\nTotal contribution  " + data.reduce((sum,s) => sum + s[i], 0).toFixed(2).replace(/^-0\.00$/, "0.00") + " pp"
-              : ""),
-        );
+        bindReadings(art, x, dx, T, B, data, (i) => {
+          const labels = o.tipLabels || names;
+          if (bench && b) {
+            // Share the average heading across series so long labels fit on phones.
+            const table = document.createElement("div");
+            table.className = "tip-values";
+            function row(...values) {
+              for (const value of values) {
+                const cell = document.createElement("span");
+                cell.textContent = value;
+                table.append(cell);
+              }
+            }
+            row(date(i), "Value", "Avg.");
+            data.forEach((s, k) => row(labels[k], fmt(s[i], o), formatAverage(avgs[k])));
+            return table;
+          }
+          const lines = data.map((s, k) =>
+            (b ? labels[k] + "  " : "") + fmt(s[i], o) +
+            (bench ? "  ·  avg. " + formatAverage(avgs[k]) : ""));
+          if (stack && data.every(s => Number.isFinite(s[i]))) {
+            const total = data.reduce((sum, s) => sum + s[i], 0);
+            lines.push("Total  " + total.toFixed(2).replace(/^-0\.00$/, "0.00") + " pp");
+          }
+          return lines.join("\n");
+        });
         return art;
       }
       // RELEASE_SHARE
@@ -2040,7 +2067,7 @@
             if (series(o).some((row) => row.at(-1) === null))
               chart.insertAdjacentHTML(
                 "beforeend",
-                "<small>Latest observation unavailable for one or more series.</small>",
+                "<small>Latest data incomplete.</small>",
               );
             if (!paper.matches) addChartShare(chart, o, releaseDate);
             g.lastChild.append(chart);
@@ -2055,12 +2082,12 @@
           ". " +
           $(".date").textContent +
           ". " +
-          ($("#average").value ? "Averages require every month in the selected period. " : "") +
-          ($(".plot .gap") ? "Shaded gaps indicate missing data. " : "") +
+          ($("#average").value ? "Averages require data for every month. " : "") +
+          ($(".plot .gap") ? gapNote + " " : "") +
           (page == 2
-            ? "The employment ratio is employment divided by population. The household survey counts employed people, while the payroll survey counts jobs. Full- and part-time changes are independently seasonally adjusted. ¹ Temp help is part of professional and business services."
+            ? "The employment ratio is the share of people employed. The household survey counts workers and the payroll survey counts jobs. Full- and part-time changes are seasonally adjusted separately."
             : page == 1
-              ? "pp = percentage points. CPI breadth uses expenditure weights. Supercore CPI uses prior December weights for core services and shelter."
+              ? "pp = percentage points. CPI breadth uses expenditure weights. Supercore CPI uses December weights from the prior year for core services and shelter."
               : "pp = percentage points. PCE breadth uses expenditure weights. ISMI measures the balance of persistent positive and negative price shocks.");
       }
       // A restored tab may predate a new release. Ignore unrelated site rebuilds.

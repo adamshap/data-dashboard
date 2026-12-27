@@ -317,8 +317,8 @@ function inflationWaterfall(command,snapshot,cpiWeights) {
   return {kind:"waterfall",title:"Inflation change by category · "+index+" · "+short(from)+" to "+short(to),
     subtitle:"12-month inflation (%) · Contributions to the change in percentage points",
     measure:index,from,to,dates,dateLabels,bars,summary,change,
-    note:"Supercore covers core services excluding "+(cpi?"shelter":"housing")+
-      ". We distribute any gap from published inflation using "+(cpi?"prior December CPI weights":"prior-month spending shares")+".",
+    note:"Supercore excludes "+(cpi?"shelter":"housing")+" from core services. "+
+      "We allocate gaps from published inflation using "+(cpi?"prior December CPI weights":"prior-month spending shares")+".",
     source:cpi?"Bureau of Labor Statistics":"Bureau of Economic Analysis"};
 }
 function signedPoints(value) {
@@ -436,9 +436,10 @@ export function makeModel(command,snapshot,extra,recessions) {
     date,groups,labels:[...horizons.map(([label])=>label),avgLabel],
     source:command.family==="cpi"?"Bureau of Labor Statistics · CPI-U":"Bureau of Economic Analysis · PCE price indexes",
     note:(pceCategories ? "Supercore excludes housing and energy services. "+
-      (shares?"Shares are of total nominal PCE for the selected month. ":"") :
-      component?"Supercore is estimated by removing shelter from core services. Shares are of headline CPI, using December "+weightYear+" relative importance. ":"")+
-      "The benchmark averages monthly 12-month inflation rates."};
+      (shares?"Shares use that month’s total nominal PCE. ":"") :
+      component?"Supercore estimates exclude shelter from core services. "+
+      (weight?"Shares use December "+weightYear+" CPI relative importance. ":""):"")+
+      "The benchmark averages monthly 12-month rates."};
 }
 
 function laborModel(command,{dates},series,{compensation,payrolls},recessions) {
@@ -461,7 +462,10 @@ function laborModel(command,{dates},series,{compensation,payrolls},recessions) {
     date:dates[indices.at(-1)],dates:indices.map(i=>dates[i]),recessions:indices.map(i=>recessions(dates[i])),
     lines:lines.map(line=>({...line,values:indices.map(i=>line.values[i])})),baseline,baselineLabel:command.years.join("–")+" average",
     source:"BLS (CES and ECI) · BEA (NIPA and PCE) · FRED",
-    note:"CES earnings are private employment times average weekly earnings. ECI compensation uses quarterly average private payroll hours and the private compensation index. The benchmark equally weights the displayed series’ averages."};
+    note:[lines.some(l=>l.key==="ces") && "CES earnings equal private employment times average weekly earnings.",
+      lines.some(l=>l.key==="eci") && "ECI compensation uses quarterly average private payroll hours and the private compensation index.",
+      number(baseline) && lines.length>1 && "The benchmark weights each series’ average equally.",
+      lines.every(l=>l.key==="nipa") && "NIPA compensation is deflated by the PCE price index."].filter(Boolean).join(" ")};
 }
 
 export function csvRows(model) {
@@ -490,7 +494,7 @@ const briefingLabels={
     if(!opts.enabled || (!opts.panel && chart.width<groupedBarWidth))return;
     const ctx=chart.ctx, size=opts.exporting?25:11;
     ctx.save();
-    ctx.font=opts.panel ? "600 13px Source Sans, sans-serif" : size+"px Source Sans, sans-serif";
+    ctx.font=opts.panel ? "600 "+(opts.exporting?28:13)+"px Source Sans, sans-serif" : size+"px Source Sans, sans-serif";
     ctx.textAlign="center";
     ctx.fillStyle="#263b4a";
     if (opts.panel) ctx.textBaseline="middle";
@@ -506,11 +510,11 @@ const briefingLabels={
       const slot=neighbor ? Math.abs(neighbor.x-bar.x) : chart.chartArea.width;
       const width=Math.max(1,slot-size*.4);
       if (opts.panel) {
-        ctx.fillText(label,bar.x,bar.y+sign*10,width);
+        ctx.fillText(label,bar.x,bar.y+sign*(opts.exporting?23:10),width);
         return;
       }
       ctx.fillText(dataset.shortLabel,bar.x,bar.y+sign*(size+6),width);
-      ctx.fillText(label,bar.x,bar.y+sign*5+(value<0?size*2:0),width);
+      ctx.fillText(label,bar.x,bar.y+sign*5+(value<0?size*2+3:0),width);
     }));
     ctx.restore();
   }
@@ -669,6 +673,13 @@ function outlookConfig(model,exporting) {
   const length=boundary+101,labels=[...model.dates,...Array(length-boundary).fill("")];
   centers.forEach((x,i)=>labels[x]=model.sourceKey==="spf" && model.bars[0].forecasts[i].period ||
     model.terms[i]);
+  // Forecast dates occupy only the last 100 slots. Keep the full period in
+  // the model and tooltip even when the axis needs two rows or fewer ticks.
+  const quarters=model.terms.every(term=>term.startsWith("q"));
+  function forecastSlot(axis){
+    const font=axis.options.ticks.font.size;
+    return Math.max(1,axis.chart.width-5*font)*100/length/model.terms.length/font;
+  }
   const pairOffset=Math.min(6,Math.floor(25/model.terms.length));
   const slot=(i,j)=>centers[j]+(!paired ? 0 : i?pairOffset:-pairOffset);
   const lines=model.lines.map(({label,id,values},i)=>({
@@ -710,7 +721,7 @@ function outlookConfig(model,exporting) {
       const compact=model.terms.length>6 || !exporting && (paired && chart.width<560 || model.terms.length>3 && chart.width<365);
       ctx.save();
       ctx.textAlign="center";ctx.fillStyle="#405e73";
-      ctx.font='600 '+(compact?11:13*scale)+'px "Source Sans", sans-serif';
+      ctx.font='600 '+(compact&&!exporting?11:13*scale)+'px "Source Sans", sans-serif';
       ctx.fillText("Year-over-year",(a.left+split)/2,a.top-10*scale);
       ctx.fillText(model.barTitle,(split+a.right)/2,a.top-10*scale,a.right-split-6);
       model.bars.forEach((line,i)=>line.forecasts.forEach((f,j)=>{
@@ -754,12 +765,17 @@ function outlookConfig(model,exporting) {
         }}},
       scales:{x:{offset:true,grid:{display:false},afterBuildTicks(s) {
         const stride=s.chart.width<500?4:s.chart.width<950?2:1;
-        const horizonStride=model.terms.length>6 ? Math.ceil(model.terms.length/Math.max(3,Math.floor(s.chart.width/125))) : 1;
+        const horizonStride=Math.ceil((quarters?1.85:2.45)/forecastSlot(s));
         const shown=centers.filter((_,i)=>i%horizonStride===0);
         s.ticks=s.ticks.filter(({value:v})=>shown.includes(v) || v<boundary-6 && v>3 &&
           labels[v].endsWith("-01") && Number(labels[v].slice(0,4))%stride===0);
       },ticks:{autoSkip:false,maxRotation:0,font:{size:11*scale},
-        callback(v){return v<boundary?labels[v].slice(0,4):labels[v];}}},
+        callback(v){
+          if(v<boundary)return labels[v].slice(0,4);
+          const slot=forecastSlot(this),quarter=labels[v].match(/^(\d{4}) (Q\d)$/);
+          if(!quarter || slot>=4.2)return labels[v];
+          return [quarter[2],slot<2.5?"’"+quarter[1].slice(2):quarter[1]];
+        }}},
         y:{beginAtZero:true,suggestedMax:Math.max(...bandLimits)+1,suggestedMin:Math.min(...bandLimits),
           ticks:{font:{size:11*scale},callback:v=>v+"%"},
           grid:{color:tick=>tick.tick.value===0?"#8197a6":"#e1e9ef"}}}}};
@@ -1032,7 +1048,7 @@ export function configuration(model,exporting=false) {
         label:({parsed})=>parsed.y.toFixed(1)+"% probability"
       }}},
       scales:{x:{grid:{display:false},ticks:{maxRotation:0,autoSkip:model.bins.length>8,font:{size:exporting?29:11}},
-        title:{display:true,text:"Change in unemployment rate (percentage points)",font:{size:exporting?28:12}}},
+        title:{display:true,text:exporting?"Change in unemployment rate (percentage points)":"Unemployment rate change (pp)",font:{size:exporting?28:12}}},
         y:{beginAtZero:true,grace:"15%",ticks:{callback:value=>value+"%",font:{size:exporting?28:12}},
           grid:{color:"#e4eaef"}}}
     }};
@@ -1056,11 +1072,11 @@ export function configuration(model,exporting=false) {
       tooltip:{callbacks:{label:({dataset,parsed})=>dataset.label+": "+parsed.y.toFixed(1)+"%"}}},
     scales:{x:{grid:{display:false},afterBuildTicks(scale){
       if(multiYear) {
-        const stride=scale.chart.width<550?2:1;
-        scale.ticks=scale.ticks.filter(({value})=>{
-          const date=model.dates[value];
-          return date.endsWith("-01") && (Number(date.slice(0,4))-Number(model.dates[0].slice(0,4)))%stride===0;
-        });
+        const years=scale.ticks.filter(({value})=>model.dates[value].endsWith("-01"));
+        const font=scale.options.ticks.font.size;
+        const capacity=Math.max(1,Math.floor((scale.chart.width-5*font)/(3*font)));
+        const stride=Math.ceil(years.length/capacity);
+        scale.ticks=years.filter((_,i)=>i%stride===0);
       }
     },ticks:{autoSkip:!bar&&!multiYear,autoSkipPadding:exporting?40:10,maxTicksLimit:10,maxRotation:0,font:{size:exporting?29:12},
       padding:negativeBars?(exporting?50:22):3,

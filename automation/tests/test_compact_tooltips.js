@@ -25,6 +25,16 @@ for(const [file,laborView,spendingView] of [['data.json',false,false],['spending
    assert.equal(ctx.chartTooltipEntry({dataset:{seriesId:id,unit:'percent'},raw:4.25},'series').reading,'4.3% · y/y');
    delete ctx.chartRates[id];
   }
+  const units={thousands:"12k",millions:"12.0 mn",home_sales_millions:"12.0 mn",count:"12",
+   usd_billions_saar:"$12.0 bn",real_billions:"$12.0 bn",real_trillions:"$12.0 tn",usd_millions:"$12.0 mn",
+   dollars:"$12",usd_weekly:"$12/wk",usd_hourly:"$12.0/hr",price_index:"12.0 index",temperature:"12.0°C",
+   years:"12.0 yr",months:"12.0 mo",days:"12 days",million_miles:"12.0 mn mi",percent:"12.0%",pp:"12.0 pp"};
+  for(const [unit,expected] of Object.entries(units)){
+    const series={name:unit,id:"sample",measure_type:"published_finance",unit,rates:{reported:[12]}};
+    ctx.data={series:[series]};
+    assert.equal(ctx.chartTooltipEntry({dataset:{seriesId:"sample",unit},raw:12},"series").reading,expected,unit);
+    assert.equal(ctx.chartTooltipEntry({dataset:{seriesId:"sample",unit},raw:null},"series").reading,"—",unit);
+  }
   ctx.data=data;
  }
  for(const s of data.series){
@@ -62,6 +72,15 @@ for(const [file,laborView,spendingView] of [['data.json',false,false],['spending
  const entries=["A very long name A with the same suffix","A very long name B with the same suffix"].map(name=>({name}));
  ctx.mobileHoverRows(entries,points);
  assert.notEqual(...entries.map(e=>e.shortName||e.name),"Long labels with distinct middle terms stay distinguishable");
+ assert.ok(entries.every(e=>e.shortName.length<=24));
+ assert.ok(entries[0].shortName.includes("A with") && entries[1].shortName.includes("B with"));
+ const repeated=["mcgtotl1eq00","mcntotl1eq00"].map(code=>({dataset:{seriesId:"bea_qty_"+code+"_a"}}));
+ for(const mobile of [true,false]){
+  const equal=repeated.map(()=>({name:"Depreciation of Fixed Assets and Consumer Durable Goods · Equipment · BEA quantity index · annual"}));
+  ctx.mobileHoverRows(equal,repeated,mobile);
+  assert.notEqual(equal[0].shortName,equal[1].shortName);
+  assert.ok(equal.every(e=>e.shortName.length<=(mobile ? 24 : 46)));
+ }
  assert.equal(ctx.mobileHoverName("PCE ex health care & housing"),"PCE ex health & housing");
  const long="Real nonresidential fixed investment";
  const callbacks={title:()=>"September 2026",label:()=>[long,"X  2.3%","Y  −3.1 pp"]};

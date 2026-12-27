@@ -145,7 +145,9 @@ const SFFedFormat = (() => {
         d.barBorderColor=stacked?"#fff":"#171717";d.borderWidth=k*(stacked ? .4 : 1);d.borderSkipped=false;
       } else if (!d.isAnalysis) {
         if (stacked) d.borderColor="#171717";
-        else if (briefing && !d.borderDash) d.borderColor=palette[i%palette.length];
+        // Oil dates and forecast bars share their colors with the plotted lines.
+        else if (briefing && !d.borderDash && !["oilCurve","spfOutlook"].includes(briefing.kind))
+          d.borderColor=palette[i%palette.length];
         d.borderWidth=k*(stacked?2:1.45);
       }
     });

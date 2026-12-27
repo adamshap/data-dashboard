@@ -677,6 +677,58 @@ def check_horizon_change_display(page, checks):
         return "Core goods reading missing or overlapping its category label"
 
 
+def check_catalog_readout(page, spec):
+    card=page.evaluate("""async spec=>{
+        const ds=chart.data.datasets;
+        const index=ds[0].data.findLastIndex((_,i)=>ds.every(d=>Number.isFinite(d.data[i])));
+        if (index<0) return null;
+        const pos=chart.getDatasetMeta(0).data[index].getCenterPoint();
+        chart.tooltip.setActiveElements(ds.map((_,datasetIndex)=>({datasetIndex,index})),pos);
+        const tip=$("chart-tooltip"), rows=[...tip.querySelectorAll(".chart-tooltip-row")];
+        const labels=rows.map(r=>r.children[1].textContent);
+        const values=rows.map(r=>r.lastElementChild.textContent);
+        const fits=!tip.hidden && tip.scrollWidth<=tip.clientWidth &&
+            rows.every(r=>r.clientHeight<=Math.ceil(2*parseFloat(getComputedStyle(r).lineHeight)));
+        chart.tooltip.setActiveElements([],pos);
+        const result={labels,values,fits,notes:$("chart-note").textContent,
+            legend:ds.map(d=>pngDataset(d).label),count:ds.length};
+        if(spec.bigKey || spec.axisOnce){
+            const saved={...chartText}, observer={id:"measureExport",afterDraw(c){
+                if(c.canvas!==chart.canvas) result.plotHeight=c.chartArea.height;
+            }};
+            Chart.register(observer);
+            try{
+                if(spec.bigKey) Object.assign(chartText,{seriesLabels:"legend",seriesLabelSize:28});
+                const blob=await createChartPNG(), image=await createImageBitmap(blob);
+                result.size=[image.width,image.height];
+                image.close();
+            } finally {
+                Chart.unregister(observer);
+                for(const key of Object.keys(chartText)) delete chartText[key];
+                Object.assign(chartText,saved);
+            }
+        }
+        return result;
+    }""",spec)
+    if not card or not card["fits"] or len(card["labels"])!=card["count"]:
+        return "miss", "All hover rows should fit", card
+    labels=card["labels"]
+    limit=24 if page.viewport_size["width"]<=640 else 46
+    if (any(not v or len(v)>limit for v in labels) or
+            spec.get("distinct") and len(set(labels))!=len(labels) or
+            spec.get("contains") and not all(spec["contains"] in v for v in labels)):
+        return "miss", "Keep hover labels concise and distinguishable", card
+    if any("%" in v or not v.startswith(spec.get("prefix","")) or not v.endswith(spec.get("suffix",""))
+           for v in card["values"]):
+        return "miss", "These readings are levels, shares or spreads", card
+    if spec.get("omit") and spec["omit"] in card["notes"]:
+        return "miss", "Unrelated note in chart and image", card
+    if spec.get("axisOnce") and any(v.count("right axis")!=1 for v in card["legend"]):
+        return "miss", "The PNG legend should name the axis once", card
+    if (spec.get("bigKey") or spec.get("axisOnce")) and (card.get("size")!=[2400,1400] or card.get("plotHeight",0)<540):
+        return "miss", "PNG needs enough space for both the key and the plot", card
+
+
 def check_mobile_hover(page, spec, decimals=None):
     card=page.evaluate("""digits=>{
         const ds=chart.data.datasets, tip=$("chart-tooltip");
@@ -695,6 +747,7 @@ def check_mobile_hover(page, spec, decimals=None):
                 return fmt.format(d.rawValues?.[index] ?? d.data[index])+(d.unit==="pp"?" pp":"%");
             }),
             full:chart.tooltip.dataPoints.map(p=>chartTooltipEntry(p,$("rate").value).name),
+            accessible:rows.map(r=>r.children[1].getAttribute("aria-label") || r.children[1].textContent),
             singleLine:rows.every(r=>r.offsetHeight<=Math.ceil(parseFloat(getComputedStyle(r).lineHeight))),
             fits:!tip.hidden && box.left>=0 && box.right<=innerWidth && tip.scrollWidth<=tip.clientWidth &&
                 rows.length===ds.length};
@@ -707,6 +760,8 @@ def check_mobile_hover(page, spec, decimals=None):
         return "miss", "Hover readings should use the precision of each plotted rate", card
     if not spec:
         return
+    if spec.get("accessibleFullNames") and card["accessible"]!=card["full"]:
+        return "miss", "Keep full series names available to assistive technology", card
     if page.viewport_size["width"]<=640 or spec.get("compactDesktop"):
         heading=spec.get("heading")
         if (not card["singleLine"] or sorted(card["labels"])!=sorted(spec["labels"]) or
@@ -6189,6 +6244,13 @@ def check_chart_interaction_review(page, scenario):
             page.keyboard.press("Escape")
             if page.locator("#series-editor").is_visible() or not page.locator("#legend .series-options").first.evaluate("e=>e===document.activeElement"):
                 return "Escape from Custom color must return through the editor to the same series"
+        elif scenario == "landscapeCalculators":
+            page.set_viewport_size({"width":844,"height":390})
+            open_genie_menu(page,page.locator("#menu-calculators"))
+            rect=page.locator("#menu-calculators .command-tools-panel").bounding_box()
+            if not rect or rect["x"]<0 or rect["x"]+rect["width"]>845:
+                return "Keep landscape calculator choices within the screen"
+            page.keyboard.press("Escape")
         elif scenario == "landscapeTopics":
             page.set_viewport_size({"width": 568, "height": 320})
             page.locator("#menu-interactive summary").click()
@@ -9109,6 +9171,39 @@ def run_case(page, case, url, *, live=False):
         source = page.evaluate("() => briefingView?.model.source")
         if source != case["oilSource"]:
             return "miss", "Unexpected WTI source", source
+    if case.get("cleanPathPng"):
+        path_png=page.evaluate("""async()=>{
+            const live=recessionChart || treasuryCurveChart;
+            const index=live.data.datasets[0].data.findIndex(v=>v!=null);
+            const pos=live.getDatasetMeta(0).data[index].getCenterPoint();
+            const select=items=>{
+                live.setActiveElements(items);
+                live.tooltip.setActiveElements(items,pos);
+                live.update("none");
+            };
+            select([]);
+            const clean=await createChartPNG();
+            select([{datasetIndex:0,index}]);
+            const active=!!live.tooltip.opacity, hovered=await createChartPNG();
+            const size=await createImageBitmap(hovered);
+            const a=new Uint8Array(await clean.arrayBuffer()),b=new Uint8Array(await hovered.arrayBuffer());
+            const result={width:size.width,active,retained:!!live.tooltip.opacity,
+                same:a.length===b.length && a.every((v,i)=>v===b[i])};
+            size.close();
+            select([]);
+            return result;
+        }""")
+        if not all(path_png.values()) or path_png["width"]!=2400:
+            return "miss", "PNG should be full resolution and independent of live hover state",path_png
+    if note:=case.get("pngFootnote"):
+        png_text=page.evaluate("""async()=>{
+            const pen=CanvasRenderingContext2D.prototype, fill=pen.fillText, written=[];
+            pen.fillText=function(t,...args){written.push(String(t));return fill.call(this,t,...args)};
+            try {await createChartPNG();return written.join(" ");}
+            finally {pen.fillText=fill;}
+        }""")
+        if png_text.count(note)!=1:
+            return "miss","Include the weighting method once in the export",png_text
     if case.get("checkChartDownloads"):
         if page.locator(".genie-downloads, #excel, #spending-excel, #labor-excel").count():
             return "miss", "All-data Excel menu still present", case["request"]
@@ -9128,6 +9223,9 @@ def run_case(page, case, url, *, live=False):
         fills = page.evaluate("stackedChartDatasets().map(d=>d.backgroundColor)")
         if fills != palette:
             return "miss", "Expected contrasting stacked bar colors", fills
+    if spec := case.get("checkHoverAndPng"):
+        if issue := check_catalog_readout(page,spec):
+            return issue
     if case.get("checkMobileHover") or case.get("checkHoverDecimals"):
         if issue := check_mobile_hover(page, case.get("checkMobileHover"), case.get("checkHoverDecimals")):
             return issue
@@ -9616,6 +9714,33 @@ def run_case(page, case, url, *, live=False):
                             briefingView.engine.csvRows(briefingView.model)[0][2]===d+" (%)" """,dates[1]):
                             return "miss","Previous quarter was pinned to a fixed month or exported the wrong date",previous
                 if mode=="history":
+                    if spacing:=case.get("checkExpectationHistoryTicks"):
+                        for window in spacing["windows"]:
+                            page.select_option("#expectations-history",window)
+                            page.wait_for_function("w=>briefingView.model.window===w",arg=window)
+                            layout=page.evaluate("""async()=>{
+                                const measure=c=>{
+                                    const x=c.scales.x, ctx=c.ctx;
+                                    ctx.save();
+                                    ctx.font=Chart.helpers.toFont(x.options.ticks.font).string;
+                                    const ticks=x.ticks.filter(t=>t.label).map(t=>({
+                                        i:t.value,px:x.getPixelForValue(t.value),w:ctx.measureText(t.label).width}));
+                                    ctx.restore();
+                                    const gaps=ticks.slice(1).map((t,i)=>t.px-ticks[i].px-(t.w+ticks[i].w)/2);
+                                    return {count:ticks.length,gap:Math.min(...gaps),
+                                        ends:ticks[0]?.i===0 && ticks.at(-1)?.i===briefingView.model.months.length-1};
+                                };
+                                const result={screen:measure(chart)};
+                                const observer={id:"historySpacing",afterDraw(c){if (c!==chart) result.png=measure(c)}};
+                                Chart.register(observer);
+                                try {await createChartPNG();return result;}
+                                finally {Chart.unregister(observer);}
+                            }""")
+                            if (not all(layout[key]["ends"] for key in ("screen","png")) or
+                                    layout["screen"]["gap"]<spacing["minScreenGapPx"] or
+                                    layout["png"]["gap"]<spacing["minPngGapPx"] or
+                                    layout["png"]["count"]<spacing["minPngLabels"]):
+                                return "miss","History dates must fit and preserve both endpoints",(window,layout)
                     page.select_option("#expectations-right","5")
                     page.wait_for_function("briefingView.model.lines[1].index===5")
                     page.select_option("#expectations-horizon","2")

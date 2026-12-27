@@ -722,6 +722,20 @@
     const svg = root.querySelector(".barometer-history-chart");
     const tooltip = root.querySelector(".barometer-history-tooltip");
     const host = root.querySelector(".barometer-history");
+    const note = host.querySelector(".note");
+    const dateLabel = tooltip.querySelector(".barometer-tooltip-date");
+    const valueLabel = tooltip.querySelector(".barometer-tooltip-value");
+    const contextLabel = tooltip.querySelector("span:last-child");
+    const summary = root.querySelector(".dial-movement > summary");
+    // Fit the reading in the note's space without shifting the plot under a finger.
+    svg.onblur?.();
+    note.style.minHeight = "3em";
+    tooltip.style.padding = "3px 8px";
+    if (dateLabel.nextSibling===valueLabel) dateLabel.after(" ");
+    if (valueLabel.nextSibling===contextLabel) valueLabel.after(" ");
+    dateLabel.style.display = "inline";
+    valueLabel.style.display = "inline-block";
+    valueLabel.style.margin = "0 5px";
     const width = 600, height = desktop.matches ? 280 : 110, left = 12, right = 588, top = 12, bottom = height - 26;
     svg.setAttribute("viewBox",`0 0 ${width} ${height}`);
     tooltip.hidden = true;
@@ -758,8 +772,15 @@
       lines.push(node("polyline",{points:points.join(" "),class:"barometer-history-line"}));
     }
     marks.push(node("line",{x1:left,y1:y(.5),x2:right,y2:y(.5),class:"barometer-target-line"}),...lines);
-    const years = [new Date(first).getUTCFullYear(), Math.round((new Date(first).getUTCFullYear() + new Date(last).getUTCFullYear()) / 2), new Date(last).getUTCFullYear()];
-    years.forEach((year,i) => marks.push(node("text", {x:i === 0 ? left : i === 2 ? right : x(Date.UTC(year,0,1)),y:height-6,"text-anchor":i===0?"start":i===2?"end":"middle",class:"barometer-year"},String(year))));
+    const firstYear = new Date(first).getUTCFullYear(), lastYear = new Date(last).getUTCFullYear();
+    const middleYear = Math.round((firstYear+lastYear)/2);
+    const yearMark = (year,px,anchor) => marks.push(node("text", {x:px,y:height-6,"text-anchor":anchor,class:"barometer-year"},String(year)));
+    yearMark(firstYear,left,"start");
+    if (middleYear>firstYear && middleYear<lastYear) {
+      const px=x(Date.UTC(middleYear,0,1));
+      if (px>left+90 && px<right-90) yearMark(middleYear,px,"middle");
+    }
+    if (lastYear!==firstYear) yearMark(lastYear,right,"end");
     const guide = node("line", {y1:top,y2:bottom,class:"barometer-hover-guide",visibility:"hidden"});
     svg.replaceChildren(...marks,guide);
     let active = history.length - 1;
@@ -770,21 +791,61 @@
       const row = history[active], px = x(time[active]);
       let date=formatDate(row.date);
       if (!row.missing) {
-        if (labor || forecast) date+=" · for "+(wage || forecast ? row.target_period.replace("Q"," Q") : formatDate(row.target_period));
+        if ((labor || forecast) && row.target_period!==row.date)
+          date+=" · for "+(wage || forecast ? row.target_period.replace("Q"," Q") : formatDate(row.target_period));
         else if (activity) date+=" · Q"+Math.ceil(Number(row.date.slice(5))/3);
         if (active===history.length-1 && !nowcast) date+=" · Current";
       }
-      tooltip.querySelector(".barometer-tooltip-date").textContent = date;
+      dateLabel.textContent = date;
       const value = Math.abs(row.value) < .005 ? 0 : row.value;
-      tooltip.querySelector(".barometer-tooltip-value").textContent = row.missing ? "No estimate" : displayValue(value);
+      valueLabel.textContent = row.missing ? "No estimate" : displayValue(value);
       if (gdp || labor) tooltip.querySelector(".barometer-tooltip-reference").textContent = row.missing ? "" : referenceText(row.benchmark);
       tooltip.hidden = false;
-      const box = svg.getBoundingClientRect(), bounds = (tooltip.offsetParent || host).getBoundingClientRect();
-      tooltip.style.left = Math.max(0,Math.min(bounds.width-tooltip.offsetWidth,box.left-bounds.left+px/width*box.width-tooltip.offsetWidth/2)) + "px";
-      tooltip.style.top = (box.top-bounds.top-tooltip.offsetHeight-5) + "px";
+      placeTooltip();
+      window.addEventListener("scroll",placeTooltip,{passive:true});
+      window.addEventListener("resize",placeTooltip);
       guide.setAttribute("x1",px);guide.setAttribute("x2",px);guide.setAttribute("visibility","visible");
     }
+    function placeTooltip() {
+      const box = svg.getBoundingClientRect(), bounds = (tooltip.offsetParent || host).getBoundingClientRect();
+      const center=box.left+x(time[active])/width*box.width;
+      contextLabel.style.display = "";
+      tooltip.style.maxWidth = "";
+      tooltip.style.width = Math.min(260,box.width) + "px";
+      const above=box.top-tooltip.offsetHeight-4;
+      const flip=above<Math.max(4,host.querySelector(".dial-views").getBoundingClientRect().bottom)
+        && box.bottom+tooltip.offsetHeight+4<=window.innerHeight;
+      let area=bounds, top=above, clearance=0;
+      if (flip) {
+        // Use the grid's width for a compact reading. Reserve its actual height
+        // after the disclosure so neither the plot nor its controls move.
+        const grid=root.closest(".barometer-grid");
+        area=grid.getBoundingClientRect();
+        contextLabel.style.display = "inline";
+        tooltip.style.maxWidth = Math.min(area.width,document.documentElement.clientWidth-16) + "px";
+        tooltip.style.width = "max-content";
+        // Notes can wrap differently on adjacent plots in the same grid row.
+        const bottom=summary.getBoundingClientRect().bottom;
+        top=Math.max(box.bottom,bottom)+4;
+        for (const card of grid.children) {
+          if (card===root || card.getBoundingClientRect().top!==bounds.top) continue;
+          const other=card.querySelector(".dial-movement > summary");
+          if (other) top=Math.max(top,other.getBoundingClientRect().bottom+4);
+        }
+        clearance=Math.ceil(top-bottom+tooltip.offsetHeight+4);
+      }
+      const w=tooltip.offsetWidth;
+      const left=Math.max(area.left,Math.min(area.left+area.width-w,center-w/2));
+      tooltip.style.left = (left-bounds.left) + "px";
+      tooltip.style.top = (top-bounds.top) + "px";
+      summary.style.marginBottom = flip ? clearance + "px" : "";
+      note.style.visibility = flip ? "" : "hidden";
+    }
     function hide() {
+      window.removeEventListener?.("scroll",placeTooltip);
+      window.removeEventListener?.("resize",placeTooltip);
+      summary.style.marginBottom = "";
+      note.style.visibility = "";
       tooltip.hidden = true;
       guide.setAttribute("visibility","hidden");
     }

@@ -174,7 +174,10 @@ function trendConfig(model,exporting,palette) {
     scales:{
       x:{grid:{display:false},ticks:{font:{size:12*k},maxRotation:0,autoSkip:false,callback(i){
         const last=model.months.length-1;
-        const steps=Math.min(last,Math.max(1,Math.floor(this.width/(74*k))));
+        // Round the minimum gap up to whole survey intervals before distributing
+        // labels. Rounding just the tick positions can crowd adjacent quarters.
+        const stride=Math.max(1,Math.ceil(last*74*k/this.width));
+        const steps=Math.max(1,Math.floor(last/stride));
         const show=!last || Math.round(Math.round(i*steps/last)*last/steps)===i;
         return show?formatMonth(model.months[i]):"";
       }}},
