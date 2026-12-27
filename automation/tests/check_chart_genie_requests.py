@@ -4729,10 +4729,12 @@ def set_basket_headline(page, checked=True):
 
 
 def check_volatility_default(page, spec):
+    if page.evaluate("innerWidth>900"):
+        spec={**spec,"rankTags":spec["wideRankTags"]}
     def verify(rate, oil_cuts=()):
         return page.evaluate("""async ({spec,rate,oilCuts})=>{
             const rows=chart.data.datasets, labels=seriesLabelInteractions.get(chart)?.boxes || [];
-            const expected=["Headline PCE",...spec.cuts.map(n=>oilCuts.includes(n)?"PCE ex "+n+"% oil-sensitive":"PCE ex top "+n+"%")];
+            const expected=["Headline PCE",...spec.cuts.map(n=>"PCE ex "+n+"% · "+spec.rankTags[oilCuts.includes(n)?1:0])];
             if ($("inflation-builder").hidden || rows.length!==4 || chartText.seriesLabels!==spec.labels ||
                 $("series-label-toggle").getAttribute("aria-pressed")!=="true" ||
                 labels.length!==4 || labels.some((box,i)=>box.right>chart.width || i && box.y<labels[i-1].bottom) ||
@@ -4798,7 +4800,7 @@ def check_volatility_default(page, spec):
     if issue:=verify("monthly"):
         return issue
     old, new=spec["changeCut"]
-    page.get_by_role("button", name=f'{spec["edit"]} for PCE ex top {old}%', exact=True).click()
+    page.get_by_role("button", name=f'{spec["edit"]} for PCE ex {old}% · {spec["rankTags"][0]}', exact=True).click()
     expect(page.locator("#basket-volatility")).to_have_value(str(old))
     expect(page.locator("#basket-choices summary")).to_be_visible()
     page.locator("#basket-volatility").select_option(str(new))
@@ -4806,7 +4808,7 @@ def check_volatility_default(page, spec):
     page.locator("#basket-close").click()
     if issue:=verify("monthly",[old]):
         return issue
-    page.get_by_role("button", name=f'{spec["edit"]} for PCE ex {old}% oil-sensitive', exact=True).click()
+    page.get_by_role("button", name=f'{spec["edit"]} for PCE ex {old}% · {spec["rankTags"][1]}', exact=True).click()
     page.locator("#basket-choices summary").click()
     page.locator(f'#basket-tree [aria-label="{spec["category"]}"]').first.click()
     page.wait_for_function("!$('inflation-builder').busy")
@@ -4817,7 +4819,8 @@ def check_volatility_default(page, spec):
         return manual.length===1 && manual[0].basketSlot.percent===cut &&
             $("basket-series").querySelectorAll(".basket-reading").length===4 &&
             $("basket-series").querySelectorAll(".basket-edit").length===3 &&
-            $("basket-series").textContent.includes(category) && chart.data.datasets.length===4;
+            $("basket-series").textContent.includes(category) && $("basket-series").textContent.includes(cut+"% · Oil") &&
+            chart.data.datasets.length===4;
     }""",{"category":spec["category"],"cut":old}):
         return "Adding a category must affect only the edited cutoff and keep all four readings"
     page.locator("#basket-fresh").click()
@@ -5083,6 +5086,7 @@ def check_custom_inflation_controls(page, scenario, expected=None):
         expect(page.locator("#chart-options #series-label-toggle")).to_have_count(1)
         click_chart_action(page, "#series-label-toggle")
         names=["PCE"]
+        short=page.evaluate("innerWidth<=900")
         for percent in (None,10,25):
             if percent:
                 page.locator("#basket-add").click()
@@ -5090,7 +5094,7 @@ def check_custom_inflation_controls(page, scenario, expected=None):
                 ready()
                 choose("volatility",str(percent))
                 page.locator("#basket-close").click()
-                names.append(f"PCE ex top {percent}%")
+                names.append(f"PCE ex {percent}% · "+("Vol" if short else "Volatility"))
             if not page.evaluate("""names=>{
                 const boxes=seriesLabelInteractions.get(chart)?.boxes || [];
                 return $("series-label-toggle").getAttribute("aria-pressed")==="true" &&
@@ -5099,6 +5103,26 @@ def check_custom_inflation_controls(page, scenario, expected=None):
                     document.documentElement.scrollWidth<=innerWidth+1;
             }""",names):
                 return f"Expected short, separate custom inflation labels for {names}"
+        # Identical percentages must identify the two different rules even without the legend.
+        page.locator("#basket-series [data-slot]").last.click()
+        choose("volatility","oil-10")
+        page.locator("#basket-close").click()
+        if not page.evaluate("""async expected=>{
+            const boxes=seriesLabelInteractions.get(chart).boxes;
+            const labels=[...document.querySelectorAll("#basket-series .basket-name")].map(el=>el.textContent);
+            const screen=innerWidth<=900?expected.short:expected.full;
+            if (!screen.every(name=>labels.includes(name) && boxes.some(b=>b.text===name)) ||
+                boxes.some((b,i)=>b.right>chart.width || (i && b.y<boxes[i-1].bottom))) return false;
+            const proto=CanvasRenderingContext2D.prototype, draw=proto.fillText, printed=[];
+            proto.fillText=function(text,...args) {
+                // Labels are rendered onto the export plot before it is composited onto the final PNG.
+                if (this.canvas!==chart.canvas) printed.push(String(text));
+                return draw.call(this,text,...args);
+            };
+            try { await createChartPNG(); } finally { proto.fillText=draw; }
+            return expected.full.every(name=>printed.includes(name));
+        }""",expected):
+            return "Same-cutoff oil and volatility labels must be distinct in the editor, chart and PNG"
         click_chart_action(page, "#series-label-toggle")
         if not page.evaluate("""$("series-label-toggle").getAttribute("aria-pressed")==="false" &&
                 !seriesLabelInteractions.get(chart).boxes.length &&
@@ -5168,15 +5192,16 @@ def check_custom_inflation_controls(page, scenario, expected=None):
         return
     if scenario=="rankedCutoffs":
         def check_cut(family, slot):
-            return page.evaluate("""async ([family,slot])=>{
+            return page.evaluate("""async ([family,slot,labels])=>{
                 const ranks=await basketRanking(family);
                 const ids=ranks.slice(0,Math.round(ranks.length*0.25)).map(([id])=>id);
                 const line=chartAnalysis[slot];
                 return $("basket-volatility").selectedOptions[0]?.textContent==="Volatility · 25%" &&
                     line?.kind===family+"Exclusion" && line.volatility?.percent===25 &&
                     line.volatility.ids.join()===ids.join() &&
+                    chart.data.datasets[slot]?.basketLabel.startsWith((innerWidth<=900?labels.short:labels.full)[family==="cpi"?1:0]) &&
                     chart.data.datasets[slot]?.data.some(Number.isFinite);
-            }""",[family,slot])
+            }""",[family,slot,expected])
 
         choose("volatility","25")
         page.reload(wait_until="domcontentloaded")
@@ -9699,7 +9724,7 @@ def run_case(page, case, url, *, live=False):
         if issue:=check_volatility_default(page,spec):
             return "miss",issue,case["request"]
     if scenario := case.get("checkCustomInflation"):
-        if issue := check_custom_inflation_controls(page, scenario, case.get("checkBenchmarks")):
+        if issue := check_custom_inflation_controls(page, scenario, case.get("checkRankLabels",case.get("checkBenchmarks"))):
             return "miss", issue, case["request"]
     if case.get("checkFixedCpiBasketWindow"):
         if issue := check_fixed_cpi_basket_window(page):

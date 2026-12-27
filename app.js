@@ -7758,6 +7758,9 @@ function pngDatasetUnits(dataset) {
   return {unit,horizon:horizon || reported,displayed};
 }
 function pngDataset(dataset) {
+  // Exports have space for the full rule even when made on a phone.
+  const name=dataset.basketExportLabel;
+  if (name) dataset={...dataset,basketLabel:name,directLabel:name,sfLegend:dataset.sfLegend ? name : undefined};
   const {unit,horizon,displayed}=pngDatasetUnits(dataset);
   const label=unit==="pp" ? dataset.label.replace(/ \(pp\)$/i,"") : dataset.label;
   const parts=label.split(" · ");
@@ -10625,6 +10628,8 @@ function compactBasketLabels(series,overlays) {
     if (names.has(label)) label+=" ("+(d.analysisIndex+1)+")";
     names.add(label);
     d.directLabel=d.basketLabel=label;
+    if (entry.oilSensitivity || entry.volatility)
+      d.basketExportLabel=label.replace(basketRankTag(entry),basketRankTag(entry,false));
     if (entry.benchmark===1) d.headlineBenchmark=true;
     if (standalone) {
       const unit=periods.size===1 ? (period==="y/y"?"12-month change":period)+" (%)" : "Percent";
@@ -17730,10 +17735,15 @@ function rankedCut(ranking,percent) {
   if (![0,5,10,25].includes(percent)) throw Error("Invalid exclusion cutoff");
   return ranking.slice(0,Math.round(ranking.length*percent/100)).map(([id])=>id);
 }
+function basketRankTag(entry,short=window.innerWidth<=900) {
+  const filter=entry.oilSensitivity || entry.volatility;
+  const rule=entry.oilSensitivity ? (short?"Oil":"Oil sensitivity") : (short?"Vol":"Volatility");
+  return filter.percent+"% · "+rule;
+}
 function rankedBasketLabel(family,entry,compact=false) {
   const filter=entry.oilSensitivity || entry.volatility;
   const more=filter.manual.filter(id=>!filter.ids.includes(id)).length;
-  if (compact) return family+" ex "+(entry.oilSensitivity ? filter.percent+"% oil-sensitive" : "top "+filter.percent+"%")+(more?" +"+more:"");
+  if (compact) return family+" ex "+basketRankTag(entry)+(more?" +"+more:"");
   return family+" ex top "+filter.percent+"% by "+(entry.oilSensitivity?"oil sensitivity":"volatility")+(more?" +"+more+" more":"");
 }
 function oilRankingNote() {
@@ -17909,7 +17919,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     const first=inflationChoices(data,family).nodes.get(categories[0])?.label || "";
     const short=first.replace(/ and /g," & ").replace(/^Used cars & trucks$/,"Used vehicles");
     const manual=short.length>23 ? short.slice(0,21).trim()+"…" : short;
-    return base+" ex "+manual+(categories.length>1?" +"+(categories.length-1):"")+(percent?" & top "+percent+"%"+(line.oilSensitivity?" oil-sensitive":""):"");
+    return base+" ex "+(percent?basketRankTag(line)+" + ":"")+manual+(categories.length>1?" +"+(categories.length-1):"");
   };
   function setWarning(text="") {
     warning.hidden=!text;
@@ -17994,7 +18004,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
         const ranks=basketRanks.get(data)?.[rankKey(family,line.basketSlot.oil)] || [];
         const p=document.createElement("p");
         p.textContent=line.oilSensitivity ? "Top "+percent+"% by oil sensitivity · "+filter.ids.length+" of "+ranks.length+" categories · t-statistics" :
-          "Top "+percent+"% by standard deviation of monthly inflation over each category’s full history (percentage points). Overlaps count once.";
+          "Top "+percent+"% by volatility, measured as the standard deviation of monthly inflation over each category’s full history (percentage points). Overlaps count once.";
         const list=document.createElement("ol");
         for (const [id,score] of ranks.slice(0,filter.ids.length)) {
           const item=document.createElement("li");
@@ -18800,6 +18810,9 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     else if (search.value) {search.value="";tree.scrollTop=0;render();}
   };
   if (!panel.initialized) {
+    window.matchMedia("(max-width: 900px)").addEventListener("change",()=>{
+      if (!panel.hidden && !panel.busy && chartAnalysis.some(line=>line.oilSensitivity || line.volatility)) draw();
+    });
     window.visualViewport?.addEventListener("resize",fitBasket);
     window.visualViewport?.addEventListener("scroll",fitBasket);
     for (const type of ["pointerdown","focusin"]) document.addEventListener(type,event=>{
