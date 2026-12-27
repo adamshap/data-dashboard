@@ -4166,7 +4166,15 @@ function showExpectationControls(view) {
   const dateOption=d=>new Option(month(d),d);
   field("month",bars,model.date,d=>({end:d===model.dates[0]?null:d}),bars && model.dates.map(dateOption));
   function comparisonOptions() {
-    const options=[dateOption(model.dates[1])];
+    const previous=dateOption(model.dates[1]);
+    // A gap in the survey history must not be labeled as a single quarter.
+    const quarter=new Date(model.date+"-01T00:00:00Z");
+    quarter.setUTCMonth(quarter.getUTCMonth()-3);
+    if (quarter.toISOString().slice(0,7)===previous.value) {
+      previous.title=previous.text;
+      previous.text="1 qtr ago";
+    }
+    const options=[previous];
     for (const {key,label,date} of model.shortcuts) {
       const option=new Option(label,key);
       option.disabled=!date;
@@ -4181,7 +4189,7 @@ function showExpectationControls(view) {
     }
     return options;
   }
-  field("compare",change,model.compareWith,d=>({expectFrom:d}),change && comparisonOptions());
+  field("compare",change,model.compareWith,d=>({expectFrom:d===model.dates[1]?null:d}),change && comparisonOptions());
   field("horizon",change || history,model.horizon,h=>({expectHorizon:Number(h)}));
   field("index",model.view==="range",model.index,i=>({expectIndex:i}));
   field("history",history,model.window,y=>({expectYears:y}));

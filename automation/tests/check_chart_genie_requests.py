@@ -9169,6 +9169,8 @@ def run_case(page, case, url, *, live=False):
                     if shortcuts := case.get("checkCompareWith"):
                         compare = page.locator("#expectations-compare")
                         expect(compare).to_have_value(dates[1])
+                        previous = case["checkPreviousSurvey"]
+                        expect(compare.locator("option:checked")).to_have_text(previous)
                         if compare.locator("option").all_text_contents()[1:1+len(shortcuts)] != shortcuts:
                             return "miss","Missing comparison shortcuts",mode
                         if compare.evaluate("el=>Array.from(el.options,o=>o.value).filter(v=>v.includes('-'))") != dates[1:]:
@@ -9190,6 +9192,11 @@ def run_case(page, case, url, *, live=False):
                                     r.before===(data.series.find(s=>s.id==="exp_"+r.id).rates.reported[t]??null));
                             }""",target):
                                 return "miss","Wrong survey month in chart or export",label
+                        compare.select_option(label=previous)
+                        page.wait_for_function("d=>briefingView.model.from===d",arg=dates[1])
+                        if not page.evaluate("""d=>!briefingView.command.expectFrom &&
+                            briefingView.engine.csvRows(briefingView.model)[0][2]===d+" (%)" """,dates[1]):
+                            return "miss","Previous quarter was pinned to a fixed month or exported the wrong date",previous
                     page.select_option("#expectations-compare","2007-02")
                     page.wait_for_function("briefingView.model.from==='2007-02'")
                     if not page.evaluate("""()=>{
