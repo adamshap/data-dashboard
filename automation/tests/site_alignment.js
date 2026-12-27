@@ -77,6 +77,10 @@ async () => {
   if (document.body.hasAttribute('data-overview')) {
     const labor = document.body.dataset.dashboard==='labor';
     group('.barometer-dial', 'barometer dials');
+    group('.release-head h2, .release-head select, .release-links a', 'release links');
+    const chartTopic = labor ? 'labor' : document.querySelector('#inflation-barometer') ? 'inflation' : null;
+    if (chartTopic && !visible('.release-links a[href="chart-genie.html?topic='+chartTopic+'"]').length)
+      errors.push('missing interactive chart link for '+chartTopic);
     if (labor) {
       const employment = document.querySelector('#employment-barometer');
       const unemployment = document.querySelector('#unemployment-barometer');
@@ -94,7 +98,7 @@ async () => {
       const links = document.querySelector('.release-links');
       if (!menu || !title || !links || rect(menu).left <= rect(title).right ||
           rect(menu).bottom > rect(panel).top ||
-          (innerWidth <= 640 ? rect(menu).height < 44 || rect(menu).left <= rect(links).right
+          (innerWidth <= 640 ? rect(menu).height < 44 || rect(menu).bottom > rect(links).top
                              : rect(menu).right >= rect(links).left)) {
         errors.push('inflation measure menu missing, too small or overlapping');
       }

@@ -7446,7 +7446,21 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
     }
   }
   // Reveal the restored chart as soon as it draws, before optional catalogs finish.
-  if (chartGenie) document.body.removeAttribute("data-chart-loading");
+  if (chartGenie) {
+    document.body.removeAttribute("data-chart-loading");
+    if (initial && window.location?.search) {
+      const topic=new URLSearchParams(window.location.search).get("topic");
+      if (["inflation","labor"].includes(topic)) {
+        // Open only the linked topic, keeping any saved chart underneath.
+        const menu=$("menu-interactive"), section=$("topic-"+topic).closest(".chart-topic");
+        for (const toggle of menu.querySelectorAll(".topic-toggle"))
+          toggle.setAttribute("aria-expanded",String(section.contains(toggle)));
+        section.setAttribute("data-linked","");
+        menu.open=true;
+        menu.querySelector("summary").focus({preventScroll:true});
+      }
+    }
+  }
   // A refreshed snapshot needs fresh request indexes; build them while idle.
   if (chartGenie && !initial) warmChartRequests();
   if (isLaborView()) window.dispatchEvent(new CustomEvent("labor-data-updated", {detail:{version}}));
@@ -22898,6 +22912,7 @@ function initChartCommands() {
     group.addEventListener("click",async event=>{
       const button=event.target.closest("button");
       if (button?.classList.contains("topic-toggle")) {
+        group.querySelector(".chart-topic[data-linked]")?.removeAttribute("data-linked");
         const expand=button.getAttribute("aria-expanded")!=="true";
         for (const toggle of group.querySelectorAll(".topic-toggle"))
           toggle.setAttribute("aria-expanded",String(expand && button===toggle));
@@ -23049,6 +23064,7 @@ function initChartCommands() {
   for (const menu of menus) {
     if (menu.id==="menu-interactive" || menu===guide) menu.addEventListener("toggle",()=>{
       if (menu.open) menu.querySelector(".command-tools-panel, .command-guide-panel").scrollIntoView({block:"nearest"});
+      else menu.querySelector(".chart-topic[data-linked]")?.removeAttribute("data-linked");
     });
     for (const event of ["pointerdown","focusin"]) document.addEventListener(event,({target})=>{
       if (menu.open && !menu.contains(target)) menu.open=false;

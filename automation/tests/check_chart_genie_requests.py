@@ -8145,9 +8145,19 @@ def run_case(page, case, url, *, live=False):
                 if (key.startsWith("eh.okun.")) localStorage.removeItem(key);
             }
         }""")
+    if topic := case.get("openChartTopic"):
+        url += ("&" if "?" in url else "?") + "topic=" + topic
     if case.get("openCyclicalLink"):
         url += ("&" if "?" in url else "?") + "chart=cyclical-pce"
     open_chart(page, url, live=live)
+    if topic:
+        menu = page.locator("#menu-interactive")
+        expect(menu).to_have_js_property("open", True)
+        expect(menu.locator(".topic-charts:visible")).to_have_count(1)
+        expect(menu.locator("#topic-" + topic).get_by_role("button", name=case["toolButton"], exact=True)).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(menu).to_have_js_property("open", False)
+        expect(menu.locator("[data-linked]")).to_have_count(0)
     if case.get("openCyclicalLink") and not page.evaluate("""()=>
         $("cyclical-pce").offsetWidth>0 && selected.join()==="pce_contrib_cyclical,pce_contrib_acyclical" &&
         stackedChartDatasets().length===2"""):

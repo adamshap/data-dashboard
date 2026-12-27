@@ -2,6 +2,7 @@
 import hashlib
 import calendar
 import json
+import math
 import re
 import sys
 from datetime import datetime
@@ -83,6 +84,43 @@ def extract(data, fields, period):
                     values["avg"][year][rate] = fmean(baseline)
             values[rate] = [seq[i] if 0 <= i < len(seq) else None for i in range(end-60, end)]
     return result
+
+
+def jobs_flows(labor, period):
+    """Match Chart Genie's monthly net flows, including the change in the denominator."""
+    dates = labor["dates"]
+    if period not in dates:
+        return None
+    i = dates.index(period)
+    year, month = map(int, period.split("-"))
+    prior = f"{year - 1}-12" if month == 1 else f"{year}-{month - 1:02}"
+    if not i or dates[i - 1] != prior:
+        return None
+    levels = {row["id"]: row["levels"] for row in labor["series"] if "levels" in row}
+
+    def value(key, index):
+        seq = levels.get(key)
+        return seq[index] if seq and index < len(seq) else None
+
+    # BLS labor flows have a separate publication schedule. Never fill in
+    # another month's flows, or treat an unpublished movement as zero.
+    u0, l0 = (value(key, i - 1) for key in ("unemploy", "clf16ov"))
+    u1, l1 = (value(key, i) for key in ("unemploy", "clf16ov"))
+    ue, eu = value("lns17100000", i), value("lns17400000", i)
+    nu, un = value("lns17600000", i), value("lns17900000", i)
+    en, ne = value("lns17800000", i), value("lns17200000", i)
+    if not all(x is not None and math.isfinite(x) and x >= 0
+               for x in (u0, l0, u1, l1, ue, eu, nu, un, en, ne)):
+        return None
+    if not l0 or not l1 or u0 > l0 or u1 > l1:
+        return None
+    start, end = u0 / l0, u1 / l1
+    # Δu = (ΔU - u0 ΔL) / L1. Counts are in thousands, effects in pp.
+    change = 100 * (end - start)
+    net = [dict(count=count, effect=100 * count * coefficient / l1)
+           for count, coefficient in ((ue - eu, -1), (nu - un, 1 - start), (en - ne, start))]
+    return dict(start=100 * start, end=100 * end, change=change, net=net,
+                adjustment=change - sum(row["effect"] for row in net))
 
 
 def gdp_packets():
@@ -186,7 +224,7 @@ def build(site):
         "pce": dict(period=pce, series=extract(inflation, PCE, pce) |
                     extract(load(site / "spending-data.json"), SPENDING, pce)),
         "cpi": dict(period=cpi, series=extract(inflation, CPI, cpi)),
-        "jobs": dict(period=jobs, series=extract(labor, JOBS, jobs)),
+        "jobs": dict(period=jobs, series=extract(labor, JOBS, jobs), flows=jobs_flows(labor, jobs)),
         "gdp": gdp_packets(),
     }
     # Use the first release for this reference month, never a refresh timestamp.

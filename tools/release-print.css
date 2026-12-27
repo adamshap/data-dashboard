@@ -103,6 +103,9 @@ article > small { margin: 3px 0 0; font-size: 11.7px; }
 :is([data-report="cpi"], [data-report="jobs"]) :is(.key, .baseline) { font-size: 12.7px; }
 [data-report="cpi"] .head { min-height: 44px; }
 [data-report="jobs"] .head { min-height: 42px; }
+[data-report="jobs"] .jobs-flows .head { min-height: 21px; }
+.jobs-flows b { font-size: 16px; white-space: nowrap; }
+.jobs-flows svg { display: block; width: 100%; font-size: 11.5px; }
 [data-report="jobs"] h2:not(:first-child) { margin-top: 13px; }
 :is([data-report="cpi"], [data-report="gdp"]) .plot text:not(.num, .end) { font-size: 13px; }
 

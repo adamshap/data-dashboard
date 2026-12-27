@@ -301,7 +301,7 @@
         color: #587083;
         font-size: 14px;
       }
-      svg text {
+      svg:where(:not(.flow-chart)) text {
         font: 13px S;
         fill: #5b7182;
       }
@@ -2079,12 +2079,67 @@
         }
         $("p").textContent = summary.join(" ");
       }
+      // In the PDF, pair the unemployment rate with its monthly decomposition.
+      // The report on screen keeps the interactive workweek history.
+      function jobsFlowChart(flow) {
+        const card = document.createElement("article");
+        card.className = "jobs-flows";
+        const title = "<h3>Change in the unemployment rate</h3>";
+        if (!flow) {
+          card.innerHTML = title + "<small>Labor force flows are unavailable for " + date(n - 1) + ".</small>";
+          return card;
+        }
+        const pp = x => signed(x.toFixed(3), true);
+        const {start, end, change, net, adjustment} = flow;
+        const path = [start];
+        for (const row of net) path.push(path.at(-1) + row.effect);
+        path.push(end);
+        const lo = Math.min(...path), span = Math.max(...path) - lo;
+        const x = v => span ? 185 + 94 * (v - lo) / span : 232;
+        const lower = "#226899", higher = "#c75d39", ink = "#163751", soft = "#526878";
+        const tone = v => v < 0 ? lower : v > 0 ? higher : soft;
+        const labels = [["Unemployed", "Employed"], ["Outside labor force", "Unemployed"],
+                        ["Employed", "Outside labor force"]];
+        const ys = [29, 52, 83, 114, 140, 161];
+        const text = (s, x, y, color = ink, right = false, weight = 400) =>
+          `<text x="${x}" y="${y}" fill="${color}" text-anchor="${right ? "end" : "start"}" font-weight="${weight}">${s}</text>`;
+        function edge(rate, y, month, fill) {
+          return text(month, 0, y + 4, ink, false, 650) +
+            `<path d="M180 ${y}H284" stroke="#d1dce3"/>
+             <circle cx="${x(rate)}" cy="${y}" r="3.7" stroke="${ink}" stroke-width="1.3" fill="${fill}"/>` +
+            text(rate.toFixed(3) + "%", 345, y + 4, ink, true, 650);
+        }
+        let svg = text("Net movement", 0, 12, soft) + text("← Lower", 180, 12, lower) +
+          text("Higher →", 284, 12, higher, true) + text("Effect (pp)", 345, 12, soft, true);
+        [...net, {effect: adjustment}].forEach(({count, effect}, j) => {
+          const y = ys[j + 1], a = x(path[j]), b = x(path[j + 1]);
+          const color = j === 3 ? "#647f91" : tone(effect);
+          if (j < 3) {
+            const [from, to] = count < 0 ? [...labels[j]].reverse() : labels[j];
+            svg += text(from + (count ? " → " : " ↔ ") + `<tspan font-weight="650">${to}</tspan>`, 0, y - 1) +
+              text((1000 * Math.abs(count)).toLocaleString("en-US") + " net", 0, y + 11, soft);
+          } else {
+            svg += text("Population adjustments", 0, y + 4, ink, false, 600);
+          }
+          svg += `<path d="M${a} ${ys[j]}V${y}" stroke="#93aabd" stroke-dasharray="2 2"/>
+            <rect x="${Math.min(a,b)}" y="${y - 4.5}" width="${Math.abs(b-a)}" height="9" fill="${color}"/>` +
+            text(pp(effect), 345, y + 4, color, true, 650);
+        });
+        svg += `<path d="M${x(end)} ${ys[4]}V${ys[5]}" stroke="#93aabd" stroke-dasharray="2 2"/>`;
+        card.innerHTML = `<div class="head">${title}<b style="color:${tone(change)}">${pp(change)} pp</b></div>
+          <svg class="flow-chart" viewBox="0 0 345 169">${svg + edge(start, ys[0], date(n - 2), "white") + edge(end, ys.at(-1), date(n - 1), ink)}</svg>`;
+        return card;
+      }
       function drawGroups(groups, releaseDate) {
         Object.entries(groups).forEach(([t, group]) => {
           let g = document.createElement("section");
           g.className = "group";
           g.innerHTML = "<h2>" + t + "</h2><div class=grid></div>";
           for (const o of group) {
+            if (paper.matches && o.id[0] === "awhaetp") {
+              g.lastChild.append(jobsFlowChart(releases.jobs.flows));
+              continue;
+            }
             const fullRow = group.length % 2 === 1 && o === group.at(-1);
             const chart = draw(o, plotWidth(fullRow && o.type !== "jobs"));
             if (fullRow) chart.style.gridColumn = "1 / -1";

@@ -1948,6 +1948,16 @@ body[data-dashboard="genie"] .chart-commands {
 .chart-topic:first-child { grid-row: span 2; border-right: 1px solid #d6e4f0; padding-right: 16px; }
 .chart-topic h3 { margin: 0 0 4px; color: #103657; font-size: 15px; line-height: 24px; padding: 0 4px; }
 .chart-topic .topic-toggle { display: none; }
+/* Direct dashboard links show one desktop group until the picker closes.
+   On phones the normal accordion opens to the requested group. */
+@media (min-width: 661px) {
+  #menu-interactive .command-tools-panel:has([data-linked]) {
+    display: block;
+    width: min(100%, 23rem);
+  }
+  #menu-interactive:has([data-linked]) .chart-topic:not([data-linked]) { display: none; }
+  .chart-topic[data-linked] { border: 0; padding: 0; }
+}
 @media (min-width: 720px) {
   .command-heading #menu-calculators { position: relative; }
   .command-heading #menu-calculators > div { width: 19rem; }
@@ -4234,8 +4244,10 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 }
 .release-head .release-links {
   display: flex;
+  flex-wrap: wrap;
+  row-gap: 0;
   align-items: center;
-  gap: clamp(12px, 1.7vw, 20px);
+  column-gap: clamp(12px, 1.7vw, 20px);
   white-space: nowrap;
 }
 .release-head .release-links a {
@@ -4256,7 +4268,8 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 @media (max-width: 640px) {
   .inflation-barometer-header.release-head {
     grid-template-columns: 1fr auto;
-    grid-template-rows: 22px 24px;
+    /* Keep the links below the entire touch target of the measure selector. */
+    grid-template-rows: 44px auto;
     gap: 0 4px;
     margin-bottom: 4px;
   }
@@ -4312,12 +4325,12 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   }
   .outlook-heading h2::after { display: none; }
   #inflation-measure { height: 44px; }
-  .outlook-heading + .release-links { justify-self: start; }
+  .outlook-heading + .release-links { justify-self: start; gap: 0 12px; }
   .outlook-heading + .release-links a { font-size: 13px; }
 }
 @media (max-width: 356px) {
   #inflation-measure { font-size: 14px; }
-  .outlook-heading + .release-links { gap: 7px; }
+  .outlook-heading + .release-links { column-gap: 7px; }
   .outlook-heading + .release-links a { font-size: 12px; gap: 1px; }
   .outlook-heading + .release-links svg { display: none; }
 }
