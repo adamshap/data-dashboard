@@ -569,7 +569,7 @@ def check_latest_update_label(plot, row):
         return
     label = update_label(row, -1)
     expect(plot.locator('.dial-stat span')).to_have_text(
-        re.compile('^' + re.escape(label) + r'(?: · (?:Published|Recalculated))?$'))
+        re.compile('^' + re.escape(label) + r'(?: · Published)?$'))
     expect(plot.locator('svg')).not_to_contain_text(re.compile(r'\d{1,2}:\d{2}|\b(?:AM|PM|PT)\b'))
 
 
@@ -661,7 +661,7 @@ def check_update_charts(page, label):
             else:
                 expect(plot).to_contain_text('Tracking since', timeout=15_000)
                 expect(card.locator('.dial-detail')).to_contain_text('No revisions yet')
-            expect(plot).not_to_contain_text('recalculated from archived releases')
+            expect(card.locator('.barometer-history')).not_to_contain_text(re.compile('recalculated', re.I))
             check_latest_update_label(plot, row)
             expect(card.locator('.dial-detail')).not_to_contain_text(re.compile(r'\d{1,2}:\d{2}|\b(?:AM|PM|PT)\b'))
     cards.evaluate_all("""cards => cards.forEach(card => {

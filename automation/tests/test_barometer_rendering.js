@@ -418,6 +418,28 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   step('End');
   assert.equal(priorLevel(),prefix+'0.15%');
  }
+ // A model change rebuilds both forward histories. Only later releases were published on those dates.
+ const forward=[rows['headline/3'],rows['headline/12']];
+ for (const r of forward) r.recalculatedThrough=r.updates.at(-1)[0];
+ release='new-model';
+ await publishInflation();
+ for (const panel of panels.slice(1)) {
+  const chart=updatesFor(panel).children[0];
+  const body=panel.children.find(n=>n.className==='dial-movement').children[1];
+  assert.equal(chart.attrs['aria-valuetext'],'Dec 19, 4.1%');
+  assert.deepEqual(body.children[0].children.map(line=>line.children[0].textContent),
+   ['Forecast updates','Dec 18','Dec 19']);
+ }
+ for (const r of forward) r.updates.push(['2026-12-20T18:00:00Z',r.value]);
+ release='next-release';
+ await publishInflation();
+ for (const panel of panels.slice(1)) {
+  const chart=updatesFor(panel).children[0];
+  const body=panel.children.find(n=>n.className==='dial-movement').children[1];
+  assert.equal(chart.attrs['aria-valuetext'],'Dec 20 · Published, 4.1%');
+  assert.deepEqual(body.children[0].children.map(line=>line.children[0].textContent),
+   ['Forecast updates','Dec 19','Dec 20 · Published']);
+ }
  // Back can restore the select silently after pageshow. Both that path and an
  // ordinary change must keep the old geometry inert until all three dials agree.
  for (const back of [false,true]) {

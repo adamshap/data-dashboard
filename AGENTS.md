@@ -46,6 +46,10 @@ separate request.
   vintages available immediately before and after each release. Use the new
   specification on both sides, including the same training rules and cutoffs.
   Prevent look-ahead. Keep published records separate from recalculated estimates.
+- Keep “Recalculated” internal, including after future model changes. Omit it
+  from forecast history, chart captions, tooltips, explanations and accessibility
+  text. Preserve the history metadata. Reserve “Published” for forecasts actually
+  issued on the date shown.
 - Attribute only changes from newly released observations or dated source
   revisions. Check that the drivers reconcile with each change. A change of
   method, a code repair, a delayed download of old data or a deployment is

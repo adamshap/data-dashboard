@@ -52,14 +52,15 @@ crowdedSlider.onkeydown({key:"ArrowLeft",preventDefault(){}});
 assert.notEqual(crowded.children[1].children[0].textContent,latest);
 const mixed=plot(points,points[1][0]);
 const [slider,caption]=mixed.children;
-for (const [key,status] of [["Home","Recalculated"],["ArrowRight","Recalculated"],["End","Published"]]) {
+assert.equal(mixed.children[2],"Filled circles mark published forecasts.");
+for (const [key,date] of [["Home","Dec 14"],["ArrowRight","Dec 15 8:40 AM PT"],["End","Dec 15 11:00 AM PT · Published"]]) {
   slider.onkeydown({key,preventDefault(){}});
-  assert.ok(caption.children[0].textContent.endsWith(status));
-  assert.ok(slider.attrs["aria-valuetext"].includes(status));
+  assert.equal(caption.children[0].textContent,date);
+  assert.equal(slider.attrs["aria-valuetext"],date+", "+caption.children[1].textContent);
 }
 assert.deepEqual(slider.children.filter(n=>"data-update-index" in n.attrs).map(n=>n.attrs.fill),
   ["white","white","currentColor"]);
-assert.match(plot(points.slice(0,2),points[1][0]).children[0].attrs["aria-valuetext"],/Recalculated/);
+assert.match(plot(points.slice(0,2),points[1][0]).children[0].attrs["aria-valuetext"],/^Dec 15, /);
 assert.match(plot(points).children[0].attrs["aria-valuetext"],/Published/);
-assert.match(plot(points.slice(0,1),points[0][0]).textContent,/Recalculated/);
-console.log("CPI definitions and source links, recalculated and published forecast updates passed.");
+assert.equal(plot(points.slice(0,1),points[0][0]).textContent,"Tracking since Dec 14");
+console.log("CPI definitions, source links and forecast update captions passed.");

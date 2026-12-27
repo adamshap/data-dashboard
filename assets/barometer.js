@@ -87,8 +87,7 @@
     const last=points.length-1;
     const recalculated=points.map(([stamp])=>isRecalculated(row,stamp));
     if (last<1) {
-      host.textContent=last===0 ? "Tracking since "+publicationDay.format(dates[0])+
-        (recalculated[0]?" · Recalculated":"") : "No earlier estimates yet.";
+      host.textContent=last===0 ? "Tracking since "+publicationDay.format(dates[0]) : "No earlier estimates yet.";
       return;
     }
     const lo=Math.min(...values),hi=Math.max(...values);
@@ -171,12 +170,12 @@
     caption.append(date,value);
     host.replaceChildren(svg,caption);
     if (recalculated.includes(true) && recalculated.includes(false))
-      host.append("Open circles mark recalculated estimates.");
+      host.append("Filled circles mark published forecasts.");
     let active=last;
     function show(i) {
       active=Math.max(0,Math.min(last,i));
       const t=dates[active];
-      const status=active<replays?"estimate":recalculated[active]?"Recalculated":row.dataComparison?"":"Published";
+      const status=active<replays?"estimate":recalculated[active] || row.dataComparison?"":"Published";
       const intraday=days[active]===days[active-1] || days[active]===days[active+1];
       date.textContent=days[active]+(intraday?" "+publicationTime.format(t)+" PT":"")+(status?" · "+status:"");
       marker.setAttribute("fill",recalculated[active]?"white":"currentColor");
@@ -414,11 +413,11 @@
       const recalculated=isRecalculated(row,pair[1][0]);
       const mixed=!releaseComparison && !recalculated && isRecalculated(row,pair[0][0]);
       const comparisonLabel=releaseComparison ? (archive.points?"Release replay":"Recent releases") :
-        mixed ? "Forecast updates" : recalculated ? "Recalculated" : "Published";
+        mixed || recalculated ? "Forecast updates" : "Published";
       line(comparison,comparisonLabel+(sameDay?" · "+dates[1]:""),target);
       levels.slice(at-1,at+1).forEach(([,value],i)=>{
         const label=sameDay?(i===0?"Previous":latest?"Current":"Selected"):dates[i];
-        line(comparison,label+(mixed?(i===0?" · Recalculated":" · Published"):""),amount(value,false,true));
+        line(comparison,label+(mixed && i===1?" · Published":""),amount(value,false,true));
       });
       body.append(comparison);
       // Six-place updates can hide a small move between verified monthly readings.
