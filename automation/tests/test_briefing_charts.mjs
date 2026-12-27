@@ -40,8 +40,9 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolv
   assert.equal(updated.date,"2024-08");
   assert.equal(updated.groups[0].bars[5].value,0);
   assert.equal(updated.groups[0].bars[4].value,2.05);
-  const change=makeModel({...request,expectView:"change",expectFrom:"2024-02"},snapshot);
-  assert.equal(change.from,"2024-02");
+  const change=makeModel({...request,expectView:"change",expectFrom:"1y"},
+    {...snapshot,dates:["2023-08","2024-05","2024-08"]});
+  assert.equal(change.from,"2023-08");
   assert.equal(change.date,"2024-08");
   assert.deepEqual(csvRows(change).at(-1),["Market-based","1 year",1,0,-1]);
   assert.equal(change.rows[4].delta,null);
@@ -83,20 +84,31 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolv
 // Relative comparisons follow the latest complete survey, including across years.
 {
   const request={kind:"expectations",expectView:"change"};
-  const dates=["2006-08","2024-08","2025-08","2025-11","2026-05","2026-08","2026-11","2027-02"];
-  const snapshot={dates,series:seriesIds(request).map(id=>({id,rates:{reported:[1,2,3,4,5,6,null,null]}}))};
+  const dates=["2006-08","2024-08","2025-08","2025-11","2026-01","2026-05","2026-08","2026-11","2027-01","2027-02"];
+  const snapshot={dates,series:seriesIds(request).map(id=>({id,rates:{reported:[
+    1,2,3,4,id.startsWith("exp_spf_")?null:4.5,5,6,null,null,null]}}))};
   const compare=expectFrom=>makeModel({...request,expectFrom},snapshot);
   assert.equal(compare().from,"2026-05");
-  assert.equal(compare("ytd").from,"2025-11");
+  const ytd=compare("ytd");
+  assert.equal(ytd.from,"2026-01");
+  assert.equal(ytd.rows[0].delta,1.5);
+  assert.equal(ytd.rows[3].before,null);
+  assert.equal(ytd.rows[4].delta,null);
+  assert.equal(csvRows(ytd)[0][2],"2026-01 (%)");
+  assert.equal(csvRows(ytd)[5][4],"");
   assert.equal(compare("1y").from,"2025-08");
   assert.equal(compare("2y").from,"2024-08");
   assert.equal(compare("20y").rows[0].delta,5);
   assert.throws(()=>compare("10y"),/unavailable/);
-  for(const s of snapshot.series)s.rates.reported[6]=7;
+  for(const s of snapshot.series)s.rates.reported[7]=7;
   assert.equal(compare("1y").from,"2025-11");
-  assert.equal(compare("2025-08").from,"2025-08");
-  for(const s of snapshot.series)s.rates.reported[7]=8;
-  assert.equal(compare("ytd").from,"2026-11");
+  assert.equal(compare("ytd").from,"2026-01");
+  assert.equal(compare("2025-08").from,compare().from);
+  for(const s of snapshot.series)s.rates.reported[9]=8;
+  assert.throws(()=>compare("ytd"),/unavailable/);
+  for(const s of snapshot.series)if(!s.id.startsWith("exp_spf_"))s.rates.reported[8]=7.75;
+  assert.equal(compare("ytd").from,"2027-01");
+  assert.equal(compare("ytd").rows[0].delta,.25);
   assert.throws(()=>compare("1y"),/unavailable/);
 }
 

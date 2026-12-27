@@ -1,5 +1,5 @@
 import {switchOutlook,forecastBars,forecastDifference,referenceIds,spfInflationRequest} from "./outlook-sources.mjs";
-import {expectationIds,expectationModel,expectationRows,expectationConfig} from "./inflation-expectations.mjs?v=8";
+import {expectationIds,expectationModel,expectationRows,expectationConfig} from "./inflation-expectations.mjs?v=9";
 export {switchOutlook,referenceIds};
 
 const palette=["#29567c","#53802c","#a66813"];

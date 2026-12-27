@@ -4181,12 +4181,6 @@ function showExpectationControls(view) {
       if (date) option.title=month(date);
       options.push(option);
     }
-    if (model.dates.length>2) {
-      const older=document.createElement("optgroup");
-      older.label="Other dates";
-      older.append(...model.dates.slice(2).map(dateOption));
-      options.push(older);
-    }
     return options;
   }
   field("compare",change,model.compareWith,d=>({expectFrom:d===model.dates[1]?null:d}),change && comparisonOptions());

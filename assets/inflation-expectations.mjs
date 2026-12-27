@@ -59,10 +59,9 @@ function rangeModel(command,survey) {
 
 // Survey months are newest first. Keep the saved shortcut relative to the
 // latest complete survey, but always label and export its actual start month.
-function comparisonShortcuts(dates) {
+function comparisonShortcuts(dates,january) {
   const year=Number(dates[0].slice(0,4)),month=dates[0].slice(4);
-  const prior=dates.find(d=>d.startsWith((year-1)+"-"));
-  return [{key:"ytd",label:"YTD",date:prior},...[1,2,3,4,5,10,15,20].map(n=>{
+  return [{key:"ytd",label:"YTD",date:january},...[1,2,3,4,5,10,15,20].map(n=>{
     const target=(year-n)+month;
     return {key:n+"y",label:n+(n===1?" yr ago":" yrs ago"),date:dates.includes(target)?target:null};
   })];
@@ -77,11 +76,16 @@ function comparisonModel(command,snapshot,values,dates) {
     referenceIds:expectationIds,source:sourceNote};
   if (command.expectView==="change") {
     if (dates.length<2) throw Error("Two surveys are needed to compare expectations.");
-    const shortcuts=comparisonShortcuts(dates);
+    // January is on the monthly timeline, outside the quarterly SPF survey dates.
+    const january=date.slice(0,4)+"-01";
+    const jan=snapshot.dates.indexOf(january),end=snapshot.dates.indexOf(date);
+    const hasJanuary=jan>=0 && jan<end && options.some(o=>read(o.id,jan)!==null && read(o.id,end)!==null);
+    const shortcuts=comparisonShortcuts(dates,hasJanuary?january:null);
     const choice=shortcuts.find(s=>s.key===command.expectFrom);
-    if (choice && !choice.date) throw Error("That comparison is unavailable. Choose another survey month.");
-    const from=choice?.date || (dates.slice(1).includes(command.expectFrom)?command.expectFrom:dates[1]);
-    const start=snapshot.dates.indexOf(from),end=snapshot.dates.indexOf(date);
+    if (choice && !choice.date) throw Error("That comparison is unavailable. Choose another period.");
+    // Retired custom dates in saved views return to the default comparison.
+    const from=choice?.date || dates[1];
+    const start=snapshot.dates.indexOf(from);
     const rows=options.map(o=>{
       const before=read(o.id,start),after=read(o.id,end);
       const delta=before===null || after===null?null:Number((after-before).toFixed(10));

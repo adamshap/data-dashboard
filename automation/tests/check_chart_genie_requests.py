@@ -9169,17 +9169,15 @@ def run_case(page, case, url, *, live=False):
                     if shortcuts := case.get("checkCompareWith"):
                         compare = page.locator("#expectations-compare")
                         expect(compare).to_have_value(dates[1])
-                        previous = case["checkPreviousSurvey"]
+                        previous = shortcuts[0]
                         expect(compare.locator("option:checked")).to_have_text(previous)
-                        if compare.locator("option").all_text_contents()[1:1+len(shortcuts)] != shortcuts:
-                            return "miss","Missing comparison shortcuts",mode
-                        if compare.evaluate("el=>Array.from(el.options,o=>o.value).filter(v=>v.includes('-'))") != dates[1:]:
-                            return "miss","Missing manual survey months",mode
+                        if compare.locator("option").all_text_contents()!=shortcuts or compare.locator("optgroup").count():
+                            return "miss","Unexpected comparison choices",mode
                         year = int(current[:4])
-                        for label in shortcuts:
-                            target = (next((d for d in dates if int(d[:4])==year-1),None) if label=="YTD"
+                        for label in shortcuts[1:]:
+                            target = (f"{year}-{case['checkYtdMonth']}" if label=="YTD"
                                       else str(year-int(label.split()[0]))+current[4:])
-                            if target not in dates:
+                            if label!="YTD" and target not in dates:
                                 expect(compare.get_by_role("option",name=label,exact=True)).to_be_disabled()
                                 continue
                             compare.select_option(label=label)
@@ -9188,8 +9186,13 @@ def run_case(page, case, url, *, live=False):
                             if not page.evaluate("""d=>{
                                 const {model,engine}=briefingView;
                                 const t=data.dates.indexOf(d);
-                                return engine.csvRows(model)[0][2]===d+" (%)" && model.rows.every(r=>
-                                    r.before===(data.series.find(s=>s.id==="exp_"+r.id).rates.reported[t]??null));
+                                const csv=engine.csvRows(model);
+                                return t>=0 && csv[0][2]===d+" (%)" && model.rows.every((r,i)=>{
+                                    const before=data.series.find(s=>s.id==="exp_"+r.id).rates.reported[t]??null;
+                                    if(r.before!==before || csv[i+1][2]!== (before??"")) return false;
+                                    return before===null || r.after===null ? r.delta===null && csv[i+1][4]==="" :
+                                        Number.isFinite(r.delta) && Math.abs(r.delta-(r.after-before))<1e-8 && csv[i+1][4]===r.delta;
+                                });
                             }""",target):
                                 return "miss","Wrong survey month in chart or export",label
                         compare.select_option(label=previous)
@@ -9197,14 +9200,6 @@ def run_case(page, case, url, *, live=False):
                         if not page.evaluate("""d=>!briefingView.command.expectFrom &&
                             briefingView.engine.csvRows(briefingView.model)[0][2]===d+" (%)" """,dates[1]):
                             return "miss","Previous quarter was pinned to a fixed month or exported the wrong date",previous
-                    page.select_option("#expectations-compare","2007-02")
-                    page.wait_for_function("briefingView.model.from==='2007-02'")
-                    if not page.evaluate("""()=>{
-                        const m=briefingView.model, rows=briefingView.engine.csvRows(m);
-                        return m.rows[1].before===null && rows[2][4]==="" && m.rows[4].before===2.0971 &&
-                          Math.abs(m.rows[4].delta-(m.rows[4].after-2.0971))<1e-8;
-                    }"""):
-                        return "miss","Incorrect expectation changes or gaps",mode
                 if mode=="history":
                     page.select_option("#expectations-right","5")
                     page.wait_for_function("briefingView.model.lines[1].index===5")
