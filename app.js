@@ -4165,7 +4165,23 @@ function showExpectationControls(view) {
   }
   const dateOption=d=>new Option(month(d),d);
   field("month",bars,model.date,d=>({end:d===model.dates[0]?null:d}),bars && model.dates.map(dateOption));
-  field("compare",change,model.from,d=>({expectFrom:d}),change && model.dates.slice(1).map(dateOption));
+  function comparisonOptions() {
+    const options=[dateOption(model.dates[1])];
+    for (const {key,label,date} of model.shortcuts) {
+      const option=new Option(label,key);
+      option.disabled=!date;
+      if (date) option.title=month(date);
+      options.push(option);
+    }
+    if (model.dates.length>2) {
+      const older=document.createElement("optgroup");
+      older.label="Other dates";
+      older.append(...model.dates.slice(2).map(dateOption));
+      options.push(older);
+    }
+    return options;
+  }
+  field("compare",change,model.compareWith,d=>({expectFrom:d}),change && comparisonOptions());
   field("horizon",change || history,model.horizon,h=>({expectHorizon:Number(h)}));
   field("index",model.view==="range",model.index,i=>({expectIndex:i}));
   field("history",history,model.window,y=>({expectYears:y}));

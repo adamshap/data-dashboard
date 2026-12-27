@@ -57,6 +57,17 @@ function rangeModel(command,survey) {
     referenceIds:[]};
 }
 
+// Survey months are newest first. Keep the saved shortcut relative to the
+// latest complete survey, but always label and export its actual start month.
+function comparisonShortcuts(dates) {
+  const year=Number(dates[0].slice(0,4)),month=dates[0].slice(4);
+  const prior=dates.find(d=>d.startsWith((year-1)+"-"));
+  return [{key:"ytd",label:"YTD",date:prior},...[1,2,3,4,5,10,15,20].map(n=>{
+    const target=(year-n)+month;
+    return {key:n+"y",label:n+(n===1?" yr ago":" yrs ago"),date:dates.includes(target)?target:null};
+  })];
+}
+
 function comparisonModel(command,snapshot,values,dates) {
   const date=dates[0], horizon=[1,2].includes(command.expectHorizon)?command.expectHorizon:0;
   const options=horizons[horizon].flatMap((id,index)=>id?[{id,index,
@@ -66,14 +77,18 @@ function comparisonModel(command,snapshot,values,dates) {
     referenceIds:expectationIds,source:sourceNote};
   if (command.expectView==="change") {
     if (dates.length<2) throw Error("Two surveys are needed to compare expectations.");
-    const from=dates.slice(1).includes(command.expectFrom)?command.expectFrom:dates[1];
+    const shortcuts=comparisonShortcuts(dates);
+    const choice=shortcuts.find(s=>s.key===command.expectFrom);
+    if (choice && !choice.date) throw Error("That comparison is unavailable. Choose another survey month.");
+    const from=choice?.date || (dates.slice(1).includes(command.expectFrom)?command.expectFrom:dates[1]);
     const start=snapshot.dates.indexOf(from),end=snapshot.dates.indexOf(date);
     const rows=options.map(o=>{
       const before=read(o.id,start),after=read(o.id,end);
       const delta=before===null || after===null?null:Number((after-before).toFixed(10));
       return {...o,before,after,delta};
     });
-    return {...model,view:"change",dates,from,rows,subtitle:"Change · "+terms[horizon]+" · Annual rate (%)",
+    return {...model,view:"change",dates,from,rows,shortcuts,compareWith:choice?.key || from,
+      subtitle:"Change · "+terms[horizon]+" · Annual rate (%)",
       note:comparisonNotes(rows,horizon).join(" ")+" Changes use unrounded rates. pp = percentage points."+
         (rows.some(r=>r.delta===null)?" A dash means no reading is available.":"")};
   }

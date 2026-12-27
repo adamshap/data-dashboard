@@ -80,6 +80,26 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolv
   assert.equal(cpiRange.rows[0].estimate,2.35);
 }
 
+// Relative comparisons follow the latest complete survey, including across years.
+{
+  const request={kind:"expectations",expectView:"change"};
+  const dates=["2006-08","2024-08","2025-08","2025-11","2026-05","2026-08","2026-11","2027-02"];
+  const snapshot={dates,series:seriesIds(request).map(id=>({id,rates:{reported:[1,2,3,4,5,6,null,null]}}))};
+  const compare=expectFrom=>makeModel({...request,expectFrom},snapshot);
+  assert.equal(compare().from,"2026-05");
+  assert.equal(compare("ytd").from,"2025-11");
+  assert.equal(compare("1y").from,"2025-08");
+  assert.equal(compare("2y").from,"2024-08");
+  assert.equal(compare("20y").rows[0].delta,5);
+  assert.throws(()=>compare("10y"),/unavailable/);
+  for(const s of snapshot.series)s.rates.reported[6]=7;
+  assert.equal(compare("1y").from,"2025-11");
+  assert.equal(compare("2025-08").from,"2025-08");
+  for(const s of snapshot.series)s.rates.reported[7]=8;
+  assert.equal(compare("ytd").from,"2026-11");
+  assert.throws(()=>compare("1y"),/unavailable/);
+}
+
 // A named index belongs to the series picker, even after a horizon chart.
 for (const name of ["ISMI", "Inflation Shock Momentum Index", "inflation momentum"]) {
   for (const basket of ["core CPI", "headline CPI", "core PCE", "headline PCE"]) {

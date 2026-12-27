@@ -9138,6 +9138,30 @@ def run_case(page, case, url, *, live=False):
                         });
                     }"""):
                         return "miss","Missing or misplaced expectation change arrow",mode
+                    if shortcuts := case.get("checkCompareWith"):
+                        compare = page.locator("#expectations-compare")
+                        expect(compare).to_have_value(dates[1])
+                        if compare.locator("option").all_text_contents()[1:1+len(shortcuts)] != shortcuts:
+                            return "miss","Missing comparison shortcuts",mode
+                        if compare.evaluate("el=>Array.from(el.options,o=>o.value).filter(v=>v.includes('-'))") != dates[1:]:
+                            return "miss","Missing manual survey months",mode
+                        year = int(current[:4])
+                        for label in shortcuts:
+                            target = (next((d for d in dates if int(d[:4])==year-1),None) if label=="YTD"
+                                      else str(year-int(label.split()[0]))+current[4:])
+                            if target not in dates:
+                                expect(compare.get_by_role("option",name=label,exact=True)).to_be_disabled()
+                                continue
+                            compare.select_option(label=label)
+                            page.wait_for_function("d=>briefingView.model.from===d",arg=target)
+                            expect(compare.locator("option:checked")).to_have_text(label)
+                            if not page.evaluate("""d=>{
+                                const {model,engine}=briefingView;
+                                const t=data.dates.indexOf(d);
+                                return engine.csvRows(model)[0][2]===d+" (%)" && model.rows.every(r=>
+                                    r.before===(data.series.find(s=>s.id==="exp_"+r.id).rates.reported[t]??null));
+                            }""",target):
+                                return "miss","Wrong survey month in chart or export",label
                     page.select_option("#expectations-compare","2007-02")
                     page.wait_for_function("briefingView.model.from==='2007-02'")
                     if not page.evaluate("""()=>{
