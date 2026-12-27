@@ -1933,10 +1933,16 @@ body[data-dashboard="genie"] .chart-commands {
 #menu-interactive .command-tools-panel {
   display: grid;
   width: min(100%, 43rem);
+  max-height: calc(100dvh - 60px);
   grid-template-columns: minmax(0,1.08fr) minmax(0,1fr);
   grid-template-rows: auto 1fr;
   gap: 16px;
-  padding: 16px;
+  padding: 10px 16px;
+}
+/* Fit the eight rows in the longest column below the page and topic headings. */
+#menu-interactive [data-preset] {
+  min-height: clamp(30px, (100dvh - 260px) / 8, 44px);
+  padding-block: 3px;
 }
 .chart-topic:first-child { grid-row: span 2; border-right: 1px solid #d6e4f0; padding-right: 16px; }
 .chart-topic h3 { margin: 0 0 4px; color: #103657; font-size: 15px; line-height: 24px; padding: 0 4px; }
@@ -1951,7 +1957,8 @@ body[data-dashboard="genie"] .chart-commands {
   .command-heading summary svg { display: none; }
 }
 @media (max-width: 660px) {
-  #menu-interactive .command-tools-panel { display: flex; flex-direction: column; gap: 0; padding: 10px; }
+  #menu-interactive .command-tools-panel { display: flex; flex-direction: column; gap: 0; padding: 6px 10px; }
+  #menu-interactive .tool-group button { min-height: 44px; }
   .chart-topic { display: flex; flex-direction: column; flex: none; }
   .chart-topic:has(.topic-toggle[aria-expanded=true]) { flex-shrink: 1; min-height: 0; }
   .chart-topic .topic-toggle { flex: none; }
@@ -1967,9 +1974,7 @@ body[data-dashboard="genie"] .chart-commands {
   .topic-toggle[aria-expanded=false] + .topic-charts { display: none; }
 }
 @media (max-width: 660px) and (max-height: 420px) {
-  /* Leave space for the menu heading and two complete chart options. */
-  #menu-interactive .command-tools-panel { max-height: calc(100dvh - 60px); }
-  #menu-interactive .topic-toggle { min-height: 40px; }
+  #menu-interactive button.topic-toggle { min-height: 40px; }
 }
 @media (max-width: 370px) {
   .command-heading { column-gap: 8px; }

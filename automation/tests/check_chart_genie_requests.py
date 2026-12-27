@@ -7637,6 +7637,9 @@ def run_case(page, case, url, *, live=False):
     # origin, including when the last case left only a derived series.
     if urlsplit(page.url).path.endswith("/chart-genie.html"):
         page.evaluate("""() => {
+            // A pending calculator <details> toggle can save again between
+            // clear() and navigation. Suspend saves on the outgoing page only.
+            if (typeof restoringView === "boolean") restoringView = true;
             if (typeof rememberViewPreferences === "function")
                 window.removeEventListener("pagehide", rememberViewPreferences);
             if (typeof saveHiddenChartView === "function")
@@ -7962,6 +7965,31 @@ def run_case(page, case, url, *, live=False):
                     a.right<=b.left && b.bottom<=c.top && Math.abs(a.top-b.top)<1;
             }"""):
                 return "miss", "Expected two columns on desktop and the last inflation topic on mobile", None
+            if sizes := case.get("fitChartMenu"):
+                viewport = page.viewport_size
+                phone = menu.locator(".topic-toggle").first.is_visible()
+                try:
+                    for width, height in ([(viewport["width"], viewport["height"])] if phone else sizes):
+                        if not phone:
+                            page.set_viewport_size({"width": width, "height": height})
+                        if not menu.evaluate("""async menu=>{
+                            await document.fonts.ready;
+                            const panel=menu.querySelector(".command-tools-panel");
+                            const box=panel.getBoundingClientRect();
+                            const lists=[panel,...menu.querySelectorAll(".topic-charts")];
+                            const buttons=[...menu.querySelectorAll("[data-preset]")].filter(b=>b.offsetWidth);
+                            return box.top>=0 && box.bottom<=innerHeight+1 &&
+                                lists.every(el=>el.scrollHeight<=el.clientHeight && el.scrollWidth<=el.clientWidth) &&
+                                buttons.every(b=>{
+                                    const r=b.getBoundingClientRect();
+                                    return r.top>=box.top && r.bottom<=box.bottom && r.height>=30 &&
+                                        r.left>=box.left && r.right<=box.right;
+                                });
+                        }"""):
+                            return "miss", "Chart choices must fit without scrolling", [width, height]
+                finally:
+                    if not phone:
+                        page.set_viewport_size(viewport)
         if section=="Interactive charts":
             probe = case.get("checkFlowWarmup") and menu.locator(".topic-toggle").first.is_visible()
             if probe:
