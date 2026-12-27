@@ -313,17 +313,16 @@
         </section>
         <section id="job-flows" aria-label="Job market flows" hidden>
           <div id="flow-drivers">
-            <div class="fd-tools">
-              <h3><button type="button" id="fd-toggle" aria-expanded="true" aria-controls="fd-body">Change in the unemployment rate</button></h3>
-              <select id="fd-month" aria-label="Month of unemployment rate change"></select>
+            <div class="fd-switch" role="tablist" aria-label="Job market flows">
+              <button type="button" role="tab" id="fd-net" data-mode="net" aria-controls="fd-body" aria-selected="true">Net flows</button>
+              <button type="button" role="tab" id="fd-all" data-mode="all" aria-controls="fd-body" aria-selected="false" tabindex="-1">All flows</button>
+              <button type="button" role="tab" id="fd-history" data-mode="history" aria-controls="flow-history" aria-selected="false" tabindex="-1">Flow history</button>
             </div>
-            <div id="fd-body">
+            <div id="fd-body" role="tabpanel" aria-labelledby="fd-net">
               <div class="fd-tools">
+                <h3>Change in the unemployment rate</h3>
+                <select id="fd-month" aria-label="Month of unemployment rate change"></select>
                 <div id="fd-metrics" aria-live="polite"></div>
-                <div class="fd-switch" role="group" aria-label="Flow breakdown">
-                  <button type="button" data-mode="net" aria-pressed="true">Net flows</button>
-                  <button type="button" data-mode="all" aria-pressed="false">All flows</button>
-                </div>
               </div>
               <div id="fd-chart"></div>
               <div class="fd-foot">
@@ -333,18 +332,19 @@
               <div id="fd-note" hidden></div>
             </div>
           </div>
-          <div class="flow-options interactive-controls">
-            <h3>Flow history</h3>
-            <fieldset id="flow-measure" aria-label="Flow measure">
-              <label title="Transition rates"><input type="radio" name="flow-unit" value="rate" checked>Rates</label>
-              <label title="People (thousands)"><input type="radio" name="flow-unit" value="count">People</label>
-            </fieldset>
-            <span id="flow-count" class="flow-key" role="status"></span>
-            <span id="flow-latest"></span>
+          <div id="flow-history" role="tabpanel" aria-labelledby="fd-history" hidden>
+            <div class="flow-options interactive-controls">
+              <fieldset id="flow-measure" aria-label="Flow measure">
+                <label title="Transition rates"><input type="radio" name="flow-unit" value="rate" checked>Rates</label>
+                <label title="People (thousands)"><input type="radio" name="flow-unit" value="count">People</label>
+              </fieldset>
+              <span id="flow-count" class="flow-key" role="status"></span>
+              <span id="flow-latest"></span>
+            </div>
+            <fieldset id="flow-grid" aria-label="Previous month to current month"></fieldset>
+            <div class="flow-key"><span>Last month → This month</span> <b>E</b> Employed · <b>U</b> Unemployed · <b>N</b> Not in the labor force</div>
+            <span id="flow-status" role="status"></span>
           </div>
-          <fieldset id="flow-grid" aria-label="Previous month to current month"></fieldset>
-          <div class="flow-key"><span>Last month → This month</span> <b>E</b> Employed · <b>U</b> Unemployed · <b>N</b> Not in the labor force</div>
-          <span id="flow-status" role="status"></span>
         </section>
         <div id="labor-outcomes" class="interactive-controls" hidden>
           <label>Measure

@@ -1243,7 +1243,7 @@ def check_tool_transitions(page, spec, initial):
             expectations:"expectations-month",
             inflation:"contribution-basket","inflation-timing":"contribution-basket","inflation-bands":"band-index",
             "custom-inflation":"basket-index",waterfall:"waterfall-measure",trend:"trend-category",
-            "job-flows":"flow-grid","labor-outcomes":"labor-measure","cyclical-pce":"cyclical-pce",path:"treasury-curve-canvas",oil:"oil-months"
+            "job-flows":"fd-month","labor-outcomes":"labor-measure","cyclical-pce":"cyclical-pce",path:"treasury-curve-canvas",oil:"oil-months"
         };
         const visible=el=>!!el?.getBoundingClientRect().width;
         async function settle(test) {
@@ -1265,7 +1265,7 @@ def check_tool_transitions(page, spec, initial):
                 return "Incorrect survey footnote after "+route;
             if (shown.join()!==controls[key] || (key==="inflation-timing")!==visible($("timing-key")))
                 return route+" showed "+shown.join();
-            const target=key==="path"?"treasury-curve-canvas":"chart";
+            const target=key==="path"?"treasury-curve-canvas":key==="job-flows"?"fd-chart":"chart";
             if (!await settle(()=>visible($(target))) || document.documentElement.scrollWidth>innerWidth+1)
                 return route+" has a missing plot or horizontal overflow";
             const exits=["return-to-series","briefing-exit","treasury-curve-close"].map($)
@@ -4203,9 +4203,48 @@ def check_curve_chips(page, spec):
         return "Editing a date lost the custom title or fixed an untouched lookback"
 
 
+def check_flow_views(page, spec):
+    tabs=page.locator("#flow-drivers [role=tab]")
+    if tabs.all_inner_texts()!=spec["tabs"]:
+        return "Expected Net flows, All flows, then Flow history"
+    def active(index):
+        shown=page.locator("#flow-drivers [aria-selected=true]").all_inner_texts()
+        if shown!=[spec["tabs"][index]] or page.locator("#fd-body").is_visible()!=(index!=2):
+            return False
+        controls=("#flow-grid","#flow-measure","#chart",".chart-legend-row","#date-slider","#chart-export")
+        return all(page.locator(selector).is_visible()==(index==2) for selector in controls)
+    if not active(0):
+        return "Net flows should open alone"
+    page.locator("#fd-month").select_option(spec["month"])
+    tabs.nth(1).click()
+    if not active(1):
+        return "All flows should not stack the time series underneath"
+    if not page.evaluate("""async request=>{
+        const readout=latestChartReadings().message;
+        const result=await runChartRequest(request);
+        return readout===$("fd-metrics").getAttribute("aria-label") && result?.error?.includes("Flow history");
+    }""",spec["hiddenExport"]):
+        return "A reading or download request targeted the hidden history"
+    tabs.nth(1).press("ArrowRight")
+    if not active(2) or not page.locator("#fd-history").evaluate("b=>b===document.activeElement"):
+        return "Flow history needs the grid, chart, dates and export in its own tab"
+    page.locator(f'#flow-grid [data-flow="{spec["flow"]}"]').click()
+    page.wait_for_function("!$('flow-grid').disabled")
+    choose_measure(page,"flow-measure",spec["measure"])
+    page.wait_for_function("!$('flow-grid').disabled")
+    tabs.nth(0).click()
+    if not active(0) or page.locator("#fd-month").input_value()!=spec["month"]:
+        return "Returning to net flows lost the chosen month or left history visible"
+    tabs.nth(2).click()
+    if not active(2) or not page.evaluate("""ids=>selected.join()===ids.join() &&
+        chart.data.datasets.map(s=>s.seriesId).join()===ids.join() && chart.width>0 &&
+        document.documentElement.scrollWidth<=innerWidth""",spec["series"]):
+        return "Flow history lost selections or units when switching back"
+
+
 def check_flow_drivers(page, spec):
     box=page.locator("#flow-drivers")
-    if not box.is_visible() or not box.locator(f'[data-mode="{spec["default"]}"][aria-pressed=true]').count():
+    if not box.is_visible() or not box.locator(f'[data-mode="{spec["default"]}"][aria-selected=true]').count():
         return "Open job market flows on the net change in the unemployment rate"
     # Check every available month against an independent calculation from the published counts.
     issue=page.evaluate("""spec=>{
@@ -4263,9 +4302,9 @@ def check_flow_drivers(page, spec):
     box.locator('[data-mode="net"]').click()
     if box.locator("#fd-month").evaluate("s=>s.selectedIndex")!=1:
         return "Net flows lost the selected month"
-    box.locator("#fd-toggle").click()
+    box.locator("#fd-history").click()
     if box.locator("#fd-body").is_visible() or not page.locator("#flow-grid").is_visible():
-        return "Collapsing the breakdown should leave the flow history available"
+        return "Flow history should replace the breakdown"
 
 
 def check_flow_switch(page, spec):
@@ -7954,7 +7993,8 @@ def run_case(page, case, url, *, live=False):
                             trend:briefingView?.model.kind==="bars" && $("trend-category").offsetWidth>0,
                             waterfall:briefingView?.model.kind==="waterfall" && $("waterfall-to").offsetWidth>0,
                             "inflation-bands":$("band-index").offsetWidth>0 && selected[0]?.startsWith("bands_"),
-                            "job-flows":$("flow-measure").offsetWidth>0 && selected[0]==="lns17100000_rate",
+                            "job-flows":$("fd-chart").offsetWidth>0 && $("fd-net").ariaSelected==="true" &&
+                                !$("flow-measure").offsetWidth && selected[0]==="lns17100000_rate",
                             "cyclical-pce":$("cyclical-pce").offsetWidth>0 && selected[0]==="pce_contrib_cyclical",
                             "inflation-timing":$("contribution-basket").offsetWidth>0 && selected[0]==="timing_headline_total",
                             oil:briefingView?.model.kind==="oilCurve",
@@ -8089,6 +8129,11 @@ def run_case(page, case, url, *, live=False):
         menu.locator(".tool-group").get_by_role("button", name=case["toolButton"], exact=True).click()
         # Calculators deliberately leave the reply empty. Check the actual view below.
         page.wait_for_function("""() => !document.querySelector('#chart-command').readOnly""", timeout=30_000)
+        # Time-series scenarios exercise the transition grid and its chart on the third tab.
+        if case["toolButton"]=="Job market flows" and not any(case.get(k) for k in
+                ("checkFlowDrivers","checkFlowViews","checkToolTransitions")):
+            page.get_by_role("tab",name="Flow history",exact=True).click()
+            page.locator("#flow-grid").wait_for()
         if case.get("oilBenchmark") or case.get("checkBrentSwitch"):
             if not page.evaluate("""briefingView?.model.displayOnly && $("oil-benchmark").value==="brent" &&
                     $("csv").disabled && !briefingView.engine.csvRows(briefingView.model).length"""):
@@ -10316,6 +10361,9 @@ def run_case(page, case, url, *, live=False):
             event_command("Undo")
             if page.evaluate("chartEvents.map(e=>e.label)")!=snapshot["labels"]:
                 return "miss", "Undo did not restore all events", snapshot
+    if not problem and case.get("checkFlowViews"):
+        if issue:=check_flow_views(page,case["checkFlowViews"]):
+            return "miss",issue,case["request"]
     if not problem and case.get("checkFlowDrivers"):
         if issue:=check_flow_drivers(page,case["checkFlowDrivers"]):
             return "miss",issue,case["request"]

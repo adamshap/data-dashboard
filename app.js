@@ -17357,25 +17357,36 @@ function allFlowChart({prior,date,gross,adjustment}) {
     groups.join("")+row("",{effect:adjustment});
 }
 function showFlowDrivers(panel,snapshot,saved) {
-  const box=$("flow-drivers"), picker=$("fd-month"), body=$("fd-body"), toggle=$("fd-toggle");
-  const chart=$("fd-chart"), info=$("fd-info"), note=$("fd-note"), metrics=$("fd-metrics");
+  const box=$("flow-drivers"), picker=$("fd-month"), body=$("fd-body"), timeline=$("flow-history");
+  const plot=$("fd-chart"), info=$("fd-info"), note=$("fd-note"), metrics=$("fd-metrics");
   const history=flowDriverHistory(snapshot), latest=history.keys().next().value;
   box.hidden=!latest;
-  if (!latest) return;
-  const modes=box.querySelectorAll("[data-mode]");
+  if (!latest) {
+    timeline.hidden=false;
+    return;
+  }
+  const modes=[...box.querySelectorAll("[data-mode]")];
   picker.replaceChildren(...Array.from(history.keys(),date=>new Option(month(date),date)));
   function render({date,mode,collapsed}={}) {
     const all=mode==="all", entry=history.get(date) || history.get(latest);
-    panel.drivers={date:entry.date===latest?null:entry.date,mode:all?"all":"net",collapsed:!!collapsed};
+    // Previously, collapsing the breakdown left only the history visible.
+    const tab=mode==="history" || collapsed ? "history" : all ? "all" : "net";
+    panel.drivers={date:entry.date===latest?null:entry.date,mode:tab};
     picker.value=entry.date;
-    picker.hidden=body.hidden=!!collapsed;
-    toggle.setAttribute("aria-expanded",String(!collapsed));
-    for (const b of modes) b.setAttribute("aria-pressed",String(b.dataset.mode===panel.drivers.mode));
+    body.hidden=tab==="history";
+    timeline.hidden=!body.hidden;
+    for (const b of modes) {
+      const active=b.dataset.mode===tab;
+      b.setAttribute("aria-selected",String(active));
+      b.tabIndex=active?0:-1;
+    }
+    if (body.hidden) return;
+    body.setAttribute("aria-labelledby","fd-"+tab);
     const start=entry.start.toFixed(3)+"%", end=entry.end.toFixed(3)+"%", change=driverEffect(entry.change);
     metrics.setAttribute("aria-label",month(entry.prior)+" "+start+" to "+month(entry.date)+" "+end+", change "+change+" percentage points.");
     metrics.innerHTML=(all?`<strong>${start}</strong><span class="fd-arrow">${driverArrow}</span><strong>${end}</strong>`:"")+
       `<strong class="${driverTone(entry.change)}">${change} pp</strong>`;
-    chart.innerHTML=all?allFlowChart(entry):netFlowChart(entry);
+    plot.innerHTML=all?allFlowChart(entry):netFlowChart(entry);
     note.textContent=(all
       ? "Each group starts with last month’s status. The arrows show where people moved. People who stayed in the same group are omitted."
       : "Each arrow points in the direction more people moved. Select a row to see both counts.")+
@@ -17384,23 +17395,34 @@ function showFlowDrivers(panel,snapshot,saved) {
   function edit(change) {
     const {commit}=beginPanelEdit();
     render({...panel.drivers,...change});
+    if (!timeline.hidden) {
+      chart?.resize();
+      draw();
+    }
     commit();
     rememberViewPreferences();
   }
-  render(saved);
+  render(saved || {});
   picker.onchange=()=>edit({date:picker.value});
   for (const b of modes) b.onclick=()=>{if (b.dataset.mode!==panel.drivers.mode) edit({mode:b.dataset.mode});};
-  toggle.onclick=()=>edit({collapsed:!body.hidden});
+  box.querySelector(".fd-switch").onkeydown=event=>{
+    const index=modes.indexOf(event.target), n=modes.length;
+    const target={ArrowLeft:(index+n-1)%n,ArrowRight:(index+1)%n,Home:0,End:n-1}[event.key];
+    if (index<0 || !Number.isInteger(target)) return;
+    event.preventDefault();
+    modes[target].focus();
+    modes[target].click();
+  };
   note.hidden=true;
   info.setAttribute("aria-expanded","false");
   info.onclick=()=>{
     note.hidden=!note.hidden;
     info.setAttribute("aria-expanded",String(!note.hidden));
   };
-  chart.onclick=event=>{
+  plot.onclick=event=>{
     const button=event.target.closest("[data-pair]");
     if (!button) return;
-    for (const item of chart.querySelectorAll("[data-pair]")) {
+    for (const item of plot.querySelectorAll("[data-pair]")) {
       const expanded=item===button && item.getAttribute("aria-expanded")!=="true";
       item.setAttribute("aria-expanded",String(expanded));
       $(item.getAttribute("aria-controls")).hidden=!expanded;
@@ -17438,7 +17460,8 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false,ra
     panel.hidden=false;
     unit.querySelector('[value="'+measure+'"]').checked=true;
     panel.dataset.measure=measure;
-    showFlowDrivers(panel,snapshot,range ? panel.drivers : drivers);
+    // Unit changes and explicit transition commands edit the time series.
+    showFlowDrivers(panel,snapshot,range ? {...panel.drivers,mode:"history"} : drivers);
     $("flow-latest").textContent=month(snapshot.dates[latest])+" · "+(rate?"% of starting group":"Thousands of people");
     entries.forEach(([,code],i)=>{
       let button=grid.querySelector('[data-flow="'+code+'"]');
@@ -18815,6 +18838,8 @@ async function runChartCommand(input,prepared) {
 function latestChartReadings() {
   if (scatterView || briefingView || treasuryCurveQuery || recessionQuery)
     return {error:"Choose a time series first."};
+  if ($("fd-body")?.offsetWidth)
+    return {message:$("fd-metrics").getAttribute("aria-label"),keepChart:true};
   const dates=visibleDates(),readings=[];
   for (const [index,line] of chart.data.datasets.entries()) {
     if (!chart.isDatasetVisible(index) || chartAnalysis[line.analysisIndex]?.kind==="reference") continue;
@@ -19650,6 +19675,8 @@ async function runChartRequest(input,prepared) {
   }
   if (!prepared && /^(?:export|download|save|get)(?: me)?(?: (?:the|this|chart|chart's|as|to|a|an|in|my))* (?:csv|data|spreadsheet|excel)(?: file)?$/i.test(text)) {
     const button=$("csv");
+    if ($("fd-body")?.offsetWidth)
+      return {error:"Open Flow history to download transition rates or counts.",keepChart:true};
     if (!button || button.disabled || button.hidden) return {error:"CSV download is unavailable for this chart.",keepChart:true};
     button.click();
     return {message:treasuryCurveQuery || recessionChart ? "Downloaded "+currentExportTitle()+" as CSV." :
