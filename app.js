@@ -4641,7 +4641,7 @@ const directSeriesLabelsPlugin={
       const custom=chartText.seriesLabelText?.[key];
       const name=individual || dataset.directLabel || dataset.label;
       return [{key,meta,name,custom,position,horizon:mixed && horizons[index],swatch:dataset.labelSwatch,
-        x:points[i].x,y:Math.min(bottom,Math.max(top,y)),text:custom || compactSeriesLabel(name),
+        x:points[i].x,y:Math.min(bottom,Math.max(top,y)),text:custom || (dataset.headlineBenchmark ? name : compactSeriesLabel(name)),
         color:dataset.labelInk || dataset.sfTextColor || dataset.borderColor}];
     }).sort((a,b)=>a.y-b.y);
     if (!labels.length) return;
@@ -10605,6 +10605,7 @@ function compactBasketLabels(series,overlays) {
     if (names.has(label)) label+=" ("+(d.analysisIndex+1)+")";
     names.add(label);
     d.directLabel=d.basketLabel=label;
+    if (entry.benchmark===1) d.headlineBenchmark=true;
     if (standalone) {
       const unit=periods.size===1 ? (period==="y/y"?"12-month change":period)+" (%)" : "Percent";
       d.basketAxis=unit+(allCpi?" · NSA":"");
@@ -17710,7 +17711,8 @@ function volatilityLabel(family,filter,compact=false) {
   return name+" by volatility"+(more?" +"+more+" more":"");
 }
 
-async function customInflationPreset(savedBasket) {
+const volatilityComparisonCaption="Headline PCE and PCE excluding the most volatile 5%, 10% and 25% of categories.";
+async function customInflationPreset(savedBasket,{blank=false}={}) {
   const panel=$("inflation-builder"), index=$("basket-index"), rate=$("basket-rate"),
     picker=$("basket-choices"), search=$("basket-search"), tree=$("basket-tree"),
     chips=$("basket-chips"), done=$("basket-done");
@@ -17868,6 +17870,7 @@ async function customInflationPreset(savedBasket) {
     panel.toggleAttribute("data-comparing",compare);
     panel.toggleAttribute("data-editing",compare && editing);
     header.hidden=seriesMenu.hidden=!compare;
+    $("basket-fresh").hidden=!compare;
     actions.hidden=!compare || !editing;
     editor.hidden=chips.hidden=compare && !editing;
     if (compare) {
@@ -17878,6 +17881,7 @@ async function customInflationPreset(savedBasket) {
       $("basket-remove").hidden=lines().length===1;
       addSeries.hidden=lines().length>=3;
     } else {
+      panel.removeAttribute("data-basket-overview");
       if (!editor.contains(rateControl)) index.parentElement.after(rateControl);
       if (!editor.contains(addSeries)) actions.before(compareMenu,addSeries);
       seriesMenu.replaceChildren();
@@ -18042,22 +18046,45 @@ async function customInflationPreset(savedBasket) {
       readSlot(entries[0].basketSlot);
       render();
     }
+    // Show four comparable readings. Show the active line's gap and
+    // retained weight when the user opens that line for editing.
+    const headline=benchmarks().find(e=>e.benchmark===1 && !e.paused);
+    const overview=!editing && headline && entries.length===3 && chartAnalysis.length===4 &&
+      entries.every(({basketSlot:s})=>s.family===headline.benchmarkFamily);
+    const byCutoff=overview && entries.every(({basketSlot:s})=>s.percent && !s.sets[s.family].length);
+    panel.toggleAttribute("data-basket-overview",!!overview);
+    header.querySelector("h2").textContent=editing ? "Edit exclusions" :
+      overview ? headline.benchmarkFamily.toUpperCase()+(byCutoff ? " by volatility cutoff" : " with exclusions") : "Custom inflation";
+    if (overview) entries.unshift(headline);
     const plotted=entries.map(line=>overlays.find(d=>chartAnalysis[d.analysisIndex]===line));
-    seriesMenu.querySelectorAll("[data-slot]").forEach(b=>b.remove());
+    seriesMenu.querySelectorAll("[data-slot],.basket-headline").forEach(b=>b.remove());
     const readings=entries.map((line,i)=>{
-      const {id}=line.basketSlot, d=plotted[i], label=labelFor(line);
-      const b=button("",()=>selectSlot(id,active!==id || !editing));
-      b.dataset.slot=id;
+      const id=line.basketSlot?.id, d=plotted[i];
+      const label=line===headline ? line.chartLabel || d?.basketLabel || line.label : labelFor(line);
+      const b=button("",()=>line===headline ? openChartStyle(chartAnalysis.indexOf(line),b.getBoundingClientRect()) :
+        selectSlot(id,active!==id || !editing));
+      if (line===headline) {
+        b.className="basket-headline";
+        b.setAttribute("aria-haspopup","dialog");
+      } else {
+        b.dataset.slot=id;
+        b.setAttribute("aria-controls","basket-editor");
+      }
       b.style.order=2*i;
-      b.setAttribute("aria-controls","basket-editor");
       b.style.setProperty("--basket-ink",d?.borderColor || line.style?.color || colors[id]);
       const sample=document.createElement("span"), name=document.createElement("span"), value=document.createElement("span");
       sample.className="basket-sample";name.className="basket-name";value.className="basket-reading";
       sample.style.borderTopStyle=d?.borderDash?.length ? "dashed" : "solid";
       name.textContent=label;
       b.title=line.label;
-      b.setAttribute("aria-label","Edit "+label);
+      b.setAttribute("aria-label",(line===headline ? "Edit style for " : "Edit exclusions for ")+label);
       b.append(sample,name,value);
+      if (line!==headline && !editing) {
+        const edit=document.createElement("span");
+        edit.className="basket-edit";
+        edit.textContent="Edit exclusions";
+        b.append(edit);
+      }
       addSeries.before(b);
       return value;
     });
@@ -18191,6 +18218,16 @@ async function customInflationPreset(savedBasket) {
     return {message:chartTitle(),keepChart:true};
   }
   $("basket-new").onclick=()=>{addSeries.open=false;compare("add");};
+  $("basket-fresh").onclick=async ()=>{
+    if (panel.busy) return;
+    const {commit}=beginPanelEdit();
+    const reply=await customInflationPreset(null,{blank:true});
+    message(reply.error || reply.message);
+    if (!reply.error) {
+      commit();
+      index.focus({preventScroll:true});
+    }
+  };
   $("basket-copy").onclick=()=>{addSeries.open=false;compare("copy");};
   $("basket-remove").onclick=()=>compare("remove");
   $("basket-close").onclick=()=>{
@@ -18709,7 +18746,36 @@ async function customInflationPreset(savedBasket) {
     panel.setAttribute("aria-busy","false");
     return;
   }
-  return update("pce","year",[],true);
+  if (blank) return update("pce","year",[],true);
+
+  // Prepare all three cuts against the same ranking before replacing the chart.
+  // The published headline is a removable benchmark, leaving the three baskets editable.
+  const snapshot=data;
+  panel.busy=true;
+  panel.setAttribute("aria-busy","true");
+  try {
+    await basketRanking("pce");
+    const slots=[5,10,25].map((percent,id)=>({id,family:"pce",percent,sets:{pce:[],cpi:[]}}));
+    const [headline,...prepared]=await Promise.all([prepareOriginal("pce","year"),
+      ...slots.map(slot=>prepareSlot(slot,"year",null,{followLatest:true}))]);
+    if (data!==snapshot) return {error:"The data just updated. Try again.",keepChart:true};
+    const failure=prepared.find(r=>r.error);
+    if (failure) return {...failure,keepChart:true};
+    headline.style.color="#414958";
+    const analysis=[...prepared.map(r=>r.entry),referenceLine("pce",0,"year",headline)];
+    await changeSelection([],{newChart:true,standalone:true,analysis,deferRender:true});
+    chartText.seriesLabels="direct";
+    await panel.restoreHistory({...slots[0],active:0,change:"year",original:true,linkedRates:[]});
+    draw();
+    renderSources();
+    return {message:volatilityComparisonCaption};
+  } catch (error) {
+    console.error("Custom inflation comparison unavailable",error);
+    return {error:"Could not load the PCE volatility comparison. Try again.",keepChart:true};
+  } finally {
+    panel.busy=false;
+    panel.setAttribute("aria-busy","false");
+  }
 }
 // Presets have known operands. Keep them independent of the search indexes
 // and parser, while sharing chart renderers, feedback and calculator handling.
@@ -21936,7 +22002,8 @@ function initChartCommands() {
     const text=result.textContent.trim(), flows=$("job-flows");
     const curve=treasuryCurveChart?.curveDates && text===yieldCurveCaption();
     const flow=flows && !flows.hidden && flows.codes?.length && text===jobFlowCaption(flows.codes);
-    result.classList.toggle("sr-only",!result.childElementCount && Boolean(curve || (flow && flows.codes.length>1)));
+    result.classList.toggle("sr-only",!result.childElementCount && Boolean(curve || (flow && flows.codes.length>1) ||
+      text===volatilityComparisonCaption || (text==="3 custom inflation series." && !$("inflation-builder").hidden)));
     result.classList.toggle("flow-caption",!result.childElementCount && Boolean(flow && flows.codes.length===1));
     result.classList.toggle("repeats-selection",!result.childElementCount && repeatsSelection(text));
   }).observe(result,{childList:true});

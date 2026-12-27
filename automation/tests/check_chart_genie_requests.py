@@ -1242,7 +1242,7 @@ def check_tool_transitions(page, spec, initial):
         const controls={
             expectations:"expectations-month",
             inflation:"contribution-basket","inflation-timing":"contribution-basket","inflation-bands":"band-index",
-            "custom-inflation":"basket-index",waterfall:"waterfall-measure",trend:"trend-category",
+            "custom-inflation":"basket-rate",waterfall:"waterfall-measure",trend:"trend-category",
             "job-flows":"fd-month","labor-outcomes":"labor-measure","cyclical-pce":"cyclical-pce",path:"treasury-curve-canvas",oil:"oil-months"
         };
         const visible=el=>!!el?.getBoundingClientRect().width;
@@ -4685,6 +4685,81 @@ def set_basket_headline(page, checked=True):
     menu.locator("summary").click()
 
 
+def check_volatility_default(page, spec):
+    def verify(rate):
+        return page.evaluate("""async ({spec,rate})=>{
+            const rows=chart.data.datasets, labels=seriesLabelInteractions.get(chart)?.boxes || [];
+            const expected=["Headline PCE",...spec.cuts.map(n=>"PCE ex top "+n+"%")];
+            if ($("inflation-builder").hidden || rows.length!==4 || chartText.seriesLabels!==spec.labels ||
+                $("series-label-toggle").getAttribute("aria-pressed")!=="true" ||
+                labels.length!==4 || labels.some((box,i)=>box.right>chart.width || i && box.y<labels[i-1].bottom) ||
+                document.documentElement.scrollWidth>innerWidth+1)
+                return "Expected four non-overlapping direct labels at "+rate;
+            if (rows.map(d=>d.directLabel).sort().join()!==expected.sort().join() ||
+                labels.map(b=>b.text).sort().join()!==expected.join() ||
+                !rows.every(d=>d.yAxisID===rows[0].yAxisID && d.data.some(Number.isFinite)))
+                return "Missing or incorrectly named volatility lines";
+            const edits=[...document.querySelectorAll("#basket-series [data-slot] .basket-edit")];
+            if (edits.length!==3 || edits.some(el=>el.textContent!==spec.edit || !el.checkVisibility() ||
+                el.getBoundingClientRect().left<el.previousElementSibling.getBoundingClientRect().right))
+                return "Each cutoff must have a legible Edit exclusions action";
+            const ranks=await basketRanking(spec.family);
+            const headline=rows.find(d=>chartAnalysis[d.analysisIndex].benchmark===1);
+            if (!headline || chartAnalysis[headline.analysisIndex].ids[0]!==spec.benchmark ||
+                chartAnalysis[headline.analysisIndex].exclusionRate!==rate || !$("basket-original").checked)
+                return "Headline PCE is not the active comparison";
+            const source=data.series.find(s=>s.id===spec.benchmark).rates[rate];
+            if (!headline.data.every((v,i)=>v===source[data.dates.indexOf(chart.data.labels[i])]))
+                return "Headline values differ from published PCE";
+            for (const n of spec.cuts) {
+                const line=chartAnalysis.find(e=>e.basketSlot?.percent===n);
+                const ids=ranks.slice(0,Math.round(ranks.length*n/100)).map(([id])=>id);
+                if (!line || line.basketSlot.family!==spec.family || line.exclusionRate!==rate ||
+                    String(line.volatility.ids)!==String(ids) || line.volatility.manual.length ||
+                    String([...line.basketCategories].sort())!==String(ids.sort()))
+                    return "Incorrect volatility exclusions for "+n+"%";
+            }
+        }""",{"spec":spec,"rate":rate})
+    if issue:=verify(spec["rate"]):
+        return issue
+    page.locator("#basket-rate").select_option("monthly")
+    page.wait_for_function("!$('inflation-builder').busy")
+    if issue:=verify("monthly"):
+        return issue
+    page.reload(wait_until="domcontentloaded")
+    page.locator("#basket-series [data-slot]").first.wait_for()
+    if issue:=verify("monthly"):
+        return issue
+    old, new=spec["changeCut"]
+    page.get_by_role("button", name=f'{spec["edit"]} for PCE ex top {old}%', exact=True).click()
+    expect(page.locator("#basket-volatility")).to_have_value(str(old))
+    expect(page.locator("#basket-choices summary")).to_be_visible()
+    page.locator("#basket-volatility").select_option(str(new))
+    page.wait_for_function("!$('inflation-builder').busy")
+    page.locator("#basket-close").click()
+    spec={**spec, "cuts":[new if cut==old else cut for cut in spec["cuts"]]}
+    if issue:=verify("monthly"):
+        return issue
+    page.get_by_role("button", name=f'{spec["edit"]} for PCE ex top {new}%', exact=True).click()
+    page.locator("#basket-choices summary").click()
+    page.locator(f'#basket-tree [aria-label="{spec["category"]}"]').first.click()
+    page.wait_for_function("!$('inflation-builder').busy")
+    page.locator("#basket-done").click()
+    page.locator("#basket-close").click()
+    if not page.evaluate("""({category,cut})=>{
+        const manual=chartAnalysis.filter(e=>e.volatility?.manual.length);
+        return manual.length===1 && manual[0].basketSlot.percent===cut &&
+            $("basket-series").querySelectorAll(".basket-reading").length===4 &&
+            $("basket-series").querySelectorAll(".basket-edit").length===3 &&
+            $("basket-series").textContent.includes(category) && chart.data.datasets.length===4;
+    }""",{"category":spec["category"],"cut":new}):
+        return "Adding a category must affect only the edited cutoff and keep all four readings"
+    page.locator("#basket-fresh").click()
+    page.wait_for_function("!$('inflation-builder').busy")
+    if not page.locator("#basket-index").is_visible() or page.evaluate("selected.join()!=='headline' || chartAnalysis.length"):
+        return "Build your own should open the single-basket editor"
+
+
 def check_custom_inflation_controls(page, scenario, expected=None):
     def ready():
         page.wait_for_function("!$('inflation-builder').busy && !$('inflation-builder').hidden")
@@ -5488,7 +5563,13 @@ def check_command_box(page, case):
             if issue := layout("charts"):
                 return f"{key}: {issue}"
             expect(field).to_have_value(draft)
-            expect(page.locator(".command-result")).to_be_visible()
+            if key=="job-flows":
+                # Net flows has its own live summary. Test time-series controls on the chart tab.
+                expect(page.locator("#fd-metrics")).to_be_visible()
+                expect(page.locator("#flow-history")).to_be_hidden()
+                page.locator("#fd-history").click()
+                expect(page.locator("#flow-history")).to_be_visible()
+            expect(page.locator(".command-result"),f"Missing confirmation for {key}").to_be_visible()
             if mobile and case.get("sharedOptionOrder"):
                 expect(page.locator("#chart-options:visible,#chart-history-options:visible")).to_have_count(1)
                 menu = open_chart_menu(page, history)
@@ -8020,7 +8101,9 @@ def run_case(page, case, url, *, live=False):
                                 [...document.querySelectorAll(".interactive-controls select")].filter(s=>s.offsetWidth)
                                     .map(s=>s.id).join()===treasuryControls.join(),
                             "custom-inflation":!briefingView && !treasuryCurveQuery && !$("inflation-builder").hidden &&
-                                chart.data.datasets[0].seriesId==="headline"
+                                chart.data.datasets.length===4 && chartText.seriesLabels==="direct" &&
+                                chartAnalysis.some(e=>e.benchmark===1 && e.ids[0]==="headline") &&
+                                chartAnalysis.filter(e=>e.basketSlot).map(e=>e.basketSlot.percent).join()==="5,10,25"
                         };
                         return [expected[key],window.drawCount];
                     }""",[preset,case["treasuryControls"]])
@@ -8144,6 +8227,10 @@ def run_case(page, case, url, *, live=False):
         menu.locator(".tool-group").get_by_role("button", name=case["toolButton"], exact=True).click()
         # Calculators deliberately leave the reply empty. Check the actual view below.
         page.wait_for_function("""() => !document.querySelector('#chart-command').readOnly""", timeout=30_000)
+        # Existing basket-edit scenarios start with one unmodified headline series.
+        if case["toolButton"]=="Custom inflation" and not case.get("checkVolatilityDefault"):
+            page.locator("#basket-fresh").click()
+            page.wait_for_function("!$('inflation-builder').busy && !$('basket-editor').hidden")
         # Time-series scenarios exercise the transition grid and its chart on the third tab.
         if case["toolButton"]=="Job market flows" and not any(case.get(k) for k in
                 ("checkFlowDrivers","checkFlowViews","checkToolTransitions")):
@@ -9476,6 +9563,9 @@ def run_case(page, case, url, *, live=False):
             briefingView.engine.csvRows(briefingView.model).some(row=>row[2]==="2025-12-04")""", timeout=6000)
         controls.locator("button[aria-label^='Remove']").last.click()
         page.wait_for_function("()=>chart.data.datasets.length===2", timeout=6000)
+    if spec := case.get("checkVolatilityDefault"):
+        if issue:=check_volatility_default(page,spec):
+            return "miss",issue,case["request"]
     if scenario := case.get("checkCustomInflation"):
         if issue := check_custom_inflation_controls(page, scenario, case.get("checkBenchmarks")):
             return "miss", issue, case["request"]
