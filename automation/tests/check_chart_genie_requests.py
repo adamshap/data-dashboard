@@ -4729,10 +4729,10 @@ def set_basket_headline(page, checked=True):
 
 
 def check_volatility_default(page, spec):
-    def verify(rate):
-        return page.evaluate("""async ({spec,rate})=>{
+    def verify(rate, oil_cuts=()):
+        return page.evaluate("""async ({spec,rate,oilCuts})=>{
             const rows=chart.data.datasets, labels=seriesLabelInteractions.get(chart)?.boxes || [];
-            const expected=["Headline PCE",...spec.cuts.map(n=>"PCE ex top "+n+"%")];
+            const expected=["Headline PCE",...spec.cuts.map(n=>oilCuts.includes(n)?"PCE ex "+n+"% oil-sensitive":"PCE ex top "+n+"%")];
             if ($("inflation-builder").hidden || rows.length!==4 || chartText.seriesLabels!==spec.labels ||
                 $("series-label-toggle").getAttribute("aria-pressed")!=="true" ||
                 labels.length!==4 || labels.some((box,i)=>box.right>chart.width || i && box.y<labels[i-1].bottom) ||
@@ -4756,13 +4756,22 @@ def check_volatility_default(page, spec):
                 return "Headline values differ from published PCE";
             for (const n of spec.cuts) {
                 const line=chartAnalysis.find(e=>e.basketSlot?.percent===n);
-                const ids=ranks.slice(0,Math.round(ranks.length*n/100)).map(([id])=>id);
-                if (!line || line.basketSlot.family!==spec.family || line.exclusionRate!==rate ||
-                    String(line.volatility.ids)!==String(ids) || line.volatility.manual.length ||
+                const oil=oilCuts.includes(n), filter=oil?line?.oilSensitivity:line?.volatility;
+                const ids=oil?spec.oilTop.slice(0,spec.oilCuts[spec.cuts.indexOf(n)]):
+                  ranks.slice(0,Math.round(ranks.length*n/100)).map(([id])=>id);
+                if (!filter || !!line.basketSlot.oil!==oil || line.basketSlot.family!==spec.family || line.exclusionRate!==rate ||
+                    String(filter.ids)!==String(ids) || filter.manual.length ||
                     String([...line.basketCategories].sort())!==String(ids.sort()))
-                    return "Incorrect volatility exclusions for "+n+"%";
+                    return "Incorrect ranked exclusions for "+n+"%";
             }
-        }""",{"spec":spec,"rate":rate})
+            if(oilCuts.length===3) {
+                const notes=basketExportNotes(rows);
+                if(notes.length!==1 || !notes[0].includes("oil sensitivity") || /volatil/i.test(notes[0]) ||
+                   !spec.cuts.every(n=>notes[0].includes(n+"%")) ||
+                   $("basket-series-notes").querySelectorAll("ol li").length!==spec.oilCuts.reduce((a,b)=>a+b,0))
+                    return "Oil sensitivity needs one short export note and complete on-screen details";
+            }
+        }""",{"spec":spec,"rate":rate,"oilCuts":list(oil_cuts)})
     if issue:=verify(spec["rate"]):
         return issue
     page.locator("#basket-rate").select_option("monthly")
@@ -4773,6 +4782,21 @@ def check_volatility_default(page, spec):
     page.locator("#basket-series [data-slot]").first.wait_for()
     if issue:=verify("monthly"):
         return issue
+    selector=page.locator("#basket-rank-by")
+    expect(selector).to_have_value("volatility")
+    selector.select_option("oil")
+    page.wait_for_function("!$('inflation-builder').busy")
+    if issue:=verify("monthly",spec["cuts"]):
+        return issue
+    page.reload(wait_until="domcontentloaded")
+    page.locator("#basket-series [data-slot]").first.wait_for()
+    expect(selector).to_have_value("oil")
+    if issue:=verify("monthly",spec["cuts"]):
+        return issue
+    selector.select_option("volatility")
+    page.wait_for_function("!$('inflation-builder').busy")
+    if issue:=verify("monthly"):
+        return issue
     old, new=spec["changeCut"]
     page.get_by_role("button", name=f'{spec["edit"]} for PCE ex top {old}%', exact=True).click()
     expect(page.locator("#basket-volatility")).to_have_value(str(old))
@@ -4780,22 +4804,21 @@ def check_volatility_default(page, spec):
     page.locator("#basket-volatility").select_option(str(new))
     page.wait_for_function("!$('inflation-builder').busy")
     page.locator("#basket-close").click()
-    spec={**spec, "cuts":[new if cut==old else cut for cut in spec["cuts"]]}
-    if issue:=verify("monthly"):
+    if issue:=verify("monthly",[old]):
         return issue
-    page.get_by_role("button", name=f'{spec["edit"]} for PCE ex top {new}%', exact=True).click()
+    page.get_by_role("button", name=f'{spec["edit"]} for PCE ex {old}% oil-sensitive', exact=True).click()
     page.locator("#basket-choices summary").click()
     page.locator(f'#basket-tree [aria-label="{spec["category"]}"]').first.click()
     page.wait_for_function("!$('inflation-builder').busy")
     page.locator("#basket-done").click()
     page.locator("#basket-close").click()
     if not page.evaluate("""({category,cut})=>{
-        const manual=chartAnalysis.filter(e=>e.volatility?.manual.length);
+        const manual=chartAnalysis.filter(e=>e.oilSensitivity?.manual.length);
         return manual.length===1 && manual[0].basketSlot.percent===cut &&
             $("basket-series").querySelectorAll(".basket-reading").length===4 &&
             $("basket-series").querySelectorAll(".basket-edit").length===3 &&
             $("basket-series").textContent.includes(category) && chart.data.datasets.length===4;
-    }""",{"category":spec["category"],"cut":new}):
+    }""",{"category":spec["category"],"cut":old}):
         return "Adding a category must affect only the edited cutoff and keep all four readings"
     page.locator("#basket-fresh").click()
     page.wait_for_function("!$('inflation-builder').busy")
@@ -5060,7 +5083,7 @@ def check_custom_inflation_controls(page, scenario, expected=None):
         expect(page.locator("#chart-options #series-label-toggle")).to_have_count(1)
         click_chart_action(page, "#series-label-toggle")
         names=["PCE"]
-        for percent in (None,10,33):
+        for percent in (None,10,25):
             if percent:
                 page.locator("#basket-add").click()
                 page.locator("#basket-new").click()
@@ -5082,24 +5105,85 @@ def check_custom_inflation_controls(page, scenario, expected=None):
                 $("basket-series").querySelectorAll("[data-slot]").length===3"""):
             return "Hiding labels should keep the three editable series"
         return
-    if scenario=="volatility33":
+    if scenario=="oilSensitivity":
+        def values():
+            return page.evaluate("chart.data.datasets[0].data")
+        if page.locator("#basket-volatility option").evaluate_all("opts=>opts.map(o=>o.value)")!=["0","5","10","25","oil-5","oil-10","oil-25"]:
+            return "PCE needs the same 5%, 10%, 25% cutoffs for both rankings"
+        for percent, count in ((5,12),(10,24),(25,61)):
+            choose("volatility",f"oil-{percent}")
+            if not page.evaluate("""([percent,count])=>{
+                const line=chartAnalysis[0], note=$("basket-volatility-note"), ids=line?.oilSensitivity?.ids;
+                return ids?.length===count && line.oilSensitivity.percent===percent && !line.volatility &&
+                    ids[0]===119 && ids[1]===207 && ids.includes(149) && ids.includes(339) &&
+                    line.exclusionSigns[line.ids.indexOf("pce_detail_price_149")/2-1]===-1 &&
+                    note.querySelectorAll("tbody tr").length===count && !note.hidden &&
+                    note.querySelector("summary").textContent.includes("oil sensitivity") &&
+                    note.querySelector("thead th:last-child").textContent==="t-statistic" &&
+                    note.querySelector("tbody td:last-child").textContent==="3.1865" &&
+                    chart.data.datasets[0].data.some(Number.isFinite);
+            }""",[percent,count]):
+                return f"Incorrect oil-sensitive PCE basket or notes at {percent}%"
+        page.locator("#basket-volatility-note summary").click()
+        page.locator("#basket-all-ranks").check()
+        if not page.evaluate("""()=>{
+            const rows=[...$("basket-volatility-note").querySelectorAll("tbody tr")];
+            return rows.length===243 && rows[60].hasAttribute("data-cutoff") &&
+                rows.every((r,i)=>!i || Math.abs(+r.cells[2].textContent)<=Math.abs(+rows[i-1].cells[2].textContent)) &&
+                document.documentElement.scrollWidth<=innerWidth+1;
+        }"""):
+            return "Expected the full absolute t ranking without overflow"
+        page.locator("#basket-volatility-note summary").click()
+        prior=values()
+        choose("volatility","25")
+        if values()==prior:
+            return "Volatility and oil sensitivity produced identical baskets"
+        click_chart_history(page)
+        ready()
+        if values()!=prior or page.locator("#basket-volatility").input_value()!="oil-25":
+            return "Undo lost the oil rule"
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector("body:not([data-chart-loading])",timeout=20000)
+        ready()
+        if values()!=prior or page.locator("#basket-volatility").input_value()!="oil-25":
+            return "Saved oil exclusions changed on reload"
+        choose("index","cpi")
+        if page.locator("#basket-volatility option").evaluate_all("opts=>opts.map(o=>o.value)")!=["0","5","10","25"] or page.locator("#basket-volatility").input_value()!="0":
+            return "PCE oil rankings must never be applied to CPI"
+        # Reopening the preset after a CPI basket must rebuild every PCE option.
+        open_genie_menu(page,page.locator("#menu-interactive"))
+        preset=page.locator('[data-preset="custom-inflation"]')
+        expand_chart_topic(page,preset)
+        preset.click()
+        page.wait_for_function("!$('chart-command').readOnly && !$('basket-fresh').hidden")
+        page.locator("#basket-fresh").click()
+        ready()
+        if page.locator('#basket-volatility option[value^="oil-"]').count()!=3:
+            return "Reopening Custom inflation after CPI lost PCE oil choices"
+        choose("volatility","oil-5")
+        exclude("153")
+        choose("volatility","0")
+        if not page.evaluate("""chartAnalysis[0]?.basketCategories?.join()==="153" && !chartAnalysis[0].oilSensitivity"""):
+            return "Turning off oil sensitivity must preserve manual exclusions"
+        return
+    if scenario=="rankedCutoffs":
         def check_cut(family, slot):
             return page.evaluate("""async ([family,slot])=>{
                 const ranks=await basketRanking(family);
-                const ids=ranks.slice(0,Math.round(ranks.length*0.33)).map(([id])=>id);
+                const ids=ranks.slice(0,Math.round(ranks.length*0.25)).map(([id])=>id);
                 const line=chartAnalysis[slot];
-                return $("basket-volatility").selectedOptions[0]?.textContent==="Top 33%" &&
-                    line?.kind===family+"Exclusion" && line.volatility?.percent===33 &&
+                return $("basket-volatility").selectedOptions[0]?.textContent==="Volatility · 25%" &&
+                    line?.kind===family+"Exclusion" && line.volatility?.percent===25 &&
                     line.volatility.ids.join()===ids.join() &&
                     chart.data.datasets[slot]?.data.some(Number.isFinite);
             }""",[family,slot])
 
-        choose("volatility","33")
+        choose("volatility","25")
         page.reload(wait_until="domcontentloaded")
         page.wait_for_selector("body:not([data-chart-loading])",timeout=20000)
         ready()
         if not check_cut("pce",0):
-            return "Reload lost the PCE top 33% filter or its ranked exclusions"
+            return "Reload lost the PCE top 25% filter or its ranked exclusions"
         for i in (1,2):
             page.locator("#basket-add").click()
             page.locator("#basket-new").click()
@@ -5107,15 +5191,15 @@ def check_custom_inflation_controls(page, scenario, expected=None):
             choose("index","cpi" if i==1 else "pce")
             if i==2:
                 exclude("153")
-            choose("volatility","33")
+            choose("volatility","25")
             if not check_cut("cpi" if i==1 else "pce",i):
-                return f"Top 33% failed on comparison line {i+1}"
+                return f"Top 25% failed on comparison line {i+1}"
             page.locator("#basket-close").click()
         if not page.evaluate("""chartAnalysis.length===3 &&
-                chartAnalysis.every(e=>e.volatility?.percent===33) &&
+                chartAnalysis.every(e=>e.volatility?.percent===25) &&
                 chartAnalysis[2].volatility.manual.includes(153) &&
                 $("basket-series-notes").querySelectorAll("ol").length===3"""):
-            return "Editing a top 33% comparison lost exclusions or category notes"
+            return "Editing a top 25% comparison lost exclusions or category notes"
         return
     if scenario=="volatility":
         for family in ("pce","cpi"):

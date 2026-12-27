@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import CpiBasket from "../../assets/cpi-basket.js";
-import {monthlyDeviation,volatilityRanking} from "../../assets/basket-volatility.mjs";
+import {monthlyDeviation,volatilityRanking,oilSensitivityRanking} from "../../assets/basket-volatility.mjs";
 
 const dates=["1999-12","2000-01","2000-02","2000-03","2000-04","2000-06"];
 // Two usable changes, +10% and -10%. Neither a missing value nor a
@@ -25,6 +25,18 @@ const series=[cpi("parent",[["a"]]),cpi("child",[["a","b"]]),
   {...cpi("published",[["e"]]),exclusion_official:true}];
 assert.deepEqual(await volatilityRanking({dates,series},"cpi",ensure),[["child",14.1421],["flat",0]]);
 console.log("Volatility ranks use monthly changes, separate leaves, sample SD and stable ties.");
+
+// Validate the frozen ranking independently of the published price vintage.
+const universe={series:Array.from({length:367},(_,i)=>["price","nominal"].map(detail_kind=>({
+  detail_kind,detail_line:i+2,detail_ancestors:[]
+}))).flat()};
+const scores=oilSensitivityRanking(universe);
+assert.equal(scores.length,243);
+assert.equal(new Set(scores.map(([line])=>line)).size,243);
+assert.ok(scores.every(([,t],i)=>Number.isFinite(t) && (!i || Math.abs(t)<=Math.abs(scores[i-1][1]))));
+assert.deepEqual([0,11,12,23,24,60].map(i=>scores[i][0]),[119,228,277,112,89,132]);
+assert.throws(()=>oilSensitivityRanking({series:universe.series.filter(s=>s.detail_line!==119)}),/catalog/);
+console.log("Oil sensitivity uses 243 ranked PCE categories and rejects incompatible catalogs.");
 
 // Core goods account for 20% of CPI. Of the other 80%, food, energy and
 // shelter account for 50 points. The remaining 30 points rise 1% in January

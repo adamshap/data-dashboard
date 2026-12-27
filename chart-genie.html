@@ -217,13 +217,18 @@
           <div class="basket-intro">
             <details id="basket-help">
               <summary>Custom inflation help</summary>
-              <p>Choose <strong>Edit exclusions</strong> on a line to change its volatility cutoff or exclude specific categories. Choose <strong>Build your own</strong> to start over with one line. Volatility ranks detailed items by the standard deviation of monthly price changes over their full history. Overlapping exclusions count once. Use <strong>Compare with</strong> for dashed benchmarks, or <strong>+ Add series</strong> for up to three custom lines. Gaps show your rate minus each benchmark in percentage points.</p>
+              <p>Switch between <strong>Volatility</strong> and <strong>Oil sensitivity</strong> for all three PCE lines, or use <strong>Edit exclusions</strong> on one line. The percentages count categories. Volatility uses the standard deviation of monthly price changes. Oil sensitivity uses the strength of evidence for a 12-month response to oil supply news.</p>
+              <p>Choose <strong>Build your own</strong> to start with one line. Exclude specific categories or add a ranking. Overlaps count once. <strong>Compare with</strong> adds dashed benchmarks. Gaps show your rate minus each benchmark in percentage points.</p>
             </details>
             <button id="basket-fresh" type="button" hidden>Build your own</button>
             <button id="basket-compact" type="button" aria-expanded="true" aria-controls="basket-editor basket-chips">Done</button>
           </div>
           <div id="basket-compare-header" hidden>
             <h2>Custom inflation</h2>
+            <select id="basket-rank-by" aria-label="Rank PCE exclusions by" hidden>
+              <option value="volatility">PCE by volatility</option>
+              <option value="oil">PCE by oil sensitivity</option>
+            </select>
             <span id="basket-as-of"></span>
           </div>
           <div id="basket-series" role="group" aria-label="Custom inflation series" hidden></div>
@@ -243,13 +248,15 @@
                 <option value="year" selected>y/y</option>
               </select>
             </label>
-            <label class="basket-volatility">Exclude most volatile
+            <label class="basket-volatility">Exclude by rank
               <select id="basket-volatility">
                 <option value="0">None</option>
-                <option value="5">Top 5%</option>
-                <option value="10">Top 10%</option>
-                <option value="25">Top 25%</option>
-                <option value="33">Top 33%</option>
+                <option value="5">Volatility · 5%</option>
+                <option value="10">Volatility · 10%</option>
+                <option value="25">Volatility · 25%</option>
+                <option value="oil-5">Oil sensitivity · 5%</option>
+                <option value="oil-10">Oil sensitivity · 10%</option>
+                <option value="oil-25">Oil sensitivity · 25%</option>
               </select>
             </label>
             <div class="basket-picker">

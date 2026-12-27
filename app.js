@@ -7897,21 +7897,21 @@ function currentExportTitle() {
 // The interactive chart keeps the ranked lists. The shared image needs the
 // rule once, plus any exclusions the user added to individual lines.
 function basketExportNotes(datasets) {
-  const notes=[],cuts=new Set(),list=new Intl.ListFormat("en");
+  const notes=[],cuts=new Set(),oilCuts=new Set(),list=new Intl.ListFormat("en");
   let estimates=0;
   for (const d of datasets) {
     const entry=d.isAnalysis && chartAnalysis[d.analysisIndex];
     if (!entry || !isBasketLine(entry) || !d.data.some(Number.isFinite)) continue;
-    const filter=entry.volatility;
+    const filter=entry.oilSensitivity || entry.volatility;
     if (filter && !entry.exclusionOfficialId && !entry.exclusionOfficial) {
-      cuts.add(filter.percent);
-      estimates++;
+      if (entry.oilSensitivity) oilCuts.add(filter.percent);
+      else {cuts.add(filter.percent);estimates++;}
       const extra=filter.manual.filter(id=>!filter.ids.includes(id));
       if (extra.length) {
         const family=basketFamily(entry), nodes=inflationChoices(data,family.toLowerCase()).nodes;
         const names=list.format(extra.map(id=>nodes.get(id)?.label || String(id)));
         const items=extra.length>1 && names.length>90 ? extra.length+" other categories" : names;
-        notes.push("The "+filter.percent+"% "+family+" line also excludes "+items+".");
+        notes.push("The "+filter.percent+"% "+family+(entry.oilSensitivity?" oil sensitivity":" volatility")+" line also excludes "+items+".");
       }
       continue;
     }
@@ -7922,6 +7922,10 @@ function basketExportNotes(datasets) {
     const shares=list.format([...cuts].sort((a,b)=>a-b).map(n=>n+"%"));
     const subject=estimates===1 ? "The Chart Genie estimate excludes" : "Chart Genie estimates exclude";
     notes.unshift(subject+" the "+shares+" of categories with the most volatile monthly price changes.");
+  }
+  if (oilCuts.size) {
+    const shares=list.format([...oilCuts].sort((a,b)=>a-b).map(n=>n+"%"));
+    notes.unshift("Chart Genie excludes the top "+shares+" by oil sensitivity (12-month |t|, Känzig oil supply news).");
   }
   return notes;
 }
@@ -10591,7 +10595,7 @@ function compactBasketLabels(series,overlays) {
     const ids=entry.basketCategories || [];
     let label="Headline "+family;
     if (entry.basketName) label=entry.basketName;
-    else if (entry.volatility) label=volatilityLabel(family,entry.volatility,true);
+    else if (entry.oilSensitivity || entry.volatility) label=rankedBasketLabel(family,entry,true);
     else if (ids.length) {
       const nodes=inflationChoices(data,family.toLowerCase()).nodes;
       const parts=ids.map(id=>{
@@ -12583,14 +12587,14 @@ async function showPceBasket(command,edit) {
   const rate=command.rate || "year";
   if (!["monthly","annualized","three","six","year"].includes(rate) ||
       quarterly && ["monthly","annualized"].includes(rate)) return {error:"Choose a growth rate that matches the chart frequency."};
-  const label=command.basketName || (command.volatility ? volatilityLabel("PCE",command.volatility) :
+  const label=command.basketName || (command.oilSensitivity || command.volatility ? rankedBasketLabel("PCE",command) :
     ({core:"Core PCE",headline:"PCE",market:"Market-based PCE",marketCore:"Core market-based PCE"})[command.basis]+" excluding "+
     new Intl.ListFormat("en").format(categoryIds.map(id=>
       (command.customInflation && inflationChoices(snapshot,"pce").nodes.get(id)?.label) ||
       rows.find(row=>row.detail_line===id)?.detail_label ||
       chosen.find(({row})=>row.detail_line===id)?.row.detail_label)));
   const entry={kind:"pceExclusion",ids,quarterly,exclusionRate:rate,sourceUnit:"percent",basketName:command.basketName,
-    basketBasis:command.basis,basketCategories:categoryIds,exclusionOfficialId:plan.official,volatility:command.volatility,
+    basketBasis:command.basis,basketCategories:categoryIds,exclusionOfficialId:plan.official,volatility:command.volatility,oilSensitivity:command.oilSensitivity,
     exclusionSigns:plan.components?.map(({sign})=>sign),
     label:label+" · "+tooltipRateName({},rate),
     style:basketLineStyle(command)};
@@ -12676,7 +12680,7 @@ async function showCpiBasket(command,edit) {
     : new Intl.ListFormat("en").format(categoryIds.map(id=>catalog.get(id).exclusion_category || catalog.get(id).price_category));
   const entry={kind:"cpiExclusion",ids,basketCategories:categoryIds,exclusionRate:rate,exclusionOfficial:Boolean(official),lessCoreGoods,
     sourceUnit:"percent",volatility:command.volatility,
-    basketName:command.basketName,label:(command.basketName || (command.volatility ? volatilityLabel("CPI",command.volatility) : categoryIds.length?"CPI excluding "+label:"CPI"))+" · "+rateLabel+" (unadjusted)",
+    basketName:command.basketName,label:(command.basketName || (command.volatility ? rankedBasketLabel("CPI",command) : categoryIds.length?"CPI excluding "+label:"CPI"))+" · "+rateLabel+" (unadjusted)",
     style:basketLineStyle(command)};
   const result=deriveChartValues(entry,ids.map(id=>catalog.get(id)),"series");
   const period=edit ? [$("start").value,$("end").value] : command.period || (command.months ? recentCommandPeriod(command.months) : null);
@@ -17703,28 +17707,48 @@ function buildInflationChoices(snapshot,index) {
 
 // The release includes both rankings. Only local builds and newer catalogs
 // need to load all the histories and compute them in the browser.
-const volatilityRanks=new WeakMap();
-async function basketRanking(family) {
-  const snapshot=data;
-  if (!volatilityRanks.has(snapshot)) volatilityRanks.set(snapshot,{});
-  const ranks=volatilityRanks.get(snapshot);
-  if (ranks[family]) return ranks[family];
-  const packed=JSON.parse($("genie-volatility")?.textContent || "{}")[family];
+const basketRanks=new WeakMap();
+const rankKey=(family,oil)=>oil ? "pceOil" : family;
+async function basketRanking(family,oil=false) {
+  if (oil && family!=="pce") throw Error("Oil sensitivity is available for PCE only");
+  const snapshot=data,key=rankKey(family,oil);
+  if (!basketRanks.has(snapshot)) basketRanks.set(snapshot,{});
+  const ranks=basketRanks.get(snapshot);
+  if (ranks[key]) return ranks[key];
+  const packed=!oil && JSON.parse($("genie-volatility")?.textContent || "{}")[family];
   const version=appliedCatalogs.find(c=>c.prefix===family+"-detail-")?.version;
-  const ranking=packed && packed.version===version ? packed.ranking :
-    await (await import("./assets/basket-volatility.mjs?v="+chartCommandParserVersion))
-      .volatilityRanking(snapshot,family,DashboardData.ensure);
-  if (data!==snapshot || !ranking.length) throw Error("Volatility ranking unavailable");
-  return ranks[family]=ranking;
+  let ranking;
+  if (packed && packed.version===version) ranking=packed.ranking;
+  else {
+    const tools=await import("./assets/basket-volatility.mjs?v="+chartCommandParserVersion);
+    ranking=oil ? tools.oilSensitivityRanking(snapshot) : await tools.volatilityRanking(snapshot,family,DashboardData.ensure);
+  }
+  if (data!==snapshot || !ranking.length) throw Error("Category ranking unavailable");
+  return ranks[key]=ranking;
 }
-function volatilityCut(ranking,percent) {
+function rankedCut(ranking,percent) {
+  if (![0,5,10,25].includes(percent)) throw Error("Invalid exclusion cutoff");
   return ranking.slice(0,Math.round(ranking.length*percent/100)).map(([id])=>id);
 }
-function volatilityLabel(family,filter,compact=false) {
+function rankedBasketLabel(family,entry,compact=false) {
+  const filter=entry.oilSensitivity || entry.volatility;
   const more=filter.manual.filter(id=>!filter.ids.includes(id)).length;
-  const name=family+" ex top "+filter.percent+"%";
-  if (compact) return name+(more?" +"+more:"");
-  return name+" by volatility"+(more?" +"+more+" more":"");
+  if (compact) return family+" ex "+(entry.oilSensitivity ? filter.percent+"% oil-sensitive" : "top "+filter.percent+"%")+(more?" +"+more:"");
+  return family+" ex top "+filter.percent+"% by "+(entry.oilSensitivity?"oil sensitivity":"volatility")+(more?" +"+more+" more":"");
+}
+function oilRankingNote() {
+  const p=document.createElement("span");
+  p.append("Ranked by absolute t-statistic for the 12-month price response to ");
+  const link=(name,url)=>{
+    const a=document.createElement("a");
+    a.href=url; a.textContent=name; a.target="_blank"; a.rel="noopener noreferrer";
+    p.append(a);
+  };
+  link("Känzig’s oil supply news shocks","https://github.com/dkaenzig/oilsupplynews");
+  p.append(" (2000–2025, ");
+  link("CC BY 4.0","https://creativecommons.org/licenses/by/4.0/");
+  p.append("). Month-of-year effects, 11 Newey–West lags, no lagged inflation. Rankings stay fixed across rates and dates.");
+  return p;
 }
 
 const volatilityComparisonCaption="Headline PCE and PCE excluding the most volatile 5%, 10% and 25% of categories.";
@@ -17734,7 +17758,18 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     chips=$("basket-chips"), done=$("basket-done");
   const original=$("basket-original"), volatility=$("basket-volatility"),
     note=$("basket-volatility-note"), allRanks=$("basket-all-ranks");
-  let percent=0, ranking=[], automatic=[];
+  const rankBy=$("basket-rank-by");
+  // Keep the original option nodes when a CPI view is closed and reopened.
+  const oilOptions=panel.oilOptions ??= [...volatility.options].filter(o=>o.value.startsWith("oil-"));
+  let percent=0, oil=false, ranking=[], automatic=[];
+  function syncCutoff() {
+    // Remove PCE-only options from the native picker on CPI, including iOS.
+    for (const option of oilOptions) {
+      if (family==="cpi") option.remove();
+      else if (!option.parentElement) volatility.append(option);
+    }
+    volatility.value=(oil?"oil-":"")+percent;
+  }
   const hasExclusions=()=>sets[family].length>0 || percent>0;
   note.hidden=true;
   note.open=allRanks.checked=false;
@@ -17870,11 +17905,11 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     if (line.chartLabel) return line.chartLabel;
     const start=customName(family,categories,percent);
     if(start) return start;
-    if (!categories.length) return percent ? volatilityLabel(base,line.volatility,true) : "Headline "+base;
+    if (!categories.length) return percent ? rankedBasketLabel(base,line,true) : "Headline "+base;
     const first=inflationChoices(data,family).nodes.get(categories[0])?.label || "";
     const short=first.replace(/ and /g," & ").replace(/^Used cars & trucks$/,"Used vehicles");
     const manual=short.length>23 ? short.slice(0,21).trim()+"…" : short;
-    return base+" ex "+manual+(categories.length>1?" +"+(categories.length-1):"")+(percent?" & top "+percent+"%":"");
+    return base+" ex "+manual+(categories.length>1?" +"+(categories.length-1):"")+(percent?" & top "+percent+"%"+(line.oilSensitivity?" oil-sensitive":""):"");
   };
   function setWarning(text="") {
     warning.hidden=!text;
@@ -17916,10 +17951,11 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     index.value=family=slot.family;
     sets.pce=slot.sets.pce; sets.cpi=slot.sets.cpi;
     percent=slot.percent;
+    oil=!!slot.oil;
     model=inflationChoices(data,family);
-    ranking=percent ? volatilityRanks.get(data)?.[family] || [] : [];
-    automatic=volatilityCut(ranking,percent);
-    volatility.value=String(percent);
+    ranking=percent ? basketRanks.get(data)?.[rankKey(family,oil)] || [] : [];
+    automatic=rankedCut(ranking,percent);
+    syncCutoff();
   }
   function selectSlot(id,open) {
     if (panel.busy) return;
@@ -17936,6 +17972,11 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     note.hidden=true;
     const host=notes.querySelector("div");
     host.replaceChildren();
+    if (entries.some(line=>line.oilSensitivity)) {
+      const method=document.createElement("p");
+      method.append(oilRankingNote());
+      host.append(method);
+    }
     for (const line of entries) {
       const {family,percent,sets}=line.basketSlot;
       if (!percent && !sets[family].length) continue;
@@ -17949,13 +17990,15 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
         group.append(p);
       }
       if (percent) {
-        const ranks=volatilityRanks.get(data)?.[family] || [];
+        const filter=line.oilSensitivity || line.volatility;
+        const ranks=basketRanks.get(data)?.[rankKey(family,line.basketSlot.oil)] || [];
         const p=document.createElement("p");
-        p.textContent="Top "+percent+"% by standard deviation of monthly inflation over each category’s full history (percentage points). Overlaps count once.";
+        p.textContent=line.oilSensitivity ? "Top "+percent+"% by oil sensitivity · "+filter.ids.length+" of "+ranks.length+" categories · t-statistics" :
+          "Top "+percent+"% by standard deviation of monthly inflation over each category’s full history (percentage points). Overlaps count once.";
         const list=document.createElement("ol");
-        for (const [id,sd] of ranks.slice(0,line.volatility.ids.length)) {
+        for (const [id,score] of ranks.slice(0,filter.ids.length)) {
           const item=document.createElement("li");
-          item.textContent=names.get(id).label+" · "+sd.toFixed(2);
+          item.textContent=names.get(id).label+" · "+score.toFixed(line.oilSensitivity?4:2);
           list.append(item);
         }
         group.append(p,list);
@@ -17963,7 +18006,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
       host.append(group);
     }
     notes.hidden=!host.childElementCount;
-    if (host.childElementCount===1) host.firstChild.open=true;
+    if (host.querySelectorAll("details").length===1) host.querySelector("details").open=true;
   }
   // Use the effective components of the basket, not the count of checked
   // boxes. CPI weights refer to December of the preceding year.
@@ -18046,7 +18089,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
       if(Number.isFinite(value) && weight?.share>0 && weight.share<=1) {
         field((weight.share*100).toFixed(1)+"% retained","basket-coverage",weight.source);
       }
-      if(percent && automatic.length) field(automatic.length+" of "+ranking.length+" most volatile","basket-cut");
+      if(percent && automatic.length) field(automatic.length+" of "+ranking.length+(oil?" most oil-sensitive":" most volatile"),"basket-cut");
       results.hidden=!results.childElementCount;
     };
     shareAt=shareReader(series,basketBase);
@@ -18069,8 +18112,15 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
       entries.every(({basketSlot:s})=>s.family===headline.benchmarkFamily);
     const byCutoff=overview && entries.every(({basketSlot:s})=>s.percent && !s.sets[s.family].length);
     panel.toggleAttribute("data-basket-overview",!!overview);
+    const switchable=!editing && entries.length===3 &&
+      entries.every(e=>e.basketSlot.family==="pce" && e.basketSlot.percent &&
+        !!e.oilSensitivity===!!entries[0].oilSensitivity && !e.basketSlot.sets.pce.length) &&
+      new Set(entries.map(e=>e.basketSlot.percent)).size===3;
+    rankBy.hidden=!switchable;
+    rankBy.value=entries[0].oilSensitivity?"oil":"volatility";
+    header.querySelector("h2").hidden=!!switchable;
     header.querySelector("h2").textContent=editing ? "Edit exclusions" :
-      overview ? headline.benchmarkFamily.toUpperCase()+(byCutoff ? " by volatility cutoff" : " with exclusions") : "Custom inflation";
+      overview ? headline.benchmarkFamily.toUpperCase()+(byCutoff && entries.every(e=>e.volatility) ? " by volatility cutoff" : " with exclusions") : "Custom inflation";
     if (overview) entries.unshift(headline);
     const plotted=entries.map(line=>overlays.find(d=>chartAnalysis[d.analysisIndex]===line));
     seriesMenu.querySelectorAll("[data-slot],.basket-headline").forEach(b=>b.remove());
@@ -18113,22 +18163,22 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     });
     showControls();
   };
-  async function basketRequest(target,frequency,ids,cut) {
-    const ranks=cut ? await basketRanking(target) : [];
-    const top=volatilityCut(ranks,cut);
+  async function basketRequest(target,frequency,ids,cut,useOil) {
+    const ranks=cut ? await basketRanking(target,useOil) : [];
+    const top=rankedCut(ranks,cut);
     const next=inflationChoices(data,target);
     // Rank first, then take the union. The BEA and BLS planners handle
     // the overlap between selected parents and detailed categories.
     const excluded=[...new Set([...ids,...top])];
     const groups=excluded.map(id=>({text:next.nodes.get(id).label,ids:[id]}));
     const command={customInflation:true,basis:"headline",rate:frequency,categoryGroups:groups,basketName:customName(target,ids,cut),
-      volatility:cut ? {percent:cut,ids:top,manual:ids} : undefined,
+      [useOil?"oilSensitivity":"volatility"]:cut ? {percent:cut,ids:top,manual:ids} : undefined,
       exclude:groups.map(group=>group.text).join(", ")};
     return {next,ranks,top,excluded,command,warning:overlapWarning(next,excluded)};
   }
   async function prepareSlot(slot,frequency,prior,range) {
     const {id,family:key,sets,percent}=slot;
-    const {command,excluded,warning}=await basketRequest(key,frequency,sets[key],percent);
+    const {command,excluded,warning}=await basketRequest(key,frequency,sets[key],percent,slot.oil);
     if (warning) return {error:warning};
     // Validate the whole edit before changing any of the plotted lines.
     command.prepareOnly=true;
@@ -18154,7 +18204,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     const prior=new Map(lines().map(e=>[e.basketSlot.id,e]));
     let slots=lines().map(e=>e.basketSlot), nextId=active;
     if (active===null) {
-      slots.push({id:0,family,percent,sets:{...sets}});
+      slots.push({id:0,family,percent,oil,sets:{...sets}});
       prior.set(0,primary || {style:chartStyles[basketBase],axis:chartAxes[basketBase]});
     }
     const adding=action==="add" || action==="copy";
@@ -18162,13 +18212,14 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
       if (slots.length>=3) return;
       nextId=[0,1,2].find(id=>!slots.some(s=>s.id===id));
       const copy=action==="copy";
-      slots.push({id:nextId,family,percent:copy?percent:0,
+      slots.push({id:nextId,family,percent:copy?percent:0,oil:copy && oil,
         sets:copy?{pce:[...sets.pce],cpi:[...sets.cpi]}:{pce:[],cpi:[]}});
     } else if (action==="remove") {
       if (slots.length<=1) return;
       slots=slots.filter(s=>s.id!==active);
       nextId=slots[0].id;
-    } else if (slot) slots=slots.map(s=>s.id===active ? slot : s);
+    } else if (action==="rank") slots=slots.map(s=>({...s,oil:rankBy.value==="oil"}));
+    else if (slot) slots=slots.map(s=>s.id===active ? slot : s);
     // Keep each comparison attached to a visible index. It remains available
     // from that index's menu when users edit another line in a mixed chart.
     const comparisons=refreshReferences(benchmarks().filter(e=>slots.some(s=>s.family===e.benchmarkFamily)),frequency);
@@ -18176,7 +18227,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     let problem="",draft=false;
     panel.busy=true;
     panel.setAttribute("aria-busy","true");
-    index.disabled=rate.disabled=volatility.disabled=tree.inert=chips.inert=seriesMenu.inert=actions.inert=addSeries.inert=compareMenu.inert=true;
+    index.disabled=rate.disabled=rankBy.disabled=volatility.disabled=tree.inert=chips.inert=seriesMenu.inert=actions.inert=addSeries.inert=compareMenu.inert=true;
     try {
       const results=await Promise.all(slots.map(s=>prepareSlot(s,frequency,prior.get(s.id),range)));
       const failure=results.find(r=>r.error);
@@ -18219,9 +18270,10 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     } finally {
       panel.busy=false;
       panel.setAttribute("aria-busy","false");
-      index.disabled=rate.disabled=volatility.disabled=tree.inert=chips.inert=seriesMenu.inert=actions.inert=addSeries.inert=compareMenu.inert=false;
+      index.disabled=rate.disabled=rankBy.disabled=volatility.disabled=tree.inert=chips.inert=seriesMenu.inert=actions.inert=addSeries.inert=compareMenu.inert=false;
       if (active!==null && current()) readSlot(draft ? slot : current().basketSlot);
       index.value=family;rate.value=change;
+      if (problem && action==="rank") rankBy.value=oil?"oil":"volatility";
       renderNote();
       render(focused);
       setWarning(problem || (adding && lines().some(line=>line!==current() && line.ids.join()===current().ids.join())
@@ -18233,6 +18285,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     if (edit) edit.commit();
     return {message:chartTitle(),keepChart:true};
   }
+  rankBy.onchange=()=>compare("rank");
   $("basket-new").onclick=()=>{addSeries.open=false;compare("add");};
   $("basket-fresh").onclick=async ()=>{
     if (panel.busy) return;
@@ -18281,25 +18334,27 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     $("basket-comparison-hint").textContent=paused?"Dallas Fed comparison paused. No 3-month rate is available.":"";
   }
   function renderNote() {
-    volatility.value=String(percent);
+    syncCutoff();
     if (active!==null) return renderSeriesNotes(lines());
     note.hidden=!percent;
     if (!percent) return;
-    note.querySelector("summary").textContent="Excluded by volatility · "+automatic.length+" of "+ranking.length+" categories";
-    $("basket-ranking-method").textContent="Categories are ranked by the standard deviation of monthly inflation over each category’s full history."+
-      (family==="cpi"?" CPI prices are not seasonally adjusted.":"");
+    note.querySelector("summary").textContent="Excluded by "+(oil?"oil sensitivity":"volatility")+" · "+automatic.length+" of "+ranking.length+" categories";
+    note.querySelector("thead th:last-child").textContent=oil?"t-statistic":"Std. dev. (pp)";
+    $("basket-ranking-method").replaceChildren(oil ? oilRankingNote() :
+      "Categories are ranked by the standard deviation of monthly inflation over each category’s full history."+
+      (family==="cpi"?" CPI prices are not seasonally adjusted.":""));
     const manual=$("basket-manual-note");
     manual.hidden=!sets[family].length;
     manual.textContent=manual.hidden ? "" : "Manual exclusions include "+
       new Intl.ListFormat("en").format(sets[family].map(id=>model.nodes.get(id).label))+". Overlaps count once.";
     const rows=document.createDocumentFragment();
     const length=allRanks.checked ? ranking.length : automatic.length;
-    for (const [i,[id,sd]] of ranking.slice(0,length).entries()) {
+    for (const [i,[id,score]] of ranking.slice(0,length).entries()) {
       const row=document.createElement("tr"),node=model.nodes.get(id);
       const removed=i<automatic.length || sets[family].some(parent=>parent===id || model.covers(parent,node));
       if (!removed) row.dataset.retained="";
       if (i+1===automatic.length && allRanks.checked) row.dataset.cutoff="";
-      for (const text of [i+1,node.label+(allRanks.checked && removed?" · excluded":""),sd.toFixed(2)]) {
+      for (const text of [i+1,node.label+(allRanks.checked && removed?" · excluded":""),score.toFixed(oil?4:2)]) {
         const cell=document.createElement("td");
         cell.textContent=text;
         row.append(cell);
@@ -18347,12 +18402,12 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
       box.type="checkbox"; box.value=node.id; box.checked=current.includes(node.id);
       box.setAttribute("aria-label",node.label);
       const parent=current.find(id=>model.covers(id,node));
-      const byVolatility=automatic.includes(node.id);
-      if (parent!==undefined || byVolatility && !box.checked) box.checked=box.disabled=true;
+      const byRank=automatic.includes(node.id);
+      if (parent!==undefined || byRank && !box.checked) box.checked=box.disabled=true;
       box.onchange=()=>toggleCategory(node);
       name.textContent=node.label;
       const note=parent!==undefined?"Included in "+model.nodes.get(parent).label:
-        byVolatility?"Top "+percent+"% by volatility":
+        byRank?"Top "+percent+"% by "+(oil?"oil sensitivity":"volatility"):
         flat && query?node.path:detailed?node.path.split(" › ").at(-1):node.single?"Choose separately":"";
       if (note) {
         const small=document.createElement("small");
@@ -18496,19 +18551,33 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
   panel.linkedRates=new Set();
   panel.historyState=()=>{
     const live=active!==null && current()?.basketSlot;
-    return {family:live?.family ?? family,change,sets:live?.sets ?? sets,percent:live?.percent ?? percent,
+    return {family:live?.family ?? family,change,sets:live?.sets ?? sets,percent:live?.percent ?? percent,oil:live ? !!live.oil : oil,
       ...(live?{active,editing}:{}),basketBase,original:original.checked,linkedRates:[...panel.linkedRates]};
   };
   panel.restoreHistory=async saved=>{
     active=saved.active ?? null;
     editing=active!==null && !!saved.editing;
-    if (active!==null) {
-      const families=new Set(lines().filter(e=>e.basketSlot.percent).map(e=>e.basketSlot.family));
-      await Promise.all([...families].map(basketRanking));
+    // Old 33% views keep the precise exclusions they saved, now as editable
+    // category selections. Never substitute a different cutoff on reload.
+    for (const line of chartAnalysis) {
+      if (line.volatility?.percent!==33) continue;
+      const slot=line.basketSlot || (active===null && isBasketLine(line) ? saved : null);
+      if (!slot) continue;
+      const ids=[...new Set([...line.volatility.manual,...line.volatility.ids])];
+      slot.sets={...slot.sets,[slot.family]:ids};
+      slot.percent=0;
+      slot.oil=false;
+      delete line.volatility;
+      line.label=slot.family.toUpperCase()+" ex "+ids.length+" items · "+tooltipRateName({},line.exclusionRate);
     }
-    percent=Array.from(volatility.options).some(o=>Number(o.value)===saved.percent) ? saved.percent : 0;
-    ranking=percent ? await basketRanking(saved.family) : [];
-    automatic=volatilityCut(ranking,percent);
+    if (active!==null) {
+      await Promise.all(lines().map(({basketSlot:s})=>s.percent && basketRanking(s.family,s.oil)));
+      saved={...saved,...current().basketSlot};
+    }
+    percent=saved.percent ?? 0;
+    oil=!!(percent && saved.oil);
+    ranking=percent ? await basketRanking(saved.family,oil) : [];
+    automatic=rankedCut(ranking,percent);
     panel.linkedRates=new Set(saved.linkedRates);
     index.value=family=saved.family;
     rate.value=change=saved.change;
@@ -18528,9 +18597,11 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     renderNote();
     render();
   };
-  async function update(target,frequency,ids,initial=false,cut=percent) {
+  async function update(target,frequency,ids,initial=false,cut=percent,useOil=oil) {
     if (panel.busy) return;
-    if (active!==null) return compare("edit",{id:active,family:target,sets:{...sets,[target]:ids},percent:cut},frequency);
+    if (target!=="pce" && useOil) cut=0;
+    if (!cut) useOil=false;
+    if (active!==null) return compare("edit",{id:active,family:target,sets:{...sets,[target]:ids},percent:cut,oil:useOil},frequency);
     const edit=!initial && beginPanelEdit();
     const before=edit && edit.before;
     const focused=document.activeElement;
@@ -18554,7 +18625,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
       const previousHeadline=!initial && chartAnalysis.find(mainHeadline);
       const extrasToCompare=initial ? [] : refreshReferences(benchmarks(),frequency,target);
       if(extrasToCompare.length) await DashboardData.ensure(data,extrasToCompare.flatMap(e=>e.ids));
-      const sameBasket=!initial && target===family && ids===sets[family] && cut===percent;
+      const sameBasket=!initial && target===family && ids===sets[family] && cut===percent && oil===useOil;
       const baseStyle=chartStyles[basketBase], baseAxis=chartAxes[basketBase];
       const linked=seriesWithIds(extras).filter(s=>panel.linkedRates.has(s.id) && chartRates[s.id]===change);
       const unavailable=linked.find(s=>!commandRateChoice(s,frequency,false));
@@ -18565,7 +18636,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
       }
       const settings=[chartRates,chartStyles,chartAxes].map(map=>
         [map,extras.filter(id=>Object.hasOwn(map,id)).map(id=>[id,map[id]])]);
-      const {ranks,top,next,excluded,command,warning}=await basketRequest(target,frequency,ids,cut);
+      const {ranks,top,next,excluded,command,warning}=await basketRequest(target,frequency,ids,cut,useOil);
       const reference=original.checked && excluded.length ? await prepareOriginal(target,frequency) : null;
       if (warning) reply={error:warning};
       else if (target==="cpi") {
@@ -18582,7 +18653,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
           search.value=""; expanded.clear(); tree.scrollTop=0; picker.open=false;
         }
         family=target; change=frequency; model=next; sets[family]=ids;
-        percent=cut; ranking=ranks; automatic=top;
+        percent=cut; oil=useOil; ranking=ranks; automatic=top;
         const entry=chartAnalysis[0], base=selected[0];
         // Rate changes replace both published and computed lines. Restore
         // presentation only, leaving the new rates, values and labels intact.
@@ -18652,11 +18723,11 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     if (panel.hidden || panel.busy || !panel.matchesPlot()) return;
     if (active!==null) {
       const snapshot=data;
-      for (const {basketSlot:s,volatility} of lines()) {
+      for (const {basketSlot:s,volatility,oilSensitivity} of lines()) {
         if (!s.percent) continue;
-        const ranks=await basketRanking(s.family);
+        const ranks=await basketRanking(s.family,s.oil);
         if (data!==snapshot || panel.busy || panel.hidden || !current()) return;
-        if (String(volatilityCut(ranks,s.percent))!==String(volatility?.ids)) return compare("refresh");
+        if (String(rankedCut(ranks,s.percent))!==String((oilSensitivity || volatility)?.ids)) return compare("refresh");
       }
       if (current()) {
         readSlot(current().basketSlot);
@@ -18665,11 +18736,11 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
       return;
     }
     if (!percent) return;
-    const snapshot=data,priorFamily=family;
-    const ranks=await basketRanking(priorFamily);
-    if (snapshot!==data || priorFamily!==family || !percent || panel.hidden || panel.busy || !panel.matchesPlot()) return;
-    const top=volatilityCut(ranks,percent);
-    if (String(chartAnalysis.find(isBasketLine)?.volatility?.ids)!==String(top)) {
+    const snapshot=data,priorFamily=family,priorOil=oil;
+    const ranks=await basketRanking(priorFamily,oil);
+    if (snapshot!==data || priorFamily!==family || priorOil!==oil || !percent || panel.hidden || panel.busy || !panel.matchesPlot()) return;
+    const top=rankedCut(ranks,percent),line=chartAnalysis.find(isBasketLine);
+    if (String((line?.oilSensitivity || line?.volatility)?.ids)!==String(top)) {
       await update(family,change,sets[family]);
     } else if (ranking!==ranks) {
       model=inflationChoices(data,family);
@@ -18689,7 +18760,8 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
   };
   index.onchange=()=>update(index.value,change,sets[index.value]);
   rate.onchange=()=>update(family,rate.value,sets[family]);
-  volatility.onchange=()=>update(family,change,sets[family],false,Number(volatility.value));
+  volatility.onchange=()=>update(family,change,sets[family],false,
+    Number(volatility.value.replace(/^oil-/,"")),volatility.value.startsWith("oil-"));
   search.oninput=()=>{tree.scrollTop=0;render();};
   // A rejected choice never became part of the basket. Refresh the warning
   // during the action itself, before a pending toggle event can be coalesced.
