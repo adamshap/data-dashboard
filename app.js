@@ -7894,6 +7894,37 @@ function currentExportTitle() {
   }
   return title;
 }
+// The interactive chart keeps the ranked lists. The shared image needs the
+// rule once, plus any exclusions the user added to individual lines.
+function basketExportNotes(datasets) {
+  const notes=[],cuts=new Set(),list=new Intl.ListFormat("en");
+  let estimates=0;
+  for (const d of datasets) {
+    const entry=d.isAnalysis && chartAnalysis[d.analysisIndex];
+    if (!entry || !isBasketLine(entry) || !d.data.some(Number.isFinite)) continue;
+    const filter=entry.volatility;
+    if (filter && !entry.exclusionOfficialId && !entry.exclusionOfficial) {
+      cuts.add(filter.percent);
+      estimates++;
+      const extra=filter.manual.filter(id=>!filter.ids.includes(id));
+      if (extra.length) {
+        const family=basketFamily(entry), nodes=inflationChoices(data,family.toLowerCase()).nodes;
+        const names=list.format(extra.map(id=>nodes.get(id)?.label || String(id)));
+        const items=extra.length>1 && names.length>90 ? extra.length+" other categories" : names;
+        notes.push("The "+filter.percent+"% "+family+" line also excludes "+items+".");
+      }
+      continue;
+    }
+    const label=entry.label.split(" · ")[0];
+    notes.push((label.length>110 && d.basketLabel ? d.basketLabel : label)+basketSourceNote(entry));
+  }
+  if (cuts.size) {
+    const shares=list.format([...cuts].sort((a,b)=>a-b).map(n=>n+"%"));
+    const subject=estimates===1 ? "The Chart Genie estimate excludes" : "Chart Genie estimates exclude";
+    notes.unshift(subject+" the "+shares+" of categories with the most volatile monthly price changes.");
+  }
+  return notes;
+}
 async function createChartPNG(title = currentExportTitle()) {
   await document.fonts.ready;
   if (typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery)
@@ -7923,21 +7954,12 @@ async function createChartPNG(title = currentExportTitle()) {
     noteLines.push($("timing-key").textContent.trim()+".");
   if (comparison && !$("job-flows").hidden)
     noteLines.push("Previous month → current month. E = employed, U = unemployed, N = out of the labor force.");
-  for (const d of chart.data.datasets) {
-    const entry=chartGenie && d.isAnalysis && chartAnalysis[d.analysisIndex];
-    const note=entry && isBasketLine(entry)
-      ? (d.basketNote || entry.label.split(" · ")[0])+basketSourceNote(entry)
-      : d.basketNote;
-    if (note) noteLines.push(...canvasLines(ctx,note,2180));
-  }
-  const sourceText =
-    "Sources: " +
-    [
-      ...new Set(
-        seriesWithIds(chartInputIds(),true).map((s) => s.source),
-      ),
-      ...($("recessions").checked ? ["NBER dates / FRED USREC"] : []),
-    ].join(", ");
+  const basketNotes=chartGenie ? basketExportNotes(chart.data.datasets) : [];
+  for (const note of basketNotes) noteLines.push(...canvasLines(ctx,note,2180));
+  const sources=new Set(seriesWithIds(chartInputIds(),true).map(s=>s.source));
+  if ($("recessions").checked) sources.add("NBER dates / FRED USREC");
+  if (basketNotes.length && sources.has("BEA")) sources.delete("BEA · Detailed PCE");
+  const sourceText=(basketNotes.length && sources.size===1 ? "Source: " : "Sources: ")+[...sources].join(", ");
   ctx.font = '24px "Source Sans"';
   const sourceLines = canvasLines(ctx, sourceText, 2180);
   const sourceY = 1345 - (sourceLines.length - 1) * 28;
@@ -10569,12 +10591,8 @@ function compactBasketLabels(series,overlays) {
     const ids=entry.basketCategories || [];
     let label="Headline "+family;
     if (entry.basketName) label=entry.basketName;
-    else if (entry.volatility) {
-      label=volatilityLabel(family,entry.volatility,true);
-      const nodes=inflationChoices(data,family.toLowerCase()).nodes;
-      const all=[...new Set([...entry.volatility.ids,...entry.volatility.manual])];
-      d.basketNote=family+" excluding "+new Intl.ListFormat("en").format(all.map(id=>nodes.get(id)?.label || String(id)));
-    } else if (ids.length) {
+    else if (entry.volatility) label=volatilityLabel(family,entry.volatility,true);
+    else if (ids.length) {
       const nodes=inflationChoices(data,family.toLowerCase()).nodes;
       const parts=ids.map(id=>{
         const name=nodes.get(id)?.label || "";
@@ -10582,10 +10600,9 @@ function compactBasketLabels(series,overlays) {
           .replace(/ and /g," & ").replace(/^[A-Z](?=[a-z])/,c=>c.toLowerCase());
       });
       // Keep the individual categories recognizable when several exclusions
-      // share a line. The full list stays in the legend title and export note.
+      // share a line. The full list stays in the interactive chart.
       const list=parts.map(part=>parts.length===1 ? part :
         ({"health care":"health","used vehicles":"used autos","medical care":"medical"})[part] || part).join(" & ");
-      if (list!==parts.join(" & ")) d.basketNote=entry.label.split(" · ")[0];
       let summary=list;
       if (!parts.every(Boolean) || parts.length>2 || list.length>20) {
         const full=entry.label.split(" · ")[0];
@@ -10594,7 +10611,6 @@ function compactBasketLabels(series,overlays) {
           summary=name.length>20 ? name.slice(0,19).replace(/\s+\S*$/,"")+"…" : name;
         } else summary=parts[0] && parts[0].length<=12
           ? parts[0]+" +"+(parts.length-1) : parts.length+" items";
-        d.basketNote=full;
       }
       label=base+" ex "+summary;
     }

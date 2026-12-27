@@ -3212,6 +3212,49 @@ def check_slide_scope(page, family):
         return "Full-breakdown notice persisted after Undo"
 
 
+def check_basket_export(page,spec):
+    def ready():
+        page.wait_for_function("!$('inflation-builder').busy")
+
+    def check_png(extra=None):
+        return page.evaluate("""async ({spec,extra})=>{
+            const proto=CanvasRenderingContext2D.prototype, draw=proto.fillText, notes=[], sources=[];
+            proto.fillText=function(text,...args){
+                if(this.canvas.width===2400 && this.canvas.height===1400){
+                    if(this.font.startsWith("22px")) notes.push(String(text));
+                    if(this.font.startsWith("24px")) sources.push(String(text));
+                }
+                return draw.call(this,text,...args);
+            };
+            try {await createChartPNG();} finally {proto.fillText=draw;}
+            const note=notes.join(" ");
+            if(!sources.join(" ").includes(spec.source) || notes.length>spec.maxLines+Number(!!extra) ||
+                !note.includes("Chart Genie estimate") || !/volatil/i.test(note) || !/monthly/i.test(note) ||
+                !spec.cuts.every(n=>note.includes(n+"%")) || (extra && !note.includes(extra)))
+                return "Expected a short volatility note and source, got "+notes.length+" lines: "+note.slice(0,150);
+            const lists=spec.index ? $("basket-volatility-note").querySelectorAll("tbody tr") :
+                $("basket-series-notes").querySelectorAll("ol li");
+            const count=chartAnalysis.reduce((n,e)=>n+(e.volatility?.ids.length || 0),0);
+            if(!count || lists.length!==count) return "The interactive exclusion list must remain complete";
+        }""",{"spec":spec,"extra":extra})
+
+    if spec.get("index"):
+        page.select_option("#basket-index",spec["index"])
+        ready()
+        page.select_option("#basket-volatility",str(spec["cuts"][0]))
+        ready()
+    if issue:=check_png():
+        return issue
+    if spec.get("category"):
+        page.locator("#basket-series [data-slot]").nth(spec["cuts"].index(spec["editCut"])).click()
+        page.locator("#basket-choices summary").click()
+        page.locator(f'#basket-tree [aria-label="{spec["category"]}"]').first.click()
+        ready()
+        page.locator("#basket-done").click()
+        page.locator("#basket-close").click()
+        return check_png(spec["category"])
+
+
 def check_basket_source(page,spec):
     family,categories,source=spec
     page.select_option("#basket-index",family)
@@ -8228,7 +8271,9 @@ def run_case(page, case, url, *, live=False):
         # Calculators deliberately leave the reply empty. Check the actual view below.
         page.wait_for_function("""() => !document.querySelector('#chart-command').readOnly""", timeout=30_000)
         # Existing basket-edit scenarios start with one unmodified headline series.
-        if case["toolButton"]=="Custom inflation" and not case.get("checkVolatilityDefault"):
+        default_baskets=case.get("checkVolatilityDefault") or (
+            "checkBasketExport" in case and not case["checkBasketExport"].get("index"))
+        if case["toolButton"]=="Custom inflation" and not default_baskets:
             page.locator("#basket-fresh").click()
             page.wait_for_function("!$('inflation-builder').busy && !$('basket-editor').hidden")
         # Time-series scenarios exercise the transition grid and its chart on the third tab.
@@ -9233,6 +9278,9 @@ def run_case(page, case, url, *, live=False):
             return "miss", problem, case["request"]
     if spec := case.get("checkSlideScope"):
         if problem := check_slide_scope(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkBasketExport"):
+        if problem := check_basket_export(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkBasketSource"):
         if problem := check_basket_source(page, spec):
