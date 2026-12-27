@@ -15,6 +15,13 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolv
   assert.deepEqual(model.dates,["2024-05","2024-02"]);
   assert.equal(model.groups[0].bars[4].value,2.14);
   assert.deepEqual(model.groups.map(g=>g.bars.length),[6,6,4]);
+  for (const group of model.groups) {
+    assert.equal(group.bars.find(b=>b.index===5).label,"Market-based");
+  }
+  assert.deepEqual(csvRows(model).filter(row=>row[2]==="Market-based").map(row=>row[1]),
+    ["1 year","5 years","10 years"]);
+  assert.ok(model.extra.some(row=>row.label==="Market-based · Years 6–10"));
+  assert.match(model.source,/U\.S\. Treasury/);
   assert.deepEqual(csvRows(model).slice(7,9),[
     ["2024-05","5 years","Michigan","Next 5–10 years",3.2],
     ["2024-05","5 years","NY Fed","Fifth year only",2.9]

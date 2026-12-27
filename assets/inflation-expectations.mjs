@@ -1,13 +1,14 @@
 // Column order is also the SF Fed palette index. Leave gaps in the survey
 // history intact, including before the NY Fed started asking about year five.
-const sources=["Michigan","NY Fed","Cleveland Fed","SPF CPI","SPF PCE","Treasury"];
+const marketLabel="Market-based";
+const sources=["Michigan","NY Fed","Cleveland Fed","SPF CPI","SPF PCE",marketLabel];
 const horizons=[
   ["mich_1","ny_1","cleveland_1","spf_cpi_1","spf_pce_1","market_1"],
   ["mich_5_10","ny_5","cleveland_5","spf_cpi_5","spf_pce_5","market_5"],
   [null,null,"cleveland_10","spf_cpi_10","spf_pce_10","market_10"]
 ];
 const other={
-  ny_3:"NY Fed · Year 3 only",market_5_5:"Treasury · Years 6–10",
+  ny_3:"NY Fed · Year 3 only",market_5_5:marketLabel+" · Years 6–10",
   spf_cpi_5_5:"SPF CPI · Years 6–10",spf_pce_5_5:"SPF PCE · Years 6–10",
   bie:"Atlanta Fed · Firms’ own costs, 1 year"
 };
@@ -141,7 +142,8 @@ export function expectationConfig(model,exporting,palette) {
           ctx.textAlign="right";
           ctx.fillText(b.label,0,0);
         } else {
-          const label=dx<50 ? b.label.replace("Michigan","Mich.").replace("Cleveland","Cleve.").replace("Treasury","Treas.") : b.label;
+          let label=dx<50 ? b.label.replace("Michigan","Mich.").replace("Cleveland","Cleve.") : b.label;
+          if (label===marketLabel && ctx.measureText(label).width>dx-2) label=label.replace("-","- ");
           label.split(" ").forEach((line,j)=>ctx.fillText(line,0,j*(size+1),dx-2));
         }
         ctx.restore();

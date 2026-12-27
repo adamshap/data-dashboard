@@ -8935,6 +8935,14 @@ def run_case(page, case, url, *, live=False):
         current = month.input_value()
         if len(dates)<20 or current!=dates[0] or dates!=sorted(set(dates),reverse=True):
             return "miss","Missing or unordered survey months",dates[:4]
+        if label := case.get("checkMarketLabel"):
+            if not page.evaluate("""name=>{
+                const title=chart.options.plugins.tooltip.callbacks.title;
+                return [5,11,15].every(i=>chart.data.labels[i]===name &&
+                    title([{dataIndex:i,parsed:{y:chart.data.datasets[0].data[i]}}]).startsWith(name+" · ")) &&
+                    $("expectations-details").textContent.includes(name+" · Years 6–10");
+            }""", label):
+                return "miss","Market label missing from chart, tooltip or other horizons",label
         for index in (0,6,12):
             position = page.evaluate("""i=>{
                 const b=chart.getDatasetMeta(0).data[i];
