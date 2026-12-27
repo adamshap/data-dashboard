@@ -4203,6 +4203,71 @@ def check_curve_chips(page, spec):
         return "Editing a date lost the custom title or fixed an untouched lookback"
 
 
+def check_flow_drivers(page, spec):
+    box=page.locator("#flow-drivers")
+    if not box.is_visible() or not box.locator(f'[data-mode="{spec["default"]}"][aria-pressed=true]').count():
+        return "Open job market flows on the net change in the unemployment rate"
+    # Check every available month against an independent calculation from the published counts.
+    issue=page.evaluate("""spec=>{
+        const counts=id=>data.series.find(s=>s.id===id).levels;
+        const U=counts("unemploy"),L=counts("clf16ov"),series={};
+        for (const [code,id] of Object.entries({UE:171,EU:174,NU:176,UN:179,EN:178,NE:172}))
+            series[code]=counts("lns"+id+"00000");
+        const available=[], history=flowDriverHistory(data);
+        const close=(a,b)=>Math.abs(a-b)<1e-10;
+        for (let i=1;i<data.dates.length;i++) {
+            const date=data.dates[i], last=data.dates[i-1];
+            const month=d=>12*Number(d.slice(0,4))+Number(d.slice(5));
+            if (month(date)!==month(last)+1 || ![L[i-1],L[i],U[i-1],U[i],...Object.values(series).map(v=>v[i])].every(Number.isFinite)) continue;
+            available.unshift(date);
+            const row=history.get(date), u=U[i-1]/L[i-1], change=100*U[i]/L[i]-100*u;
+            if (!row || !close(row.change,change)) return "Wrong unemployment change for "+date;
+            const factors={UE:-1,EU:1,NU:1-u,UN:u-1,EN:u,NE:-u};
+            let total=row.adjustment;
+            for (const [code,factor] of Object.entries(factors)) {
+                const n=series[code][i], effect=n*100*factor/L[i];
+                if (row.gross[code].count!==n || !close(row.gross[code].effect,effect)) return "Wrong gross flow "+code+" in "+date;
+                total+=effect;
+            }
+            for (const [j,code] of spec.pairs.entries()) {
+                const reverse=code[1]+code[0], n=series[code][i]-series[reverse][i], item=row.net[j];
+                if (item.count!==Math.abs(n) || item.code!==(n>=0?code:reverse) || !close(item.effect,n*100*factors[code]/L[i]))
+                    return "Wrong net flow "+code+" in "+date;
+            }
+            if (!close(total,change) || !close(row.adjustment+row.net.reduce((s,r)=>s+r.effect,0),change))
+                return "Net and gross flows do not reconcile in "+date;
+        }
+        if (!available.length || available.join()!==Array.from($("fd-month").options,o=>o.value).join() ||
+            $("fd-month").value!==available[0]) return "Month selection skipped data or crossed a gap";
+        if ([...$("fd-chart").querySelectorAll("[data-pair]")].map(b=>b.dataset.pair).join()!==spec.pairs.concat("adjustment").join())
+            return "Expected three pairs and a separate population adjustment";
+    }""",spec)
+    if issue:
+        return issue
+    box.locator("[data-pair=UE]").click()
+    if box.locator(".fd-detail:visible .fd-split").count()!=2:
+        return "Tapping a net flow should show both directions"
+    box.locator('[data-mode="all"]').click()
+    groups=box.locator(".fd-group").evaluate_all("els=>els.map(g=>[...g.querySelectorAll('[data-movement]')].map(b=>b.dataset.movement))")
+    if groups!=spec["origins"]:
+        return "All flows must group both movements by their starting point"
+    box.locator("#fd-month").select_option(index=1)
+    if not page.evaluate("""()=>{
+        const row=flowDriverHistory(data).get($("fd-month").value);
+        return [...$("fd-chart").querySelectorAll("[data-movement]")].every(el=>{
+            const value=row.gross[el.dataset.movement]?.effect ?? row.adjustment;
+            return Math.abs(Number(el.querySelector(".fd-value").innerText.replace("−","-"))-value)<=.000501;
+        }) && document.documentElement.scrollWidth<=window.innerWidth;
+    }"""):
+        return "Changing month left stale effects or an overflowing chart"
+    box.locator('[data-mode="net"]').click()
+    if box.locator("#fd-month").evaluate("s=>s.selectedIndex")!=1:
+        return "Net flows lost the selected month"
+    box.locator("#fd-toggle").click()
+    if box.locator("#fd-body").is_visible() or not page.locator("#flow-grid").is_visible():
+        return "Collapsing the breakdown should leave the flow history available"
+
+
 def check_flow_switch(page, spec):
     switch=page.locator("#flow-measure")
     if not page.locator("#legend .series-options").first.is_visible() or "Unemployed → Employed" not in page.locator("#legend").inner_text():
@@ -10251,6 +10316,9 @@ def run_case(page, case, url, *, live=False):
             event_command("Undo")
             if page.evaluate("chartEvents.map(e=>e.label)")!=snapshot["labels"]:
                 return "miss", "Undo did not restore all events", snapshot
+    if not problem and case.get("checkFlowDrivers"):
+        if issue:=check_flow_drivers(page,case["checkFlowDrivers"]):
+            return "miss",issue,case["request"]
     if not problem and case.get("checkFlowSwitch"):
         if issue:=check_flow_switch(page,case["checkFlowSwitch"]):
             return "miss",issue,case["request"]

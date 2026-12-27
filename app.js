@@ -174,7 +174,7 @@ function linkedDefinitionView() {
   return {fromDefinition:true,selected:valid ? [id] : [],rates:valid ? {[id]:rate} : {}};
 }
 const linkedChart=chartGenie && window.location?.search && new URLSearchParams(window.location.search).get("chart");
-const linkedPreset=["cyclical-pce","implied-path","expectations"].includes(linkedChart) && linkedChart;
+const linkedPreset=["cyclical-pce","implied-path","expectations","job-flows"].includes(linkedChart) && linkedChart;
 const savedView=linkedDefinitionView() || readViewPreferences();
 if(savedView) {
   const original=savedView.seriesOrigin;
@@ -315,7 +315,7 @@ function chartViewSnapshot() {
   return {schema:1,selected:[...selected],
     seriesOrigin:chartGenie && standardSeriesView && interactiveChartOpen({underCalculator:true}) ? standardSeriesView : undefined,
     basket:basket && !basket.hidden ? basket.historyState?.() : undefined,
-    flow:flow && !flow.hidden ? {codes:flow.codes,measure:flow.dataset.measure} : undefined,
+    flow:flow && !flow.hidden ? {codes:flow.codes,measure:flow.dataset.measure,drivers:flow.drivers} : undefined,
     labor:labor && !labor.hidden ? {...labor.dataset,codes:laborStatePicker().codes} : undefined,
     ...(selected[0]?.startsWith("bands_") ? {bandCount:inflationBandColors.length,bandPalette:3} : {}),
     ...(selected.some(id=>id.startsWith("timing_")) ? {timingPalette:1} : {}),
@@ -7083,7 +7083,7 @@ let primaryCatalog;
 async function load(initial = false,recheck) {
   const request=++loadRequest;
   // A returning default chart can paint before unrelated catalogs arrive too.
-  const defaultChart=initial && chartGenie && (!savedView ||
+  const defaultChart=initial && chartGenie && linkedPreset!=="job-flows" && (!savedView ||
     (!chartAnalysis.length && !scatterView && !savedView.treasuryCurveQuery && !savedView.recessionQuery &&
      !savedView.briefing && !savedView.basket && !["corePcePath","okun"].includes(savedView.calculator?.type) &&
      selected.length && selected.every(id=>defaultSeries.includes(id))));
@@ -7154,6 +7154,7 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   }
   // A selection can change while the new release is downloading.
   const required=()=>[...new Set([...chartInputIds(pendingSelection || selected,next.series),
+    ...(chartGenie && $("job-flows")?.hidden===false ? jobFlowInputs($("job-flows").dataset.measure) : []),
     ...(chartGenie && briefingView?.model.referenceIds || []),
     ...(chartGenie && calculatorView?.refresh && !calculatorView.preparedInputs?.(next,catalogs)
       ? calculatorView.ids ?? quarterlyIds : [])])];
@@ -7229,6 +7230,9 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
     if (followLatest) $("end").value = latest();
     draw();
     if (chartGenie) {
+      const flows=$("job-flows");
+      if (flows && !flows.hidden)
+        await jobFlowsPreset(flows.codes,flows.dataset.measure,{controlsOnly:true,drivers:flows.drivers});
       calculatorView?.refresh?.(next);
       await $("inflation-builder")?.refreshVolatility?.();
     }
@@ -17167,7 +17171,7 @@ async function inflationBandsPreset(reset,range,request={}) {
 
 async function restoreLaborControls({flow,labor}) {
   if (flow && ["rate","count"].includes(flow.measure) && Array.isArray(flow.codes)) {
-    const reply=await jobFlowsPreset(flow.codes,flow.measure,{controlsOnly:true});
+    const reply=await jobFlowsPreset(flow.codes,flow.measure,{controlsOnly:true,drivers:flow.drivers});
     if (reply.error) return reply;
   } else $("job-flows").hidden=true;
   if (labor && Array.isArray(labor.codes) && labor.codes.length>=1 && labor.codes.length<=5 &&
@@ -17259,12 +17263,160 @@ function laborMeasureStyles(panel,lines) {
   return Object.fromEntries(lines.filter(([,group])=>byGroup.has(group))
     .map(([id,group])=>[id,byGroup.get(group)]));
 }
-async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false,range}={}) {
+// Pair order is fixed. The net arrow points in the direction of the larger flow.
+const driverPairs=["UE","NU","EN"];
+const driverStatus={E:"Employed",U:"Unemployed",N:"Outside labor force"};
+const driverCodes=driverPairs.flatMap(code=>[code,code[1]+code[0]]);
+function flowDriverHistory(snapshot) {
+  const levels=id=>snapshot.series.find(s=>s.id===id)?.levels;
+  const U=levels("unemploy"), L=levels("clf16ov");
+  const inputs=driverCodes.map(code=>[code,levels(flowSeries[code])]);
+  const valid=n=>Number.isFinite(n) && n>=0;
+  const stock=i=>valid(U?.[i]) && valid(L?.[i]) && L[i]>0 && U[i]<=L[i];
+  const history=new Map();
+  for (let i=snapshot.dates.length-1;i>0;i--) {
+    if (!stock(i) || !stock(i-1) || !inputs.every(([,v])=>valid(v?.[i]))) continue;
+    const date=snapshot.dates[i], prior=snapshot.dates[i-1];
+    const previous=new Date(date+"-01T00:00:00Z");
+    previous.setUTCMonth(previous.getUTCMonth()-1);
+    if (previous.toISOString().slice(0,7)!==prior) continue;
+    // Exact identity for u=U/L: u1-u0 = (ΔU - u0 ΔL) / L1.
+    const start=U[i-1]/L[i-1], end=U[i]/L[i];
+    const change=100*(end-start), gross={};
+    for (const [code,series] of inputs) {
+      const [from,to]=code, count=series[i];
+      const dU=Number(to==="U")-Number(from==="U");
+      const dL=Number(from==="N")-Number(to==="N");
+      gross[code]={count,effect:100*count*(dU-start*dL)/L[i]};
+    }
+    const net=driverPairs.map(code=>{
+      const reverse=code[1]+code[0], a=gross[code], b=gross[reverse];
+      return {code:a.count>=b.count?code:reverse,count:Math.abs(a.count-b.count),effect:a.effect+b.effect};
+    });
+    const adjustment=change-net.reduce((sum,row)=>sum+row.effect,0);
+    history.set(date,{date,prior,start:100*start,end:100*end,change,gross,net,adjustment});
+  }
+  return history;
+}
+const driverPeople=n=>(n*1000).toLocaleString("en-US");
+const driverEffect=n=>Math.abs(n)<.0005?"0.000":(n<0?"−":"+")+Math.abs(n).toFixed(3);
+const driverTone=n=>n<0?"fd-down":n>0?"fd-up":"fd-neutral";
+const driverArrow='<svg viewBox="0 0 25 12" width="100%" role="img" aria-label="to"><path d="M1 6H23M18 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function netFlowChart({prior,date,start,end,gross,net,adjustment}) {
+  const path=[start];
+  for (const row of net) path.push(path.at(-1)+row.effect);
+  path.push(end);
+  const low=Math.min(...path), span=Math.max(...path)-low;
+  const position=n=>(span?6+88*(n-low)/span:50)+"%";
+  function edge(value,label,side) {
+    return `<div class="fd-net fd-edge fd-${side}"><span>${month(label)}</span>
+      <span class="fd-track" style="--a:${position(value)};--b:${position(value)}"><i></i></span>
+      <span class="fd-value">${value.toFixed(3)}%</span></div>`;
+  }
+  const rows=[...net,{effect:adjustment}].map(({code,count,effect},j)=>{
+    let label="Population adjustments";
+    let detail="The remaining difference between the change in the rate and the three net flows includes population changes, such as people turning 16 and deaths, and rounding in the published counts.";
+    if (code) {
+      const [from,to]=code;
+      label=`<span class="fd-pair"><span>${driverStatus[from]}</span>
+        <span class="fd-arrow">${count?driverArrow:"↔"}</span><strong>${driverStatus[to]}</strong></span>
+        <small>${driverPeople(count)} net</small>`;
+      detail=[code,to+from].map(c=>`<div class="fd-split"><span>${driverStatus[c[0]]} → ${driverStatus[c[1]]}</span>
+        <strong>${driverPeople(gross[c].count)}</strong></div>`).join("");
+      if (j===2 && count) detail+=effect>0
+        ? "With fewer people in the labor force, the same number of unemployed people represents a larger share."
+        : "With more people in the labor force, the same number of unemployed people represents a smaller share.";
+    }
+    return `<button type="button" class="fd-net fd-row ${code?driverTone(effect):"fd-neutral"}" data-pair="${driverPairs[j] || "adjustment"}"
+        aria-expanded="false" aria-controls="fd-detail-${j}">
+        <span class="fd-label">${label}</span>
+        <span class="fd-track" aria-hidden="true" style="--a:${position(path[j])};--b:${position(path[j+1])}"><i></i></span>
+        <span class="fd-value">${driverEffect(effect)}</span>
+      </button><div class="fd-detail" id="fd-detail-${j}" hidden>${detail}</div>`;
+  });
+  return `<div class="fd-net fd-head"><span>Net movement</span>
+    <span class="fd-axis"><span>← Lower</span><span>Higher →</span></span><span>Effect (pp)</span></div>`+
+    edge(start,prior,"start")+rows.join("")+edge(end,date,"end");
+}
+function allFlowChart({prior,date,gross,adjustment}) {
+  const range=Math.max(.001,Math.abs(adjustment),...Object.values(gross).map(d=>Math.abs(d.effect)));
+  function row(code,{count,effect}) {
+    const width=50*Math.abs(effect)/range;
+    return `<div class="fd-line ${code?driverTone(effect):"fd-neutral"}" data-movement="${code}">
+      <span class="fd-to">${code?driverStatus[code[1]]:"Population adjustments"}</span>
+      <span>${code?driverPeople(count):"—"}</span>
+      <span class="fd-scale" aria-hidden="true"><i style="width:${width}%;${effect<0?"right":"left"}:50%"></i></span>
+      <span class="fd-value">${driverEffect(effect)}</span></div>`;
+  }
+  const groups=Object.entries(driverStatus).map(([from,name])=>
+    `<div class="fd-group" role="group" aria-label="From ${name}"><strong>${name}</strong>${
+      driverCodes.filter(c=>c[0]===from).map(c=>row(c,gross[c])).join("")}</div>`);
+  return `<div class="fd-line fd-head"><span class="fd-from">From · ${month(prior).split(" ")[0]}</span>
+    <span class="fd-to">To · ${month(date).split(" ")[0]}</span><span>People</span>
+    <span class="fd-axis"><span>← Lower</span><span>Higher →</span></span><span>Effect (pp)</span></div>`+
+    groups.join("")+row("",{effect:adjustment});
+}
+function showFlowDrivers(panel,snapshot,saved) {
+  const box=$("flow-drivers"), picker=$("fd-month"), body=$("fd-body"), toggle=$("fd-toggle");
+  const chart=$("fd-chart"), info=$("fd-info"), note=$("fd-note"), metrics=$("fd-metrics");
+  const history=flowDriverHistory(snapshot), latest=history.keys().next().value;
+  box.hidden=!latest;
+  if (!latest) return;
+  const modes=box.querySelectorAll("[data-mode]");
+  picker.replaceChildren(...Array.from(history.keys(),date=>new Option(month(date),date)));
+  function render({date,mode,collapsed}={}) {
+    const all=mode==="all", entry=history.get(date) || history.get(latest);
+    panel.drivers={date:entry.date===latest?null:entry.date,mode:all?"all":"net",collapsed:!!collapsed};
+    picker.value=entry.date;
+    picker.hidden=body.hidden=!!collapsed;
+    toggle.setAttribute("aria-expanded",String(!collapsed));
+    for (const b of modes) b.setAttribute("aria-pressed",String(b.dataset.mode===panel.drivers.mode));
+    const start=entry.start.toFixed(3)+"%", end=entry.end.toFixed(3)+"%", change=driverEffect(entry.change);
+    metrics.setAttribute("aria-label",month(entry.prior)+" "+start+" to "+month(entry.date)+" "+end+", change "+change+" percentage points.");
+    metrics.innerHTML=(all?`<strong>${start}</strong><span class="fd-arrow">${driverArrow}</span><strong>${end}</strong>`:"")+
+      `<strong class="${driverTone(entry.change)}">${change} pp</strong>`;
+    chart.innerHTML=all?allFlowChart(entry):netFlowChart(entry);
+    note.textContent=(all
+      ? "Each group starts with last month’s status. The arrows show where people moved. People who stayed in the same group are omitted."
+      : "Each arrow points in the direction more people moved. Select a row to see both counts.")+
+      " Effects are in percentage points (pp) and reflect changes in both unemployment and the size of the labor force. Rates use seasonally adjusted counts. Population adjustments cover the remaining difference. Totals use unrounded values.";
+  }
+  function edit(change) {
+    const {commit}=beginPanelEdit();
+    render({...panel.drivers,...change});
+    commit();
+    rememberViewPreferences();
+  }
+  render(saved);
+  picker.onchange=()=>edit({date:picker.value});
+  for (const b of modes) b.onclick=()=>{if (b.dataset.mode!==panel.drivers.mode) edit({mode:b.dataset.mode});};
+  toggle.onclick=()=>edit({collapsed:!body.hidden});
+  note.hidden=true;
+  info.setAttribute("aria-expanded","false");
+  info.onclick=()=>{
+    note.hidden=!note.hidden;
+    info.setAttribute("aria-expanded",String(!note.hidden));
+  };
+  chart.onclick=event=>{
+    const button=event.target.closest("[data-pair]");
+    if (!button) return;
+    for (const item of chart.querySelectorAll("[data-pair]")) {
+      const expanded=item===button && item.getAttribute("aria-expanded")!=="true";
+      item.setAttribute("aria-expanded",String(expanded));
+      $(item.getAttribute("aria-controls")).hidden=!expanded;
+    }
+  };
+}
+function jobFlowInputs(measure) {
+  return [...new Set([...Object.keys(flowSeries).map(c=>flowId(c,measure)),
+    ...driverCodes.map(c=>flowSeries[c]),"unemploy","clf16ov"])];
+}
+async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false,range,drivers}={}) {
   const panel=$("job-flows"),grid=$("flow-grid"),unit=$("flow-measure");
   const entries=Object.keys(flowSeries).map(c=>[flowId(c,measure),c]);
   const ids=codes.map(c=>flowId(c,measure));
   const snapshot=data;
-  try { await DashboardData.ensure(snapshot,entries.map(([id])=>id)); }
+  try { await DashboardData.ensure(snapshot,jobFlowInputs(measure)); }
   catch {return {error:"Could not load the labor force flows.",keepChart:true};}
   if (snapshot!==data) return {error:"Data just refreshed. Try again.",keepChart:true};
   const series=entries.map(([id])=>snapshot.series.find(s=>s.id===id));
@@ -17286,6 +17438,7 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false,ra
     panel.hidden=false;
     unit.querySelector('[value="'+measure+'"]').checked=true;
     panel.dataset.measure=measure;
+    showFlowDrivers(panel,snapshot,range ? panel.drivers : drivers);
     $("flow-latest").textContent=month(snapshot.dates[latest])+" · "+(rate?"% of starting group":"Thousands of people");
     entries.forEach(([,code],i)=>{
       let button=grid.querySelector('[data-flow="'+code+'"]');

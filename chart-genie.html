@@ -312,7 +312,29 @@
           <div id="band-note"></div>
         </section>
         <section id="job-flows" aria-label="Job market flows" hidden>
+          <div id="flow-drivers">
+            <div class="fd-tools">
+              <h3><button type="button" id="fd-toggle" aria-expanded="true" aria-controls="fd-body">Change in the unemployment rate</button></h3>
+              <select id="fd-month" aria-label="Month of unemployment rate change"></select>
+            </div>
+            <div id="fd-body">
+              <div class="fd-tools">
+                <div id="fd-metrics" aria-live="polite"></div>
+                <div class="fd-switch" role="group" aria-label="Flow breakdown">
+                  <button type="button" data-mode="net" aria-pressed="true">Net flows</button>
+                  <button type="button" data-mode="all" aria-pressed="false">All flows</button>
+                </div>
+              </div>
+              <div id="fd-chart"></div>
+              <div class="fd-foot">
+                <a href="https://www.bls.gov/web/empsit/cps_flows_current.htm" target="_blank" rel="noopener">BLS · Current Population Survey</a>
+                <button type="button" id="fd-info" aria-expanded="false" aria-controls="fd-note">How it adds up</button>
+              </div>
+              <div id="fd-note" hidden></div>
+            </div>
+          </div>
           <div class="flow-options interactive-controls">
+            <h3>Flow history</h3>
             <fieldset id="flow-measure" aria-label="Flow measure">
               <label title="Transition rates"><input type="radio" name="flow-unit" value="rate" checked>Rates</label>
               <label title="People (thousands)"><input type="radio" name="flow-unit" value="count">People</label>
