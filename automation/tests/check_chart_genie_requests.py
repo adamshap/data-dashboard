@@ -156,8 +156,9 @@ SNAPSHOT = """async text => {
         clarifies: Boolean(reply.clarification || reply.choiceKey || reply.completion || reply.stylePrompt),
         expectations: expectations?.view==="bars" && (() => {
             const ids=["mich_1","ny_1","cleveland_1","spf_cpi_1","spf_pce_1","market_1",
-                "mich_5_10","ny_5","cleveland_5","spf_cpi_5","spf_pce_5","market_5",
-                "cleveland_10","spf_cpi_10","spf_pce_10","market_10"];
+                "ny_5","cleveland_5","spf_cpi_5","spf_pce_5","market_5",
+                "mich_5_10","cleveland_10","spf_cpi_10","spf_pce_10","market_10"];
+            const sourceIndex=[0,1,2,3,4,5, 1,2,3,4,5, 0,2,3,4,5];
             const bars=expectations.groups.flatMap(g=>g.bars), set=chart.data.datasets[0];
             const month=$("expectations-month"), i=data.dates.indexOf(month.value);
             const survey=data.spf_inflation, q=month.value.slice(0,4)+" Q"+Math.ceil(+month.value.slice(5)/3);
@@ -165,13 +166,14 @@ SNAPSHOT = """async text => {
                 (month.value<"2007-02" ? set.data[4]===null : Number.isFinite(set.data[4])) &&
                 (q!==survey.survey || set.data[4]===survey.pce[1].estimate) &&
                 chart.config.type==="bar" && expectations.groups.map(g=>g.label).join()==="1 year,5 years,10 years" &&
-                bars.length===16 && bars[6].label==="Michigan*" && bars[7].label==="NY Fed*" &&
+                expectations.groups.map(g=>g.bars.length).join()==="6,5,5" &&
+                bars[6].label==="NY Fed*" && bars[11].label==="Michigan*" &&
                 $("expectations-note").offsetWidth>0 &&
                 $("expectations-note").textContent.includes("Michigan asks about the next 5–10 years. NY Fed asks about the fifth year alone.") &&
                 ids.every((id,j)=>{
                     const value=data.series.find(s=>s.id==="exp_"+id).rates.reported[i];
-                    return set.data[j]===value && set.backgroundColor[j]===
-                        ["#234663","#7399b7","#9e8c76","#648e88","#648e88","#4e5a66"][(j<12?j:j+2)%6];
+                    return set.data[j]===value && bars[j].index===sourceIndex[j] && set.backgroundColor[j]===
+                        ["#234663","#7399b7","#9e8c76","#648e88","#648e88","#4e5a66"][sourceIndex[j]];
                 });
         })(),
         trendFamily: briefingView?.command.kind==="headline" && briefingView.model.kind==="bars" &&
@@ -9046,7 +9048,7 @@ def run_case(page, case, url, *, live=False):
         if label := case.get("checkMarketLabel"):
             if not page.evaluate("""name=>{
                 const title=chart.options.plugins.tooltip.callbacks.title;
-                return [5,11,15].every(i=>chart.data.labels[i]===name &&
+                return [5,10,15].every(i=>chart.data.labels[i]===name &&
                     title([{dataIndex:i,parsed:{y:chart.data.datasets[0].data[i]}}]).startsWith(name+" · ")) &&
                     $("expectations-details").textContent.includes(name+" · Years 6–10");
             }""", label):
@@ -9059,7 +9061,16 @@ def run_case(page, case, url, *, live=False):
                 first[0].width <= (first[1].x-first[0].x)*.63;
         }"""):
             return "miss","Inflation expectations bars are too tall or wide",current
-        for index in (0,1,6,7,12,14):
+        if michigan := case.get("checkMichiganHorizon"):
+            if not page.evaluate("""s=>{
+                const {model,engine}=briefingView;
+                const rows=engine.csvRows(model).filter(r=>r[2]==="Michigan" && r[3]===s.horizon);
+                const i=chart.data.labels.indexOf(s.label);
+                return i>=0 && chart.options.plugins.tooltip.callbacks.label({dataIndex:i})===s.horizon &&
+                    rows.length===1 && rows[0][1]===s.group && rows[0][4]===chart.data.datasets[0].data[i];
+            }""",michigan):
+                return "miss","Michigan long-term survey group or horizon",current
+        for index in (0,1,6,7,11,12,14):
             position = page.evaluate("""i=>{
                 const b=chart.getDatasetMeta(0).data[i];
                 return {x:b.x,y:i===1||i===14?(b.base+b.y)/2:b.base+14};
@@ -9093,6 +9104,18 @@ def run_case(page, case, url, *, live=False):
                 page.wait_for_function("m=>briefingView.model.view===m",arg=mode)
                 if case.get("oneExpectationHeading"):
                     check_expectation_heading(page)
+                if mode in ("change","history") and michigan:
+                    for horizon in (1,2,0):
+                        page.select_option("#expectations-horizon",str(horizon))
+                        page.wait_for_function("h=>briefingView.model.horizon===h",arg=horizon)
+                        if not page.evaluate("""s=>{
+                            const m=briefingView.model, long=m.horizon===2;
+                            const items=m.view==="change"?m.rows:m.options;
+                            return items.some(o=>o.id==="mich_5_10" && o.label===s.label)===long &&
+                                items.some(o=>o.id==="ny_5" && o.label==="NY Fed*")===(m.horizon===1) &&
+                                $("expectations-note").textContent.includes("5–10 years")===long;
+                        }""",michigan):
+                            return "miss","Wrong long-term survey or footnote",mode
                 if mode=="change":
                     if case.get("checkChangeArrows") and not page.evaluate("""()=>{
                         // Replay just the comparison layer on an isolated canvas. Inspect the

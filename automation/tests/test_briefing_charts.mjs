@@ -15,7 +15,8 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolv
   assert.equal(model.view,"bars");
   assert.deepEqual(model.dates,["2024-05","2024-02"]);
   assert.equal(model.groups[0].bars[4].value,2.14);
-  assert.deepEqual(model.groups.map(g=>g.bars.length),[6,6,4]);
+  assert.deepEqual(model.groups.map(g=>g.bars.length),[6,5,5]);
+  assert.deepEqual(model.groups.map(g=>g.bars[0].label),["Michigan","NY Fed*","Michigan*"]);
   for (const group of model.groups) {
     assert.equal(group.bars.find(b=>b.index===5).label,"Market-based");
   }
@@ -23,13 +24,11 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolv
     ["1 year","5 years","10 years"]);
   assert.ok(model.extra.some(row=>row.label==="Market-based · Years 6–10"));
   assert.match(model.source,/U\.S\. Treasury/);
-  assert.deepEqual(csvRows(model).slice(7,9),[
-    ["2024-05","5 years","Michigan","Next 5–10 years",3.2],
-    ["2024-05","5 years","NY Fed","Fifth year only",2.9]
-  ]);
+  assert.deepEqual(csvRows(model)[7],["2024-05","5 years","NY Fed","Fifth year only",2.9]);
+  assert.deepEqual(csvRows(model)[12],["2024-05","10 years","Michigan","Next 5–10 years",3.2]);
   const prior=makeModel(edit("February 2024",request),snapshot);
   assert.equal(prior.groups[0].bars[4].value,2.25);
-  assert.equal(prior.groups[1].bars[1].value,null);
+  assert.equal(prior.groups[1].bars[0].value,null);
   assert.deepEqual(csvRows(prior)[5],["2024-02","1 year","SPF PCE","Next 4 quarters",2.25]);
   snapshot.series.find(s=>s.id==="exp_spf_pce_1").rates.reported[0]=null;
   const missing=makeModel({...request,end:"2024-02"},snapshot);
@@ -48,14 +47,27 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolv
   assert.equal(change.rows[4].delta,null);
   assert.deepEqual(csvRows(change)[5],["SPF PCE","1 year","",2.05,""]);
   const latest=makeModel({...request,expectView:"change",expectHorizon:2},snapshot);
-  assert.equal(latest.rows.length,4);
+  assert.equal(latest.rows.length,5);
+  assert.equal(latest.rows[0].label,"Michigan*");
+  assert.equal(latest.rows[0].delta,.1);
+  assert.match(latest.note,/Michigan.*5–10 years/);
+  assert.doesNotMatch(latest.note,/NY Fed/);
+  assert.match(csvRows(latest)[1][0],/Michigan.*5–10 years/);
+  const five=makeModel({...request,expectView:"change",expectHorizon:1},snapshot);
+  assert.equal(five.rows[0].label,"NY Fed*");
+  assert.doesNotMatch(five.note,/Michigan/);
   assert.equal(latest.from,"2024-05");
   const history={...request,expectView:"history",expectHorizon:1,expectPair:[1,5],expectYears:"all"};
   const lines=makeModel(history,snapshot);
   assert.deepEqual(csvRows(lines)[1],["2024-02","5 years","",1]);
   assert.deepEqual(lines.lines.map(l=>l.label),["NY Fed*","Market-based"]);
   const long=makeModel({...history,expectHorizon:2},snapshot);
-  assert.deepEqual(long.lines.map(l=>l.label),["Cleveland Fed","Market-based"]);
+  assert.deepEqual(long.lines.map(l=>l.label),["Michigan*","Market-based"]);
+  assert.deepEqual(long.lines[0].values,[3.1,3.2,3.3]);
+  assert.match(csvRows(long)[0][2],/Michigan.*5–10 years/);
+  assert.match(long.note,/Michigan.*5–10 years/);
+  assert.doesNotMatch(lines.note,/Michigan/);
+  assert.doesNotMatch(makeModel({...history,expectHorizon:2,expectPair:[2,4]},snapshot).note,/Michigan/);
   assert.throws(()=>makeModel({...request,expectView:"range"},snapshot),/SPF range/);
   for (const index of ["cpi","pce"]) {
     snapshot.spf_inflation[index]=Object.fromEntries(["1","5","10","5y5y"].map((term,i)=>[term,

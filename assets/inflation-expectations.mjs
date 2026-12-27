@@ -7,8 +7,8 @@ const sources=["Michigan","NY Fed","Cleveland Fed","SPF CPI","SPF PCE",marketLab
 const barColors=["#234663","#7399b7","#9e8c76","#648e88","#648e88","#4e5a66"];
 const horizons=[
   ["mich_1","ny_1","cleveland_1","spf_cpi_1","spf_pce_1","market_1"],
-  ["mich_5_10","ny_5","cleveland_5","spf_cpi_5","spf_pce_5","market_5"],
-  [null,null,"cleveland_10","spf_cpi_10","spf_pce_10","market_10"]
+  [null,"ny_5","cleveland_5","spf_cpi_5","spf_pce_5","market_5"],
+  ["mich_5_10",null,"cleveland_10","spf_cpi_10","spf_pce_10","market_10"]
 ];
 const other={
   ny_3:"NY Fed · Year 3 only",market_5_5:marketLabel+" · Years 6–10",
@@ -22,11 +22,23 @@ const formatMonth=date=>new Date(date+"-01T00:00:00Z").toLocaleString("en-US",{t
 const rate=n=>Number.isFinite(n)?n.toFixed(2):"—";
 const signed=n=>!Number.isFinite(n)?"—":Math.abs(n)<.005?"0.00":(n>0?"+":"−")+Math.abs(n).toFixed(2);
 const sourceNote="University of Michigan, New York Fed, Cleveland Fed, Philadelphia Fed SPF and U.S. Treasury";
-const termNotes=[
+// A display group is not always the survey's exact horizon. Keep the
+// qualifier attached to its series when switching views or exporting.
+const surveyTerms={mich_5_10:"Next 5–10 years",ny_5:"Fifth year only"};
+const sourceLabel=(id,index)=>sources[index]+(surveyTerms[id]?"*":"");
+const exportLabel=({id,index})=>sources[index]+(surveyTerms[id]?" ("+surveyTerms[id].toLowerCase()+")":"");
+const spfNotes=[
   "SPF covers the next four quarters.",
-  "* Michigan covers 5–10 years. NY Fed covers year five only. SPF includes the survey year.",
+  "SPF includes the survey year.",
   "SPF covers the survey year and the next nine calendar years."
 ];
+function comparisonNotes(items,horizon) {
+  const notes=[];
+  if (items.some(o=>o.id==="mich_5_10")) notes.push("* Michigan covers 5–10 years.");
+  if (items.some(o=>o.id==="ny_5")) notes.push("* NY Fed covers year five only.");
+  if (items.some(o=>o.index===3 || o.index===4)) notes.push(spfNotes[horizon]);
+  return notes;
+}
 
 function rangeModel(command,survey) {
   const index=command.expectIndex==="CPI"?"CPI":"PCE";
@@ -48,10 +60,10 @@ function rangeModel(command,survey) {
 function comparisonModel(command,snapshot,values,dates) {
   const date=dates[0], horizon=[1,2].includes(command.expectHorizon)?command.expectHorizon:0;
   const options=horizons[horizon].flatMap((id,index)=>id?[{id,index,
-    label:sources[index]+(horizon===1 && index<2?"*":"")}]:[]);
+    label:sourceLabel(id,index)}]:[]);
   const read=(id,t)=>Number.isFinite(values(id)?.[t])?values(id)[t]:null;
   const model={kind:"expectations",title:"Inflation expectations",date,horizon,options,
-    referenceIds:expectationIds,source:sourceNote,note:termNotes[horizon]};
+    referenceIds:expectationIds,source:sourceNote};
   if (command.expectView==="change") {
     if (dates.length<2) throw Error("Two surveys are needed to compare expectations.");
     const from=dates.slice(1).includes(command.expectFrom)?command.expectFrom:dates[1];
@@ -62,7 +74,7 @@ function comparisonModel(command,snapshot,values,dates) {
       return {...o,before,after,delta};
     });
     return {...model,view:"change",dates,from,rows,subtitle:"Change · "+terms[horizon]+" · Annual rate (%)",
-      note:model.note+" Changes use unrounded rates. pp = percentage points."+
+      note:comparisonNotes(rows,horizon).join(" ")+" Changes use unrounded rates. pp = percentage points."+
         (rows.some(r=>r.delta===null)?" A dash means no reading is available.":"")};
   }
   // Keep the same two sources across horizons where both publish that horizon.
@@ -75,11 +87,7 @@ function comparisonModel(command,snapshot,values,dates) {
   const positions=months.map(d=>snapshot.dates.indexOf(d));
   const lines=[left,right].map(o=>({...o,values:positions.map(t=>read(o.id,t))}));
   const selected=lines.map(l=>l.index);
-  const notes=["Annual rates at quarterly SPF survey dates."];
-  if (horizon===1 && selected.includes(0)) notes.push("* Michigan covers 5–10 years.");
-  if (horizon===1 && selected.includes(1)) notes.push("* NY Fed covers year five only.");
-  if (selected.includes(3) || selected.includes(4))
-    notes.push(horizon===1?"SPF includes the survey year.":termNotes[horizon]);
+  const notes=["Annual rates at quarterly SPF survey dates.",...comparisonNotes(lines,horizon)];
   if (selected.includes(5)) notes.push("Market-based readings use Treasury breakevens.");
   const sourceNames=["University of Michigan","New York Fed","Cleveland Fed","Philadelphia Fed SPF","Philadelphia Fed SPF","U.S. Treasury"];
   return {...model,view:"history",window:years,lines,months,subtitle:"History · "+terms[horizon]+" · Annual rate (%)",
@@ -104,11 +112,10 @@ export function expectationModel(command,snapshot) {
     label:terms[g],
     bars:row.flatMap((id,index)=>{
       if (!id) return [];
-      const exception=g===1 && index<2;
-      const horizon=id==="mich_5_10" ? "Next 5–10 years" : id==="ny_5" ? "Fifth year only" :
-        index===3 || index===4 ? ["Next 4 quarters","Current and next 4 calendar years","Current and next 9 calendar years"][g] :
-        ["Next year","Next 5 years","Next 10 years"][g];
-      return [{index,label:sources[index]+(exception?"*":""),horizon,value:read(id)}];
+      const horizon=surveyTerms[id] || (index===3 || index===4 ?
+        ["Next 4 quarters","Current and next 4 calendar years","Current and next 9 calendar years"][g] :
+        ["Next year","Next 5 years","Next 10 years"][g]);
+      return [{index,label:sourceLabel(id,index),horizon,value:read(id)}];
     })
   }));
   const extra=Object.entries(other).map(([id,label])=>({label,value:read(id)}));
@@ -123,9 +130,9 @@ export function expectationModel(command,snapshot) {
 export function expectationRows(model) {
   if (model.view==="change") return [
     ["Source","Horizon",model.from+" (%)",model.date+" (%)","Change (pp)"],
-    ...model.rows.map(r=>[r.label,terms[model.horizon],r.before??"",r.after??"",r.delta??""])];
+    ...model.rows.map(r=>[exportLabel(r),terms[model.horizon],r.before??"",r.after??"",r.delta??""])];
   if (model.view==="history") return [
-    ["Survey month","Horizon",...model.lines.map(l=>l.label+" (%)")],
+    ["Survey month","Horizon",...model.lines.map(l=>exportLabel(l)+" (%)")],
     ...model.months.map((d,i)=>[d,terms[model.horizon],...model.lines.map(l=>l.values[i]??"")])];
   if (model.view==="range") return [
     ["Survey month","Index","Horizon","25th percentile (%)","Estimate (%)","75th percentile (%)","Forecasters"],
