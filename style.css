@@ -4416,7 +4416,8 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 .expectations-pair { flex-basis:100%;gap:16px; }
 .expectations-pair label::before { content:"";width:19px;flex:none;border-top:3px solid var(--line); }
 .expectations-pair label+label::before { border-top-style:dashed; }
-.canvas-wrap.expectations { height:clamp(375px,34vw,480px); }
+.canvas-wrap.expectations { height:clamp(275px,24vw,330px); }
+.canvas-wrap.expectations.expectations-alternate { height:clamp(375px,34vw,480px); }
 #expectations-note { margin:3px 0 8px; font-size:14px; }
 #expectations-details dl {
   display:grid; grid-template-columns:auto auto; width:fit-content; gap:4px 18px; font-size:14px;
@@ -4435,7 +4436,7 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   .expectations-pair label::before { width:13px; }
   #expectations-tools .expectations-pair select { width:100%;padding:0 18px 0 5px;background-position:right 4px center; }
   #expectations-note { font-size:13px; }
-  .canvas-wrap.expectations { height:540px; }
+  .canvas-wrap.expectations { height:432px; }
   .canvas-wrap.expectations.expectations-alternate { height:325px; }
 }
 @media (max-width:365px) {

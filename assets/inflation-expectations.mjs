@@ -1,7 +1,10 @@
-// Column order is also the SF Fed palette index. Leave gaps in the survey
+// Column order also identifies the source across horizons. Leave gaps in the survey
 // history intact, including before the NY Fed started asking about year five.
 const marketLabel="Market-based";
 const sources=["Michigan","NY Fed","Cleveland Fed","SPF CPI","SPF PCE",marketLabel];
+// Two household surveys, a model, two SPF estimates and market pricing.
+// The SPF bars share a color but can still be highlighted independently.
+const barColors=["#234663","#7399b7","#9e8c76","#648e88","#648e88","#4e5a66"];
 const horizons=[
   ["mich_1","ny_1","cleveland_1","spf_cpi_1","spf_pce_1","market_1"],
   ["mich_5_10","ny_5","cleveland_5","spf_cpi_5","spf_pce_5","market_5"],
@@ -255,66 +258,61 @@ export function expectationConfig(model,exporting,palette) {
   if (model.view==="history") return trendConfig(model,exporting,palette);
   if (model.view==="change" || model.view==="range") return comparisonConfig(model,exporting,palette);
   const bars=model.groups.flatMap(g=>g.bars);
-  const values=bars.map(b=>b.value), colors=bars.map(b=>palette[b.index]);
+  const values=bars.map(b=>b.value);
+  const colors=()=>bars.map(b=>model.focusedSource==null || b.index===model.focusedSource ? barColors[b.index] : "#dce6ec");
   const floor=Math.min(0,Math.floor(Math.min(...values.filter(Number.isFinite))));
   const ceiling=Math.max(1,Math.ceil(Math.max(...values.filter(Number.isFinite))));
-  const step=Math.max(1,Math.ceil((ceiling-floor)/6));
-  const k=exporting?2:1, ink="#122f49", rule="#d7e4f0";
-  let focus=null, layout;
+  const step=Math.max(1,Math.ceil((ceiling-floor)/5));
+  const k=exporting?2:1, ink="#17344e", rule="#e4ebf0";
+  let layout;
   const panels={
     id:"expectationPanels",
     afterDatasetsUpdate(chart) {
       const w=chart.width/k, h=chart.height/k;
       const phone=!exporting && matchMedia("(max-width: 700px)").matches;
-      const angle=!phone && w<1000;
-      const left=phone?0:36, gap=phone?0:Math.min(w*.032,40);
+      const left=phone?0:36, gap=phone?0:Math.min(w*.031,36);
       const pitch=(w-left-gap*2)/bars.length;
       const height=phone?h/3:h;
       const objects=chart.getDatasetMeta(0).data;
       let j=0;
       const groups=model.groups.map(({label,bars},i)=>{
         const top=phone?height*i:0;
-        const bottom=top+height-(phone?42:angle?84:50);
+        const bottom=top+height-(phone?35:46);
         // Keep negative value labels clear of the source names below them.
         const low=bottom-(floor<0?(phone?15:20):0);
-        const y=v=>low-(low-top-(phone?38:54))*(v-floor)/(ceiling-floor);
+        const y=v=>low-(low-top-(phone?39:55))*(v-floor)/(ceiling-floor);
         const dx=phone?w/bars.length:pitch;
         const start=phone?0:left+j*dx+i*gap;
         const points=bars.map((b,column)=>{
           const x=start+(column+.5)*dx;
           const bar=objects[j++];
           const v=y(b.value??0);
-          Object.assign(bar,{x:x*k,y:v*k,base:y(0)*k,width:dx*.79*k,height:Math.abs(y(0)-v)*k});
+          const width=phone?Math.min(43,dx*.62):dx*.62;
+          Object.assign(bar,{x:x*k,y:v*k,base:y(0)*k,width:width*k,height:Math.abs(y(0)-v)*k});
           return {b,x,v,dx};
         });
-        return {label,top,bottom,y,start,center:start+bars.length*dx/2,points};
+        return {label,top,bottom,y,center:start+bars.length*dx/2,points};
       });
-      layout={phone,angle,w,h,left,gap,groups};
+      layout={phone,w,h,left,groups};
     },
     beforeDestroy(chart) {
       chart.canvas.style.cursor="";
     },
     beforeDatasetsDraw({ctx}) {
-      const {phone,w,left,gap,groups}=layout;
+      const {phone,w,left,groups}=layout;
       ctx.save();
       ctx.scale(k,k);
       ctx.textAlign="center";
       for (const [i,g] of groups.entries()) {
         ctx.fillStyle=ink;
-        ctx.font='600 '+(phone?15:18)+'px "Source Sans", sans-serif';
-        ctx.fillText(g.label,g.center,g.top+(phone?17:23));
-        if (!phone && i) {
-          const edge=g.start-gap/2;
-          ctx.setLineDash([2,4]);ctx.strokeStyle="#c6d7e9";
-          ctx.beginPath();ctx.moveTo(edge,7);ctx.lineTo(edge,g.bottom);ctx.stroke();
-          ctx.setLineDash([]);
-          continue;
-        }
+        ctx.font='600 '+(phone?14:16)+'px "Source Sans", sans-serif';
+        ctx.fillText(g.label,g.center,g.top+(phone?14:20));
+        if (!phone && i) continue;
         ctx.font='12px "Source Sans", sans-serif';
         ctx.fillStyle="#536c85";
         for (let v=phone?0:Math.ceil(floor/step)*step;v<=ceiling;v+=step) {
           const y=g.y(v);
-          ctx.strokeStyle=v===0?"#afc3d9":rule;
+          ctx.strokeStyle=v===0?"#b8c8d5":rule;
           ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(w,y);ctx.stroke();
           if (phone) break;
           ctx.fillText(v+"%",left/2,y+4);
@@ -323,53 +321,53 @@ export function expectationConfig(model,exporting,palette) {
       ctx.restore();
     },
     afterDatasetsDraw({ctx}) {
-      const {phone,angle,groups}=layout;
+      const {phone,groups}=layout;
       ctx.save();
       ctx.scale(k,k);
       ctx.fillStyle=ink;
       ctx.textAlign="center";
       for (const g of groups) for (const {b,x,v,dx} of g.points) {
-        const size=phone ? (dx<51?11:12) : angle?13:Math.min(16,dx*.235);
-        ctx.font='600 '+(phone?13:angle?14:17)+'px "Source Sans", sans-serif';
+        const size=dx<51?11:phone || dx<64?12:13;
+        const focused=model.focusedSource===b.index;
+        ctx.font=(focused?"600 ":"500 ")+(phone?13:15)+'px "Source Sans", sans-serif';
         const value=b.value===null?"—":b.value.toFixed(1).replace(/^-0\.0$/,"0.0");
-        ctx.fillText(value,x,v+(b.value<0?(phone?12:16):-6),dx-2);
-        ctx.save();
-        ctx.translate(x,g.bottom+(angle?16:phone?15:20));
-        ctx.font=(focus===b.index?"600 ":"")+size+'px "Source Sans", sans-serif';
-        if (angle) {
-          ctx.rotate(-Math.PI/4);
-          ctx.textAlign="right";
-          ctx.fillText(b.label,0,0);
-        } else {
-          let label=dx<50 ? b.label.replace("Michigan","Mich.").replace("Cleveland","Cleve.") : b.label;
-          if (label===marketLabel && ctx.measureText(label).width>dx-2) label=label.replace("-","- ");
-          label.split(" ").forEach((line,j)=>ctx.fillText(line,0,j*(size+1),dx-2));
-        }
-        ctx.restore();
+        const baseline=v+(b.value<0?(phone?13:16):-6);
+        const width=Math.min(dx-2,ctx.measureText(value).width+5);
+        ctx.fillStyle="#fff";
+        ctx.fillRect(x-width/2,baseline-(phone?11:13),width,phone?14:16);
+        ctx.fillStyle=focused?"#154974":ink;
+        ctx.fillText(value,x,baseline,dx-2);
+        ctx.font=(focused?"600 ":"")+size+'px "Source Sans", sans-serif';
+        ctx.fillStyle=focused?"#154974":"#405c73";
+        const name=b.label.replace("-","- ");
+        const label=dx<51 ? name.replace("Michigan","Mich.").replace("Cleveland","Cleve.") : name;
+        label.split(" ").forEach((line,j)=>ctx.fillText(line,x,g.bottom+(phone?14:19)+j*(size+1),dx-2));
       }
       ctx.restore();
     }
   };
-  function labelAt({x,y}) {
+  function sourceAt({x,y},elements) {
+    if (elements.length) return bars[elements[0].index].index;
     for (const g of layout.groups) {
       if (y<g.bottom || y>=g.top+layout.h/(layout.phone?3:1)) continue;
-      const hitX=layout.angle ? x+Math.max(0,y-g.bottom-16) : x;
-      const hit=g.points.find(p=>Math.abs(p.x-hitX)<p.dx/2);
+      const hit=g.points.find(p=>Math.abs(p.x-x)<p.dx/2);
       if (hit) return hit.b.index;
     }
   }
   return {
     type:"bar",plugins:[panels],
-    data:{labels:bars.map(b=>b.label),datasets:[{data:values,backgroundColor:colors,hoverBackgroundColor:colors,borderWidth:0}]},
+    data:{labels:bars.map(b=>b.label),datasets:[{data:values,backgroundColor:colors(),hoverBackgroundColor:colors(),
+      borderWidth:0,borderRadius:2.5*k,borderSkipped:"start"}]},
     options:{responsive:!exporting,maintainAspectRatio:false,animation:false,
       scales:{x:{display:false},y:{display:false,min:floor,max:ceiling}},
       interaction:{mode:"nearest",intersect:true},
-      onHover:(event,_,chart)=>{chart.canvas.style.cursor=labelAt(event)!=null?"pointer":"";},
-      onClick(event,_,chart) {
-        const index=labelAt(event);
+      onHover:(event,elements,chart)=>{chart.canvas.style.cursor=sourceAt(event,elements)!=null?"pointer":"";},
+      onClick(event,elements,chart) {
+        const index=sourceAt(event,elements);
         if (index==null) return;
-        focus=focus===index?null:index;
-        chart.data.datasets[0].backgroundColor=colors.map((c,i)=>focus==null || bars[i].index===focus ? c : c+"48");
+        model.focusedSource=model.focusedSource===index?null:index;
+        const set=chart.data.datasets[0];
+        set.backgroundColor=set.hoverBackgroundColor=colors();
         chart.update("none");
       },
       plugins:{legend:{display:false},briefingLabels:{enabled:false},

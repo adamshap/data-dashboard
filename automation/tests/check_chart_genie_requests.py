@@ -170,7 +170,8 @@ SNAPSHOT = """async text => {
                 $("expectations-note").textContent.includes("Michigan asks about the next 5–10 years. NY Fed asks about the fifth year alone.") &&
                 ids.every((id,j)=>{
                     const value=data.series.find(s=>s.id==="exp_"+id).rates.reported[i];
-                    return set.data[j]===value && set.backgroundColor[j]===SFFedFormat.palette[(j<12?j:j+2)%6];
+                    return set.data[j]===value && set.backgroundColor[j]===
+                        ["#234663","#7399b7","#9e8c76","#648e88","#648e88","#4e5a66"][(j<12?j:j+2)%6];
                 });
         })(),
         trendFamily: briefingView?.command.kind==="headline" && briefingView.model.kind==="bars" &&
@@ -8943,19 +8944,31 @@ def run_case(page, case, url, *, live=False):
                     $("expectations-details").textContent.includes(name+" · Years 6–10");
             }""", label):
                 return "miss","Market label missing from chart, tooltip or other horizons",label
-        for index in (0,6,12):
+        palette = case["checkExpectationPalette"]
+        if not page.evaluate("""()=>{
+            const phone=matchMedia("(max-width:700px)").matches;
+            const first=chart.getDatasetMeta(0).data;
+            return chart.height>0 && chart.height<=(phone?432:330) &&
+                first[0].width <= (first[1].x-first[0].x)*.63;
+        }"""):
+            return "miss","Inflation expectations bars are too tall or wide",current
+        for index in (0,1,6,7,12,14):
             position = page.evaluate("""i=>{
                 const b=chart.getDatasetMeta(0).data[i];
-                return {x:b.x,y:b.base+14};
+                return {x:b.x,y:i===1||i===14?(b.base+b.y)/2:b.base+14};
             }""", index)
             plot = page.locator("#chart")
             for focused in (True,False):
                 plot.click(position=position)
-                page.wait_for_function("""([i,focus])=>{
+                page.wait_for_function("""([i,focus,palette])=>{
                     const bars=briefingView.model.groups.flatMap(g=>g.bars);
-                    return bars.every(({index},j)=>chart.data.datasets[0].backgroundColor[j]===
-                        SFFedFormat.palette[index]+(focus && index!==bars[i].index ? "48" : ""));
-                }""", arg=[index,focused],timeout=3000)
+                    const screen=chart.data.datasets[0];
+                    const png=briefingView.engine.configuration(briefingView.model,true).data.datasets[0];
+                    return bars.every(({index},j)=>{
+                        const color=focus && index!==bars[i].index?"#dce6ec":palette[index];
+                        return screen.backgroundColor[j]===color && png.backgroundColor[j]===color;
+                    });
+                }""", arg=[index,focused,palette],timeout=3000)
         pce_history = case.get("checkSpfPceHistory", {})
         for date in [dates[1],"2008-11",dates[-1],*pce_history,current]:
             month.select_option(date)

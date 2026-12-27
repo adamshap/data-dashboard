@@ -4362,7 +4362,7 @@ async function executeBriefing(command,engine,{newChart=false,origin}={}) {
       return {message:oilSummary(model),keepChart:true};
     if (command.kind==="waterfall") return {message:model.summary,keepChart:true};
     if (command.kind==="expectations") return {message:model.view==="bars"?
-      "Select a source name to highlight it across horizons.":model.subtitle+" · "+month(model.date),keepChart:true};
+      "Select a bar or source name to highlight it across horizons.":model.subtitle+" · "+month(model.date),keepChart:true};
     const reading=model.sourceKey && model.sourceKey!=="spf" ? model.barTitle : model.date;
     return {message:model.title+" · "+reading+".",keepChart:true};
   } catch(error) {return {error:error.message,keepChart:true};}
@@ -8017,7 +8017,7 @@ async function createBriefingPNG({engine,model},title) {
   configurePresetBars(config,false);
   labeledAxes(config.options.scales,38);
   applyAxisTickSizes(config.options.scales,"briefing",28/12);
-  // The expectations views already use the SF palette and draw their own marks.
+  // Expectations views supply their own colors and draw their own marks.
   if (chartText.sfFed && model.kind!=="expectations") SFFedFormat.apply(config,{briefing:model,exporting:true});
   drawExportPlot(ctx,plot,config,90,subtitleY+24);
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("PNG export failed")),"image/png"));
