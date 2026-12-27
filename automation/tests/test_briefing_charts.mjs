@@ -506,6 +506,37 @@ for (const [i,id] of ["pce_nonhousing_services","housing","core_goods"].entries(
   assert.deepEqual(pceCategories.groups[i].values.slice(0,4),
     ["year","six","three","annualized"].map(k=>rates[k][inflation.dates.indexOf("2026-09")]));
 }
+// An ECI release can be the only quarterly point inside a monthly window.
+{
+  const dates=Array.from({length:48},(_,i)=>new Date(Date.UTC(2017,i,1)).toISOString().slice(0,7));
+  const levels=dates.map((_,i)=>100+i);
+  const series=["headline","awhaetp","ces0500000011","ecicom"].map(id=>({id,
+    levels:id==="ecicom"?levels.map((v,i)=>i%3===2?v:null):levels}));
+  const payrolls=Object.fromEntries(dates.map((d,i)=>[d,levels[i]]));
+  const labor=q=>makeModel(parse("Show real labor income growth "+q),{dates,series},
+    {payrolls,compensation:payrolls},d=>d==="2020-03");
+  const one=labor("from March 2020 to March 2020");
+  const quarter=labor("from January 2020 to March 2020");
+  const history=labor("from January 2020 to November 2020");
+  assert.match(history.subtitle,/Jan 2020–Nov 2020 · ECI through Sep 2020/);
+  assert.ok(history.note.length<140);
+  const eci=labor("ECI from January 2020 to November 2020");
+  assert.deepEqual(csvRows(eci).at(-1).slice(0,2),["2020-11",""]);
+  assert.match(eci.subtitle,/ECI through Sep 2020/);
+  assert.deepEqual(quarter.lines[1].values.slice(0,2),[null,null]);
+  assert.equal(one.date,"2020-03");
+  for(const exporting of [false,true]){
+    const config=configuration(one,exporting);
+    assert.equal(config.options.scales.x.offset,true);
+    assert.equal(config.options.interaction.mode,"index");
+    assert.ok(config.data.datasets.every(d=>d.pointStyle==="circle" && d.pointRadius>0));
+    const q=configuration(quarter,exporting).data.datasets;
+    assert.deepEqual(q.map(d=>d.pointRadius>0),[false,true,false,false]);
+    assert.equal(q[1].spanGaps,true);
+    assert.equal(q[0].spanGaps,false);
+    assert.equal(configuration(history,exporting).data.datasets[1].pointRadius,0);
+  }
+}
 const categories=makeModel(parse("CPI components September 2026"),inflation,weights);
 {
   const sf=runInNewContext(readFileSync(new URL("../../assets/sf-fed-format.js",import.meta.url),"utf8")+"\nSFFedFormat");

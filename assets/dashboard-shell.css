@@ -150,6 +150,9 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
   .dashboard-navigation > .dashboard-brand { font-size: 14px; }
   .dashboard-navigation > .dashboard-related :is(a, #about-toggle) { padding-inline: 3px; font-size: 12px; }
 }
+@media (max-width: 310px) {
+  .dashboard-tabs a { padding-inline: 1px; font-size: 12.5px; }
+}
 @media screen and (min-width: 851px) and (hover: hover) and (pointer: fine) {
   .dashboard-navigation > .dashboard-brand { font-size: 18px; }
   .dashboard-tabs a { font-size: 18px; padding-inline: clamp(7px, 8vw - 61px, 14px); }

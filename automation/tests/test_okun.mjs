@@ -435,6 +435,8 @@ for (const horizon of [2,4,7,12,16]) for (const annualized of [false,true]) {
   close(result.closing.unemployment,.4);
   const points=chartPath(snapshot,start,4.1,data,result,opts);
   assert.equal(points.length,data.length+1);
+  assert.equal(points[0].actual,true,"the published base quarter is an actual");
+  assert.ok(points.slice(1).every(point=>point.actual===false));
   close(points[0].yStar,24.665201/1.012);
   close(points[0].output,1.2);
   close(points[0].okunGap,100*opts.beta*Math.log1p(.012));
@@ -455,6 +457,8 @@ for (const horizon of [2,4,7,12,16]) for (const annualized of [false,true]) {
 const earlier={...fixed,gap:.3,kind:"unemployment",beta:.5,history:1,annualized:true,targetClosure:true};
 const historic=[[2.2,null],...constant];
 const plotted=chartPath(snapshot,start,4.1,historic,fit(historic,earlier),earlier);
+assert.deepEqual(plotted.slice(0,3).map(point=>point.actual),[true,true,false],
+  "published GDP stays actual even when unemployment is missing");
 close(plotted[0].yStar,24.665201*Math.exp(.006));
 close(plotted[1].y,24.800101);
 assert.equal(plotted[0].uStar,null);

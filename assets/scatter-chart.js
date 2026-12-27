@@ -158,6 +158,8 @@
         set.data.forEach((point,i)=>{
           if (!point.label) return;
           const {x,y}=elements[i], pad=size*.3, gap=size*.65;
+          // Custom bounds can clip the dot. Don't pin its label to another point at the edge.
+          if (!(x>=area.left && x<=area.right && y>=area.top && y<=area.bottom)) return;
           const text=point.label===point.date ? dateLabel(point.date,set.cadence) : point.label;
           const measure=line=>ctx.measureText(line).width;
           const lines=wrap(text,Math.min(size*25,area.width*.65),measure);

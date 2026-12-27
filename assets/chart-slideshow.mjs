@@ -180,6 +180,17 @@ button:focus-visible,select:focus-visible {outline:2px solid var(--fill);outline
   .cg-key {margin-top:2px}
   .ic-strip {margin:3px 0}
 }
+@media(max-height:300px) and (min-width:480px) {
+  /* Keep the transport visible and leave six side readings room to breathe. */
+  #ic-exit span span {display:none}
+  dialog {max-height:calc(100dvh - 10px)}
+  #cg-measures {padding-block:6px}
+  #ic-player {height:calc(100dvh - 24px)}
+  header {column-gap:8px}
+  .cg-metric {display:flex;align-items:center;gap:6px}
+  #ic-month {margin:0}
+  h2 {font-size:17px}
+}
 @media(max-height:370px) and (min-width:480px) {
   .ic-horizons #ic-month {line-height:26px;margin:0}
   .ic-horizons #ic-mobile {grid-auto-rows:15px;font-size:11px}
@@ -323,6 +334,12 @@ export function stackReading(frame,i) {
   return {note,description:context+". "+rows.join(". ")};
 }
 
+// A 480px landscape viewport leaves about 427px inside the dialog.
+// Below that, keep the two-column readout under the plot on narrow phones.
+export function compactPlot(width,viewportHeight,side) {
+  return width<=525 && !(side && width>=420 && viewportHeight<=540);
+}
+
 export async function present(button,load) {
   if(document.getElementById("slideshow-host"))return;
   const host=document.createElement("div");
@@ -426,7 +443,7 @@ function playDeck(root,$,deck) {
   function layout(){
     width=$("plot").clientWidth;height=$("plot").clientHeight;
     if(!width)return;
-    small=width<=525 && !(side && width>=435 && innerHeight<=540);
+    small=compactPlot(width,innerHeight,side);
     left=gutter;
     // Center month labels on the corresponding points, including the
     // last one. Leave space for half a month label at the right edge.

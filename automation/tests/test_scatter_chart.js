@@ -65,7 +65,7 @@ assert.deepEqual(quarterlyTip.title([{...entry,raw:{date:"2020-06-15"}}]),["2020
 assert.deepEqual(quarterlyTip.title([{...entry,dataset:{cadence:"annual"}}]),["2020"]);
 assert.deepEqual(quarterlyTip.title([{...entry,dataset:{}}]),["2020-06"]);
 
-function drawnLabel(label,exporting) {
+function drawnLabel(label,exporting,position) {
   const width=exporting?2200:220, height=exporting?900:270;
   const config=configuration({...gdp,plots:[{...gdp.plots[0],points:[{...quarter,label}]}]},{width,exporting});
   const drawn=[],noop=()=>{};
@@ -77,12 +77,16 @@ function drawnLabel(label,exporting) {
       drawn.push(text);
     }};
   config.plugins[0].afterDatasetsDraw({...config,ctx,chartArea:{left:0,right:width,top:0,bottom:height,width,height},
-    getDatasetMeta:()=>({data:[{x:width-8,y:height-10}]})});
+    getDatasetMeta:()=>({data:[position || {x:width-8,y:height-10}]})});
   return drawn;
 }
 for (const exporting of [false,true]) {
   const note="COVID shock and the national unemployment peak during the first wave of the pandemic";
   assert.deepEqual(drawnLabel(quarter.date,exporting),["Q2 2020"]);
+  assert.deepEqual(drawnLabel("Peak",exporting,{x:100,y:-1}),[]);
+  assert.deepEqual(drawnLabel("Peak",exporting,{x:100,y:901}),[]);
+  assert.deepEqual(drawnLabel("Peak",exporting,{x:-1,y:100}),[]);
+  assert.deepEqual(drawnLabel("Peak",exporting,{x:100,y:0}),["Peak"]);
   assert.equal(drawnLabel(note,exporting).join(" "),note);
   assert.equal(drawnLabel("W".repeat(100),exporting).join(""),"W".repeat(100));
 }

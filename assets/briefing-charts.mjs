@@ -1,5 +1,5 @@
 import {switchOutlook,forecastBars,forecastDifference,referenceIds,spfInflationRequest} from "./outlook-sources.mjs";
-import {expectationIds,expectationModel,expectationRows,expectationConfig} from "./inflation-expectations.mjs?v=10";
+import {expectationIds,expectationModel,expectationRows,expectationConfig} from "./inflation-expectations.mjs?v=11";
 export {switchOutlook,referenceIds};
 
 const palette=["#29567c","#53802c","#a66813"];
@@ -458,13 +458,23 @@ function laborModel(command,{dates},series,{compensation,payrolls},recessions) {
   const last=dates.findLastIndex((_,i)=>lines.some(line=>number(line.values[i])));
   const indices=dates.flatMap((date,i)=>i<=last&&date>=command.start&&(!command.end||date<=command.end)?[i]:[]);
   if(!indices.length||!lines.every(line=>indices.some(i=>number(line.values[i])))) throw Error("Real labor income is unavailable for that date range.");
-  return {kind:"line",title:"Real labor income growth",subtitle:"Year-over-year percent change · PCE deflator",
-    date:dates[indices.at(-1)],dates:indices.map(i=>dates[i]),recessions:indices.map(i=>recessions(dates[i])),
+  // An annual tick alone cannot identify a historical cutoff. Quarterly ECI
+  // can also end earlier than the monthly series in the same selection.
+  const month=i=>monthLabel(dates[i]).replace(/^([A-Z][a-z]{2})[a-z]+ /,"$1 ");
+  const through=indices.at(-1);
+  const period=indices.length===1?month(through):month(indices[0])+"–"+month(through);
+  const cutoffs=lines.flatMap(line=>{
+    const end=indices.findLast(i=>number(line.values[i]));
+    return end===through?[]:[line.key.toUpperCase()+" through "+month(end)];
+  });
+  return {kind:"line",title:"Real labor income growth",
+    subtitle:["Year-over-year %","PCE deflator",period,...cutoffs].join(" · "),
+    date:dates[through],dates:indices.map(i=>dates[i]),recessions:indices.map(i=>recessions(dates[i])),
     lines:lines.map(line=>({...line,values:indices.map(i=>line.values[i])})),baseline,baselineLabel:command.years.join("–")+" average",
     source:"BLS (CES and ECI) · BEA (NIPA and PCE) · FRED",
-    note:[lines.some(l=>l.key==="ces") && "CES earnings equal private employment times average weekly earnings.",
-      lines.some(l=>l.key==="eci") && "ECI compensation uses quarterly average private payroll hours and the private compensation index.",
-      number(baseline) && lines.length>1 && "The benchmark weights each series’ average equally.",
+    note:[lines.some(l=>l.key==="ces") && "CES uses private jobs × weekly earnings.",
+      lines.some(l=>l.key==="eci") && "ECI uses quarterly mean private hours × the compensation index.",
+      number(baseline) && lines.length>1 && "Benchmark weights are equal.",
       lines.every(l=>l.key==="nipa") && "NIPA compensation is deflated by the PCE price index."].filter(Boolean).join(" ")};
 }
 
@@ -944,6 +954,7 @@ function brentConfig(model,exporting) {
   const origin=multi?Math.min(...rows.map(c=>c.offset)):rows[0].offset;
   const count=Math.max(...rows.map(c=>c.offset+c.months.length-origin));
   const labels=Array.from({length:count},(_,i)=>multi?(i+origin)+"M":monthLabel(rows[0].months[i]));
+  const masks=new WeakMap();
   let hover=null;
   const layer={
     id:"brentDisplay",
@@ -966,7 +977,31 @@ function brentConfig(model,exporting) {
         const top=y.getPixelForValue(c.high),bottom=y.getPixelForValue(c.low);
         // A 12px inset at each end keeps the endpoint markers intact.
         const margin=(b-a)*12/(2304-24);
-        ctx.drawImage(picture,0,0,2304,1024,a-margin,top,b-a+2*margin,bottom-top);
+        // A narrow price range can shrink the 9px mask stroke below one pixel.
+        // Widen only the display mask before resampling, keeping its center and
+        // price scale fixed. The hover text strip starts at row 1024.
+        const height=bottom-top,stroke=exporting?4:1.8;
+        const pad=height>0 ? Math.min(512,Math.max(0,Math.ceil((stroke*1024/height-9)/2))) : 0;
+        if (pad) {
+          let mask=masks.get(picture);
+          if (!mask || mask.height!==1024+2*pad) {
+            mask=document.createElement("canvas");
+            mask.width=2304;
+            mask.height=1024+2*pad;
+            const pen=mask.getContext("2d");
+            pen.drawImage(picture,0,0,2304,1024,0,pad,2304,1024);
+            // Grow both sides symmetrically in overlapping passes.
+            for (let radius=0;radius<pad;) {
+              const step=Math.min(pad-radius,8+2*radius);
+              pen.drawImage(mask,0,-step);
+              pen.drawImage(mask,0,step);
+              radius+=step;
+            }
+            masks.set(picture,mask);
+          }
+          const extra=pad*height/1024;
+          ctx.drawImage(mask,a-margin,top-extra,b-a+2*margin,height+2*extra);
+        } else ctx.drawImage(picture,0,0,2304,1024,a-margin,top,b-a+2*margin,height);
         ends.push({x:b,y:top+marker*(bottom-top)});
         const index=hover-start;
         if (hover!=null && c.months[index]) captions.push({picture,index,c});
@@ -1066,23 +1101,33 @@ export function configuration(model,exporting=false) {
     }};
   }
   const bar=model.kind==="bars";
+  const single=!bar && model.dates.length===1;
+  const marker=exporting?8:3.5;
   const datasets=bar ? model.labels.map((label,i)=>({
     label,shortLabel:i===4?label.replace(/–(\d{2})(\d{2})/,"–$2"):label.replace("-month","m"),data:model.groups.map(group=>group.values[i]),
     backgroundColor:model.groups.map((_,j)=>i===4?benchmark:palette[j]),borderColor:"#253942",borderWidth:1,
     categoryPercentage:.92,barPercentage:.99
-  })) : model.lines.map((line,i)=>({label:line.label,data:line.values,borderColor:linePalette[i],borderWidth:exporting?5:2.6,pointRadius:0,pointStyle:"line",spanGaps:true}));
-  if(!bar&&number(model.baseline))datasets.push({label:model.baselineLabel,data:model.dates.map(()=>model.baseline),borderColor:"#626b72",borderDash:[8,6],pointRadius:0,pointStyle:"line",borderWidth:exporting?4:2});
+  })) : model.lines.map((line,i)=>{
+    // A single quarter in a monthly window has no line segment to draw.
+    const isolated=line.values.filter(number).length===1;
+    return {label:line.label,data:line.values,borderColor:linePalette[i],borderWidth:exporting?5:2.6,
+      pointRadius:isolated?marker:0,pointStyle:isolated?"circle":"line",
+      pointBackgroundColor:ctx=>ctx.dataset.borderColor,spanGaps:line.key==="eci"};
+  });
+  if(!bar&&number(model.baseline))datasets.push({label:model.baselineLabel,data:model.dates.map(()=>model.baseline),
+    borderColor:"#626b72",borderDash:[8,6],pointRadius:single?marker:0,pointStyle:single?"circle":"line",
+    pointBackgroundColor:"#626b72",borderWidth:exporting?4:2});
   const multiYear=!bar&&model.dates.length>24;
   // Negative horizon readings have two lines below the bar, above the x ticks.
   const negativeBars=bar && model.groups.some(group=>group.values.some(value=>value<0));
   return {type:bar?"bar":"line",plugins:[briefingLabels,briefingRecessions],data:{labels:bar?model.groups.map(g=>g.label):model.dates,datasets},options:{
     responsive:!exporting,maintainAspectRatio:false,devicePixelRatio:exporting?1:undefined,animation:false,
     layout:{padding:{top:bar?(exporting?75:34):8,bottom:bar&&!negativeBars?20:0,left:8,right:12}},
-    interaction:{mode:"nearest",intersect:false},
+    interaction:{mode:single?"index":"nearest",intersect:false},
     plugins:{legend:{display:!bar,labels:{usePointStyle:true,boxWidth:exporting?38:24,font:{size:exporting?29:13}}},
       briefingLabels:{enabled:bar,exporting},briefingRecessions:{flags:bar?null:model.recessions},
       tooltip:{callbacks:{label:({dataset,parsed})=>dataset.label+": "+parsed.y.toFixed(1)+"%"}}},
-    scales:{x:{grid:{display:false},afterBuildTicks(scale){
+    scales:{x:{offset:bar||single,grid:{display:false},afterBuildTicks(scale){
       if(multiYear) {
         const years=scale.ticks.filter(({value})=>model.dates[value].endsWith("-01"));
         const font=scale.options.ticks.font.size;

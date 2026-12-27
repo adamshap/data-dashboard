@@ -949,7 +949,7 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 .chart-tooltip-swatch { width: 8px; height: 8px; border-radius: 1px; }
-.chart-tooltip-value { max-width: 16ch; text-align: right; font-variant-numeric: tabular-nums; }
+.chart-tooltip-value { max-width: 23ch; text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width:640px) {
   .chart-tooltip {
     padding:6px 8px; font-size:12px; line-height:1.2;
@@ -958,7 +958,7 @@ button:disabled {
   .chart-tooltip-date { margin-bottom:3px; }
   .chart-tooltip-row { gap:5px; margin-top:2px; align-items:start; }
   .chart-tooltip-swatch { margin-top:3px; }
-  .chart-tooltip-value { max-width:19ch; }
+  .chart-tooltip-value { max-width:22ch; }
 }
 #empty-chart {
   position: absolute;
@@ -2904,6 +2904,9 @@ body[data-dashboard="genie"] .chart-commands {
   .chart-section :is(.qi-main,#cp-main,#okun-calibrator,#taylor) details[open]>summary::after,
   #quarterly-inflation #qi-show-references[aria-expanded=true]::after { transform:rotate(225deg); margin-bottom:-3px; }
 
+  /* Leave room for WebKit to draw selected values inside native controls. */
+  #qi-unit, #okun-calibrator select { min-height:44px; padding-block:2px; }
+
   /* The quarter and the editable months stay together. */
   #quarterly-inflation { position:relative; }
   #quarterly-inflation header { padding-right:48px; }
@@ -2947,6 +2950,9 @@ body[data-dashboard="genie"] .chart-commands {
     #annual .source { display:flex; flex-wrap:wrap; align-items:center; min-height:44px; margin:0; }
     #annual .source+p { margin:0 0 10px; color:#47657b; }
     #annual input { height:44px; }
+    & .ok-anchor { flex-wrap:wrap; }
+    & .ok-anchor #ok-gap-choice { flex:1 1 14em; }
+    & .ok-anchor #ok-gap { flex:1 1 5em; max-width:110px; }
     #annual #apply { width:100%; min-height:46px; margin:12px 0 16px; font-size:16px; }
     & .ok-extras { display:block; margin:0; }
     & .ok-extras > details { margin:0; padding:0; }

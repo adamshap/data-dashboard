@@ -48,6 +48,9 @@ const snapshot={
 };
 for (const exporting of checkPng?[false,true]:[false]) {
   const hover=command=>expectationConfig(expectationModel(command,snapshot),exporting,[]).options.plugins.tooltip.callbacks;
+  const bar=hover({expectView:"bars",end:"2026-08"});
+  assert.equal(bar.title([{dataIndex:3,parsed:{y:2.5}}]),"SPF CPI · 2.50% · Aug 2026");
+  assert.equal(bar.label({dataIndex:3}),"Next 4 quarters");
   function checkChange() {
     const tip=hover({expectView:"change",expectHorizon:change.horizon,expectFrom:change.compare});
     assert.equal(tip.title([{dataIndex:0}]),"Michigan* · 10 years");

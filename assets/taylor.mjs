@@ -549,6 +549,15 @@ function loadStyle(){
  return sheet.ready;
 }
 
+export function bindPlotPointer(plotBox,pointer,hideTip){
+ plotBox.onpointermove=pointer;
+ plotBox.onpointerdown=pointer;
+ // Lifting a finger fires pointerleave even for a tap in the middle of the plot.
+ plotBox.onpointerleave=e=>{if(e.pointerType!=='touch')hideTip()};
+ plotBox.onpointercancel=hideTip;
+ plotBox.onblur=hideTip;
+}
+
 export function mount(container,snapshot,request,onClose,{saved,onChange,loadTreasury}={}){
  let treasury=null,treasuryRequest=0;
  const stepIcon='<svg aria-hidden="true" width="17" height="12" viewBox="0 0 17 12"><path d="M1 9H5V3H11V6H16" fill="none" stroke="#174f7c" stroke-width="2" stroke-linejoin="round"/></svg>';
@@ -919,10 +928,10 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
   if(!geometry)return;
   const x=e.clientX-plotBox.getBoundingClientRect().left,end=geometry.ticks.length-1;
   const i=Math.max(0,Math.min(end,Math.round(end*(x-geometry.L)/(geometry.R-geometry.L))));
-  if(e.type==='pointerdown'&&i>0)pick(i);
+  if(i>0&&(e.type==='pointerdown'||(e.pointerType==='touch'&&i!==selectedDate)))pick(i);
   if(i!==hover)inspect(i);
  }
- plotBox.onpointermove=pointer;plotBox.onpointerdown=pointer;plotBox.onpointerleave=hideTip;plotBox.onblur=hideTip;
+ bindPlotPointer(plotBox,pointer,hideTip);
  plotBox.onkeydown=e=>{
   if(geometry&&['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
    e.preventDefault();

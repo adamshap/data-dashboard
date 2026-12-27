@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict';
-import {initial,calculate,inputs,neutral,lines,restore,seed,configure,timeline,buildWindow,treasuryCurve,treasuryTrack} from '../../assets/taylor.mjs';
+import {initial,calculate,inputs,neutral,lines,restore,seed,configure,timeline,buildWindow,treasuryCurve,treasuryTrack,bindPlotPointer} from '../../assets/taylor.mjs';
 import {readFileSync} from 'node:fs';
+{
+ const plot={};
+ let visible=false;
+ bindPlotPointer(plot,()=>{visible=true},()=>{visible=false});
+ plot.onpointerdown({pointerType:'touch'});
+ plot.onpointerleave({pointerType:'touch'});
+ assert.equal(visible,true,'the touch readout survives finger lift');
+ plot.onpointercancel({pointerType:'touch'});
+ assert.equal(visible,false);
+ for(const pointerType of ['mouse','pen']){
+  plot.onpointermove({pointerType});
+  assert.equal(visible,true);
+  plot.onpointerleave({pointerType});
+  assert.equal(visible,false);
+ }
+ plot.onpointerdown({pointerType:'touch'});
+ plot.onblur();
+ assert.equal(visible,false);
+}
 const published=JSON.parse(readFileSync(new URL('../../assets/taylor-data.json',import.meta.url)));
 // The December regression stays fixed while the production vintage rolls.
 const fixture={"dsge":{"date":"2026-10-01","quarters":{"2026-Q4":3.0823816737865237,"2027-Q1":3.0640070534475226,"2027-Q2":3.013149737680689,"2027-Q3":2.954251529644204,"2027-Q4":2.889300709387553,"2028-Q1":2.83196724418464,"2028-Q2":2.768332900041908,"2028-Q3":2.7116604326216716,"2028-Q4":2.6518346049841814,"2029-Q1":2.5971004095153436,"2029-Q2":2.5522239369362665,"2029-Q3":2.503132556632953,"2029-Q4":2.4588438930321557,"2030-Q1":2.4235595281670674}},"effr":{"date":"2026-12-23","observations":{"2026-12-23":4.14}},"hlw":{"date":"2026-07-01","value":1.09393197686152},"lm":{"date":"2026-04-01","value":1.84979484122078},"lw":{"date":"2026-07-01","value":1.53691630198655},"midpoint":{"date":"2026-12-10","changes":{"2026-09-17":3.875,"2026-12-10":4.125}},"prices":{"date":"2026-11-01","months":{}},"priorYears":{},"sep":{"date":"2026-12-09","longRate":3.4,"longU":4.2,"target":2,"years":{"2026":{"core":3.3,"dot":4.1,"headline":3.7,"u":4.1},"2027":{"core":2.7,"dot":4.6,"headline":2.4,"u":4.2},"2028":{"core":2.3,"dot":4.1,"headline":2.2,"u":4.2},"2029":{"core":2,"dot":3.6,"headline":2,"u":4.2}}},"unemployment":{"date":"2026-11-01","months":{"2026-01":4.3,"2026-02":4.4,"2026-03":4.3,"2026-04":4.3,"2026-05":4.3,"2026-06":4.2,"2026-07":4.1,"2026-08":4.1,"2026-09":4.2,"2026-10":4.1,"2026-11":4}},"zaman":{"date":"2026-11-20","value":1.45566145249959}};

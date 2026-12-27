@@ -478,7 +478,8 @@ export function chartPath(snapshot,from,baseU,path,fitResult,{history,gap,kind,b
   let yStar=y*Math.exp(-initialLogGap(gap,kind,beta)/100);
   const points=[];
   function add(u,uStar) {
-    points.push({q:from+points.length,y,yStar,u:u??null,uStar,
+    // The first point and all subsequent published quarters precede the forecast.
+    points.push({q:from+points.length,actual:points.length<=history,y,yStar,u:u??null,uStar,
       output:100*(y/yStar-1),okunGap:100*beta*Math.log(y/yStar),
       negativeGap:Number.isFinite(u) && Number.isFinite(uStar)?uStar-u:null});
   }
@@ -506,7 +507,7 @@ const adjustmentDetail='<span class="ok-adjustment-detail" aria-hidden="true" hi
 
 // Three aligned scales keep dollar levels and unemployment rates legible.
 // Only the cursors and readouts move during inspection, never the fitted path.
-function quarterCharts(root,base) {
+function quarterCharts(root) {
   const host=root.querySelector("#ok-charts");
   const series=[
     ["y","Real GDP (Y)",v=>"$"+v.toFixed(3)+"T"],
@@ -552,7 +553,7 @@ function quarterCharts(root,base) {
     const label=quarter(chosen);
     cursor.textContent=label;
     cursor.setAttribute("aria-valuenow",chosen);
-    gapDate.textContent=(chosen===closing?"Target":chosen<=base?"Actual":"Forecast")+" · "+label;
+    gapDate.textContent=(chosen===closing?"Target":p.actual?"Actual":"Forecast")+" · "+label;
     prev.disabled=!i;
     next.disabled=i===points.length-1;
     const descriptions=[];
@@ -581,6 +582,7 @@ function quarterCharts(root,base) {
     const n=points.length-1;
     const x=i=>left+(right-left)*i/n;
     const at=q=>x(q-points[0].q);
+    const lastActual=points.findLastIndex(p=>p.actual);
     const stride=Math.max(1,Math.floor((right-left)/69));
     geometry=nodes.map((svg,j)=>{
       const keys=plots[j],isGap=j===2;
@@ -597,8 +599,8 @@ function quarterCharts(root,base) {
       const height=bottom+(j===0?12:31);
       svg.setAttribute("viewBox","0 0 "+width+" "+height);
       let html="";
-      if (base>points[0].q) html+='<rect class="ok-actual" x="'+left+'" y="'+top+
-        '" width="'+(at(base)-left)+'" height="'+(bottom-top)+'"/>';
+      if (lastActual>0) html+='<rect class="ok-actual" x="'+left+'" y="'+top+
+        '" width="'+(x(lastActual)-left)+'" height="'+(bottom-top)+'"/>';
       for (let tick=0;tick<=high-low && tick<=6;tick++) {
         const k=low+tick,h=y(k*step),value=Number((k*step).toFixed(3));
         const label=j===0?"$"+value+"T":j===1?value+"%":String(value).replace("-","−");

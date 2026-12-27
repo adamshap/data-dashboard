@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
-import {fixedScale,stackReading,transitionScale} from "../../assets/chart-slideshow.mjs";
+import {compactPlot,fixedScale,stackReading,transitionScale} from "../../assets/chart-slideshow.mjs";
 import * as engine from "../../assets/briefing-charts.mjs";
 import {slides} from "../../assets/slideshow-data.mjs";
+
+// A lower legend pushes playback controls out of a 480 × 270 dialog.
+assert.equal(compactPlot(427,270,true),false);
+assert.equal(compactPlot(427,270,false),true);
+assert.equal(compactPlot(427,800,true),true);
+assert.equal(compactPlot(310,500,true),true);
 
 // Positive and negative stacks must both fit, even when the net is small.
 assert.deepEqual(fixedScale({kind:"stack",frames:[

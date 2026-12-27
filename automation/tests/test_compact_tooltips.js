@@ -73,6 +73,12 @@ for(const [file,laborView,spendingView] of [['data.json',false,false],['spending
  assert.equal(ctx.compactHoverReading("2411.2 bn chained 2017 $, SAAR"),"2411.2 ch. 2017 $bn SAAR");
  assert.equal(ctx.compactHoverReading("18.37 Dollars per Hour"),"18.37 $/hr");
  assert.equal(ctx.compactHoverReading("1.75 pp · m/m"),"1.75 pp · m/m");
+ for(const [seriesId,months] of [["wgt_data_chart2_overall_median",3],["wgt_alternative_wgt_female",3],["wgt_sex_female",12]]){
+  const wageHorizon=months+"-month moving average · 12-month wage change";
+  const e={name:"Atlanta tracker · Female"};
+  assert.equal(ctx.mobileHoverRows([e],[{dataset:{seriesId,wageHorizon}}]),"Atlanta wages · "+months+"m avg");
+  assert.equal(e.shortName,"Female");
+ }
  const points=[{dataset:{seriesId:"a"}},{dataset:{seriesId:"b"}}];
  const entries=["A very long name A with the same suffix","A very long name B with the same suffix"].map(name=>({name}));
  ctx.mobileHoverRows(entries,points);

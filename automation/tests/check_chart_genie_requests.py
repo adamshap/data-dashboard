@@ -3021,7 +3021,7 @@ def check_slide_readability(page, spec):
         page.emulate_media(reduced_motion=None)
 
 
-def check_slide_detail(page, spec):
+def check_slide_detail(page, spec, viewport=None):
     if spec=="prices":
         keep_latest_oil_month(page)
         page.locator("#oil-months select").first.select_option(label="Dec 2025")
@@ -3068,7 +3068,8 @@ def check_slide_detail(page, spec):
     play.wait_for(timeout=15000)
     try:
         if spec=="landscape":
-            page.set_viewport_size({"width":568,"height":320})
+            width,height=viewport or (568,320)
+            page.set_viewport_size({"width":width,"height":height})
             page.wait_for_timeout(250)
             ok=view.evaluate("""el=>{
               const box=el.getBoundingClientRect();
@@ -9365,12 +9366,55 @@ def run_case(page, case, url, *, live=False):
         }""")
         if not reading[0] or unit not in reading[0] or not reading[1] or len(reading[0])>30 or not reading[2]:
             return "miss","Keep compact units and the original accessible reading",reading
-    if case.get("checkDirectPng") or case.get("checkLaborPngContext") or case.get("checkContributionGap"):
+    if case.get("checkStatisticLine"):
+        intact=page.evaluate("""async ()=>{
+            const stat=displayedScatter.plots[0].regression.statistic;
+            const pen=CanvasRenderingContext2D.prototype, draw=pen.fillText;
+            let printed=false;
+            pen.fillText=function(text,...args){
+                if(this.canvas.width===2400 && String(text).includes(stat)) printed=true;
+                return draw.call(this,text,...args);
+            };
+            try {await createChartPNG();return printed;}
+            finally {pen.fillText=draw;}
+        }""")
+        if not intact:
+            return "miss","Keep the regression statistic and its value on the same PNG line",None
+    if case.get("checkOkunBase"):
+        page.locator("#quarterly").click()
+        cursor=page.locator("#ok-cursor")
+        for key,kind in [("Home","Actual"),("ArrowRight","Forecast"),("End","Target")]:
+            cursor.press(key)
+            if not all(s.startswith(kind+" · ") for s in (page.locator("#ok-gap-date").inner_text(),cursor.get_attribute("aria-valuetext"))):
+                return "miss","Identify the base quarter as actual and later estimates as forecasts",kind
+    if case.get("group")=="Historical labor readings":
+        filename,first,last=page.evaluate("()=>{const m=briefingView.model;return [briefingExportSuffix(m),m.dates[0],m.dates.at(-1)]}")
+        if not filename or not filename.endswith(last) or first not in filename:
+            return "miss","Export filename must match the plotted labor history",filename
+    if once := case.get("checkPngOnce"):
+        label=page.evaluate("pngDataset(chart.data.datasets[0]).label")
+        if label.count(once)!=1 or "High school of less" in label:
+            return "miss","Use the complete reporting horizon once in the key",label
+    if case.get("checkProjectionEdge"):
+        hit=page.evaluate("""()=>{
+            const a=chart.chartArea, box=chart.canvas.getBoundingClientRect();
+            const x=a.right-1, y=(a.top+a.bottom)/2;
+            chart.canvas.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,
+                clientX:box.left+x,clientY:box.top+y}));
+            return chartDateLabel(chart.data.labels.at(-1));
+        }""")
+        page.wait_for_function("!$('chart-tooltip').hidden",timeout=4000)
+        tip=page.locator("#chart-tooltip").inner_text()
+        if hit not in tip or "Data unavailable" in tip or "…BO " in tip:
+            return "miss","The last plotted budget observation must remain reachable",tip
+    if case.get("checkDirectPng") or case.get("checkLaborPngContext") or case.get("checkContributionGap") or any(
+        case.get(k) for k in ("checkPastCurveLabels","checkSFRate","checkCpiTimingNote","checkMixedBasketRate")
+    ):
         def labels_on_export(title=None):
             return page.evaluate("""async title=>{
                 const proto=CanvasRenderingContext2D.prototype, write=proto.fillText, labels=[];
                 proto.fillText=function(text,...args) {
-                    if(this.canvas.width===2400) labels.push(String(text));
+                    if([2200,2320,2400].includes(this.canvas.width)) labels.push(String(text));
                     return write.call(this,text,...args);
                 };
                 try {
@@ -9379,7 +9423,43 @@ def run_case(page, case, url, *, live=False):
                     return labels;
                 } finally {proto.fillText=write;}
             }""",title)
-        if case.get("checkLaborPngContext"):
+        if case.get("checkPastCurveLabels"):
+            page.locator("#curve-dates input").first.fill("2008-12-31")
+            page.wait_for_function("treasuryCurveChart.curveDates[0]==='2008-12-31'")
+            dates=page.evaluate("treasuryCurveChart.data.datasets.map(d=>d.label)")
+            for toggle in (True,False):
+                page.locator("#curve-labels").evaluate("(el,on)=>{if(el.checked!==on)el.click()}",toggle)
+                labels=" ".join(labels_on_export())
+                if len(dates)<3 or any(date not in labels for date in dates):
+                    return "miss","Retain every comparison date in saved Treasury charts",labels
+        elif sf := case.get("checkSFRate"):
+            page.select_option("#contribution-basket","Core goods")
+            page.select_option("#contribution-rate",sf["rate"])
+            page.wait_for_function("rate=>!pendingChartLoad() && chart.data.datasets.every(d=>d.economicRate===rate)",arg=sf["rate"])
+            page.evaluate("runChartCommand('SF Fed format')")
+            for title in (None,"Cost pressures",""):
+                labels=labels_on_export(title)
+                if sf["label"] not in " ".join(labels):
+                    return "miss","Keep the inflation rate when the comparison table replaces the key",labels
+        elif case.get("checkCpiTimingNote"):
+            page.select_option("#contribution-index","CPI")
+            page.select_option("#contribution-basket","Core services")
+            page.wait_for_function("!pendingChartLoad()")
+            page.evaluate("setSeriesLabelMode('direct')")
+            labels=" ".join(labels_on_export())
+            if "Not seasonally adjusted" not in labels or "NSA series" in labels:
+                return "miss","Clarify seasonal adjustment when every timing bar is unadjusted",labels
+        elif case.get("checkMixedBasketRate"):
+            page.select_option("#basket-rate","annualized")
+            for name in ("trend","trim","core"):
+                page.locator("#basket-"+name).evaluate("e=>{if(!e.checked)e.click()}")
+                page.wait_for_function("!pendingChartLoad()")
+            for mode in ("direct","legend"):
+                page.evaluate("m=>setSeriesLabelMode(m)",mode)
+                labels=" ".join(labels_on_export("Cost pressures"))
+                if "1-month annualized" not in labels or "annual trend" not in labels.lower():
+                    return "miss","Show the custom rate and distinguish the annual trend comparison",labels
+        elif case.get("checkLaborPngContext"):
             page.select_option("#labor-compare","race")
             page.select_option("#labor-within","25-54")
             page.select_option("#labor-measure","unemployment")
@@ -9765,7 +9845,7 @@ def run_case(page, case, url, *, live=False):
         if problem := check_slide_readability(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkSlideDetail"):
-        if problem := check_slide_detail(page, spec):
+        if problem := check_slide_detail(page, spec, case.get("checkSlideViewport")):
             return "miss", problem, case["request"]
     if spec := case.get("checkSlideColors"):
         if problem := check_slide_colors(page, spec):

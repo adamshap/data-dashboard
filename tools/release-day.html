@@ -1325,6 +1325,11 @@
             // column if it would otherwise cover the selected observation.
             else if (innerWidth - box.left - px >= width + gap + 8) left = px + gap;
             else if (box.left + px >= width + gap + 8) left = px - width - gap;
+            // A wide table may fit only beyond the guide, over the axis or
+            // heading. Keep the selected values visible before favoring the
+            // edge opposite the finger.
+            else if (box.top + bottom * scale <= limit) y = limit;
+            else if (box.top + top * scale >= height + 8) y = 8;
             else y = e.clientY > innerHeight / 2 ? 8 : limit;
           }
           tip.style.left = left + "px";

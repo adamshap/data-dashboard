@@ -253,6 +253,26 @@ def check_phone_charts(page):
     }""")
 
 
+def check_wide_reading(page):
+    # On a short screen the full Jobs table fits below the guide, but
+    # following the tap alone would hide the selected U-6 reading.
+    page.set_viewport_size(dict(width=480, height=320))
+    page.locator("nav").get_by_role("button", name="Jobs", exact=True).tap()
+    page.locator('.ranges button[data-months="36"]').tap()
+    page.select_option("#average", "2015")
+    card = page.locator("article").filter(has_text="Unemployment measures")
+    plot = card.locator(".plot")
+    plot.evaluate("el => scrollBy(0, el.getBoundingClientRect().top - 55)")
+    box = plot.bounding_box()
+    plot.tap(position={"x": box["width"] / 2, "y": box["height"] * 0.7})
+    expect(card.locator(".tip")).to_contain_text("U-6")
+    assert card.evaluate("""el => {
+        const t = el.querySelector('.tip').getBoundingClientRect();
+        const g = el.querySelector('.hair').getBoundingClientRect();
+        return t.top >= g.bottom && t.bottom <= innerHeight;
+    }""")
+
+
 def run(browser, url, mobile):
     context = isolated(browser, mobile)
     if not mobile:
@@ -287,6 +307,7 @@ def run(browser, url, mobile):
         print(tab, "mobile" if mobile else "desktop", "passed", flush=True)
     if mobile:
         check_phone_charts(page)
+        check_wide_reading(page)
     assert not errors, errors
     context.close()
 
