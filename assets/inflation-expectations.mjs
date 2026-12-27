@@ -30,7 +30,7 @@ const exportLabel=({id,index})=>sources[index]+(surveyTerms[id]?" ("+surveyTerms
 const spfNotes=[
   "SPF covers the next four quarters.",
   "SPF includes the survey year.",
-  "SPF covers the survey year and the next nine calendar years."
+  "SPF covers the survey year plus nine calendar years."
 ];
 function comparisonNotes(items,horizon) {
   const notes=[];
@@ -53,7 +53,7 @@ function rangeModel(command,survey) {
   });
   return {kind:"expectations",view:"range",title:"Inflation expectations",index,date,rows,
     subtitle:"SPF range · "+index+" · Annual rate (%)",source:"Philadelphia Fed Survey of Professional Forecasters",
-    note:"The band shows the middle 50% of individual forecasts. The line shows the SPF estimate.",
+    note:"Bands show the middle 50% of forecasts. Lines mark SPF estimates.",
     referenceIds:[]};
 }
 
@@ -94,7 +94,7 @@ function comparisonModel(command,snapshot,values,dates) {
     return {...model,view:"change",dates,from,rows,shortcuts,compareWith:choice?.key || from,
       subtitle:"Change · "+terms[horizon]+" · Annual rate (%)",
       note:comparisonNotes(rows,horizon).join(" ")+" Changes use unrounded rates. pp = percentage points."+
-        (rows.some(r=>r.delta===null)?" A dash means no reading is available.":"")};
+        (rows.some(r=>r.delta===null)?" — = unavailable.":"")};
   }
   // Keep the same two sources across horizons where both publish that horizon.
   const pair=command.expectPair || [0,4];
@@ -284,12 +284,14 @@ function comparisonConfig(model,exporting,palette) {
       layout:{padding:{top:64*k,bottom:10*k}},interaction:{mode:"nearest",axis:"y",intersect:false},
       scales:{x:{display:false,min,max},y:{display:false,offset:true}},
       plugins:{legend:{display:false},briefingLabels:{enabled:false},tooltip:{displayColors:false,callbacks:{
-        title:([p])=>rows[p.dataIndex].label,
+        title:([p])=>range ? model.index+" · "+rows[p.dataIndex].label+" · "+formatMonth(model.date)
+          : rows[p.dataIndex].label+" · "+terms[model.horizon],
         label:({dataIndex:i})=>{
           const r=rows[i];
-          if (range) return [rate(r.p25)+"% – "+rate(r.p75)+"%",r.n+" forecasters"];
-          return [formatMonth(model.from)+"  "+(r.before===null?"—":rate(r.before)+"%"),
-            formatMonth(model.date)+"  "+rate(r.after)+"%"];
+          if (range) return ["Estimate  "+rate(r.estimate)+"%","Middle 50%  "+rate(r.p25)+"% – "+rate(r.p75)+"%",r.n+" forecasters"];
+          const reading=v=>Number.isFinite(v)?rate(v)+"%":"—";
+          return [formatMonth(model.from)+"  "+reading(r.before),formatMonth(model.date)+"  "+reading(r.after),
+            "Change  "+(Number.isFinite(r.delta)?signed(r.delta)+" pp":"—")];
         }
       }}}
     }};

@@ -157,6 +157,38 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   dial.events.click();
   movement.events.toggle();
  }
+ // A quick reversal can cover a nonadjacent update at the same level.
+ {
+  const history=card.querySelector('.barometer-history');
+  const updates=history.querySelector('summary').following[1];
+  const row=details['headline/3'];
+  row.levelDigits=1;
+  row.updates=[['2026-12-06T20:00:00Z',4.099998],['2026-12-21T21:00:00Z',4.1],
+   ['2026-12-21T21:02:00Z',4.099996],['2026-12-21T21:04:00Z',4.1]];
+  row.movements=row.updates.slice(1).map((after,i)=>({before:row.updates[i],after,
+   drivers:[['Release '+i,after[1]-row.updates[i][1]]]}));
+  history.open=true;
+  history.events.toggle();
+  await new Promise(resolve=>setImmediate(resolve));
+  const plot=updates.children[0];
+  const dots=plot.children.filter(n=>n.attrs['data-update-index']!==undefined);
+  assert.equal(dots.length,4);
+  assert.ok(dots[3].attrs.cx-dots[1].attrs.cx>=10,'Keep both hits selectable after a reversal');
+  const tick=plot.children.find(n=>n.textContent==='−0.000002 pp');
+  assert.ok(plot.children.some(n=>n.textContent==='0.000000 pp'),'A midpoint at the initial estimate must read zero without a minus sign');
+  assert.ok(Number(tick.attrs.x)>=70,'Leave room for the minus sign on six-place changes');
+  plot.getScreenCTM=()=>({inverse(){}});
+  for(const i of [3,1,2]){
+   const {cx,cy}=dots[i].attrs;
+   ctx.DOMPoint=class {matrixTransform(){return {x:Math.round(cx),y:Math.round(cy)};}};
+   plot.onclick({});
+   assert.equal(plot.attrs['aria-valuenow'],String(i));
+   const body=history.children.find(n=>n.className==='dial-movement').children[1];
+   assert.equal(body.children[2].children[0].textContent,'Release '+(i-1));
+  }
+  history.open=false;
+  history.events.toggle();
+ }
  ctx.fetch=fetchReading;
  assert.equal(versions.length,8);
  await Promise.all(versions.map(notify=>notify({detail:{version:"v1"}})));

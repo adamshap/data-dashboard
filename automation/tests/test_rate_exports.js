@@ -275,7 +275,7 @@ async function testTreasuryCurves() {
     assert.equal(savedFonts.length,0,"PNG measurement restores the canvas state");
     if (dataset.data.some(Number.isFinite)) {
       assert.ok(exported.data.legendHeight>0,"Legend height measured for "+raw.id);
-      assert.equal(exported.options.layout.padding.top,exported.data.legendHeight,"PNG reserves space above the plot");
+      assert.ok(exported.options.layout.padding.top>=exported.data.legendHeight+20,"PNG reserves room for the legend and the top half of the first tick");
     }
     const png=exported.data.datasets[0];
     if (Array.isArray(dataset.pointRadius))

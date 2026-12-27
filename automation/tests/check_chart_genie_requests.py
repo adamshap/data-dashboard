@@ -7076,16 +7076,43 @@ def check_review_curves(page, scenario):
             c.draw();
             if (!tip.includes(date) || !tip.includes(rate.toFixed(2)+'%') || /today|now/i.test(tip))
                 return 'Incorrect fed funds tooltip: '+tip;
-            const proto=CanvasRenderingContext2D.prototype, draw=proto.drawImage;
-            let copied=false;
-            proto.drawImage=function(src,...args){
-                if (src===c.canvas) copied=true;
-                return draw.call(this,src,...args);
+            // Exports use an independent high-resolution plot. Verify its dated
+            // label and that those pixels reach the actual downloaded image.
+            const proto=CanvasRenderingContext2D.prototype, draw=proto.drawImage, write=proto.fillText;
+            let stamp, box;
+            proto.fillText=function(text,x,y,...args) {
+                if (text===expected && this.canvas!==c.canvas) {
+                    const m=this.measureText(text), t=this.getTransform();
+                    stamp={plot:this.canvas,x:(x-m.actualBoundingBoxLeft)*t.a+t.e,
+                        y:(y-m.actualBoundingBoxAscent)*t.d+t.f,
+                        w:(m.actualBoundingBoxLeft+m.actualBoundingBoxRight)*t.a,
+                        h:(m.actualBoundingBoxAscent+m.actualBoundingBoxDescent)*t.d};
+                }
+                return write.call(this,text,x,y,...args);
             };
+            proto.drawImage=function(src,x,y,w,h) {
+                if (stamp && src===stamp.plot) {
+                    const t=this.getTransform(), sx=t.a*w/src.width, sy=t.d*h/src.height;
+                    box=[Math.floor(t.a*x+t.e+stamp.x*sx),Math.floor(t.d*y+t.f+stamp.y*sy),
+                        Math.ceil(stamp.w*sx),Math.ceil(stamp.h*sy)];
+                }
+                return draw.apply(this,arguments);
+            };
+            let png;
+            try { png=await createChartPNG(); }
+            finally { proto.drawImage=draw; proto.fillText=write; }
+            if (!png.size || png.type!=='image/png' || !box) return 'Missing dated PNG caption: '+expected;
+            const image=await createImageBitmap(png), [x,y,w,h]=box;
             try {
-                const png=await createChartPNG();
-                if (!copied || !png.size || png.type!=='image/png') return 'PNG omitted the dated chart';
-            } finally { proto.drawImage=draw; }
+                if (w<=0 || h<=0 || x<0 || y<0 || x+w>image.width || y+h>image.height)
+                    return 'Clipped Fed funds caption: '+box;
+                const sample=document.createElement('canvas');
+                sample.width=w; sample.height=h;
+                const ctx=sample.getContext('2d');
+                ctx.drawImage(image,-x,-y);
+                const pixels=ctx.getImageData(0,0,w,h).data;
+                if (!pixels.some((v,i)=>i%4===0 && v<160 && pixels[i+3]>0)) return 'Blank dated PNG caption';
+            } finally { image.close(); }
         }""")
         if error:
             return error
@@ -7416,8 +7443,14 @@ def check_review_horizon(page, spec):
             right, wrong = ("BEA", "BLS") if category.startswith("pce") else ("BLS", "BEA")
             if right not in text or wrong in text or "benchmark" not in text.lower():
                 return f"Wrong horizon source or missing benchmark note for {category}: {text}"
-            if "components" in category and "Shares are" not in text:
-                return "Category weights need their denominator"
+            if "components" in category:
+                denominator = spec["denominators"][category]
+                if denominator not in text or "shares" not in text.lower():
+                    return f"Missing share denominator for {category}: {text}"
+                if category == "components":
+                    year = page.evaluate("Number(briefingView.model.date.slice(0,4))-1")
+                    if f"December {year}" not in text:
+                        return f"Wrong CPI weight vintage: {text}"
     elif mode == "oil":
         text = credits()
         if "EIA" not in text or "NYMEX" not in text or any(s in text for s in ("BLS", "BEA", "Unemployment", "PCE")):
@@ -8326,6 +8359,21 @@ def run_case(page, case, url, *, live=False):
             return "miss", "Unexpected starting chart before opening forecasts", prior_series
     if case.get("checkToolTransitions") or case.get("checkCalculatorReturn"):
         prior_series=series_signature(page)
+    if case.get("checkShortLandscape") and page.viewport_size["width"]<=640:
+        original=page.viewport_size
+        try:
+            page.locator("#menu-interactive > summary").click()
+            topic=page.locator('[aria-controls="topic-inflation"]')
+            if topic.get_attribute("aria-expanded")!="true":
+                topic.click()
+            page.set_viewport_size({"width":568,"height":186})
+            page.locator("#menu-interactive .command-tools-panel").scroll_into_view_if_needed()
+            if page.locator("#topic-inflation").evaluate("n=>n.clientHeight")<44:
+                return "miss","The open Inflation list must fit a complete tap target in landscape",None
+            page.locator('#topic-inflation [data-preset="expectations"]').click(timeout=4000)
+            page.wait_for_function("!$('menu-interactive').open && $('mobile-chart-title').textContent.includes('Inflation expectations')")
+        finally:
+            page.set_viewport_size(original)
     if case.get("toolButton"):
         if not page.locator(".canvas-wrap canvas").first.is_visible():
             return "miss", "Missing chart before Tools preset", ""
@@ -9223,6 +9271,167 @@ def run_case(page, case, url, *, live=False):
         fills = page.evaluate("stackedChartDatasets().map(d=>d.backgroundColor)")
         if fills != palette:
             return "miss", "Expected contrasting stacked bar colors", fills
+    if case.get("group")=="Phone rotation and short menus" and case.get("toolButton") in ("Inflation breadth","Inflation contributions","Custom inflation","Cyclical and acyclical inflation","Crude oil futures curve","Treasury Yield Curve") and page.viewport_size["width"]<640:
+        original=page.viewport_size
+        export=open_chart_menu(page,"#chart-export")
+        field=export.locator("#png-title")
+        field.fill("My chart title")
+        try:
+            for size in ({"width":844,"height":312},original):
+                page.set_viewport_size(size)
+                expect(field).to_be_visible(timeout=3000)
+                expect(field).to_have_value("My chart title")
+                expect(export.locator("#png")).to_be_visible()
+        finally:
+            page.set_viewport_size(original)
+            if export.evaluate("n=>n.open"):
+                export.locator("summary").click()
+    if suffix := case.get("checkExportSuffix"):
+        if page.evaluate("interactiveExportSuffix()")!=suffix:
+            return "miss","Export must refer to the visible chart",suffix
+    if outlook := case.get("checkOutlookLabels"):
+        check=page.evaluate("""()=>{
+            const model=briefingView.model;
+            return [briefingExportSuffix(model),model.sourceKey,model.note,model.subtitle];
+        }""")
+        if "-"+check[1]+"-" not in check[0] or (outlook["noteOnce"] and check[2] and check[2] in check[3]):
+            return "miss","Key the download to its source and avoid duplicate notes",check
+    if large := case.get("checkLargePlot"):
+        if large.get("direct"):
+            page.select_option("#labor-compare","race")
+            page.select_option("#labor-within","25-54")
+            page.select_option("#labor-measure","unemployment")
+            page.wait_for_function("!pendingChartLoad() && !$('labor-adjustment').hidden")
+            page.locator('.presets [data-years="5"]').click()
+            page.evaluate("setSeriesLabelMode('direct')")
+        else:
+            page.select_option("#contribution-rate","three")
+            page.wait_for_function("!pendingChartLoad() && chart.data.datasets[0].economicRate==='three'")
+            page.locator('.presets [data-years="2"]').click()
+        for size in large["sizes"]:
+            problems=page.evaluate("""async size=>{
+                await runChartCommand("set chart font size to "+size+" pixels");
+                await document.fonts.ready;
+                const errors=[], pen=CanvasRenderingContext2D.prototype, write=pen.fillText;
+                const dates=new Map();
+                pen.fillText=function(text,...args){
+                    if (typeof text==="string" && (this.canvas===chart.canvas || this.canvas.width===2200)){
+                        const m=this.getTransform(), width=this.measureText(text).width;
+                        if (/^[A-Z][a-z]{2} [0-9’]+$/.test(text) && !m.b) {
+                            const x=m.e/m.a+args[0], end=dates.get(this.canvas) ?? -Infinity;
+                            if (x-width/2<end+2) errors.push(text+" overlaps adjacent date");
+                            dates.set(this.canvas,x+width/2);
+                        }
+                        if (m.b && text.includes("percentage points") && width>this.canvas.height/Math.abs(m.b))
+                            errors.push("Clipped "+text);
+                    }
+                    return write.call(this,text,...args);
+                };
+                try {
+                    chart.draw();
+                    await createChartPNG("Inflation and the labor market before and after the pandemic with a comparison of the most recent published observations");
+                    if (chartText.dateLabelSize!==size) errors.push("Font edit failed");
+                    if (!dates.size) errors.push("No dates rendered");
+                    return errors;
+                } finally {pen.fillText=write;}
+            }""",size)
+            if problems:
+                return "miss","Large text overlaps on screen or in PNG",problems
+    if case.get("checkBasketAxisPng"):
+        page.select_option("#basket-rate","monthly")
+        page.wait_for_function("!pendingChartLoad()")
+        page.evaluate("setSeriesLabelMode('direct')")
+        labels=page.evaluate("""async ()=>{
+            await runChartCommand('label the y axis "Price changes (%)"');
+            const pen=CanvasRenderingContext2D.prototype, write=pen.fillText, labels=[];
+            pen.fillText=function(text,...args){
+                if (this.canvas.width>=2200) labels.push(String(text));
+                return write.call(this,text,...args);
+            };
+            try {await createChartPNG("Custom prices");return labels;}
+            finally {pen.fillText=write;}
+        }""")
+        if "Price changes (%)" not in labels or "Rate · m/m" not in labels:
+            return "miss","Keep the shared rate after an axis rename",labels
+    if unit := case.get("checkReadingUnit"):
+        reading=page.evaluate("""()=>{
+            const d=chart.data.datasets[0], index=d.data.findLastIndex(Number.isFinite);
+            const pos=chart.getDatasetMeta(0).data[index].getCenterPoint();
+            chart.tooltip.setActiveElements([{datasetIndex:0,index}],pos);
+            const tip=$("chart-tooltip"), v=tip.querySelector(".chart-tooltip-value");
+            const result=[v?.textContent, v?.getAttribute("aria-label"), tip.scrollWidth<=tip.clientWidth];
+            chart.tooltip.setActiveElements([],pos);
+            return result;
+        }""")
+        if not reading[0] or unit not in reading[0] or not reading[1] or len(reading[0])>30 or not reading[2]:
+            return "miss","Keep compact units and the original accessible reading",reading
+    if case.get("checkDirectPng") or case.get("checkLaborPngContext") or case.get("checkContributionGap"):
+        def labels_on_export(title=None):
+            return page.evaluate("""async title=>{
+                const proto=CanvasRenderingContext2D.prototype, write=proto.fillText, labels=[];
+                proto.fillText=function(text,...args) {
+                    if(this.canvas.width===2400) labels.push(String(text));
+                    return write.call(this,text,...args);
+                };
+                try {
+                    const png=await createChartPNG(title===null ? undefined : title);
+                    if (!png.size) throw Error("Empty PNG");
+                    return labels;
+                } finally {proto.fillText=write;}
+            }""",title)
+        if case.get("checkLaborPngContext"):
+            page.select_option("#labor-compare","race")
+            page.select_option("#labor-within","25-54")
+            page.select_option("#labor-measure","unemployment")
+            page.wait_for_function("!pendingChartLoad() && !$('labor-adjustment').hidden")
+            page.locator('.presets [data-years="2"]').click()
+            for mode in ("legend","direct"):
+                page.evaluate("m=>setSeriesLabelMode(m)",mode)
+                notes=" ".join(labels_on_export("Labor market"))
+                if "Not seasonally adjusted" not in notes or "NSA series" in notes or "October 2025" not in notes:
+                    return "miss","Specify adjustment and the missing household survey month",notes
+        else:
+            check=case.get("checkDirectPng",{})
+            rate=check.get("rate") or case["checkContributionGap"]
+            if "view" in check:
+                page.locator('#cyclical-pce [data-view="'+check["view"]+'"]').click()
+                page.wait_for_function("!pendingChartLoad()")
+                page.locator('#cyclical-pce [data-rate="'+rate+'"]').click()
+            elif "basket" in check or "checkContributionGap" in case:
+                page.select_option("#contribution-index",check.get("index","CPI"))
+                page.select_option("#contribution-basket",label=check.get("basket","Services"))
+                page.select_option("#contribution-rate",rate)
+            page.wait_for_function("rate=>!pendingChartLoad() && chart.data.datasets.every(d=>d.economicRate===rate)",arg=rate)
+            if check:
+                page.evaluate("setSeriesLabelMode('direct')")
+                for title in (None,"My comparison",""):
+                    labels=labels_on_export(title)
+                    if (title and title not in labels) or sum(s.endswith(" · "+check["expect"]) for s in labels)!=1:
+                        return "miss","A directly labelled export needs its rate exactly once",labels
+            else:
+                page.locator('.presets [data-years="2"]').click()
+                for mode in ("legend","direct"):
+                    page.evaluate("m=>setSeriesLabelMode(m)",mode)
+                    labels=labels_on_export()
+                    if " ".join(labels).count("October 2025")!=1:
+                        return "miss","Explain missing CPI contributions once",labels
+    if month := case.get("checkCpiBreadthGap"):
+        if issue := check_cpi_breadth_gap(page, month):
+            return "miss", issue, case["request"]
+    if concise := case.get("checkConciseNote"):
+        if concise=="breadth":
+            note=page.locator("#band-note").text_content()
+            if len(note)>215 or "linear interpolation" not in note or "year-over-year" not in note:
+                return "miss","Keep CPI weights and gap treatment in one short note",note
+        elif concise=="treasury":
+            note=page.locator("#treasury-curve-source").text_content()
+            if len(note)>220 or "term premiums" not in note or "New York Fed ACM model" not in note:
+                return "miss","Keep the rate path method and its source together",note
+        else:
+            note=page.locator("#chart-note").text_content()
+            adjusted="is not seasonally adjusted" if concise=="year" else "is seasonally adjusted"
+            if adjusted not in note or len(note)>170:
+                return "miss","Describe only the adjustment of the plotted CPI rate",note
     if caption := case.get("checkScatterCaption"):
         summary = page.evaluate("displayedScatter?.summary")
         if not summary or not summary.startswith(caption):
@@ -9944,9 +10153,6 @@ def run_case(page, case, url, *, live=False):
     if interaction := case.get("checkBreadthInteraction"):
         if issue := check_breadth_interaction(page, interaction):
             return "miss", issue, interaction
-    if month := case.get("checkCpiBreadthGap"):
-        if issue := check_cpi_breadth_gap(page, month):
-            return "miss", issue, case["request"]
     if checks := case.get("checkHorizonChange"):
         if issue := check_horizon_change_display(page, checks):
             return "miss", issue, case["request"]

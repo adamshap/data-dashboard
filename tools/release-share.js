@@ -4,7 +4,7 @@ const chartImage = chartPreview.querySelector("img");
 const chartActions = chartPreview.querySelector(".chart-actions");
 const chartMessage = $("#chart-message");
 const sendChart = $("#send-chart"), copyChart = $("#copy-chart"), saveChart = $("#save-chart");
-let chartFile, previewRequest = 0;
+let chartFile, previewOrigin, previewRequest = 0;
 
 function addChartShare(article, measure, releaseDate) {
   const heading = article.querySelector("h3");
@@ -126,6 +126,9 @@ async function chartPNG(article, caption) {
 
 async function previewChart(article, measure, releaseDate) {
   clearReading();
+  // close fires asynchronously. A fast reopen must never expose the last file.
+  clearChartFile();
+  previewOrigin = { article, edition: download.download };
   const request = ++previewRequest;
   const report = tabs[page];
   const label = report === "jobs" ? "Jobs" : report.toUpperCase();
@@ -149,10 +152,19 @@ async function previewChart(article, measure, releaseDate) {
     chartImage.alt = title + " · " + measure.unit + " · " + caption;
     chartImage.src = saveChart.href = URL.createObjectURL(chartFile);
     saveChart.download = filename;
-    sendChart.hidden = !(navigator.share && navigator.canShare?.({ files: [chartFile] }));
-    copyChart.hidden = !(navigator.clipboard?.write && window.ClipboardItem);
     chartActions.hidden = false;
     chartMessage.textContent = "";
+    // A blocked platform API must not disable the download or the other action.
+    try {
+      sendChart.hidden = !(navigator.share && navigator.canShare?.({ files: [chartFile] }));
+    } catch {
+      sendChart.hidden = true;
+    }
+    try {
+      copyChart.hidden = !(navigator.clipboard?.write && window.ClipboardItem);
+    } catch {
+      copyChart.hidden = true;
+    }
   } catch {
     if (request === previewRequest && chartPreview.open)
       chartMessage.textContent = "Couldn’t prepare the chart. Close and try again.";
@@ -182,13 +194,27 @@ copyChart.onclick = async () => {
 chartPreview.onclick = event => {
   if (event.target === chartPreview) chartPreview.close();
 };
-chartPreview.onclose = () => {
-  if (chartPreview.open) return;
-  previewRequest++;
+function clearChartFile() {
   chartFile = null;
   if (chartImage.src) URL.revokeObjectURL(chartImage.src);
   chartImage.removeAttribute("src");
   saveChart.removeAttribute("href");
   saveChart.removeAttribute("download");
   chartActions.hidden = true;
+}
+chartPreview.onclose = () => {
+  if (chartPreview.open) return;
+  previewRequest++;
+  clearChartFile();
+  // Rotation can replace the entire grid, including the dialog's return target.
+  const origin = previewOrigin;
+  previewOrigin = null;
+  if (!origin || origin.article.isConnected || origin.edition !== download.download) return;
+  const label = origin.article.querySelector(".share-chart").getAttribute("aria-label");
+  const button = [...document.querySelectorAll(".share-chart")].find(
+    el => el.getAttribute("aria-label") === label);
+  if (button) {
+    button.focus({ preventScroll: true });
+    button.closest("article").scrollIntoView({ block: "center" });
+  }
 };

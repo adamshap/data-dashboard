@@ -155,6 +155,19 @@ def check_phone_charts(page):
     assert preview.evaluate("el => el.scrollHeight <= el.clientHeight + 1")
     preview.locator("form button").tap()
 
+    # WebKit may target the newly visible reading with the same tap's click.
+    resize(800, 320)
+    page.locator('.ranges button[data-months="36"]').tap()
+    card = page.locator("article:has(.key.four)")
+    plot = card.locator(".plot")
+    plot.evaluate("el => el.scrollIntoView({block: 'center'})")
+    plot.tap(position={"x": 162, "y": 104})
+    tip = card.locator(".tip")
+    expect(tip).to_be_visible()
+    expect(tip).to_contain_text("pp")
+    tip.tap()
+    expect(tip).to_be_hidden()
+
     # Reproduce an older release with only one available annualized reading.
     resize(303, 512)
     page.evaluate("""() => {
@@ -183,7 +196,61 @@ def check_phone_charts(page):
         return row.scrollWidth <= row.clientWidth &&
             [...row.children].every(el => el.offsetHeight <= parseFloat(getComputedStyle(el).lineHeight));
     }""")
+    # Reopen before the queued close event. No stale image or download should
+    # be actionable, even if the next chart takes a long time to encode.
+    assert page.evaluate("""() => {
+        Object.defineProperties(navigator, {
+            share: {configurable: true, value: async ({files}) => { window.sharedPNG = files[0]; }},
+            canShare: {configurable: true, value: () => { throw new Error('Share blocked'); }},
+        });
+        chartPreview.close();
+        document.querySelector('.share-chart').click();
+        return chartActions.hidden && !chartImage.hasAttribute('src') && !saveChart.hasAttribute('href');
+    }""")
+    save = preview.locator("#save-chart")
+    expect(save).to_be_visible()
+    expect(preview.locator("#send-chart")).to_be_hidden()
+    expect(save).to_have_attribute("download", re.compile(r"^EconHeatmap-cpi-.*-5y-.*Headline-CPI-.*[.]png$"))
+    with page.expect_download() as event:
+        save.click()
+    assert event.value.suggested_filename == save.get_attribute("download")
+    payload = event.value.path().read_bytes()
+    assert payload.startswith(bytes.fromhex("89504e470d0a1a0a0000000d49484452"))
+    assert int.from_bytes(payload[16:20], "big") == 1740
     preview.locator("form button").tap()
+
+    # A portrait-to-landscape redraw replaces the button that opened the dialog.
+    page.evaluate("""Object.defineProperty(navigator, 'canShare', {
+        configurable: true, value: () => true
+    }); true""")
+    resize(375, 812)
+    page.locator("nav").get_by_role("button", name="PCE", exact=True).tap()
+    page.locator('.ranges button[data-months="36"]').tap()
+    page.select_option("#average", "2015")
+    card = page.locator("article").filter(has_text="Trimmed mean, median and core PCE")
+    trigger = card.locator(".share-chart")
+    trigger.tap()
+    send = preview.locator("#send-chart")
+    expect(send).to_be_visible()
+    name = save.get_attribute("download")
+    assert "-3y-avg-2015-2019-Trimmed-mean-" in name
+    resize(800, 320)
+    expect(send).to_be_in_viewport(ratio=1)
+    send.tap()
+    expect(preview).to_be_hidden()
+    assert page.evaluate("sharedPNG.name") == name
+    expect(trigger).to_be_focused()
+    expect(trigger).to_be_in_viewport(ratio=1)
+    plot = card.locator(".plot")
+    plot.evaluate("el => el.scrollIntoView({block: 'center'})")
+    plot.tap(position={"x": 160, "y": 103})
+    expect(card.locator(".tip")).to_be_visible()
+    assert card.evaluate("""el => {
+        const t = el.querySelector('.tip').getBoundingClientRect();
+        const g = el.querySelector('.hair').getBoundingClientRect();
+        return t.left >= 0 && t.right <= innerWidth && t.top >= 0 && t.bottom <= innerHeight &&
+            (t.right <= g.left || t.left >= g.right || t.top >= g.bottom || t.bottom <= g.top);
+    }""")
 
 
 def run(browser, url, mobile):

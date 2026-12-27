@@ -68,6 +68,11 @@ for(const [file,laborView,spendingView] of [['data.json',false,false],['spending
 {
  const ctx=vm.createContext({window:{innerWidth:390},$:()=>null});
  vm.runInContext(source.slice(source.indexOf("function mobileHoverName("),source.indexOf("function showGenieTooltip(")),ctx);
+ assert.equal(ctx.compactHoverReading("321.1 Index (1982-84 = 100)"),"321.1 (1982–84=100)");
+ assert.equal(ctx.compactHoverReading("123 Index (DECEMBER 1997 = 100)"),"123 (Dec 1997=100)");
+ assert.equal(ctx.compactHoverReading("2411.2 bn chained 2017 $, SAAR"),"2411.2 ch. 2017 $bn SAAR");
+ assert.equal(ctx.compactHoverReading("18.37 Dollars per Hour"),"18.37 $/hr");
+ assert.equal(ctx.compactHoverReading("1.75 pp · m/m"),"1.75 pp · m/m");
  const points=[{dataset:{seriesId:"a"}},{dataset:{seriesId:"b"}}];
  const entries=["A very long name A with the same suffix","A very long name B with the same suffix"].map(name=>({name}));
  ctx.mobileHoverRows(entries,points);

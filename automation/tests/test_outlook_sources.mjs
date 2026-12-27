@@ -55,6 +55,17 @@ for (const [source,terms,names] of specs) for (const name of names) for (const s
   const key=[n,source,terms].join("/");
   if (validated.has(key)) continue;
   validated.add(key);
+  assert.ok(model.note && !model.subtitle.includes(model.note),text);
+  if (source!=="model") assert.ok(model.subtitle.includes(model.date),text);
+  if (source!=="spf") {
+    for (const line of model.lines) {
+      const last=model.dates[line.values.findLastIndex(Number.isFinite)];
+      const month=new Date(last+"-01T00:00Z").toLocaleString("en-US",{month:"long",year:"numeric",timeZone:"UTC"});
+      assert.ok(model.note.includes(line.label+" through "+month),text);
+    }
+    if (source==="market") assert.match(model.subtitle,/risk premiums/);
+    if (source==="model") assert.match(model.subtitle,/Annualized/);
+  }
   const paired=source==="model"||source==="spf";
   assert.equal(model.bars.length,paired?model.lines.length:1,text);
   for (const [i,b] of model.bars.entries()) for (const [j,f] of b.forecasts.entries()) {
@@ -70,6 +81,14 @@ for (const [source,terms,names] of specs) for (const name of names) for (const s
   assert.equal(csvRows(model).length,1+120*model.lines.length+model.bars.length*terms.length);
   for(const png of [true,false]){
     const plot=configuration(model,png);
+    if (terms.length===4) {
+      const axis={chart:{width:png?2220:288},options:plot.options.scales.x,
+        ticks:plot.data.labels.map((_,value)=>({value}))};
+      axis.options.afterBuildTicks(axis);
+      const shown=axis.ticks.filter(t=>t.value>=model.dates.length)
+        .flatMap(t=>axis.options.ticks.callback.call(axis,t.value)).filter(Boolean);
+      assert.deepEqual(shown,terms);
+    }
     const bars=plot.data.datasets.filter(d=>d.type==="bar");
     assert.equal(bars.length,model.bars.length);
     for(const [index,bar] of bars.entries())

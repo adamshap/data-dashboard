@@ -1,5 +1,5 @@
 import {switchOutlook,forecastBars,forecastDifference,referenceIds,spfInflationRequest} from "./outlook-sources.mjs";
-import {expectationIds,expectationModel,expectationRows,expectationConfig} from "./inflation-expectations.mjs?v=9";
+import {expectationIds,expectationModel,expectationRows,expectationConfig} from "./inflation-expectations.mjs?v=10";
 export {switchOutlook,referenceIds};
 
 const palette=["#29567c","#53802c","#a66813"];
@@ -630,6 +630,15 @@ function inflationOutlook(snapshot,series,recessions,ids,command) {
   const dates=snapshot.dates.slice(last-119,last+1);
   for (const line of lines) line.values=series(line.id).rates.year.slice(last-119,last+1);
   const outlook=forecastBars(command,snapshot,lines,series);
+  // The subtitle is visible on screen and in the PNG. When it already
+  // explains the forecast, use the export footnote for the history cutoffs.
+  if (outlook.subtitle.endsWith(" · "+outlook.note)) {
+    const cutoffs=lines.flatMap(line=>{
+      const end=line.values.findLastIndex(number);
+      return end<0?[]:[line.label+" through "+monthLabel(dates[end])];
+    });
+    outlook.note=cutoffs.length?cutoffs.join(" · ")+".":"";
+  }
   return {kind:"spfOutlook",title:measures+" inflation",...outlook,
     source:ids.map(id=>outlookMeasures[id].source).join(", ")+" and "+outlook.sourceName,
     dates,lines,recessions:dates.map(recessions)};
@@ -765,7 +774,7 @@ function outlookConfig(model,exporting) {
         }}},
       scales:{x:{offset:true,grid:{display:false},afterBuildTicks(s) {
         const stride=s.chart.width<500?4:s.chart.width<950?2:1;
-        const horizonStride=Math.ceil((quarters?1.85:2.45)/forecastSlot(s));
+        const horizonStride=model.terms.length<=4 ? 1 : Math.ceil((quarters?1.85:2.45)/forecastSlot(s));
         const shown=centers.filter((_,i)=>i%horizonStride===0);
         s.ticks=s.ticks.filter(({value:v})=>shown.includes(v) || v<boundary-6 && v>3 &&
           labels[v].endsWith("-01") && Number(labels[v].slice(0,4))%stride===0);
@@ -773,6 +782,9 @@ function outlookConfig(model,exporting) {
         callback(v){
           if(v<boundary)return labels[v].slice(0,4);
           const slot=forecastSlot(this),quarter=labels[v].match(/^(\d{4}) (Q\d)$/);
+          // Stagger short sets on narrow phones. Dropping alternate ticks
+          // loses the distinction between the 5Y and 5y5y rates.
+          if (model.terms.length<=4 && slot<2.45 && centers.indexOf(v)%2===1) return ["",labels[v]];
           if(!quarter || slot>=4.2)return labels[v];
           return [quarter[2],slot<2.5?"’"+quarter[1].slice(2):quarter[1]];
         }}},

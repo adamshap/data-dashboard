@@ -249,8 +249,11 @@ for (const [parent,children] of Object.entries({
 vm.runInContext(source.slice(source.indexOf("function revealHeatmapCell("),source.indexOf("function focusHeatmapCell(")),ctx);
 ctx.$=()=>({querySelector:()=>({getBoundingClientRect:()=>({right:159,bottom:200})})});
 const scroller={scrollLeft:552,scrollTop:319,scrollHeight:3000,clientHeight:560};
-const reveal=(left,top)=>ctx.revealHeatmapCell({closest:()=>scroller,getBoundingClientRect:()=>({left,top})});
+const reveal=(left,top,name=false)=>ctx.revealHeatmapCell({classList:{contains:key=>name && key==="measure-name"},
+  closest:()=>scroller,getBoundingClientRect:()=>({left,top})});
 reveal(110,160.5);
 assert.deepEqual([scroller.scrollLeft,scroller.scrollTop],[503,279]);
 reveal(210,275);
 assert.deepEqual([scroller.scrollLeft,scroller.scrollTop],[503,279]);
+reveal(0,138,true);
+assert.deepEqual([scroller.scrollLeft,scroller.scrollTop],[503,217],"Opening the next definition reveals its row without moving the timeline");

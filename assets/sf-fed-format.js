@@ -155,14 +155,18 @@ const SFFedFormat = (() => {
       if (o.plugins.title) o.plugins.title.color=heading;
       if (bars && !panel) {
         o.plugins.briefingLabels.enabled=false;
+        // Negative readings need two lines above the solid bottom border.
+        if (datasets.some(d=>d.data.some(v=>v<0))) o.scales.y.grace="36%";
         config.plugins.push({id:"sfBarLabels",afterDatasetsDraw(c){
           const ctx=c.ctx;ctx.save();ctx.textAlign="center";ctx.font='600 '+11*k+'px "Source Sans",sans-serif';
           datasets.forEach((d,i)=>c.getDatasetMeta(i).data.forEach((bar,j)=>{
             const v=d.data[j];if (!Number.isFinite(v)) return;
             const y=bar.y+(v<0?13:-16)*k;
             ctx.fillStyle=labelColor(d.backgroundColor[j]);
-            ctx.fillText(d.label,bar.x,y,bar.width-1);
-            ctx.fillText(v.toFixed(1)+"%",bar.x,y+11*k,bar.width-1);
+            const neighbor=c.getDatasetMeta(i?i-1:1).data[j];
+            const width=Math.max(1,Math.abs(neighbor.x-bar.x)-3*k);
+            ctx.fillText(d.shortLabel || d.label,bar.x,y,width);
+            ctx.fillText(v.toFixed(1)+"%",bar.x,y+11*k,width);
           }));
           ctx.restore();
         }});

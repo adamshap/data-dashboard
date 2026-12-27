@@ -1148,6 +1148,9 @@ function definitionButton(s, text, row, columns, context, rate) {
       }
     }
     cell.append(meta);detail.append(cell);row.after(detail);button.setAttribute("aria-expanded","true");
+    if (context==="heatmap") requestAnimationFrame(()=>{
+      if (detail.isConnected) revealHeatmapCell(button);
+    });
   };
   return button;
 }
@@ -3056,6 +3059,7 @@ function chartDataset(s,dates,rate,chartType,j) {
   return {
     label: [stacked ? contributionLabel(s) : legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
     yAxisID: seriesAxis(s),
+    cpiContribution:s.measure_type==="cpi_contribution",
     isBls: (s.source === "BLS via FRED" && !s.dashboardOrigin && !isLaborView()) || Boolean(s.timing_scope && s.family==="CPI"),
     unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : (isActivityLevel(s) || (supportsSeriesLevels(s) && selectedSeriesRate(s,rate) === "level")) ? s.level_unit || "Index" : isIndexMeasure(s) ? "zscore" : s.measure_type==="cpi_detail" && hasSeriesRates(s) ? "percent" : s.unit || "percent",
     seriesId:s.id,economicRate:chartGenie ? resolvedRate : undefined,
@@ -3211,6 +3215,18 @@ function fitHoverLabel(name,limit) {
   const left=Math.ceil((limit-1)*.55);
   return short.slice(0,left).trimEnd()+"…"+short.slice(left+1-limit).trimStart();
 }
+function compactHoverReading(text) {
+  return text
+    .replace(/ Index,? \(?(?:([A-Z]+) )?(\d{4}(?:-\d{2})?) *= *100\)?(, SA)?/gi,(_,month,year,sa)=>
+      " ("+(month?month[0].toUpperCase()+month.slice(1,3).toLowerCase()+" ":"")+year.replace("-","–")+"=100)"+(sa?" SA":""))
+    .replace(/ (mn|bn) chained \(?(\d{4})\)? \$, (SAAR|SA)\b/g,(_,scale,year,adj)=>" ch. "+year+" $"+scale+" "+adj)
+    .replace(/ mn PPI-base-period \$ \(estimated\), SA/g," $mn PPI est. SA")
+    .replace(/ mn 1982–84 CPI-adjusted \$, SA/g," $mn 1982–84 SA")
+    .replace(/ 1982[-–]84 (CPI Adjusted )?dollars/gi," 1982–84 $")
+    .replace(/ Dollars per hour/gi," $/hr")
+    .replace(/ Dollars per week/gi," $/wk")
+    .replace(" k units (SAAR)","k units SAAR");
+}
 function mobileHoverRows(entries,points,mobile=true) {
   const limit=mobile ? 24 : 46;
   const gdp=entries.every(e=>/^Real GDP(?:, percentage change \(annual rate\)| growth, year\/year) · (CBO |OMB )/.test(e.name));
@@ -3351,7 +3367,12 @@ function showGenieTooltip({chart,tooltip}) {
     }
     const value=document.createElement("span");
     value.className="chart-tooltip-value";
-    value.textContent=reading+(period && !sharedPeriod?" · "+period:"");
+    const fullReading=reading+(period && !sharedPeriod?" · "+period:"");
+    value.textContent=compactHoverReading(fullReading);
+    if (value.textContent!==fullReading) {
+      value.setAttribute("aria-label",fullReading);
+      value.title=fullReading;
+    }
     row.append(swatch,label,value);
     return row;
   });
@@ -5208,11 +5229,11 @@ function syncMobileKey(legend,comparing) {
   legend.classList.toggle("mobile-keyed",enabled);
   key.replaceChildren();
   if (!enabled) return;
+  key.style.fontSize=chartText.seriesLabelSize ? chartText.seriesLabelSize+"px" : "";
   const singleIndex=chips.filter(chip=>/^Headline (PCE|CPI)$/.test(chip.querySelector(".series-name").textContent)).length===1;
   for (const chip of chips) {
     const item=document.createElement("span");
     item.className="key-item";
-    if (chartText.seriesLabelSize) item.style.fontSize=chartText.seriesLabelSize+"px";
     item.style.setProperty("--key-color",chip.querySelector(".swatch").style.getPropertyValue("--series-color"));
     const name=chip.querySelector(".series-name").textContent;
     item.textContent=(singleIndex ? name.replace(/^Headline (PCE|CPI)$/,"Headline") : name)
@@ -5741,16 +5762,21 @@ function draw() {
   if (
     dates.some(
       (x, i) =>
-        datasets.some((d) => d.isBls && d.data[i] === null) &&
+        datasets.some(d=>d.data[i]===null && (d.isBls || (d.cpiContribution &&
+          (x.d==="2025-10" || x.d===({monthly:"2025-11",three:"2026-01",year:"2026-10"})[d.economicRate])))) &&
         x.d >= "2025-10" &&
         x.d <= "2026-10",
     )
   )
     $("chart-note").textContent +=
       ($("chart-note").textContent ? " " : "") +
-      "CPI gaps reflect missing BLS October 2025 data.";
-  if (items.some(s=>s.measure_type==="cpi_contribution"))
-    $("chart-note").textContent += " CPI uses unadjusted indexes for y/y and seasonally adjusted indexes for shorter rates.";
+      "CPI gaps reflect missing October 2025 data.";
+  const cpiRates=new Set(datasets.filter(d=>d.cpiContribution).map(d=>d.economicRate));
+  if (cpiRates.size) {
+    const only=[...cpiRates][0];
+    $("chart-note").textContent+=cpiRates.size!==1 || !only ? " CPI is unadjusted for y/y and seasonally adjusted for shorter rates." :
+      only==="year" ? " CPI is not seasonally adjusted." : " CPI is seasonally adjusted.";
+  }
   if (items.some(s=>s.contribution_scope==="market"))
     $("chart-note").textContent += " Contributions (pp) use BEA market-based spending shares and sum to market-based PCE inflation.";
   else if (items.some(s=>["headline","core","goods","services","cpiHeadline","cpiCore"].includes(s.contribution_scope)))
@@ -5828,7 +5854,19 @@ function draw() {
     $("chart-note").textContent +=
       " ISMI uses the right axis (share); it is not an inflation rate.";
   if (items.some(s=>s.id.startsWith("import_"))) $("chart-note").textContent += " Import prices: not seasonally adjusted (NSA); exclude import duties.";
-  if (items.some(s=>s.seasonal_adjustment === "NSA" && !s.id.startsWith("import_") && s.family !== "Market rents")) $("chart-note").textContent += " NSA series are not seasonally adjusted.";
+  const unadjusted=items.filter(s=>s.seasonal_adjustment==="NSA" && !s.id.startsWith("import_") && s.family!=="Market rents");
+  const laborComparison=chartGenie && $("labor-outcomes")?.hidden===false;
+  const flowHistory=chartGenie && $("job-flows")?.hidden===false;
+  if (unadjusted.length) {
+    if (laborComparison && unadjusted.length===items.length) $("chart-note").textContent+=" Not seasonally adjusted.";
+    else if (laborComparison) {
+      const names=unadjusted.map(s=>datasets.find(d=>d.seriesId===s.id)?.directLabel || seriesLabel(s));
+      $("chart-note").textContent+=" Not seasonally adjusted: "+names.join(", ")+".";
+    } else $("chart-note").textContent+=" NSA series are not seasonally adjusted.";
+  }
+  if ((laborComparison || flowHistory) && dates.some((x,i)=>x.d==="2025-10" &&
+      datasets.some(d=>(d.laborLabel || flowHistory) && d.data[i]==null)))
+    $("chart-note").textContent+=" October 2025 household survey unavailable.";
   if (selected.includes("stl_price_pressures")) $("chart-note").textContent += " Price Pressures Measure: probability of PCE inflation exceeding 2.5% over the next 12 months, not an inflation rate.";
   if (isLaborView()) {
     $("chart-note").textContent = (laborNormalized(rate) ? "Mixed units use 2016–2019 standard deviations from each series’ mean. CSV retains original units. " : "") +
@@ -5888,7 +5926,7 @@ function draw() {
     return;
   }
   const plotConfig = {
-    plugins: [recessionPlugin,chartEventPlugin,directSeriesLabelsPlugin,chartAxisEditPlugin,...(chartGenie ? [genieTooltipInteraction] : []),
+    plugins: [recessionPlugin,timeSeriesTextFit,chartEventPlugin,directSeriesLabelsPlugin,chartAxisEditPlugin,...(chartGenie ? [genieTooltipInteraction] : []),
       ...(stackControls ? [StackAverage.plugin] : [])],
     type: chartType,
     data: cfg,
@@ -7011,11 +7049,14 @@ function revealHeatmapCell(button) {
   // Native focus scrolling treats cells under the sticky row and column headings as visible.
   const scroller=button.closest(".heatmap-scroll"), corner=$("heatmap-head").querySelector("th").getBoundingClientRect();
   const rect=button.getBoundingClientRect();
-  if (rect.left<corner.right) scroller.scrollLeft-=Math.ceil(corner.right-rect.left);
+  if (!button.classList.contains("measure-name") && rect.left<corner.right)
+    scroller.scrollLeft-=Math.ceil(corner.right-rect.left);
   if (rect.top<corner.bottom) {
     const dy=Math.ceil(corner.bottom-rect.top);
-    if (scroller.scrollHeight>scroller.clientHeight) scroller.scrollTop-=dy;
-    else window.scrollBy(0,-dy);
+    const before=scroller.scrollTop;
+    scroller.scrollTop-=dy;
+    const remaining=dy-(before-scroller.scrollTop);
+    if (remaining>0) window.scrollBy(0,-remaining);
   }
 }
 function clearHeatmapReading() {
@@ -7653,6 +7694,7 @@ function interactiveExportSuffix() {
       datasets.filter(d=>!d.hidden && /^\d{4}-\d{2}-\d{2}$/.test(d.label)).map(d=>d.label);
     return ["rate-path",...dates].join("-");
   }
+  if (treasuryCurveQuery) return "treasury-curve";
   let kind;
   if (!$("job-flows").hidden) kind="job-flows-"+$("job-flows").dataset.measure;
   else if (!$("labor-outcomes").hidden) kind="labor-"+$("labor-measure").value+"-"+$("labor-compare").value;
@@ -7666,6 +7708,12 @@ function interactiveExportSuffix() {
   if (kind) return kind.toLowerCase().replace(/[^a-z0-9-]+/g,"-")+"-"+$("start").value+"-to-"+$("end").value;
 }
 function briefingExportSuffix(model) {
+  if (model?.kind==="spfOutlook") {
+    const series=model.lines.map(line=>line.id).join("-") || "spread";
+    const date=model.sourceKey==="model" ? model.dates.at(-1) : model.date;
+    return ["outlook",series,model.sourceKey || "spf",model.terms.join("-"),date]
+      .filter(Boolean).join("-").toLowerCase().replace(/[^a-z0-9-]+/g,"-");
+  }
   if (model?.kind==="oilCurve") {
     const dates=model.curves.map(curve=>curve.asOf).sort();
     return (model.displayOnly?"brent":"wti")+"-futures-"+dates[0]+(dates.length>1?"-to-"+dates.at(-1):"");
@@ -7920,6 +7968,55 @@ function canvasLines(ctx, text, width) {
   if (line) lines.push(line);
   return lines;
 }
+// Fit the final plot, including the space taken by direct labels. A phone
+// width or an export canvas width alone overstates the room for dates.
+const timeSeriesTextFit={
+  id:"timeSeriesTextFit",
+  afterLayout({ctx,scales}) {
+    const x=scales.x, ticks=x?.ticks;
+    if (!ticks || ticks.length<2 || x.options.ticks.display===false) return;
+    const {size,family}=x.options.ticks.font;
+    ctx.save();
+    ctx.font=size+"px "+family;
+    const gap=Math.max(6,size*.5);
+    const positions=ticks.map((tick,i)=>x.getPixelForTick(i));
+    const fits=(labels,step)=>labels.every((label,i)=>i<step || i%step ||
+      Math.abs(positions[i]-positions[i-step])>=gap+(ctx.measureText(label).width+ctx.measureText(labels[i-step]).width)/2);
+    let labels=ticks.map(t=>String(t.label ?? ""));
+    // Keep both endpoints legible on a particularly narrow timeline.
+    if (!fits(labels,ticks.length-1) && labels.every(s=>/^[A-Z][a-z]{2} \d{4}$/.test(s))) {
+      const short=labels.map(s=>s.slice(0,3)+" ’"+s.slice(-2));
+      labels=fits(short,ticks.length-1) ? short : labels.map(s=>s.slice(-4));
+      if (new Set(labels).size===1) labels=short;
+    }
+    let step=1;
+    while (step<ticks.length && !fits(labels,step)) step++;
+    ticks.forEach((tick,i)=>{tick.label=i%step ? "" : labels[i];});
+    ctx.restore();
+  },
+  beforeDraw(chart) {
+    const {ctx,scales}=chart;
+    const changed=[];
+    ctx.save();
+    for (const axis of Object.values(scales)) {
+      const title=axis.options.title;
+      if (axis.axis!=="y" || !axis.options.display || !title?.display || !title.text) continue;
+      const {size,family,weight}=title.font;
+      ctx.font=(weight || "normal")+" "+size+"px "+family;
+      const width=Math.max(...[title.text].flat().map(line=>ctx.measureText(line).width));
+      if (width>axis.height-12 && axis.height>12) {
+        changed.push([title.font,size]);
+        title.font.size=Math.max(1,Math.floor(size*(axis.height-12)/width));
+      }
+    }
+    ctx.restore();
+    chart.fittedAxisFonts=changed;
+  },
+  afterDraw(chart) {
+    for (const [font,size] of chart.fittedAxisFonts) font.size=size;
+    delete chart.fittedAxisFonts;
+  }
+};
 const exportInsetLegend = {
   id: "exportInsetLegend",
   afterDraw(instance) {
@@ -8038,19 +8135,30 @@ function currentExportTitle() {
   if (typeof recessionChart!=="undefined" && recessionChart) return $("recession-comparison-title").textContent;
   const title=chartText.title || laborExportTitle() || chartTitle();
   if (chartGenie && !chartText.title && !briefingView && !displayedScatter && chartText.seriesLabels==="direct") {
-    // Direct labels omit a shared rate. Retain it once in the default export
-    // title when it is not already printed on the basket axis.
-    const plotted=chart.data.datasets.filter(d=>d.data.some(Number.isFinite));
-    const basket=$("inflation-builder")?.hidden===false;
-    if ((basket || plotted.some(d=>d.basketLabel || d.stack==="contributions")) && !plotted.some(d=>d.basketAxis)) {
-      const rates=new Set(plotted.map(d=>pngDatasetUnits(d).horizon));
-      const [rate]=rates;
-      const label={"m/m":"m/m","y/y":"y/y","1-mo. ann.":"1-month annualized","3-mo. ann.":"3-month annualized",
-        "6-mo. ann.":"6-month annualized","12 months":"12-month inflation"}[rate];
-      if (rates.size===1 && label && !title.includes(label)) return title+" · "+label;
-    }
+    const label=pngSharedHorizon(title);
+    if (label) return title+" · "+label;
   }
   return title;
+}
+// Direct labels and the average comparison can suppress the key that carries
+// the rate. Verify what the finished image actually says after title/axis edits.
+function pngSharedHorizon(title) {
+  const direct=chartText.seriesLabels==="direct", average=chart.data.stackAverage;
+  if (!direct && !average) return "";
+  const visible=chart.data.datasets.filter(d=>d.data.some(Number.isFinite));
+  const group=average ? visible.filter(d=>d.stack==="contributions") : visible;
+  const rates=new Set(group.map(d=>pngDatasetUnits(d).horizon));
+  const [rate]=rates;
+  if (rates.size!==1 || !rate) return "";
+  const label={"m/m":"m/m","y/y":"y/y","1-mo. ann.":"1-month annualized","3-mo. ann.":"3-month annualized",
+    "6-mo. ann.":"6-month annualized","12 months":"12-month inflation","q/q":"q/q",
+    "q/q ann.":"q/q annualized","2-qtr. ann.":"2-quarter annualized"}[rate] || (average ? rate : "");
+  if (!label || (!direct && visible.some(d=>d.stack!=="contributions" && pngDatasetUnits(d).horizon===rate))) return "";
+  if (group.every(d=>d.basketAxis && !chartText.y && !chartText.hiddenAxisTitles?.y)) return "";
+  const carriesRate=text=>text && (text.toLowerCase().includes(label.toLowerCase()) ||
+    text.toLowerCase().includes(rate.toLowerCase()) || (rate==="y/y" && /\b12[ -]month\b/i.test(text)));
+  if (carriesRate(title) || (!chartText.hiddenAxisTitles?.y && carriesRate(chartText.y))) return "";
+  return label;
 }
 // The interactive chart keeps the ranked lists. The shared image needs the
 // rule once, plus any exclusions the user added to individual lines.
@@ -8106,20 +8214,11 @@ async function createChartPNG(title = currentExportTitle()) {
   const headingStep=headingSize+8;
   ctx.font = '500 '+headingSize+'px "Source Sans"';
   if (chartText.sfFed) {ctx.fillStyle=SFFedFormat.heading;ctx.font='700 48px "Source Sans"';}
-  // The average comparison suppresses the bar key. Supply its horizon
-  // when no remaining line names it, keeping explicit user titles intact.
   let rateNote="";
-  if (chartGenie && chart.data.stackAverage) {
-    const visible=chart.data.datasets.filter(d=>d.data.some(Number.isFinite));
-    const rates=new Set(visible.filter(d=>d.stack==="contributions").map(d=>pngDatasetUnits(d).horizon));
-    const [rate]=rates;
-    const label={"1-mo. ann.":"1-month annualized","3-mo. ann.":"3-month annualized","6-mo. ann.":"6-month annualized"}[rate] || rate;
-    const named=chartText.seriesLabels!=="direct" && visible.some(d=>
-      d.stack!=="contributions" && pngDatasetUnits(d).horizon===rate);
-    if (rates.size===1 && label && !named && !title.includes(label) && !title.includes(rate)) {
-      if (title && !chartText.title && title===currentExportTitle()) title+=" · "+label;
-      else rateNote="Contributions · "+label;
-    }
+  const horizon=chartGenie ? pngSharedHorizon(title) : "";
+  if (horizon) {
+    if (title && !chartText.title && title===currentExportTitle()) title+=" · "+horizon;
+    else rateNote=(chart.data.datasets.some(d=>d.stack==="contributions")?"Contributions":"Rate")+" · "+horizon;
   }
   const titleLines = canvasLines(ctx, title, 2200);
   titleLines.forEach((line, i) => ctx.fillText(line, 90, 80 + i * headingStep, 2200));
@@ -8164,8 +8263,11 @@ async function createChartPNG(title = currentExportTitle()) {
   const legendHeight=chartText.seriesLabels==="direct" ? 0 : exportInsetLegend.layout({
     ctx,chartArea:{width:plot.width},data:{datasets,stackAverage:chart.data.stackAverage}
   },true) || 0;
+  // The top value tick is centred on the edge of the plotting area.
+  const tickClearance=legendHeight ? Math.ceil(.65*Math.max(40,...Object.values(scales)
+    .filter(s=>s.display!==false).map(s=>s.ticks?.font?.size || 40))) : 0;
   const plotConfig = {
-    plugins: [recessionPlugin,...(chartText.seriesLabels==="direct" ? [] : [exportInsetLegend]),chartEventPlugin,directSeriesLabelsPlugin,
+    plugins: [recessionPlugin,timeSeriesTextFit,...(chartText.seriesLabels==="direct" ? [] : [exportInsetLegend]),chartEventPlugin,directSeriesLabelsPlugin,
       ...(chart.data.stackAverage ? [StackAverage.plugin] : [])],
     type: selectedChartType(),
     data: {
@@ -8177,7 +8279,7 @@ async function createChartPNG(title = currentExportTitle()) {
       responsive: false,
       animation: false,
       devicePixelRatio: 1,
-      layout:{padding:{right:gutter,top:legendHeight}},
+      layout:{padding:{right:gutter,top:legendHeight+tickClearance}},
       plugins: {
         recessionBands: recessionOptions(),
         chartEvents: chartEventOptions(30),
@@ -13962,12 +14064,12 @@ function pathStyleButtons() {
   });
   const visible=datasets.filter(d=>!d.hidden);
   const sources=[];
-  if (visible.some(d=>!d.pathMarker)) sources.push('Expected short rates from Treasury yields less term premiums. '+
+  if (visible.some(d=>!d.pathMarker)) sources.push('Treasury yields less term premiums · '+
     '<a href="https://www.newyorkfed.org/research/data_indicators/term-premia-tabs" target="_blank" rel="noopener">New York Fed ACM model</a>');
   if (visible.some(d=>d.billRates)) {
     sources.push('<a href="https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_bill_rates" target="_blank" rel="noopener">13- and 26-week T-bill yields</a> '+
       '(continuously compounded) less <a href="https://www.frbsf.org/research-and-insights/data-and-indicators/treasury-yield-premiums/" target="_blank" rel="noopener">SF Fed premium estimates</a>. '+
-      'Year one averages to the one-year ACM rate.');
+      'Year 1 averages to the 1-year ACM rate');
     if (visible.some(d=>d.stepped && !d.billRates)) sources.push('Annual steps only where bill data are unavailable.');
   }
   if (visible.some(d=>d.pathKey===2)) sources.push('<a href="https://www.newyorkfed.org/markets/reference-rates/effr" target="_blank" rel="noopener">Effective fed funds rate</a>');
@@ -17294,14 +17396,14 @@ function syncInflationBands() {
     share ? "Uses prior-month PCE spending shares." : "Uses monthly Fisher weights from BEA spending and prices.";
   const monthly=share && panel.shareRate==="monthly";
   const period=monthly?"annualized one-month":"12-month";
-  const gap=monthly ? "A missing release leaves that month and the following month blank." :
-    "Missing releases and their year-over-year comparisons stay blank.";
+  const gap=monthly ? "Missing releases leave that and the following month blank." :
+    "Missing releases and affected year-over-year rates stay blank.";
   $("band-note").textContent=(share ? (share.cuts.length>1 ?
-    "Each line shows the share with "+period+" inflation above its threshold. " :
+    "Share with "+period+" inflation above each threshold. " :
     "Share with "+period+" inflation strictly above "+share.cuts[0]+"%. ") :
     partial ? "Only selected bands contribute to the subtotal. " :
     "Estimated contributions sum to published 12-month inflation. ")+method+
-    (match[1].endsWith("cpi")?" Single missing CPI category prices are linearly interpolated between observations. "+gap:"");
+    (match[1].endsWith("cpi")?" Isolated CPI price gaps use linear interpolation. "+gap:"");
   const source=document.createElement("p"),link=document.createElement("a");
   const cpi=match[1].endsWith("cpi");
   source.id="band-source";
@@ -19972,6 +20074,8 @@ async function runChartRequest(input,prepared) {
   if (font) return setSeriesLabelFont(font);
   if (/^(?:(?:show(?: me)?|open|plot|compare|chart) )?(?:the )?inflation expectations(?: by (?:horizon|source))?(?: (?:interactive |bar )?chart)?[.!?]?$/i.test(input.trim()))
     return runChartPreset("expectations");
+  if (/^(?:(?:show(?: me)?|open|plot) )?(?:the )?labor market outcomes by demographics?(?: chart)?[.!?]?$/i.test(input.trim()))
+    return runChartPreset("labor-outcomes");
   // Both generations of the menu labels also work as standalone requests.
   if (/^(?:(?:show(?: me)?|open|plot) )?(?:(?:the |an? )?interactive chart (?:of |for )?)?cyclical(?:\s*(?:and|&|vs\.?|\/|,)\s*|\s+)acyclical(?: (?:core )?pce)?(?: inflation)?(?: (?:interactive )?chart)?[.!?]?$/i.test(input.trim()))
     return runChartPreset("cyclical-pce");
@@ -21989,8 +22093,8 @@ function initChartExportLayout(mobile) {
   // Move the existing menu so keyboard order follows the layout and the
   // active chart keeps its export permissions and event handlers.
   function placeExport() {
-    const focused=menu.contains(document.activeElement);
-    menu.open=false;
+    // Keep an open export and its draft title when rotating a phone.
+    const focused=menu.contains(document.activeElement) ? document.activeElement : null;
     if (mobile.matches) {
       sources.before(footer);
       footer.append(sources,actions,status);
@@ -21999,7 +22103,8 @@ function initChartExportLayout(mobile) {
       tools.after(status);
       footer.replaceWith(sources);
     }
-    if (focused) menu.querySelector("summary").focus({preventScroll:true});
+    if (focused) focused.focus({preventScroll:true});
+    if (menu.open) menu.querySelector(".control-panel").scrollIntoView({block:"nearest"});
   }
   placeExport();
   mobile.addEventListener("change",placeExport);

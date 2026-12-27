@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import {expectationConfig} from "../../assets/inflation-expectations.mjs";
+import {readFileSync} from "node:fs";
+import {expectationConfig,expectationIds,expectationModel} from "../../assets/inflation-expectations.mjs";
 
 function checkHistory(count,width,exporting,minLabels) {
   const months=Array.from({length:count},(_,i)=>
@@ -33,3 +34,32 @@ for (const count of [21,41,80]) {
 checkHistory(1,284,false,1);
 checkHistory(2,284,false,2);
 checkHistory(5,880,false,5);
+
+// On phones, the comparison table leaves the earlier reading to the tooltip.
+// Include the active horizon, both dates and the same signed change as the table.
+const requests=JSON.parse(readFileSync(new URL("./chart_genie_requests.json",import.meta.url),"utf8"));
+const {change,range,checkPng,repeatAfterSwitch}=requests.find(c=>c.checkExpectationHover).checkExpectationHover;
+const forecasts=estimate=>Object.fromEntries(["1","5","10","5y5y"].map(key=>
+  [key,{p25:2.12,estimate,p75:2.67,n:29}]));
+const snapshot={
+  dates:["2026-01","2026-08","2026-11"],
+  series:expectationIds.map(id=>({id,rates:{reported:id.startsWith("exp_spf_")?[null,2.5,2.49]:[3.6,3.4,3.3]}})),
+  spf_inflation:{survey:"2026 Q4",cpi:forecasts(2.44),pce:forecasts(2.36)}
+};
+for (const exporting of checkPng?[false,true]:[false]) {
+  const hover=command=>expectationConfig(expectationModel(command,snapshot),exporting,[]).options.plugins.tooltip.callbacks;
+  function checkChange() {
+    const tip=hover({expectView:"change",expectHorizon:change.horizon,expectFrom:change.compare});
+    assert.equal(tip.title([{dataIndex:0}]),"Michigan* · 10 years");
+    assert.deepEqual(tip.label({dataIndex:0}),["Jan 2026  3.60%","Nov 2026  3.30%","Change  −0.30 pp"]);
+    assert.deepEqual(tip.label({dataIndex:2}),["Jan 2026  —","Nov 2026  2.49%","Change  —"]);
+  }
+  checkChange();
+  for (const index of range.index) {
+    const estimate=index==="CPI"?2.44:2.36;
+    const tip=hover({expectView:"range",expectIndex:index});
+    assert.equal(tip.title([{dataIndex:0}]),index+" · 1 year · Nov 2026");
+    assert.deepEqual(tip.label({dataIndex:0}),["Estimate  "+estimate+"%","Middle 50%  2.12% – 2.67%","29 forecasters"]);
+  }
+  if (repeatAfterSwitch) checkChange();
+}

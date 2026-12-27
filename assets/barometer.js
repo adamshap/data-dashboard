@@ -99,19 +99,27 @@
     if (row.unit==="V/U" || relative)
       digits=Math.max(changeDigits(lo,middle,digits),changeDigits(middle,hi,digits));
     if (relative && hi-lo<.01) digits=Math.max(4,digits);
-    const left=relative?70:54;
+    // Reserve space for the minus sign even on six-place revisions.
+    const left=relative ? 70+6*Math.max(0,digits-4) : 54;
     const suffix=row.unit==="pp"?"%":row.unit==="k"?"k":"";
-    const rate=(n,precision=digits)=>Number(n.toFixed(precision)).toFixed(precision).replace("-","−")+suffix;
+    const fixed=(n,precision)=>Number(n.toFixed(precision)).toFixed(precision).replace("-","−");
     const axis=value=>monthly ? hundredth(value).replace("-","−")+suffix : relative
-      ? (value-values[0]).toFixed(digits).replace("-","−")+" pp"
-      : rate(value,levelDigits ?? digits);
+      ? fixed(value-values[0],digits)+" pp"
+      : fixed(value,levelDigits ?? digits)+suffix;
     const duration=dates[last]-dates[0];
     const y=v=>hi===lo?56:96-80*(v-lo)/(hi-lo);
     // Closely timed releases can share a screen pixel. In that case use
     // update order for the whole axis, with labels at actual observations.
     const width=286-left;
-    const crowded=duration===0 || dates.some((t,i)=>i>0 &&
-      Math.hypot(width*(t-dates[i-1])/duration,y(values[i])-y(values[i-1]))<10);
+    const crowded=duration===0 || dates.some((t,i)=>{
+      // A reversal can land on an earlier dot even when the last move was large.
+      for (let j=i-1;j>=0;j--) {
+        const dx=width*(t-dates[j])/duration;
+        if (dx>=10) break;
+        if (Math.hypot(dx,y(values[i])-y(values[j]))<10) return true;
+      }
+      return false;
+    });
     const x=i=>left+width*(crowded?i/last:(dates[i]-dates[0])/duration);
     const days=dates.map(t=>publicationDay.format(t));
     const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");

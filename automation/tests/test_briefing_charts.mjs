@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
 import "./test_inflation_expectations_history.mjs";
 import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolveOilMonth} from "../../assets/briefing-charts.mjs";
 
@@ -506,6 +507,26 @@ for (const [i,id] of ["pce_nonhousing_services","housing","core_goods"].entries(
     ["year","six","three","annualized"].map(k=>rates[k][inflation.dates.indexOf("2026-09")]));
 }
 const categories=makeModel(parse("CPI components September 2026"),inflation,weights);
+{
+  const sf=runInNewContext(readFileSync(new URL("../../assets/sf-fed-format.js",import.meta.url),"utf8")+"\nSFFedFormat");
+  const model=makeModel(parse("CPI trend bars by category June 2020"),inflation,weights);
+  for (const exporting of [false,true]) {
+    const config=sf.apply(configuration(model,exporting),{briefing:model,exporting});
+    const labels=[], k=exporting?2.5:1;
+    const ctx={save(){},restore(){},fillText:(label,x,y,width)=>labels.push({label,y,width})};
+    // Use the minimum negative-side clearance before rounding the axis to ticks.
+    const values=model.groups.flatMap(g=>g.values);
+    const lo=Math.min(...values),hi=Math.max(...values);
+    const gap=(hi-lo)*parseFloat(config.options.scales.y.grace)/200;
+    const height=230*k;
+    const getDatasetMeta=i=>({data:config.data.datasets[i].data.map(v=>({
+      x:i*52*k,width:24*k,y:height*(hi+gap-v)/(hi-lo+2*gap)
+    }))});
+    config.plugins.find(p=>p.id==="sfBarLabels").afterDatasetsDraw({ctx,getDatasetMeta});
+    assert.ok(labels.find(l=>l.label==="-5.2%").y<height-2*k);
+    assert.equal(labels.filter(l=>l.label==="2016–19 avg" && l.width>=48*k).length,3);
+  }
+}
 assert.doesNotMatch(categories.subtitle,/Partial benchmark/);
 const sparseWeights={...weights};
 delete sparseWeights["2015"];

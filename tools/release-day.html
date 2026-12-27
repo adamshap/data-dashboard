@@ -1268,7 +1268,10 @@
         const tip = art.querySelector(".tip");
         const guide = plot.querySelector(".hair");
         const state = { tip, guide };
-        tip.onclick = clearReading;
+        // WebKit can retarget a tap's synthesized click to the newly opened
+        // reading. Dismiss only when the tap actually started on the reading.
+        tip.onpointerdown = () => { state.dismiss = true; };
+        tip.onclick = () => { if (state.dismiss) clearReading(); };
         function show(e) {
           if (!e.isPrimary) return;
           const touch = e.pointerType === "touch";
@@ -1282,6 +1285,7 @@
             state.startY = scrollY;
             plot.setPointerCapture(e.pointerId);
           }
+          state.dismiss = false;
           state.touch = touch;
           if (openReading !== state) {
             clearReading();
@@ -1317,8 +1321,10 @@
             else if (box.top - height >= 16) y = box.top - height - 8;
             else if (box.bottom + 8 <= limit) y = box.bottom + 8;
             // In landscape, keep tall readings clear of the selected bar.
-            else if (box.width - px >= width + gap) left = px + gap;
-            else if (px >= width + gap) left = px - width - gap;
+            // In a two-column layout the reading may extend into the other
+            // column if it would otherwise cover the selected observation.
+            else if (innerWidth - box.left - px >= width + gap + 8) left = px + gap;
+            else if (box.left + px >= width + gap + 8) left = px - width - gap;
             else y = e.clientY > innerHeight / 2 ? 8 : limit;
           }
           tip.style.left = left + "px";
