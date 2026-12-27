@@ -71,7 +71,32 @@ async function startup(changed,primaryOffline=false,reopen) {
   const initialPaints=reopen?.checkFastReopen===false ? 1 : 2;
   assert.equal(paints.length,initialPaints+Number(changed!==null),"only a changed release needs another draw");
 }
+async function checkForegroundIndexing() {
+  const prepare=app.slice(app.indexOf("async function prepareChartRequests("),app.indexOf("// After the first chart is up"));
+  let clock=0,slices=0,ticks=0,pending=false;
+  const ctx=vm.createContext({
+    chartGenie:true,performance:{now:()=>clock},console,
+    setTimeout(resolve) {
+      pending=true;
+      return setImmediate(()=>{pending=false;ticks++;resolve();});
+    },
+    clearTimeout(timer){clearImmediate(timer);pending=false;},
+    chartRequestIndexesReady(more) {
+      assert.ok(pending,"Queue the next turn before spending time on this slice");
+      assert.equal(ticks,slices,"Yield between slices");
+      assert.ok(more());
+      clock+=13;
+      assert.ok(!more());
+      return ++slices===5;
+    },
+  });
+  await vm.runInContext(prepare+"; prepareChartRequests()",ctx);
+  assert.equal(slices,5);
+  assert.equal(ticks,4);
+  assert.ok(!pending,"Cancel the final unused timer");
+}
 (async()=>{
+  await checkForegroundIndexing();
   for (const changed of [prefix,null,"spending-",""]) await startup(changed);
   await startup(prefix,true);
   for (const test of cases.filter(c=>"checkFastReopen" in c)) await startup(prefix,false,test);

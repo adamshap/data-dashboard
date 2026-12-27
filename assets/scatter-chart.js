@@ -84,6 +84,65 @@
       statistic:r2===null ? "" : "R² = "+r2.toFixed(3)};
   }
 
+  function dateLabel(date,cadence) {
+    if (!cadence || !/^\d{4}-\d{2}$/.test(date)) return date;
+    const year=date.slice(0,4), month=Number(date.slice(5));
+    if (cadence==="annual") return year;
+    if (cadence==="quarterly") return "Q"+Math.ceil(month/3)+" "+year;
+    return "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[month-1]+" "+year;
+  }
+
+  // Chart.js returns every coincident observation. Combine only identical
+  // pairs in the same series, keeping the dates on the transient tooltip item.
+  function pairedItem(item,index,items) {
+    if (item.dataset.scatterIndex===undefined) return false;
+    if (!index) return true;
+    const first=items.find(other=>other.dataset===item.dataset &&
+      other.raw.x===item.raw.x && other.raw.y===item.raw.y);
+    if (first===item) return true;
+    (first.dates ||= [first.raw.date]).push(item.raw.date);
+    return false;
+  }
+  function tooltipDates(item) {
+    const dates=(item.dates || [item.raw.date]).map(date=>dateLabel(date,item.dataset.cadence));
+    if (dates.length>6) return [dates[0]+" – "+dates.at(-1)+" · "+dates.length+" dates"];
+    const lines=[];
+    for (let i=0;i<dates.length;i+=2) lines.push(dates.slice(i,i+2).join(" · "));
+    return lines;
+  }
+  function wrap(text,limit,measure) {
+    const lines=[];
+    let line="";
+    for (const word of text.split(" ")) {
+      if (line && measure(line+" "+word)>limit) {
+        lines.push(line);
+        line="";
+      }
+      if (measure(word)>limit) {
+        for (const char of word) {
+          if (line && measure(line+char)>limit) {
+            lines.push(line);
+            line="";
+          }
+          line+=char;
+        }
+      } else line+=(line?" ":"")+word;
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+  function reading(axis,key,value,limit,measure) {
+    const full=axis.name || "";
+    const name=axis.shortName?.includes("…") && measure(key+"  "+full)<=limit
+      ? full : axis.shortName || full;
+    const unit=axis.measure || axis.unit || "";
+    const number=format(value)+(unit && !unit.startsWith("%")?" ":"")+unit;
+    const prefix=key+(name?"  "+name:"");
+    const line=prefix+"  "+number;
+    if (measure(line)<=limit) return [line];
+    return [...wrap(prefix,limit,measure),...wrap(number,limit,measure)];
+  }
+
   const pointLabels={
     id:"scatterPointLabels",
     afterDatasetsDraw(chart) {
@@ -98,8 +157,12 @@
         const elements=chart.getDatasetMeta(index).data;
         set.data.forEach((point,i)=>{
           if (!point.label) return;
-          const {x,y}=elements[i], pad=size*.3, gap=size*.65, h=size+2*pad;
-          const w=Math.min(area.width,ctx.measureText(point.label).width+2*pad);
+          const {x,y}=elements[i], pad=size*.3, gap=size*.65;
+          const text=point.label===point.date ? dateLabel(point.date,set.cadence) : point.label;
+          const measure=line=>ctx.measureText(line).width;
+          const lines=wrap(text,Math.min(size*25,area.width*.65),measure);
+          const lineHeight=size*1.2, h=size+2*pad+(lines.length-1)*lineHeight;
+          const w=Math.min(area.width,Math.max(...lines.map(measure))+2*pad);
           const places=[[x+gap,y-gap-h],[x+gap,y+gap],[x-gap-w,y-gap-h],[x-gap-w,y+gap]]
             .map(([a,b])=>({x:Math.max(area.left,Math.min(a,area.right-w)),y:Math.max(area.top,Math.min(b,area.bottom-h)),w,h}));
           const box=places.find(b=>occupied.every(o=>b.x+b.w<=o.x||o.x+o.w<=b.x||b.y+b.h<=o.y||o.y+o.h<=b.y)) || places[0];
@@ -107,7 +170,8 @@
           ctx.strokeStyle=ink;
           ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(Math.max(box.x,Math.min(x,box.x+w)),Math.max(box.y,Math.min(y,box.y+h)));ctx.stroke();
           ctx.fillStyle="rgba(255,255,255,.94)";ctx.fillRect(box.x,box.y,w,h);
-          ctx.fillStyle=ink;ctx.fillText(point.label,box.x+pad,box.y+h/2,Math.max(1,w-2*pad));
+          ctx.fillStyle=ink;
+          lines.forEach((line,j)=>ctx.fillText(line,box.x+pad,box.y+pad+size/2+j*lineHeight));
         });
       }
       ctx.restore();
@@ -133,7 +197,7 @@
       const size=plot.points.length;
       const radius=plot.radius ? plot.radius*(exporting?2.25:1) : exporting ? (size>450?6:9) : size>450 ? 2.6 : narrow ? 3.3 : 4;
       const dotColor=plot.dotColor || plot.color;
-      datasets.push({label:plot.axis.name,scatterIndex:index,yAxisID:axisId(index),
+      datasets.push({label:plot.axis.name,scatterIndex:index,cadence:model.cadence,yAxisID:axisId(index),
         data:[...plot.points].sort((a,b)=>a.x-b.x),backgroundColor:dotColor+"a3",
         pointBorderWidth:0,pointHoverBackgroundColor:dotColor,pointRadius:radius,pointHoverRadius:radius+3,
         pointHitRadius:7,order:2});
@@ -181,12 +245,19 @@
       interaction:{mode:"nearest",intersect:true},
       scales,
       plugins:{legend:{display:false},tooltip:{enabled:!exporting,displayColors:false,padding:9,
-        backgroundColor:"#203942",titleColor:"#fff",bodyColor:"#fff",filter:item=>item.dataset.scatterIndex!==undefined,
+        backgroundColor:"#203942",titleColor:"#fff",bodyColor:"#fff",filter:pairedItem,
         titleFont:{family:"Source Sans",weight:"600"},bodyFont:{family:"Source Sans"},
-        callbacks:{title:items=>items[0]?.raw.date || "",label:item=>[
-          ...(multiple?[item.dataset.label]:[]),
-          "X  "+format(item.raw.x)+(model.x.unit?" "+model.x.unit:""),
-          "Y  "+format(item.raw.y)+(model.plots[item.dataset.scatterIndex].axis.unit?" "+model.plots[item.dataset.scatterIndex].axis.unit:"")]}}}}};
+        callbacks:{title:items=>items.length===1 ? tooltipDates(items[0]) : "",label(item) {
+          const available=(item.chart?.width || width)-32, ctx=item.chart?.ctx;
+          const measure=ctx ? text=>ctx.measureText(text).width : text=>text.length*7;
+          ctx?.save();
+          if (ctx) ctx.font='12px "Source Sans"';
+          const lines=[...(this?.dataPoints?.length>1 ? tooltipDates(item) : []),
+            ...reading(model.x,"X",item.raw.x,available,measure),
+            ...reading(model.plots[item.dataset.scatterIndex].axis,"Y",item.raw.y,available,measure)];
+          ctx?.restore();
+          return lines;
+        }}}}}};
   }
   const api={fit,configuration,colors,fitColor,validDegree,maxDegree};
   if (typeof module==="object") module.exports=api;

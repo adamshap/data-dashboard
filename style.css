@@ -1163,6 +1163,7 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
 .dial-updates .dial-stat strong {color:#206e65}
 .dial-detail {font-variant-numeric:tabular-nums;line-height:1.35;margin:5px auto 8px;max-width:330px}
 .dial-stat {display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding-block:2px;color:#26465c}
+.dial-stat > span {overflow-wrap:anywhere}
 .dial-stat strong {font-weight:600;white-space:nowrap}
 .dial-comparison:not(:only-child) {padding-bottom:5px;margin-bottom:5px;border-bottom:1px solid #26465c24}
 .dial-comparison:only-child {text-align:center}
@@ -2836,7 +2837,7 @@ body[data-dashboard="genie"] .chart-commands {
   #qi-rows label:has(~label),#qi-rows label+label {flex-direction:column;gap:2px}
   #qi-rows .qi-field {padding-inline:5px}
   #qi-rows input {width:62px}
-  .qi-row>span:nth-child(2) {line-height:1.25}
+  .qi-row>span:nth-child(2) {line-height:1.25;overflow-wrap:anywhere}
   #qi-references button {min-height:40px}
   .qi-field input {font-size:16px;width:49px}
   #qi-target-row {order:3;width:100%;justify-content:space-between}
@@ -2914,7 +2915,9 @@ body[data-dashboard="genie"] .chart-commands {
 
   #core-pce-path #cp-intro-text { display:none; }
   #core-pce-path .cp-intro label>span[id] { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-  .chart-section #core-pce-path .cp-intro { grid-template-columns:minmax(0,1fr) minmax(0,1.42fr); }
+  /* Keep the full method and horizon visible when larger fonts need a second row. */
+  .chart-section :is(.qi-controls,#core-pce-path .cp-intro) { display:flex; flex-wrap:wrap; }
+  .chart-section :is(.qi-controls,#core-pce-path .cp-intro) label { flex:1 1 max-content; }
   #core-pce-path #cp-main { margin-top:0; gap:12px; }
   #core-pce-path #cp-summary { background:var(--calc-fill); padding:11px 13px; border-radius:9px; }
   #core-pce-path #cp-result { font-size:16px; color:var(--dash-ink); }
@@ -2970,7 +2973,8 @@ body[data-dashboard="genie"] .chart-commands {
   .chart-section #taylor .tr-chart-top .tr-choose { position:static; display:block; width:auto; height:auto; }
   .chart-section #taylor .tr-chart-top [data-do=choose] { position:static; min-height:40px; background:none; padding:0 3px; font-size:14px; }
   .chart-section #taylor .tr-timing { margin:4px 0 10px; }
-  .chart-section #taylor .tr-calendar { background:var(--calc-fill); padding:10px; border-radius:9px; }
+  .chart-section #taylor .tr-calendar { flex-wrap:wrap; background:var(--calc-fill); padding:10px; border-radius:9px; }
+  .chart-section #taylor #tr-date { width:max-content; }
   .chart-section #taylor #tr-toolbar { border:0; padding:0; }
   .chart-section #taylor .tr-key [data-toggle] { min-width:30px; height:40px; }
   .chart-section #taylor .tr-arrows button { width:34px; height:38px; }
@@ -2986,7 +2990,7 @@ body[data-dashboard="genie"] .chart-commands {
 }
 @media (max-width:374px) {
   .chart-section :is(.qi-controls,#core-pce-path .cp-intro,#taylor .tr-phone-controls) select { padding:5px 2px; font-size:14px; }
-  .chart-section #core-pce-path .cp-intro { grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:6px; }
+  .chart-section #core-pce-path .cp-intro { gap:6px; }
   .chart-section #core-pce-path #cp-key { display:grid; grid-template-columns:1fr 1fr; }
   .chart-section #taylor .tr-buttons button svg { display:none; }
   .chart-section #taylor .tr-calendar { padding:9px 5px; }
@@ -3038,6 +3042,10 @@ body[data-dashboard="genie"] .chart-section:has(
   }
 }
 @media (max-width: 640px) {
+  /* Let enlarged link text wrap without displacing the last dashboard tab. */
+  .dashboard-navigation { grid-template-columns:max-content minmax(0,1fr); }
+  .dashboard-related { flex-wrap:wrap; }
+  .dashboard-tabs a { flex-shrink:1; white-space:normal; text-align:center; }
   body[data-dashboard="genie"] .dashboard-navigation { margin-bottom: 10px; }
   body[data-dashboard="genie"] .toolbar { gap: 3px; }
   body[data-dashboard="genie"] .range-options { flex-wrap: nowrap; gap: 4px; }
@@ -4147,7 +4155,8 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
     display:grid; grid-template-columns:auto 1fr auto; gap:0; margin-bottom:4px;
     background:linear-gradient(#dce5ef,#dce5ef) 0 43px / 100% 1px no-repeat;
   }
-  .command-heading #menu-interactive { justify-self:center; }
+  .command-heading #menu-interactive { justify-self:center; padding-inline:5px; }
+  .command-heading #menu-interactive summary { white-space:normal; text-align:center; }
   .command-heading :is(#genie-ask,summary) {
     min-height:44px; padding:0; border:0; border-bottom:2px solid transparent; border-radius:0;
     color:#465e77; background:none; font:500 clamp(13px,3.95vw,16px)/1.2 "Source Sans",sans-serif; cursor:pointer;

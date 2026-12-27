@@ -85,7 +85,8 @@ async function chartPNG(article, caption) {
     const inset = swatch ? 14 : dash ? 22 : 0;
     ctx.font = "14px S, Arial, sans-serif";
     const size = inset + ctx.measureText(entry.textContent).width + 8;
-    if (x + size > width) x = 0;
+    // When the latest readings need a key, keep averages on their own row.
+    if (entry.classList.contains("period") || x + size > width) x = 0;
     if (!x) y += 21;
     if (swatch) {
       ctx.fillStyle = swatch;
@@ -106,7 +107,8 @@ async function chartPNG(article, caption) {
     text(note.textContent, 0, y += 20, "13px", soft);
   }
   // The report footer isn't included when a single chart is shared.
-  if (plot.querySelector(".gap")) text(gapNote, 0, y += 20, "13px", soft);
+  const gaps = gapNote(article);
+  if (gaps) text(gaps, 0, y += 20, "13px", soft);
   ctx.fillStyle = "#dce5ec";
   ctx.fillRect(0, y + 15, width, 1);
   const logo = $(".home img");

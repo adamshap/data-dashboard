@@ -117,7 +117,7 @@ def check_view(page, tab, packet, mobile):
     page.keyboard.press("Escape")
     expect(tip).to_be_hidden()
     article.locator(".share-chart").click()
-    page.wait_for_function("document.querySelector('#chart-preview img').naturalWidth > 0", timeout=5000)
+    page.wait_for_function("document.querySelector('#chart-preview img').naturalWidth === 1740", timeout=5000)
     expect(page.locator("#save-chart")).to_have_attribute("download", re.compile(f"^EconHeatmap-{slug}-.*[.]png$"))
     page.locator("#chart-preview form button").click()
     expect(page.locator("#chart-preview")).to_be_hidden()
@@ -153,6 +153,36 @@ def check_phone_charts(page):
     expect(preview.locator("img")).to_be_visible()
     expect(preview.locator("#save-chart")).to_be_in_viewport(ratio=1)
     assert preview.evaluate("el => el.scrollHeight <= el.clientHeight + 1")
+    preview.locator("form button").tap()
+
+    # Reproduce an older release with only one available annualized reading.
+    resize(303, 512)
+    page.evaluate("""() => {
+        const core = releases.cpi.series.core_cpi;
+        core.three[core.three.length - 1] = null;
+        core.six[core.six.length - 1] = -0.001;
+        selectedMonths = 60;
+        render();
+    }""")
+    card = page.locator("article:has(.plot)").nth(3)
+    expect(card.locator(".key em")).to_have_text(["n/a", "0.00%"])
+    expect(page.locator("footer")).to_contain_text("line breaks", ignore_case=True)
+    plot = card.locator(".plot")
+    plot.evaluate("svg => svg.scrollIntoView({block:'center'})")
+    plot.tap(position={"x": plot.bounding_box()["width"] - 5, "y": 60})
+    expect(card.locator(".tip")).to_contain_text("n/a")
+    expect(card.locator(".tip")).to_contain_text("0.00%")
+    page.keyboard.press("Escape")
+    expect(card.locator(".tip")).to_be_hidden()
+    card.locator(".share-chart").click()
+    expect(preview).to_be_visible()
+    expect(preview.locator("img")).to_have_js_property("naturalWidth", 1740)
+    # Exercise the tightest layout even on browsers without native sharing.
+    assert preview.locator(".chart-actions").evaluate("""row => {
+        for (const action of row.children) action.hidden = false;
+        return row.scrollWidth <= row.clientWidth &&
+            [...row.children].every(el => el.offsetHeight <= parseFloat(getComputedStyle(el).lineHeight));
+    }""")
     preview.locator("form button").tap()
 
 

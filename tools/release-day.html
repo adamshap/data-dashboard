@@ -738,6 +738,9 @@
       .chart-actions :is(button, a) { color: #085fae; min-height: 46px; line-height: 46px; text-decoration: none; }
       .chart-actions :is(button, a):hover { text-decoration: underline; }
       #send-chart { font-weight: 600; }
+      @media screen and (max-width: 350px) {
+        .chart-actions { margin-inline: 8px; gap: 8px; font-size: 14px; }
+      }
       @media print {
         .share-chart, #chart-preview, #chart-preview::backdrop { display: none; }
         /* RELEASE_PRINT */
@@ -1130,17 +1133,21 @@
             if (rows.some((s) => s[i] == null)) for (let s of rows) s[i] = null;
         return rows;
       }
+      // Decide the sign after rounding so tiny changes never read as −0.00 or +0.00.
+      function signed(value, sign) {
+        if (+value === 0) return value.replace("-", "");
+        return (sign && +value > 0 ? "+" : "") + value.replace("-", "−");
+      }
       function fmt(v, o, sign = false) {
         if (o.rate === "q" && v != null) {
           const pp = o.pp || o.type === "stack";
-          return (sign && v > 0 ? "+" : "") + v.toFixed(pp ? 2 : 1).replace("-", "−") + (pp ? " pp" : "%");
+          return signed(v.toFixed(pp ? 2 : 1), sign) + (pp ? " pp" : "%");
         }
         if (o.id[0] === "uempmed" && v != null) return v.toFixed(1) + " wk";
         return v == null
           ? "—"
-          : (sign && v > 0 ? "+" : "") +
-              v
-                .toFixed(
+          : signed(
+                v.toFixed(
                   o.unit.includes("thousands")
                     ? o.id.includes("temphelps_change") &&
                       Math.abs(v - Math.round(v)) > 0.0001
@@ -1154,8 +1161,9 @@
                           o.unit === participation
                         ? 1
                         : 2,
-                )
-                .replace("-", "−") +
+                ),
+                sign,
+              ) +
               (o.unit.includes("thousands")
                 ? "k"
                 : o.unit == idx
@@ -1339,7 +1347,12 @@
         if (fullRow) return reportWidth;
         return Math.max(342, (reportWidth - 52) / 2);
       }
-      const gapNote = "Gray bands mark missing months.";
+      function gapNote(root) {
+        const bands = root.querySelector(".plot .gap");
+        if (root.querySelector(".plot.partial"))
+          return bands ? "Gray bands and line breaks mark missing data." : "Line breaks mark missing data.";
+        return bands ? "Gray bands mark missing months." : "";
+      }
       function gapMarkers(rows, x, dx, left, right, top, bottom) {
         let markers = "";
         for (let i = 0; i < n; i++) {
@@ -1536,7 +1549,11 @@
         let singleLine = !b && (!bars || page == 2) && Number.isFinite(latest),
           pairLabel =
             b && !stack && data.every((s) => Number.isFinite(s.at(-1)));
-        let latestKey = stack
+        // Keep the color key when missing observations prevent endpoint labels.
+        const needsKey = stack || (b && !pairLabel);
+        const keyValue = v => v == null ? "n/a" :
+          fmt(v, o, stack || o.unit.includes("thousands")).replace(" pp", "");
+        const latestKey = needsKey
           ? names
               .map(
                 (name, i) =>
@@ -1545,7 +1562,7 @@
                   '">' +
                   name +
                   " <em>" +
-                  fmt(data[i].at(-1), o, true).replace(" pp", "") +
+                  keyValue(data[i].at(-1)) +
                   "</em></span>",
               )
               .join("")
@@ -1763,15 +1780,6 @@
             fmt(prev, o) +
             "</text>";
         }
-        if (b && !stack && !pairLabel)
-          art.insertAdjacentHTML(
-            "beforeend",
-            "<small>" +
-              names
-                .map((v, i) => v + " " + fmt(data[i].at(-1), o))
-                .join(" · ") +
-              "</small>",
-          );
         if (pairLabel) {
           let marks = data
             .map((s, i) => ({ i, v: s.at(-1), py: Y(s.at(-1)) }))
@@ -1828,7 +1836,11 @@
           svg +
             '<path class=hair pointer-events="none" stroke="#52697d" stroke-dasharray="3 3"/></svg><div hidden class=tip></div>',
         );
-        if (stack)
+        // A gap in just one series has no gray band: the others still have data.
+        if (b && !stack && a.some((_, i) =>
+          data.some(s => s[i] == null) && data.some(s => s[i] != null)))
+          art.querySelector(".plot").classList.add("partial");
+        if (needsKey)
           art.insertAdjacentHTML(
             "beforeend",
             '<div class="key' + (o.colors ? ' bands' : data.length === 4 ? ' four' : '') + '">' +
@@ -1863,6 +1875,7 @@
           );
         bindReadings(art, x, dx, T, B, data, (i) => {
           const labels = o.tipLabels || names;
+          const reading = v => v == null ? "n/a" : fmt(v, o);
           if (bench && b) {
             // Share the average heading across series so long labels fit on phones.
             const table = document.createElement("div");
@@ -1875,15 +1888,15 @@
               }
             }
             row(date(i), "Value", "Avg.");
-            data.forEach((s, k) => row(labels[k], fmt(s[i], o), formatAverage(avgs[k])));
+            data.forEach((s, k) => row(labels[k], reading(s[i]), formatAverage(avgs[k])));
             return table;
           }
           const lines = data.map((s, k) =>
-            (b ? labels[k] + "  " : "") + fmt(s[i], o) +
+            (b ? labels[k] + "  " : "") + reading(s[i]) +
             (bench ? "  ·  avg. " + formatAverage(avgs[k]) : ""));
           if (stack && data.every(s => Number.isFinite(s[i]))) {
             const total = data.reduce((sum, s) => sum + s[i], 0);
-            lines.push("Total  " + total.toFixed(2).replace(/^-0\.00$/, "0.00") + " pp");
+            lines.push("Total  " + fmt(total, o));
           }
           return lines.join("\n");
         });
@@ -2076,6 +2089,7 @@
         });
       }
       function monthlyFooter(sources) {
+        const gaps = gapNote($("#charts"));
         $("footer").textContent =
           "Sources: " +
           sources +
@@ -2083,7 +2097,7 @@
           $(".date").textContent +
           ". " +
           ($("#average").value ? "Averages require data for every month. " : "") +
-          ($(".plot .gap") ? gapNote + " " : "") +
+          (gaps ? gaps + " " : "") +
           (page == 2
             ? "The employment ratio is the share of people employed. The household survey counts workers and the payroll survey counts jobs. Full- and part-time changes are seasonally adjusted separately."
             : page == 1

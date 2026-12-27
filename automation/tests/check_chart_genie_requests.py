@@ -9223,6 +9223,44 @@ def run_case(page, case, url, *, live=False):
         fills = page.evaluate("stackedChartDatasets().map(d=>d.backgroundColor)")
         if fills != palette:
             return "miss", "Expected contrasting stacked bar colors", fills
+    if caption := case.get("checkScatterCaption"):
+        summary = page.evaluate("displayedScatter?.summary")
+        if not summary or not summary.startswith(caption):
+            return "miss", "Incorrect observation count in scatter chart or PNG", summary
+    if spec := case.get("checkAveragePng"):
+        basket, rate, horizon = spec
+        page.select_option("#contribution-index", "CPI")
+        page.select_option("#contribution-basket", basket)
+        page.select_option("#contribution-rate", rate)
+        page.wait_for_function("r => stackedChartDatasets().length && stackedChartDatasets().every(d=>d.economicRate===r)", arg=rate)
+        set_stack_average(page)
+        page.wait_for_function("!!chart.data.stackAverage")
+        missing_caption = page.evaluate("""async horizon=>{
+            const draw=CanvasRenderingContext2D.prototype.fillText, labels=[];
+            CanvasRenderingContext2D.prototype.fillText=function(text,...args){
+                if (this.canvas.width===2400) labels.push(String(text));
+                return draw.call(this,text,...args);
+            };
+            try {
+                const png=await createChartPNG();
+                if (!png.size || !labels.some(line=>line.endsWith(" · "+horizon))) return labels;
+                labels.length=0;
+                await createChartPNG("My CPI comparison");
+                if (!labels.includes("My CPI comparison") || !labels.some(line=>line.endsWith(" · "+horizon))) return labels;
+                return null;
+            } finally { CanvasRenderingContext2D.prototype.fillText=draw; }
+        }""",horizon)
+        if missing_caption is not None:
+            return "miss", "The bar-only comparison PNG must identify its rate and retain custom titles", missing_caption
+    if context := case.get("checkNoteContext"):
+        info = page.evaluate("""() => ({
+            note:$("chart-note").textContent, title:currentExportTitle(),
+            labels:chart.data.datasets.map(d=>pngDataset(d).label)
+        })""")
+        if ("manufacturing" in info["note"].lower()) != (context == "manufacturing"):
+            return "miss", "Only use the manufacturing note for shipments and orders", info
+        if any(v.lower().count("nominal") > 1 for v in [info["title"], *info["labels"]]):
+            return "miss", "Show nominal once per title or legend entry", info
     if spec := case.get("checkHoverAndPng"):
         if issue := check_catalog_readout(page,spec):
             return issue

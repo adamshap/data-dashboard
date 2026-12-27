@@ -73,6 +73,29 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   assert.equal(tooltip.querySelector('.barometer-tooltip-date').textContent,month);
   assert.equal(tooltip.querySelector('.barometer-tooltip-value').textContent,value);
  }
+ // A narrow card has its own controls above and its own explanation below.
+ {
+  const host=card.querySelector('.barometer-history');
+  const summary=card.querySelector('.dial-movement > summary');
+  let y=15;
+  ctx.window.innerHeight=320;
+  host.getBoundingClientRect=()=>({left:10,top:0,width:210});
+  chart.getBoundingClientRect=()=>({left:20,top:y,bottom:y+35,width:190});
+  host.querySelector('.dial-views').getBoundingClientRect=()=>({bottom:y-54});
+  summary.getBoundingClientRect=()=>({bottom:y+63});
+  Object.defineProperty(tooltip,'offsetHeight',{get:()=>tooltip.style.lineHeight?48:63});
+  chart.onkeydown({key:'End',preventDefault(){}});
+  assert.equal(tooltip.style.top,'82px');
+  assert.ok(parseFloat(tooltip.style.width)<=210,'Do not cover the adjacent open card');
+  assert.ok(parseFloat(summary.style.marginBottom)>=tooltip.offsetHeight);
+  y=284;
+  chart.onkeydown({key:'End',preventDefault(){}});
+  assert.ok(parseFloat(tooltip.style.top)>=y-54,'Keep the view buttons visible at the bottom edge');
+  assert.ok(parseFloat(tooltip.style.top)+tooltip.offsetHeight<=y);
+  assert.equal(summary.style.marginBottom,'');
+  chart.onkeydown({key:'Escape',preventDefault(){}});
+  assert.equal(host.querySelector('.note').style.visibility,'');
+ }
  // Missing months have no target or benchmark, including in labor and GDP histories.
  for(const kind of ['employment','wage','activity','gdp-forecast']){
   const root=roots[kinds.indexOf(kind)], svg=root.querySelector('.barometer-history-chart');
@@ -113,6 +136,17 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   assert.match(updates.children[0].attrs['aria-valuetext'],/Dec 18/);
   updates.children[0].onkeydown({key:'Home',preventDefault(){}});
   assert.equal(movement.children[1].children[0].children[0].textContent,'Starting estimate');
+  // Escape must release the pin so the next hover can inspect another update.
+  const slider=updates.children[0];
+  slider.onkeydown({key:'Escape',preventDefault(){}});
+  assert.match(slider.attrs['aria-valuetext'],/Dec 18/);
+  ctx.DOMPoint=class {matrixTransform(){return {x:54,y:96};}};
+  slider.getScreenCTM=()=>({inverse(){}});
+  slider.onpointermove({pointerType:'mouse'});
+  assert.match(slider.attrs['aria-valuetext'],/Dec 14/);
+  slider.onpointerleave();
+  assert.match(slider.attrs['aria-valuetext'],/Dec 18/);
+  slider.onkeydown({key:'Home',preventDefault(){}});
   history.open=false;
   if (kind==='wage') history.events.toggle();
   dial.events.keydown({key:' ',preventDefault(){}});
@@ -301,6 +335,20 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
  }
  refresh(.4);
  assert.equal(monthly.querySelector('.barometer-reading').textContent,'0.40%');
+ // An empty monthly series must not take away a valid current forecast's updates.
+ views.children[1].onclick();
+ monthlyChart.onkeydown({key:'End',preventDefault(){}});
+ const emptyHistory=monthly=>changes[0]({detail:{nowcasts:{headline:{...headline,monthly,history:[]}}}});
+ emptyHistory(.4);
+ assert.equal(past.hidden,false);
+ assert.equal(views.children[0].attrs['aria-pressed'],'true');
+ assert.equal(views.children[1].disabled,true);
+ assert.equal(monthly.querySelector('.barometer-history-tooltip').hidden,true);
+ emptyHistory(null);
+ assert.equal(past.hidden,true);
+ refresh(.4);
+ assert.equal(past.hidden,false);
+ assert.equal(views.children[1].disabled,false);
  // A new inflation release can add a flat point on all three open charts.
  const inflation=[monthly,...roots.slice(0,2)].map(({id})=>Object.assign(new Node(),{id}));
  const listeners=[], init=[];

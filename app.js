@@ -941,6 +941,7 @@ function displaySeriesName(s, grouped = false) {
     const key=s.id.replace(/^(real|nominal)_/,"");
     const manufacturing={manufacturing_shipments:"Shipments · Total manufacturing",manufacturing_orders:"Orders · Total manufacturing",durable_shipments:"Shipments · Durable goods",durable_orders:"Orders · Durable goods",ex_transport_orders:"Orders · Durables ex transportation",core_capital_shipments:"Shipments · Nondefense capital ex aircraft",core_capital_orders:"Orders · Nondefense capital goods"};
     name=manufacturing[key] || name;
+    if (!manufacturing[key] && /^Nominal\b/i.test(name)) return name;
     return name+(grouped ? "" : s.price_basis === "Nominal" ? " (nominal)" : " (PPI-adjusted)");
   }
   if (s.id?.startsWith("epu_") && s.id !== "epu_categorical" && !grouped) name="EPU · "+name;
@@ -1068,7 +1069,7 @@ function briefSeriesDefinition(s, rate) {
   if (s.measure_type === "breadth") return (s.id.includes("_weighted_") ? "Expenditure-weighted" : "Equal-weighted")+" share of "+(s.family === "PCE" ? "128 PCE" : "64 CPI")+" categories with the stated 12-month inflation. Measured in percent.";
   if (id.startsWith("exp_market_")) return "Monthly average of Treasury inflation compensation, including risk and liquidity premiums. "+s.horizon+".";
   if (s.measure_type === "expectation") return "Expected inflation: "+s.horizon+".";
-  if (s.price_basis) return s.price_basis === "Nominal" ? "Published manufacturers’ shipments or orders, in current dollars." : "Shipments or orders deflated using PPI; a volume estimate, not an official real series.";
+  if (s.price_basis && /_(?:shipments|orders)$/.test(s.id)) return s.price_basis === "Nominal" ? "Published manufacturers’ shipments or orders, in current dollars." : "Shipments or orders deflated using PPI; a volume estimate, not an official real series.";
   if (id.startsWith("productivity_")) return "Real output per hour worked in the named sector.";
   if (id.startsWith("epu")) return "Published U.S. policy uncertainty index for the named category; not a percentage.";
   if (id.startsWith("shortage")) return "News-based shortage intensity for the named category.";
@@ -3149,7 +3150,9 @@ function chartTooltipEntry(c,rate,separatePeriod=false) {
     : growthRate==="level" && /^Index\b/i.test(c.dataset.unit) ? Number.isFinite(raw) ? raw.toFixed(3)+" "+c.dataset.unit : "—"
     : c.dataset.incompleteTiming?.[c.dataIndex] ? hundredthDisplay.format(c.raw)+"%"
     : c.raw==null ? "—" : format(c.raw,growthRate)+(c.dataset.unit === "pp" ? " pp" : "%");
-  value=value.replace(/ thousand/g,"k").replace(/ persons/g,"").replace(/ weeks/g," wk").replace(/ hours/g," h");
+  value=value.replace(/ (mn|bn) current \$(?:, (SA(?:AR)?))?$/,(_,scale,adjustment)=>" $"+scale+(adjustment?" "+adjustment:""))
+    .replace(/ Index \((\d{4}) = 100\)$/," ($1=100)")
+    .replace(/ thousand/g,"k").replace(/ persons/g,"").replace(/ weeks/g," wk").replace(/ hours/g," h");
   const monthlyNowcast=s.id==="headline_pce_nowcast" && Number.isFinite(raw)
     ? " ("+format(100*Math.expm1(Math.log1p(raw/100)/12),"monthly")+"% m/m)" : "";
   const part=c.dataset.contributionTooltip;
@@ -3188,7 +3191,7 @@ function mobileHoverName(name,truncate=true) {
 function fitHoverLabel(name,limit) {
   if (name.length<=limit) return name;
   const short=name
-    .replace(/ · BEA quantity index · (annual|quarterly)$/i,(_,frequency)=>frequency==="annual"?" · A":" · Q")
+    .replace(/ · BEA quantity index · (annual|quarterly|monthly)$/i,(_,frequency)=>" · "+frequency[0].toUpperCase())
     .replace(/^Gross output by industry(?: - detail level| \(underlying detail\))? · /,"Output · ")
     .replace(/^(Value added|Intermediate inputs) by industry(?: \(underlying detail\))? · /,"$1 · ")
     .replace(/^(Investment in|Net Stock of|Depreciation of) Private Fixed Assets[^·]*· /i,
@@ -3211,10 +3214,40 @@ function fitHoverLabel(name,limit) {
 function mobileHoverRows(entries,points,mobile=true) {
   const limit=mobile ? 24 : 46;
   const gdp=entries.every(e=>/^Real GDP(?:, percentage change \(annual rate\)| growth, year\/year) · (CBO |OMB )/.test(e.name));
+  // Put a shared measure in the heading. The distinguishing group, age
+  // range and state must remain visible even when there is only one line.
+  const contexts=entries.map(({name},i)=>{
+    const {seriesId:id="",chartLabel,laborLabel}=points[i].dataset;
+    if (!id || chartLabel || laborLabel) return null;
+    if (id.startsWith("attain_") && name.includes(" · ")) {
+      const [degree,group]=name.split(" · ");
+      const subject=degree.replace("High school diploma","High school").replace(" degree or higher"," or higher");
+      const state=id.match(/_state_([a-z]{2})$/i)?.[1];
+      let label=group.replace(/^Share of /i,"").replace(/ alone\b| \(any race\)/g,"")
+        .replace(/\badults /,"");
+      if (state) label=label.replace(/, .+$/,"")+" · "+state.toUpperCase();
+      if (label.length>limit) label=label.replace(/^Non-Hispanic /,"NH ");
+      return {subject,label};
+    }
+    const detail=id.startsWith("pce_detail_") && name.match(/^(.+?)(?: spending)? \((PCE price index|real PCE|nominal PCE)\)$/i);
+    if (detail) return {subject:detail[2][0].toUpperCase()+detail[2].slice(1),label:detail[1]};
+    return null;
+  });
+  const shared=contexts[0]?.subject && contexts.every(c=>c?.subject===contexts[0].subject) ? contexts[0].subject : "";
   const names=entries.map(({name},i)=>{
     const d=points[i].dataset;
+    if (shared) return contexts[i].label;
+    if (contexts[i] && d.seriesId.startsWith("attain_"))
+      return contexts[i].subject.replace(" or higher","+")+" · "+contexts[i].label;
     if (d.laborLabel && d.directLabel) return d.directLabel;
     if (gdp) return name.split(" · ").at(-1);
+    if (!d.chartLabel && d.seriesId==="treasury_10y_2y") return "10y − 2y Treasury";
+    if (!d.chartLabel && d.seriesId==="nominal_gdp") return name.replace("(annual rate)","(ann. rate)");
+    if (!d.chartLabel && d.seriesId?.startsWith("bea_qty_")) {
+      const short=name.replace(/ · BEA quantity index · (annual|quarterly|monthly)$/i,(_,f)=>" · "+f[0].toUpperCase())
+        .replace(/^Goods · ((?:Non)?durable goods)/i,"$1");
+      return mobile?mobileHoverName(short,false):short;
+    }
     if (!mobile) return name;
     const share=d.seriesId?.match(/^above_(core_)?(cpi|pce)_(weighted|equal)_(\d+)$/);
     if (share) return (share[1]?"Core ":"")+share[2].toUpperCase()+" >"+share[4]+"% · "+share[3];
@@ -3236,7 +3269,7 @@ function mobileHoverRows(entries,points,mobile=true) {
   const annotated=labels.map((label,i)=>{
     if (labels.indexOf(label)===labels.lastIndexOf(label)) return label;
     const id=points[i].dataset.seriesId || "";
-    const bea=id.match(/^bea_qty_(.+)_([aq])$/);
+    const bea=id.match(/^bea_qty_(.+)_([aqm])$/);
     const line=id.match(/^pce_detail_(?:price|real|nominal)_(\d+)$/);
     const tag=bea ? bea[1].toUpperCase()+" "+bea[2].toUpperCase() :
       line ? "L"+line[1] : id.length<=12 ? id.toUpperCase() : "";
@@ -3252,7 +3285,7 @@ function mobileHoverRows(entries,points,mobile=true) {
       entry.shortName=fitHoverLabel(label,limit-suffix.length)+suffix;
     }
   });
-  return gdp?"Real GDP growth":"";
+  return gdp?"Real GDP growth":shared;
 }
 // Scatter and briefing charts draw their own tooltips on the canvas.
 // Condense only the label and date text, leaving readings and survey ranges intact.
@@ -3554,7 +3587,7 @@ function scatterAxis(ref,quarterly) {
     const result=deriveChartValues(entry,chartSeries(chartInputIds()),$("rate").value);
     if (!result) return null;
     const {unit}=pngAnalysisUnits(entry,{unit:entry.sourceUnit,analysisIndex:index});
-    return {name:entry.label,axis:[entry.label,unit].filter(Boolean).join(" · "),unit,
+    return {name:entry.label,shortName:mobileHoverName(entry.label),axis:[entry.label,unit].filter(Boolean).join(" · "),unit,
       ids:entry.ids,values:new Map(result.input.dates.map((date,i)=>[date,result.values[i]]))};
   }
   const source=data.series.find(item=>item.id===ref.id);
@@ -3562,12 +3595,17 @@ function scatterAxis(ref,quarterly) {
   const item=quarterly ? asQuarterlySeries(source,data.dates) : source;
   const rate=ref.rate || selectedSeriesRate(item,"series");
   const values=chartValuesFor(item,rate,{divisor:1,normalized:false});
+  // A commodity or exchange rate needs its own denominator. The catalog
+  // unit key alone cannot distinguish barrels, ounces and currency pairs.
+  const published=item.measure_type==="published_finance" && item.horizon;
   const unit=isIndexMeasure(item) ? "std. dev." : rate==="level" ? item.level_unit
-    : rate==="change" ? "thousands" : pngUnitLabel(item.measure_type==="cpi_detail" && hasSeriesRates(item) ? "percent" : item.unit || "percent");
+    : rate==="change" ? "thousands" : published && !["percent","pp"].includes(item.unit)
+      ? published.replace(/^USD per /,"$/").replace(/^Dollars per /,"$/").replace(/^Degrees Celsius$/,"°C")
+      : pngUnitLabel(item.measure_type==="cpi_detail" && hasSeriesRates(item) ? "percent" : item.unit || "percent");
   const name=legendSeriesName(item);
   const horizon=pngHorizon(rate,quarterly);
   const measure=[unit,horizon].filter(Boolean).join(" ");
-  return {name,unit,measure,frequency:source.frequency,axis:[name,measure].filter(Boolean).join(" · "),
+  return {name,shortName:mobileHoverName(name),unit,measure,frequency:source.frequency,axis:[name,measure].filter(Boolean).join(" · "),
     ids:[source.id],stock:source.stock_closes,values:new Map(data.dates.map((date,i)=>[date,values?.[i]]))};
 }
 function scatterSourceId(axis) {
@@ -3610,9 +3648,9 @@ function scatterModel(view,start,end) {
   const span=first ? (first===last ? chartDateLabel(first) : chartDateLabel(first)+" – "+chartDateLabel(last)) : "";
   const annual=x.frequency==="Annual" || verticals.every(axis=>axis.frequency==="Annual");
   const cadence=annual ? "annual" : daily ? "daily" : quarterly ? "quarterly" : "monthly";
-  const summary=points.length ? (secondY ? cadence[0].toUpperCase()+cadence.slice(1) : points.length.toLocaleString("en")+" paired "+cadence+" observations")+
+  const summary=points.length ? (secondY ? cadence[0].toUpperCase()+cadence.slice(1) : points.length.toLocaleString("en")+" paired "+cadence+(points.length===1?" observation":" observations"))+
     "  ·  "+span : "No paired observations in this date range.";
-  return {x,plots,points,sources,equality:view.equality,summary:summary+(view.equality?" · Equality line (y = x)":""),title:verticals.map(axis=>axis.name).join(" and ")+" vs. "+x.name};
+  return {x,plots,points,sources,cadence,equality:view.equality,summary:summary+(view.equality?" · Equality line (y = x)":""),title:verticals.map(axis=>axis.name).join(" and ")+" vs. "+x.name};
 }
 function drawScatter() {
   const controls=$("scatter-heading");
@@ -5712,11 +5750,11 @@ function draw() {
       ($("chart-note").textContent ? " " : "") +
       "CPI gaps reflect missing BLS October 2025 data.";
   if (items.some(s=>s.measure_type==="cpi_contribution"))
-    $("chart-note").textContent += " CPI contributions use unadjusted indexes for y/y and seasonally adjusted indexes for monthly and annualized rates.";
+    $("chart-note").textContent += " CPI uses unadjusted indexes for y/y and seasonally adjusted indexes for shorter rates.";
   if (items.some(s=>s.contribution_scope==="market"))
     $("chart-note").textContent += " Contributions (pp) use BEA market-based spending shares and sum to market-based PCE inflation.";
   else if (items.some(s=>["headline","core","goods","services","cpiHeadline","cpiCore"].includes(s.contribution_scope)))
-    $("chart-note").textContent += " Estimated contributions (pp) sum to published inflation before rounding for a full breakdown.";
+    $("chart-note").textContent += " Before rounding, all estimated contributions (pp) sum to published inflation.";
   else if (items.some(s=>["pce_contribution","cpi_contribution"].includes(s.measure_type)))
     $("chart-note").textContent += " Contributions (pp) may differ slightly from the published total.";
   const supplyDemand=items.filter(s=>/^(supply|demand|ambiguous)_(core|headline)_pce$/.test(s.id));
@@ -5737,7 +5775,7 @@ function draw() {
     $("chart-note").textContent += " Indexes use standard deviations from 2016–2019; the CSV uses published values.";
   if (selected.includes("real_retail") && ["year", "reported"].includes(selectedSeriesRate(items.find(s=>s.id==="real_retail"),rate)))
     $("chart-note").textContent += " Real retail gaps reflect missing October 2025 CPI used in the deflator.";
-  if (seriesWithIds(selected).some(s => s.price_basis === "Nominal"))
+  if (items.some(s => s.price_basis === "Nominal" && /_(?:shipments|orders)$/.test(s.id)))
     $("chart-note").textContent += " Nominal manufacturing series include price changes.";
   if (seriesWithIds(selected).some(s => s.price_basis === "PPI-adjusted estimate"))
     $("chart-note").textContent += " PPI-adjusted manufacturing series are volume estimates using broad price indexes.";
@@ -8068,10 +8106,26 @@ async function createChartPNG(title = currentExportTitle()) {
   const headingStep=headingSize+8;
   ctx.font = '500 '+headingSize+'px "Source Sans"';
   if (chartText.sfFed) {ctx.fillStyle=SFFedFormat.heading;ctx.font='700 48px "Source Sans"';}
+  // The average comparison suppresses the bar key. Supply its horizon
+  // when no remaining line names it, keeping explicit user titles intact.
+  let rateNote="";
+  if (chartGenie && chart.data.stackAverage) {
+    const visible=chart.data.datasets.filter(d=>d.data.some(Number.isFinite));
+    const rates=new Set(visible.filter(d=>d.stack==="contributions").map(d=>pngDatasetUnits(d).horizon));
+    const [rate]=rates;
+    const label={"1-mo. ann.":"1-month annualized","3-mo. ann.":"3-month annualized","6-mo. ann.":"6-month annualized"}[rate] || rate;
+    const named=chartText.seriesLabels!=="direct" && visible.some(d=>
+      d.stack!=="contributions" && pngDatasetUnits(d).horizon===rate);
+    if (rates.size===1 && label && !named && !title.includes(label) && !title.includes(rate)) {
+      if (title && !chartText.title && title===currentExportTitle()) title+=" · "+label;
+      else rateNote="Contributions · "+label;
+    }
+  }
   const titleLines = canvasLines(ctx, title, 2200);
   titleLines.forEach((line, i) => ctx.fillText(line, 90, 80 + i * headingStep, 2200));
   ctx.font = '22px "Source Sans"';
   const noteLines = canvasLines(ctx, $("chart-note").textContent.trim().replace("Choose growth rates beside each series; rates and job counts keep published units.","Rates and job counts use published units."), 2180);
+  if (rateNote) noteLines.unshift(rateNote);
   if (chartGenie && $("inflation-bands")?.hidden===false)
     noteLines.push(...canvasLines(ctx,$("band-note").textContent,2180));
   const comparison=laborExportTitle();
@@ -15987,15 +16041,21 @@ function chartRequestIndexesReady(more) {
 // page responsive. The request then reads the completed indexes as before.
 async function prepareChartRequests() {
   if (!chartGenie) return;
+  let timer;
   try {
     for (;;) {
+      // Queue the next turn before this slice so the timer can expire while
+      // the index is being built. Keep yielding to touch and paint events.
+      const next=new Promise(resolve=>{timer=setTimeout(resolve,0);});
       const end=performance.now()+12;
       if (chartRequestIndexesReady(()=>performance.now()<end)) return;
-      await new Promise(resolve=>setTimeout(resolve));
+      await next;
     }
   } catch (error) {
     // The request's own lookup reports any failure as before.
     console.warn("Search index preparation deferred to the request",error);
+  } finally {
+    clearTimeout(timer);
   }
 }
 // After the first chart is up, and again after each data refresh, use idle time

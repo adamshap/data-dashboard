@@ -26,6 +26,66 @@ const png=configuration({...model,plots:[{...plot,regression}]},{width:2200,expo
 assert.equal(png.data.datasets.length,2);
 assert.equal(png.options.plugins.tooltip.enabled,false);
 assert.equal(png.options.responsive,false);
+
+// Several months can share a single dot. Do not repeat values or merge
+// two different series that happen to have the same coordinates.
+const dates=["1995-07","1995-08","2002-03","2002-08","2002-10"];
+const repeated=dates.map(date=>({date,x:5.7,y:66.6}));
+const participation={...plot,points:repeated,axis:{axis:"Labor Force Participation Rate · %",
+  name:"Labor Force Participation Rate",shortName:"LFPR",unit:"%"}};
+const shared={cadence:"monthly",x:{axis:"Unemployment · %",name:"Unemployment",unit:"%"},
+  plots:[participation,{...participation,axis:{name:"Other",unit:"%"}}]};
+const pairChart=configuration(shared,{width:288});
+const tip=pairChart.options.plugins.tooltip;
+const [firstSet,otherSet]=pairChart.data.datasets;
+const items=repeated.map(raw=>({raw,dataset:firstSet})).filter(tip.filter);
+assert.equal(items.length,1);
+assert.deepEqual(tip.callbacks.title(items),["Jul 1995 · Aug 1995","Mar 2002 · Aug 2002","Oct 2002"]);
+assert.deepEqual(tip.callbacks.title([{...items[0],dates:[...dates,"2003-02","2004-01"]}]),
+  ["Jul 1995 – Jan 2004 · 7 dates"]);
+assert.deepEqual(tip.callbacks.label(items[0]),["X  Unemployment  5.7%","Y  LFPR  66.6%"]);
+assert.equal(firstSet.data.length,5);
+assert.equal(repeated[0].dates,undefined);
+const tied=[firstSet,otherSet].map(dataset=>({raw:dataset.data[0],dataset})).filter(tip.filter);
+assert.equal(tied.length,2);
+assert.equal(tip.callbacks.title(tied),"");
+assert.deepEqual(tip.callbacks.label.call({dataPoints:tied},tied[1]),["Jul 1995","X  Unemployment  5.7%","Y  Other  66.6%"]);
+assert.equal(tip.filter({dataset:{type:"line"}}),false);
+
+const quarter={date:"2020-06",x:-7.621,y:19960,label:"2020-06"};
+const gdp={cadence:"quarterly",x:{axis:"Real retail sales · % y/y",name:"Real retail sales",unit:"%",measure:"% y/y"},
+  plots:[{...plot,points:[quarter],axis:{axis:"Nominal GDP · Billions of current dollars",
+    name:"Nominal GDP",unit:"Billions of current dollars"}}]};
+const quarterChart=configuration(gdp,{width:288});
+const quarterlyTip=quarterChart.options.plugins.tooltip.callbacks;
+const entry={dataset:quarterChart.data.datasets[0],raw:quarter};
+assert.deepEqual(quarterlyTip.title([entry]),["Q2 2020"]);
+assert.match(quarterlyTip.label(entry).join(" "),/Real retail sales  -7.621% y\/y.*Nominal GDP.*19,960 Billions of current dollars/);
+assert.deepEqual(quarterlyTip.title([{...entry,raw:{date:"2020-06-15"}}]),["2020-06-15"]);
+assert.deepEqual(quarterlyTip.title([{...entry,dataset:{cadence:"annual"}}]),["2020"]);
+assert.deepEqual(quarterlyTip.title([{...entry,dataset:{}}]),["2020-06"]);
+
+function drawnLabel(label,exporting) {
+  const width=exporting?2200:220, height=exporting?900:270;
+  const config=configuration({...gdp,plots:[{...gdp.plots[0],points:[{...quarter,label}]}]},{width,exporting});
+  const drawn=[],noop=()=>{};
+  const ctx={save:noop,restore:noop,beginPath:noop,moveTo:noop,lineTo:noop,stroke:noop,fillRect:noop,
+    measureText:text=>({width:text.length*(exporting?18:6)}),
+    fillText(text,x,y,maxWidth) {
+      assert.equal(maxWidth,undefined,"no horizontal text compression");
+      assert.ok(x>=0 && x+this.measureText(text).width<=width && y>=0 && y<=height);
+      drawn.push(text);
+    }};
+  config.plugins[0].afterDatasetsDraw({...config,ctx,chartArea:{left:0,right:width,top:0,bottom:height,width,height},
+    getDatasetMeta:()=>({data:[{x:width-8,y:height-10}]})});
+  return drawn;
+}
+for (const exporting of [false,true]) {
+  const note="COVID shock and the national unemployment peak during the first wave of the pandemic";
+  assert.deepEqual(drawnLabel(quarter.date,exporting),["Q2 2020"]);
+  assert.equal(drawnLabel(note,exporting).join(" "),note);
+  assert.equal(drawnLabel("W".repeat(100),exporting).join(""),"W".repeat(100));
+}
 const second={...plot,color:"#a94726",radius:7,regression};
 const dual=configuration({...model,plots:[{...plot,regression},second]});
 assert.equal(dual.data.datasets.length,4);

@@ -207,7 +207,14 @@
     svg.onpointermove=e=>{if (pinned<0 && e.pointerType==="mouse") show(inspect(e));};
     svg.onpointerleave=svg.onblur=()=>show(pinned<0?last:pinned);
     svg.onkeydown=e=>{
-      const index={ArrowLeft:active-1,ArrowDown:active-1,ArrowRight:active+1,ArrowUp:active+1,Home:0,End:last,Escape:last}[e.key];
+      if (e.key==="Escape") {
+        e.preventDefault();
+        pinned=-1;
+        show(last);
+        onSelect(null,false);
+        return;
+      }
+      const index={ArrowLeft:active-1,ArrowDown:active-1,ArrowRight:active+1,ArrowUp:active+1,Home:0,End:last}[e.key];
       if (Number.isInteger(index)) {e.preventDefault();select(index,false);}
       if (e.key==="Enter" || e.key===" ") {e.preventDefault();select(active,true);}
     };
@@ -447,10 +454,14 @@
       if (movement.open) populate();
       else if (!history.contains(movement)) history.append(movement);
     });
-    return (key,date,value,period,revision)=>{
+    return (key,date,value,period,revision,hasHistory=true)=>{
+      // A current nowcast can have updates before its first historical month.
+      long.disabled=!hasHistory;
+      const switchToUpdates=!hasHistory && updates.hidden && Number.isFinite(value);
+      if (switchToUpdates) chooseView(true);
       if (current?.key===key && current.date===date && current.value===value && current.period===period) {
         // A release can add a flat update without changing the dial value.
-        if (current.revision!==revision) {
+        if (current.revision!==revision || switchToUpdates) {
           if (!inflation) detailsFile=null;
           current={...current,revision};
           populate();
@@ -810,35 +821,32 @@
       const box = svg.getBoundingClientRect(), bounds = (tooltip.offsetParent || host).getBoundingClientRect();
       const center=box.left+x(time[active])/width*box.width;
       contextLabel.style.display = "";
-      tooltip.style.maxWidth = "";
+      tooltip.style.lineHeight = "";
+      valueLabel.style.fontSize = "";
       tooltip.style.width = Math.min(260,box.width) + "px";
-      const above=box.top-tooltip.offsetHeight-4;
-      const flip=above<Math.max(4,host.querySelector(".dial-views").getBoundingClientRect().bottom)
-        && box.bottom+tooltip.offsetHeight+4<=window.innerHeight;
-      let area=bounds, top=above, clearance=0;
-      if (flip) {
-        // Use the grid's width for a compact reading. Reserve its actual height
-        // after the disclosure so neither the plot nor its controls move.
-        const grid=root.closest(".barometer-grid");
-        area=grid.getBoundingClientRect();
+      let top=box.top-tooltip.offsetHeight-4;
+      const controls=host.querySelector(".dial-views").getBoundingClientRect().bottom;
+      let flip=false;
+      if (top<Math.max(4,controls)) {
+        // Stay inside this card. Adjacent cards can have expanded explanations
+        // or update charts at the same height as the reading.
         contextLabel.style.display = "inline";
-        tooltip.style.maxWidth = Math.min(area.width,document.documentElement.clientWidth-16) + "px";
-        tooltip.style.width = "max-content";
-        // Notes can wrap differently on adjacent plots in the same grid row.
-        const bottom=summary.getBoundingClientRect().bottom;
-        top=Math.max(box.bottom,bottom)+4;
-        for (const card of grid.children) {
-          if (card===root || card.getBoundingClientRect().top!==bounds.top) continue;
-          const other=card.querySelector(".dial-movement > summary");
-          if (other) top=Math.max(top,other.getBoundingClientRect().bottom+4);
+        tooltip.style.width = bounds.width + "px";
+        const below=Math.max(box.bottom,summary.getBoundingClientRect().bottom)+4;
+        flip=below+tooltip.offsetHeight<=window.innerHeight;
+        if (flip) top=below;
+        else {
+          // At the bottom of a narrow landscape screen, fit three lines
+          // between the view buttons and the plot without moving either.
+          tooltip.style.lineHeight = "1.1";
+          valueLabel.style.fontSize = "14px";
+          top=box.top-tooltip.offsetHeight-4;
         }
-        clearance=Math.ceil(top-bottom+tooltip.offsetHeight+4);
       }
-      const w=tooltip.offsetWidth;
-      const left=Math.max(area.left,Math.min(area.left+area.width-w,center-w/2));
-      tooltip.style.left = (left-bounds.left) + "px";
+      const left=Math.max(0,Math.min(bounds.width-tooltip.offsetWidth,center-bounds.left-tooltip.offsetWidth/2));
+      tooltip.style.left = left + "px";
       tooltip.style.top = (top-bounds.top) + "px";
-      summary.style.marginBottom = flip ? clearance + "px" : "";
+      summary.style.marginBottom = flip ? (tooltip.offsetHeight+8) + "px" : "";
       note.style.visibility = flip ? "" : "hidden";
     }
     function hide() {
@@ -924,9 +932,10 @@
       root.querySelector(".barometer-history-tooltip span:last-child").textContent =
         displayedMeasureName + " · m/m";
       historyData = monthlyHistory(estimate?.history || []);
-      updateControls(selectedMeasure()+"/now",estimate?.period,estimate?.monthly,estimate?.period,inflationRelease);
-      root.querySelector(".barometer-history").hidden = !historyData.length;
+      updateControls(selectedMeasure()+"/now",estimate?.period,estimate?.monthly,estimate?.period,inflationRelease,historyData.length>0);
+      root.querySelector(".barometer-history").hidden = !available && !historyData.length;
       if (historyData.length) renderHistory(historyData);
+      else root.querySelector(".barometer-history-chart").onblur?.();
     }
     onInflationUpdate(detail=>{
       if (!detail.nowcasts || acceptNowcasts(detail.nowcasts)) updateNowcast();

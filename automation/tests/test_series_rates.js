@@ -99,6 +99,7 @@ async function checkQuarterlyRates() {
  ctx.legendSeriesName=s=>s.name;
  vm.runInContext(section("function chartValuesFor(","function chartValueProjection(")+
    section("function pngHorizon(","function pngAnalysisUnits(")+
+   section("function mobileHoverName(","function showGenieTooltip(")+
    section("function scatterAxis(","function drawScatter("),ctx);
  data.series.push({id:"unrate",name:"Unemployment",frequency:"Monthly",measure_type:"labor_level",
    dashboardOrigin:"Labor Market",unit:"percent",level_unit:"Percent",horizon:"Percent",
@@ -125,6 +126,8 @@ async function checkQuarterlyRates() {
  function checkScatter() {
   const model=ctx.scatterModel(view,"2023-01","2023-12");
   assert.match(model.summary,/paired quarterly observations/);
+  assert.equal(model.cadence,"quarterly");
+  assert.equal(model.x.shortName,"Unemployment");
   assert.equal(model.points.length,pairs.count);
   const y=ctx.valuesFor(ctx.chartSeries()[0],"series");
   for (const [j,x] of [10.6/3,10.6/3,10.9/3,11.4/3].entries()) {
