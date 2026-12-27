@@ -85,14 +85,16 @@ const StackAverage=(()=>{
     }
   }
 
-  function sync(host,preference,change,input) {
+  function sync(eligible,preference,change,input) {
     const block=get("average"),toggle=get("show"),dates=get("dates"),notice=get("notice");
     get("readings").hidden=true;
     get("readings").replaceChildren();
     if (!get("picker").hidden) closeDateRange();
-    block.hidden=!host;
-    if (!host) return;
-    if (block.parentNode!==host) host.append(block);
+    block.hidden=!eligible;
+    if (!eligible) {
+      toggle.checked=false;
+      return;
+    }
     const state=valid(preference)?preference:defaults;
     toggle.checked=state.enabled;
     dates.hidden=!state.enabled;

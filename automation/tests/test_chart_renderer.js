@@ -116,7 +116,7 @@ console.log(seen.size + " chart-title and axis-label phrasings passed.");
   const dates=["1999-03","2017-12","2018-01","2018-02","2018-03","2018-06"];
   const parts=[{history:dates.map(()=>1),data:[1]}];
   const state={from:"2018-01",to:"2018-02",enabled:true};
-  const sync=range=>stack.sync({append(){}},range,value=>{selection=value;},
+  const sync=range=>stack.sync(true,range,value=>{selection=value;},
     ()=>({dates,parts,quarterly:true,labels:["2018-06"]}));
   sync(state);
   for (const side of ["from","to"]) {

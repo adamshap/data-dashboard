@@ -5197,10 +5197,10 @@ function syncSlideshowLaunchers() {
     [$("labor-outcomes"),active && !$("labor-outcomes").hidden?"labor":null]
   ];
   for (const [host,show] of launchers) {
-    slideshowButton(host,shared?null:show,host.querySelector("#stack-average"),host===inflation && partial);
+    slideshowButton(host,shared?null:show,null,host===inflation && partial);
   }
   slideshowButton(toolbar,shared && launchers.find(([,show])=>show)?.[1],
-    toolbar.querySelector("#stack-average, .range-options"),partial);
+    toolbar.querySelector(".range-options"),partial);
 }
 const inflationBaskets={
   CPI:["cpiHeadline","cpiCore","cpiSupercore","cpiGoods","cpiCoreGoods","cpiServices","cpiCoreServices"],
@@ -5318,12 +5318,8 @@ function syncStackAverage(datasets,items,rate,dates) {
   const bars=datasets.filter(d=>d.stack==="contributions");
   const bands=!$("inflation-bands").hidden && $("band-view").value==="bands";
   const categories=!$("contribution-rate-control").hidden;
-  const panel=bands ? $("inflation-bands").querySelector(".flow-options") :
-    categories ? $("inflation-controls") : null;
-  const eligible=panel && bars.length>=2 && !chartText.sfFed;
-  const host=eligible && document.querySelector(".chart-commands[data-mobile-section]") ?
-    document.querySelector("#chart-options .control-panel") : panel;
-  return StackAverage.sync(eligible?host:null,chartText.stackAverage,state=>{
+  const eligible=(bands || categories) && bars.length>=2 && !chartText.sfFed;
+  return StackAverage.sync(eligible,chartText.stackAverage,state=>{
     const before=captureChartEdit();
     chartText.stackAverage=state;
     if (state.enabled) delete chartText.seriesLabels;
@@ -5366,13 +5362,11 @@ function positionChartOptions() {
     if (el===single) {
       if (panel.contains(el)) menu.before(el);
     } else if (!panel.contains(el)) {
-      if (el===shading) panel.prepend(el);
+      if (el===shading) $("stack-average").after(el);
       else if (el===label && panel.contains(edit)) edit.before(el);
       else panel.append(el);
     }
   }
-  // Keep keyboard navigation in the same order as the visible settings.
-  if (average && panel.firstElementChild!==average) panel.prepend(average);
   menu.hidden=!average && available.length<(compact?1:2);
   if (menu.hidden) menu.open=false;
   if (focus===menu.querySelector("summary") && single) {
@@ -5402,7 +5396,7 @@ function draw() {
   const stackControls=chartGenie && typeof StackAverage!=="undefined" && $("stack-average");
   const coverage=chartGenie && $("inflation-coverage");
   if (coverage) coverage.hidden=true;
-  if (stackControls && (briefingView || scatterView)) StackAverage.sync(null);
+  if (stackControls && (briefingView || scatterView)) StackAverage.sync(false);
   if (chartGenie && (drawBriefing() || drawScatter())) {
     // The covered time series keeps its analysis, but its edit and remove
     // buttons belong only to that chart. renderChartAnalysis rebuilds them.

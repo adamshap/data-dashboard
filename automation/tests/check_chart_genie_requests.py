@@ -3391,10 +3391,8 @@ def check_quarter_reselection(page, spec, request):
 
 
 def check_stack_average(page, spec):
-    mobile = page.evaluate('matchMedia("(max-width: 640px), (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches')
     toggle = page.locator("#stack-show")
-    if mobile:
-        expect(toggle).to_be_hidden()
+    expect(toggle).to_be_hidden()
     open_stack_options(page)
     if not toggle.is_visible() or toggle.is_checked():
         return "Expected an available, unchecked stack comparison"
@@ -3510,8 +3508,7 @@ def check_stack_average(page, spec):
     for side, value in (("from", spec["customStart"]), ("to", spec["customEnd"])):
         before=periods()
         button=page.locator("#stack-"+side)
-        if mobile:
-            expect(page.locator("#chart-options[open] #stack-"+side)).to_be_visible()
+        expect(page.locator("#chart-options[open] #stack-"+side)).to_be_visible()
         button.click()
         expect(button).to_be_visible()
         if spec.get("independentPickers"):
@@ -3556,7 +3553,7 @@ def check_stack_average(page, spec):
             page.select_option("#band-"+key, value)
             page.wait_for_function("!$('band-view').disabled")
             if value == "above":
-                if mobile and page.locator("#chart-options").is_visible():
+                if page.locator("#chart-options").is_visible():
                     open_chart_menu(page, "#chart-options")
                 if toggle.is_visible() or page.evaluate("!!chart.data.stackAverage"):
                     return "Share above is a line and should not display a stacked average"
@@ -7451,9 +7448,8 @@ def open_chart_menu(page, selector):
 
 
 def open_stack_options(page):
-    if page.locator(".chart-commands[data-mobile-section]").count():
-        menu = open_chart_menu(page, "#chart-options")
-        expect(menu.locator("#stack-show")).to_be_visible()
+    menu = open_chart_menu(page, "#chart-options")
+    expect(menu.locator("#stack-show")).to_be_visible()
 
 
 def close_stack_options(page):
@@ -9197,16 +9193,13 @@ def run_case(page, case, url, *, live=False):
     if spec := case.get("checkReturnChart"):
         if problem := check_return_chart(page, spec):
             return "miss", problem, case["request"]
-    if case.get("averageInMobileOptions"):
-        mobile = page.locator("#genie-ask").is_visible()
-        expect(page.locator("#chart-options #stack-show")).to_have_count(int(mobile))
-        if mobile:
-            expect(page.locator("#stack-show")).to_be_hidden()
-            open_stack_options(page)
-            expect(page.locator("#stack-average .stack-check")).to_have_text("Show average")
-            close_stack_options(page)
-        else:
-            expect(page.locator("#stack-show")).to_be_visible()
+    if case.get("averageInOptions"):
+        expect(page.get_by_label("Show average", exact=True)).to_have_count(1)
+        expect(page.locator("#stack-show")).to_be_hidden()
+        open_stack_options(page)
+        expect(page.locator("#chart-options .stack-check")).to_have_text("Show average")
+        expect(page.locator("#stack-dates")).to_be_hidden()
+        close_stack_options(page)
     if spec := case.get("checkStackAverage"):
         if problem := check_stack_average(page, spec):
             return "miss", problem, case["request"]
