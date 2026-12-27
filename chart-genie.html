@@ -32,6 +32,42 @@
     <link rel="stylesheet" href="assets/about.css" />
     <script src="assets/about.js" defer></script>
     <link rel="stylesheet" href="style.css" />
+    <style>
+      /* Ship tab visibility and selection with the markup, even if a previous
+         dashboard stylesheet is still cached during a release. Other charts
+         opened over Job market flows temporarily own the shared canvas. */
+      .chart-section:has(> #job-flows:not([hidden]) > #flow-history[hidden]):not(:has(> :is(.recession-comparison,#briefing-heading,#scatter-heading):not([hidden])))
+        :is(.chart-tools,.chart-legend-row,.canvas-wrap,.presets,.date-slider,.range-group,.sources,.chart-footer,
+            #chart-style-hint,#chart-analysis-legend,#chart-event-legend,#share-status,#chart-options,.command-result.flow-caption) {
+        display: none !important;
+      }
+      #flow-history[hidden] { display: none; }
+      #flow-history { margin-top: 12px; }
+      #flow-drivers { position: relative; }
+      #flow-drivers .fd-switch {
+        display: flex; width: fit-content; padding: 3px; gap: 2px;
+        border-radius: 13px; background: var(--dash-fill);
+      }
+      #flow-drivers .fd-switch button {
+        flex: 1 0 auto; padding: 5px 15px; min-height: 34px; border-radius: 10px;
+        color: var(--dash-muted); font-size: 17px; font-weight: 550; line-height: 1.2;
+        letter-spacing: -.015em; text-align: center; white-space: nowrap;
+      }
+      #flow-drivers .fd-switch button:hover { background: #e7edf5; color: var(--dash-ink); }
+      #flow-drivers .fd-switch button[aria-selected="true"] {
+        background: white; color: var(--dash-ink); box-shadow: var(--dash-selection);
+      }
+      #flow-drivers .fd-switch button:focus-visible { outline: 2px solid var(--dash-accent); outline-offset: 2px; }
+      #fd-month { position: absolute; top: 0; right: 0; width: 113px; min-width: 0; margin-top: 0; padding: 3px 7px; }
+      @container drivers (max-width: 575px) {
+        #flow-drivers .fd-switch { width: 100%; }
+        #flow-drivers .fd-switch button {
+          flex: 1 1 0; min-height: 44px; padding-inline: 2px;
+          font-size: clamp(14px, 4.23cqi, 17px); font-weight: 600;
+        }
+        #fd-month { position: static; width: 107px; }
+      }
+    </style>
     <script src="assets/chart.umd.min.js" defer></script>
     <script src="assets/data-loader.js" defer></script>
     <script src="assets/chart-commands.js" defer></script>

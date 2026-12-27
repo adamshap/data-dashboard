@@ -4211,7 +4211,22 @@ def check_flow_views(page, spec):
         shown=page.locator("#flow-drivers [aria-selected=true]").all_inner_texts()
         if shown!=[spec["tabs"][index]] or page.locator("#fd-body").is_visible()!=(index!=2):
             return False
-        controls=("#flow-grid","#flow-measure","#chart",".chart-legend-row","#date-slider","#chart-export")
+        if spec.get("matchDashboardTabs") and not tabs.nth(index).evaluate("""selected=>{
+            const bar=selected.parentElement, nav=document.querySelector(".dashboard-tabs");
+            const reference=getComputedStyle(nav.querySelector("[aria-current=page]"));
+            const active=getComputedStyle(selected), box=bar.getBoundingClientRect();
+            return getComputedStyle(bar).backgroundColor===getComputedStyle(nav).backgroundColor &&
+                active.backgroundColor===reference.backgroundColor && active.color===reference.color &&
+                active.boxShadow!=="none" && active.boxShadow===reference.boxShadow &&
+                box.left>=0 && box.right<=innerWidth && [...bar.children].every(b=>{
+                    const r=b.getBoundingClientRect();
+                    return r.left>=box.left && r.right<=box.right && b.scrollWidth<=b.clientWidth+1 &&
+                        r.height>=(innerWidth<=640?44:31) && (b===selected || getComputedStyle(b).boxShadow==="none");
+                });
+        }"""):
+            return False
+        controls=("#flow-history","#flow-grid","#flow-measure","#chart",".chart-legend-row",
+                  ".chart-section > .presets","#date-slider","#chart-export")
         return all(page.locator(selector).is_visible()==(index==2) for selector in controls)
     if not active(0):
         return "Net flows should open alone"
