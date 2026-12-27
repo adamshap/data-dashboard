@@ -4,6 +4,7 @@ New unique failure signatures per million evaluated requests. Controls, blocked 
 
 Day (UTC) | Everyday tested | Everyday new per million | Other tested | Total tested | New | New per million | Misses | Blocked | Replayed | Still failing | Unverified | Pending browser replay
 ---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:
+2026-12-27 | 8000 | 0 | 2011 | 10011 | 1 | 99.89 | 826 | 265 | 88 | 42 | 0 | 0
 2026-12-26 | 8000 | 0 | 2012 | 10012 | 1 | 99.88 | 838 | 306 | 87 | 41 | 0 | 0
 2026-12-25 | 8000 | 0 | 2012 | 10012 | 1 | 99.88 | 812 | 293 | 86 | 40 | 0 | 0
 2026-12-24 | 8000 | 0 | 2012 | 10012 | 1 | 99.88 | 830 | 271 | 85 | 39 | 0 | 0
@@ -16,4 +17,4 @@ Day (UTC) | Everyday tested | Everyday new per million | Other tested | Total te
 
 ## Latest examples by family, original wording and changed wording
 
-    ["columns/add/scatter","graph PCE ex food and energy versus quits rate?","draw PCE ex food and energy versus quits rate please"]
+    ["Help menu","Job openings per unemployed worker","  Job openings per unemployed worker "]
