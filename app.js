@@ -4119,27 +4119,55 @@ function barAtClick(instance,event) {
 }
 function showExpectationControls(view) {
   const visible=view?.model.kind==="expectations";
-  const details=$("expectations-details");
-  $("expectations-picker").hidden=$("expectations-note").hidden=details.hidden=!visible;
-  $("chart").parentElement.classList.toggle("expectations",visible);
-  details.previousElementSibling.textContent=visible?"Sources & other horizons":"Sources & notes";
+  const tools=$("expectations-tools"),details=$("expectations-details"),wrap=$("chart").parentElement;
+  tools.hidden=$("expectations-note").hidden=details.hidden=!visible;
+  wrap.classList.toggle("expectations",visible);
+  wrap.classList.toggle("expectations-alternate",visible && view.model.view!=="bars");
+  details.previousElementSibling.textContent=visible && view.model.view==="bars"?"Sources & other horizons":"Sources & notes";
   if (!visible) return;
   const {model,engine,command}=view;
-  const picker=$("expectations-month");
-  picker.replaceChildren(...model.dates.map(date=>new Option(month(date),date)));
-  picker.value=model.date;
-  picker.onchange=async ()=>{
+  const bars=model.view==="bars",change=model.view==="change",history=model.view==="history";
+  async function update(fields) {
     const before=captureChartEdit();
-    const reply=await executeBriefing({...command,end:picker.value===model.dates[0]?null:picker.value},engine,{origin:view});
+    const reply=await executeBriefing({...command,...fields},engine,{origin:view});
     if (reply.cancelled) return;
-    if (reply.error) picker.value=model.date;
+    if (reply.error) showExpectationControls(view);
     else {rememberChartEdit(before);rememberViewPreferences();}
     document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
-  };
+  }
+  for (const button of tools.querySelectorAll("[data-expect-view]")) {
+    const mode=button.dataset.expectView;
+    button.setAttribute("aria-pressed",String(model.view===mode));
+    button.onclick=()=>{if (model.view!==mode) update({expectView:mode});};
+  }
+  function field(id,shown,value,fields,options) {
+    const select=$("expectations-"+id);
+    select.parentElement.hidden=!shown;
+    if (!shown) return;
+    if (options) select.replaceChildren(...options);
+    select.value=value;
+    select.onchange=()=>update(fields(select.value));
+  }
+  const dateOption=d=>new Option(month(d),d);
+  field("month",bars,model.date,d=>({end:d===model.dates[0]?null:d}),bars && model.dates.map(dateOption));
+  field("compare",change,model.from,d=>({expectFrom:d}),change && model.dates.slice(1).map(dateOption));
+  field("horizon",change || history,model.horizon,h=>({expectHorizon:Number(h)}));
+  field("index",model.view==="range",model.index,i=>({expectIndex:i}));
+  field("history",history,model.window,y=>({expectYears:y}));
+  tools.querySelector(".expectations-pair").hidden=!history;
+  if (history) {
+    const pair=model.lines.map(l=>l.index);
+    ["left","right"].forEach((side,i)=>{
+      const options=model.options.filter(o=>o.index!==pair[1-i]).map(o=>new Option(o.label,o.index));
+      field(side,true,pair[i],v=>({expectPair:pair.map((n,j)=>i===j?Number(v):n)}),options);
+      $("expectations-"+side).parentElement.style.setProperty("--line",SFFedFormat.palette[pair[i]]);
+    });
+  }
   $("expectations-note").textContent=model.note;
   const list=details.querySelector("dl");
+  list.hidden=!bars;
   list.replaceChildren();
-  for (const {label,value} of model.extra) {
+  for (const {label,value} of model.extra || []) {
     const term=document.createElement("dt"), number=document.createElement("dd");
     term.textContent=label;
     number.textContent=value===null?"—":value.toFixed(2)+"%";
@@ -4250,10 +4278,14 @@ function drawBriefing() {
   canvas.setAttribute("aria-label",(chartText.title || model.title)+". "+model.subtitle+
     (model.displayOnly?". Hover or tap to view settlements.":". Values are available in the CSV download."));
   chart?.destroy();
-  if (model.kind==="expectations") {
+  if (model.kind==="expectations" && model.view==="bars") {
     const readings=model.groups.map(g=>g.label+". "+g.bars.map(b=>
       b.label+" "+(b.value===null?"unavailable":b.value.toFixed(2)+"%")).join(", ")).join(". ");
     canvas.setAttribute("aria-label",model.title+". "+month(model.date)+". "+readings+". "+model.note);
+  } else if (model.kind==="expectations") {
+    const rows=engine.csvRows(model);
+    const summary=model.view==="history"?[rows[0],rows.at(-1)]:rows;
+    canvas.setAttribute("aria-label",[model.title,model.subtitle,...summary.map(r=>r.join(", ")),model.note].join(". "));
   }
   chart=engine.mount(canvas,model,drawBriefing,(target,config)=>{
     if (model.kind==="expectations") return new Chart(target,config);
@@ -4329,7 +4361,8 @@ async function executeBriefing(command,engine,{newChart=false,origin}={}) {
     if (command.kind==="oilCurve")
       return {message:oilSummary(model),keepChart:true};
     if (command.kind==="waterfall") return {message:model.summary,keepChart:true};
-    if (command.kind==="expectations") return {message:"Select a source name to highlight it across horizons.",keepChart:true};
+    if (command.kind==="expectations") return {message:model.view==="bars"?
+      "Select a source name to highlight it across horizons.":model.subtitle+" · "+month(model.date),keepChart:true};
     const reading=model.sourceKey && model.sourceKey!=="spf" ? model.barTitle : model.date;
     return {message:model.title+" · "+reading+".",keepChart:true};
   } catch(error) {return {error:error.message,keepChart:true};}
@@ -7492,7 +7525,11 @@ function briefingExportSuffix(model) {
     const dates=model.curves.map(curve=>curve.asOf).sort();
     return (model.displayOnly?"brent":"wti")+"-futures-"+dates[0]+(dates.length>1?"-to-"+dates.at(-1):"");
   }
-  if (model?.kind==="expectations") return "inflation-expectations-"+model.date;
+  if (model?.kind==="expectations") {
+    const suffix=model.view==="bars"?"":model.view==="range"?"spf-"+model.index.toLowerCase()+"-range-":
+      model.view+"-"+[1,5,10][model.horizon]+"y-"+(model.from || model.months[0])+"-to-";
+    return "inflation-expectations-"+suffix+model.date;
+  }
   if (model?.kind==="bars") return model.title.toLowerCase().replaceAll(" ","-")+"-"+model.date;
   if (model?.kind==="waterfall")
     return model.measure.toLowerCase().replaceAll(" ","-")+"-change-"+model.from+"-to-"+model.to;
@@ -7980,7 +8017,8 @@ async function createBriefingPNG({engine,model},title) {
   configurePresetBars(config,false);
   labeledAxes(config.options.scales,38);
   applyAxisTickSizes(config.options.scales,"briefing",28/12);
-  if (chartText.sfFed) SFFedFormat.apply(config,{briefing:model,exporting:true});
+  // The expectations views already use the SF palette and draw their own marks.
+  if (chartText.sfFed && model.kind!=="expectations") SFFedFormat.apply(config,{briefing:model,exporting:true});
   drawExportPlot(ctx,plot,config,90,subtitleY+24);
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("PNG export failed")),"image/png"));
 }

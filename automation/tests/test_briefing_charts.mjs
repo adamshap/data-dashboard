@@ -12,6 +12,7 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolv
   snapshot.series.find(s=>s.id==="exp_mich_5_10").rates.reported=[3.1,3.2,3.3];
   snapshot.series.find(s=>s.id==="exp_ny_5").rates.reported=[null,2.9,3.1];
   const model=makeModel(request,snapshot);
+  assert.equal(model.view,"bars");
   assert.deepEqual(model.dates,["2024-05","2024-02"]);
   assert.equal(model.groups[0].bars[4].value,2.14);
   assert.deepEqual(model.groups.map(g=>g.bars.length),[6,6,4]);
@@ -40,6 +41,31 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolv
   assert.equal(updated.date,"2024-08");
   assert.equal(updated.groups[0].bars[5].value,0);
   assert.equal(updated.groups[0].bars[4].value,2.05);
+  const change=makeModel({...request,expectView:"change",expectFrom:"2024-02"},snapshot);
+  assert.equal(change.from,"2024-02");
+  assert.equal(change.date,"2024-08");
+  assert.deepEqual(csvRows(change).at(-1),["Market-based","1 year",1,0,-1]);
+  assert.equal(change.rows[4].delta,null);
+  assert.deepEqual(csvRows(change)[5],["SPF PCE","1 year","",2.05,""]);
+  const latest=makeModel({...request,expectView:"change",expectHorizon:2},snapshot);
+  assert.equal(latest.rows.length,4);
+  assert.equal(latest.from,"2024-05");
+  const history={...request,expectView:"history",expectHorizon:1,expectPair:[1,5],expectYears:"all"};
+  const lines=makeModel(history,snapshot);
+  assert.deepEqual(csvRows(lines)[1],["2024-02","5 years","",1]);
+  assert.deepEqual(lines.lines.map(l=>l.label),["NY Fed*","Market-based"]);
+  const long=makeModel({...history,expectHorizon:2},snapshot);
+  assert.deepEqual(long.lines.map(l=>l.label),["Cleveland Fed","Market-based"]);
+  assert.throws(()=>makeModel({...request,expectView:"range"},snapshot),/SPF range/);
+  for (const index of ["cpi","pce"]) {
+    snapshot.spf_inflation[index]=Object.fromEntries(["1","5","10","5y5y"].map((term,i)=>[term,
+      {p25:1.9,estimate:index==="pce"?2.14:2.35,p75:2.6,n:30-i}]));
+  }
+  const range=makeModel({...request,expectView:"range"},snapshot);
+  assert.equal(range.date,"2024-05");
+  assert.deepEqual(csvRows(range).at(-1),["2024-05","PCE","Years 6–10",1.9,2.14,2.6,27]);
+  const cpiRange=makeModel({...request,expectView:"range",expectIndex:"CPI"},snapshot);
+  assert.equal(cpiRange.rows[0].estimate,2.35);
 }
 
 // A named index belongs to the series picker, even after a horizon chart.

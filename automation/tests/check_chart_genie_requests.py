@@ -154,7 +154,7 @@ SNAPSHOT = """async text => {
         } : null,
         choices: reply.choiceLabels || (reply.candidates || []).map(item => item.name),
         clarifies: Boolean(reply.clarification || reply.choiceKey || reply.completion || reply.stylePrompt),
-        expectations: !!expectations && (() => {
+        expectations: expectations?.view==="bars" && (() => {
             const ids=["mich_1","ny_1","cleveland_1","spf_cpi_1","spf_pce_1","market_1",
                 "mich_5_10","ny_5","cleveland_5","spf_cpi_5","spf_pce_5","market_5",
                 "cleveland_10","spf_cpi_10","spf_pce_10","market_10"];
@@ -8964,6 +8964,54 @@ def run_case(page, case, url, *, live=False):
                 return "miss","Wrong survey period, labels, colors or estimates",date
             if date in pce_history and page.evaluate("chart.data.datasets[0].data[4]") != pce_history[date]:
                 return "miss","Incorrect one-year SPF PCE reading",date
+        if views := case.get("checkExpectationViews"):
+            buttons = page.locator("#expectations-tools [data-expect-view]")
+            if buttons.all_text_contents() != views or buttons.first.get_attribute("aria-pressed") != "true":
+                return "miss","Wrong expectations views or default",buttons.all_text_contents()
+            for mode in ("change","history","range","bars"):
+                page.locator(f'[data-expect-view="{mode}"]').click()
+                page.wait_for_function("m=>briefingView.model.view===m",arg=mode)
+                if mode=="change":
+                    page.select_option("#expectations-compare","2007-02")
+                    page.wait_for_function("briefingView.model.from==='2007-02'")
+                    if not page.evaluate("""()=>{
+                        const m=briefingView.model, rows=briefingView.engine.csvRows(m);
+                        return m.rows[1].before===null && rows[2][4]==="" && m.rows[4].before===2.0971 &&
+                          Math.abs(m.rows[4].delta-(m.rows[4].after-2.0971))<1e-8;
+                    }"""):
+                        return "miss","Incorrect expectation changes or gaps",mode
+                if mode=="history":
+                    page.select_option("#expectations-right","5")
+                    page.wait_for_function("briefingView.model.lines[1].index===5")
+                    page.select_option("#expectations-horizon","2")
+                    page.wait_for_function("briefingView.model.horizon===2")
+                    page.select_option("#expectations-history","all")
+                    page.wait_for_function("briefingView.model.window==='all'")
+                    if not page.evaluate("""()=>{
+                        const m=briefingView.model;
+                        return chart.config.type==="line" && m.months[0]==="2007-02" &&
+                            m.lines[0].index!==m.lines[1].index && m.lines[1].label==="Market-based" &&
+                            chart.data.datasets[1].data.at(-1)===briefingView.engine.csvRows(m).at(-1)[3];
+                    }"""):
+                        return "miss","Wrong history sources, dates or export",mode
+                if mode=="range":
+                    for index in ("PCE","CPI"):
+                        page.select_option("#expectations-index",index)
+                        page.wait_for_function("i=>briefingView.model.index===i",arg=index)
+                        if not page.evaluate("""()=>{
+                            const m=briefingView.model, published=data.spf_inflation[m.index.toLowerCase()];
+                            return ["1","5","10","5y5y"].every((key,i)=>
+                                ["p25","estimate","p75","n"].every(k=>m.rows[i][k]===published[key][k]));
+                        }"""):
+                            return "miss","Incorrect published SPF range",index
+                if not page.evaluate("""async ()=>{
+                    const blob=await createBriefingPNG(briefingView,briefingView.model.title);
+                    return blob.type==="image/png" && blob.size>5000 &&
+                        document.documentElement.scrollWidth<=innerWidth+1;
+                }"""):
+                    return "miss","Expectations PNG or width",mode
+            if not page.evaluate(SNAPSHOT,None)["expectations"]:
+                return "miss","Could not restore expectations bars",current
     if spec := case.get("checkToolTransitions"):
         if problem := check_tool_transitions(page,spec,prior_series):
             return "miss", problem, case["request"]

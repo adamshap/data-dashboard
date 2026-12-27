@@ -4389,15 +4389,33 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   .barometer-grid > .inflation-barometer:nth-child(3) { grid-template-rows:minmax(68px,auto); }
 }
 
-/* Keep the survey month beside the heading, including on narrow phones. */
-#briefing-heading:has(#expectations-picker:not([hidden])):not([hidden]) {
-  grid-template-columns:minmax(0,1fr) auto auto;
-}
-#expectations-picker[hidden],
+#expectations-tools[hidden],#expectations-tools [hidden],#expectations-details dl[hidden] { display:none !important; }
 .unanswered-chart #expectations-note,
 .chart-section:has(> .recession-comparison:not([hidden])) #expectations-note { display:none; }
-#expectations-picker:not([hidden]) { display:grid; gap:3px; font-size:14px; }
-#expectations-picker select { min-width:0; min-height:42px; font-size:16px; }
+#expectations-tools {
+  grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
+  gap:10px 16px;min-width:0;
+}
+.expectations-views { display:flex;gap:2px;padding:3px;background:#eff4f9;border-radius:11px; }
+.expectations-views button {
+  border:1px solid transparent;background:none;color:#466583;font:inherit;font-size:15px;
+  padding:7px 15px;min-height:36px;border-radius:8px;white-space:nowrap;
+}
+.expectations-views button[aria-pressed="true"] {
+  color:#085e9e;background:white;border-color:#d6e3ef;box-shadow:0 1px 3px #1b425418;font-weight:600;
+}
+.expectations-views button:hover { color:#075fa3; }
+.expectations-fields,.expectations-pair,#expectations-tools label { display:flex;gap:8px;align-items:center;min-width:0; }
+.expectations-fields { gap:18px; }
+#expectations-tools label { color:#47617b;font-size:14px; }
+#expectations-tools select {
+  appearance:none;min-width:0;width:auto;height:42px;margin:0;font-size:16px;line-height:normal;
+  padding:0 27px 0 9px;border:1px solid #cbd9e5;border-radius:8px;
+  background:#f5f8fb url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1L6 6L11 1' fill='none' stroke='%23365b7b' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 9px center;
+}
+.expectations-pair { flex-basis:100%;gap:16px; }
+.expectations-pair label::before { content:"";width:19px;flex:none;border-top:3px solid var(--line); }
+.expectations-pair label+label::before { border-top-style:dashed; }
 .canvas-wrap.expectations { height:clamp(375px,34vw,480px); }
 #expectations-note { margin:3px 0 8px; font-size:14px; }
 #expectations-details dl {
@@ -4405,8 +4423,23 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 }
 #expectations-details dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; font-weight:600; }
 @media (max-width:700px) {
-  #briefing-heading:has(#expectations-picker:not([hidden])):not([hidden]) { grid-template-columns:minmax(0,1fr) auto; gap:4px; }
-  #expectations-picker { font-size:13px; }
+  #expectations-tools { gap:7px; }
+  .expectations-views,.expectations-fields,.expectations-pair { width:100%;gap:2px; }
+  .expectations-views button { flex:1;padding:6px 2px;font-size:14px;min-height:40px; }
+  .expectations-fields,.expectations-pair { justify-content:space-between;gap:8px; }
+  #expectations-tools .expectations-fields label { flex:1;display:grid;grid-template-columns:minmax(0,1fr);gap:3px;font-size:13px; }
+  #expectations-tools .expectations-fields select { width:100%; }
+  #expectations-tools .expectations-fields :is(#expectations-picker,label:has(#expectations-index)) { display:flex;justify-content:space-between; }
+  #expectations-tools :is(#expectations-month,#expectations-index) { width:auto; }
+  #expectations-tools .expectations-pair label { flex:1;gap:4px; }
+  .expectations-pair label::before { width:13px; }
+  #expectations-tools .expectations-pair select { width:100%;padding:0 18px 0 5px;background-position:right 4px center; }
   #expectations-note { font-size:13px; }
   .canvas-wrap.expectations { height:540px; }
+  .canvas-wrap.expectations.expectations-alternate { height:325px; }
+}
+@media (max-width:365px) {
+  .expectations-views button { font-size:13px; }
+  .expectations-pair label::before { display:none; }
+  #expectations-tools .expectations-pair select { border-bottom:3px solid var(--line); }
 }

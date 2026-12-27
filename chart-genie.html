@@ -547,10 +547,30 @@
             <h3 id="briefing-title"></h3>
             <p id="briefing-subtitle"></p>
           </div>
-          <label id="expectations-picker" hidden>Survey month
-            <select id="expectations-month"></select>
-          </label>
           <button id="briefing-exit" type="button">Back to time series</button>
+          <div id="expectations-tools" hidden>
+            <div class="expectations-views" role="group" aria-label="Inflation expectations view">
+              <button type="button" data-expect-view="bars" aria-pressed="true">Bar chart</button>
+              <button type="button" data-expect-view="change" aria-pressed="false">Change</button>
+              <button type="button" data-expect-view="history" aria-pressed="false">History</button>
+              <button type="button" data-expect-view="range" aria-pressed="false">SPF range</button>
+            </div>
+            <div class="expectations-fields">
+              <label id="expectations-picker">Survey month <select id="expectations-month"></select></label>
+              <label hidden>Horizon <select id="expectations-horizon">
+                <option value="0">1 year</option><option value="1">5 years</option><option value="2">10 years</option>
+              </select></label>
+              <label hidden>Compare with <select id="expectations-compare"></select></label>
+              <label hidden>Index <select id="expectations-index"><option>PCE</option><option>CPI</option></select></label>
+              <label hidden>Period <select aria-label="History length" id="expectations-history">
+                <option value="5">Past 5 years</option><option value="10">Past 10 years</option><option value="all">Since 2007</option>
+              </select></label>
+            </div>
+            <div class="expectations-pair" hidden>
+              <label><select aria-label="First source" id="expectations-left"></select></label>
+              <label><select aria-label="Second source" id="expectations-right"></select></label>
+            </div>
+          </div>
         </section>
         <section id="scatter-heading" class="scatter-heading" aria-label="Scatter plot controls" hidden>
           <div class="scatter-info">

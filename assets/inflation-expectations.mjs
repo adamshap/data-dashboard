@@ -14,8 +14,77 @@ const other={
 };
 const history=horizons.flat().filter(Boolean);
 export const expectationIds=[...history,...Object.keys(other)].map(id=>"exp_"+id);
+const terms=["1 year","5 years","10 years"];
+const formatMonth=date=>new Date(date+"-01T00:00:00Z").toLocaleString("en-US",{timeZone:"UTC",month:"short",year:"numeric"});
+const rate=n=>Number.isFinite(n)?n.toFixed(2):"—";
+const signed=n=>!Number.isFinite(n)?"—":Math.abs(n)<.005?"0.00":(n>0?"+":"−")+Math.abs(n).toFixed(2);
+const sourceNote="University of Michigan, New York Fed, Cleveland Fed, Philadelphia Fed SPF and U.S. Treasury";
+const termNotes=[
+  "SPF covers the next four quarters.",
+  "* Michigan covers 5–10 years. NY Fed covers year five only. SPF includes the survey year.",
+  "SPF covers the survey year and the next nine calendar years."
+];
+
+function rangeModel(command,survey) {
+  const index=command.expectIndex==="CPI"?"CPI":"PCE";
+  const match=/^(\d{4}) Q([1-4])$/.exec(survey?.survey);
+  if (!match) throw Error("The SPF range is unavailable for this survey.");
+  const date=match[1]+"-"+["02","05","08","11"][Number(match[2])-1];
+  const rows=["1","5","10","5y5y"].map((key,i)=>{
+    const entry=survey[index.toLowerCase()]?.[key];
+    if (!entry || ![entry.p25,entry.estimate,entry.p75].every(Number.isFinite) || entry.p25>entry.p75)
+      throw Error("The SPF range is unavailable for this survey.");
+    return {label:terms[i] || "Years 6–10",...entry};
+  });
+  return {kind:"expectations",view:"range",title:"Inflation expectations",index,date,rows,
+    subtitle:"SPF range · "+index+" · Annual rate (%)",source:"Philadelphia Fed Survey of Professional Forecasters",
+    note:"The band shows the middle 50% of individual forecasts. The line shows the SPF estimate.",
+    referenceIds:[]};
+}
+
+function comparisonModel(command,snapshot,values,dates) {
+  const date=dates[0], horizon=[1,2].includes(command.expectHorizon)?command.expectHorizon:0;
+  const options=horizons[horizon].flatMap((id,index)=>id?[{id,index,
+    label:sources[index]+(horizon===1 && index<2?"*":"")}]:[]);
+  const read=(id,t)=>Number.isFinite(values(id)?.[t])?values(id)[t]:null;
+  const model={kind:"expectations",title:"Inflation expectations",date,horizon,options,
+    referenceIds:expectationIds,source:sourceNote,note:termNotes[horizon]};
+  if (command.expectView==="change") {
+    if (dates.length<2) throw Error("Two surveys are needed to compare expectations.");
+    const from=dates.slice(1).includes(command.expectFrom)?command.expectFrom:dates[1];
+    const start=snapshot.dates.indexOf(from),end=snapshot.dates.indexOf(date);
+    const rows=options.map(o=>{
+      const before=read(o.id,start),after=read(o.id,end);
+      const delta=before===null || after===null?null:Number((after-before).toFixed(10));
+      return {...o,before,after,delta};
+    });
+    return {...model,view:"change",dates,from,rows,subtitle:"Change · "+terms[horizon]+" · Annual rate (%)",
+      note:model.note+" Changes use unrounded rates. pp = percentage points."+
+        (rows.some(r=>r.delta===null)?" A dash means no reading is available.":"")};
+  }
+  // Keep the same two sources across horizons where both publish that horizon.
+  const pair=command.expectPair || [0,4];
+  const right=options.find(o=>o.index===pair[1]) || options.find(o=>o.index===(pair[0]===4?3:4));
+  const left=options.find(o=>o.index===pair[0] && o!==right) || options.find(o=>o!==right);
+  const years=["10","all"].includes(command.expectYears)?command.expectYears:"5";
+  const start=years==="all"?"2007-02":(Number(date.slice(0,4))-Number(years))+date.slice(4);
+  const months=dates.filter(d=>d>=start).reverse();
+  const positions=months.map(d=>snapshot.dates.indexOf(d));
+  const lines=[left,right].map(o=>({...o,values:positions.map(t=>read(o.id,t))}));
+  const selected=lines.map(l=>l.index);
+  const notes=["Annual rates at quarterly SPF survey dates."];
+  if (horizon===1 && selected.includes(0)) notes.push("* Michigan covers 5–10 years.");
+  if (horizon===1 && selected.includes(1)) notes.push("* NY Fed covers year five only.");
+  if (selected.includes(3) || selected.includes(4))
+    notes.push(horizon===1?"SPF includes the survey year.":termNotes[horizon]);
+  if (selected.includes(5)) notes.push("Market-based readings use Treasury breakevens.");
+  const sourceNames=["University of Michigan","New York Fed","Cleveland Fed","Philadelphia Fed SPF","Philadelphia Fed SPF","U.S. Treasury"];
+  return {...model,view:"history",window:years,lines,months,subtitle:"History · "+terms[horizon]+" · Annual rate (%)",
+    source:[...new Set(selected.map(i=>sourceNames[i]))].join(", "),note:notes.join(" ")};
+}
 
 export function expectationModel(command,snapshot) {
+  if (command.expectView==="range") return rangeModel(command,snapshot.spf_inflation);
   const series=new Map(snapshot.series.map(s=>[s.id,s]));
   const values=id=>series.get("exp_"+id)?.rates?.reported;
   // Use SPF survey months and wait for all monthly sources to reach a
@@ -24,11 +93,12 @@ export function expectationModel(command,snapshot) {
   const dates=snapshot.dates.slice(0,Math.min(...through)+1)
     .filter((_,i)=>Number.isFinite(values("spf_cpi_1")[i])).reverse();
   if (!dates.length) throw Error("No survey months are available for comparison yet.");
+  if (["change","history"].includes(command.expectView)) return comparisonModel(command,snapshot,values,dates);
   const date=command.end || dates[0], t=snapshot.dates.indexOf(date);
   if (!dates.includes(date)) throw Error("Choose an available survey month for inflation expectations.");
   const read=id=>Number.isFinite(values(id)?.[t]) ? values(id)[t] : null;
   const groups=horizons.map((row,g)=>({
-    label:["1 year","5 years","10 years"][g],
+    label:terms[g],
     bars:row.flatMap((id,index)=>{
       if (!id) return [];
       const exception=g===1 && index<2;
@@ -40,21 +110,150 @@ export function expectationModel(command,snapshot) {
   }));
   const extra=Object.entries(other).map(([id,label])=>({label,value:read(id)}));
   const missing=groups.some(g=>g.bars.some(b=>b.value===null));
-  return {kind:"expectations",title:"Inflation expectations",subtitle:"Annual rate (%)",
+  return {kind:"expectations",view:"bars",title:"Inflation expectations",subtitle:"Annual rate (%)",
     referenceIds:expectationIds,date,dates,groups,extra,
     note:"* Michigan asks about the next 5–10 years. NY Fed asks about the fifth year alone."+
       (missing?" A dash means no reading is available.":""),
-    source:"University of Michigan, New York Fed, Cleveland Fed, Philadelphia Fed SPF and U.S. Treasury"};
+    source:sourceNote};
 }
 
 export function expectationRows(model) {
+  if (model.view==="change") return [
+    ["Source","Horizon",model.from+" (%)",model.date+" (%)","Change (pp)"],
+    ...model.rows.map(r=>[r.label,terms[model.horizon],r.before??"",r.after??"",r.delta??""])];
+  if (model.view==="history") return [
+    ["Survey month","Horizon",...model.lines.map(l=>l.label+" (%)")],
+    ...model.months.map((d,i)=>[d,terms[model.horizon],...model.lines.map(l=>l.values[i]??"")])];
+  if (model.view==="range") return [
+    ["Survey month","Index","Horizon","25th percentile (%)","Estimate (%)","75th percentile (%)","Forecasters"],
+    ...model.rows.map(r=>[model.date,model.index,r.label,r.p25,r.estimate,r.p75,r.n])];
   return [["Survey month","Group","Source","Horizon","Annual rate (%)"],
     ...model.groups.flatMap(g=>g.bars.map(b=>[model.date,g.label,sources[b.index],b.horizon,b.value??""]))];
+}
+
+function trendConfig(model,exporting,palette) {
+  const k=exporting?2:1;
+  const datasets=model.lines.map((line,i)=>({
+    label:line.label,data:line.values,borderColor:palette[line.index],backgroundColor:palette[line.index],
+    borderDash:i?[7*k,4*k]:[],borderWidth:2.6*k,spanGaps:false,pointRadius:p=>p.dataIndex===model.months.length-1?3*k:0,
+    pointHoverRadius:4*k,pointHitRadius:10*k
+  }));
+  return {type:"line",data:{labels:model.months,datasets},options:{
+    responsive:!exporting,maintainAspectRatio:false,animation:false,
+    interaction:{mode:"index",axis:"x",intersect:false},
+    layout:{padding:{right:10*k,top:4*k}},
+    scales:{
+      x:{grid:{display:false},ticks:{font:{size:12*k},maxRotation:0,autoSkip:false,callback(i){
+        const last=model.months.length-1;
+        const steps=Math.min(last,Math.max(1,Math.floor(this.width/(74*k))));
+        const show=!last || Math.round(Math.round(i*steps/last)*last/steps)===i;
+        return show?formatMonth(model.months[i]):"";
+      }}},
+      y:{grace:"5%",ticks:{font:{size:12*k},maxTicksLimit:7,callback:v=>v+"%"},grid:{color:"#dee7ef"}}
+    },
+    plugins:{briefingLabels:{enabled:false},
+      legend:{onClick:()=>{},labels:{boxWidth:22*k,boxHeight:1,font:{size:13*k},padding:12*k,
+        generateLabels:()=>datasets.map((d,i)=>({datasetIndex:i,text:d.label+"  "+rate(d.data.at(-1))+(d.data.at(-1)===null?"":"%"),
+          strokeStyle:d.borderColor,fillStyle:"transparent",lineDash:d.borderDash,lineWidth:d.borderWidth,fontColor:"#183b56"}))}},
+      tooltip:{displayColors:false,callbacks:{title:items=>formatMonth(items[0].label),
+        label:p=>p.dataset.label+"  "+rate(p.parsed.y)+"%"}}
+    }
+  }};
+}
+
+// The same row layout is used on the chart and in its high-resolution PNG.
+// Chart.js owns the rows and hit-testing, including touch near either endpoint.
+function comparisonConfig(model,exporting,palette) {
+  const range=model.view==="range", {rows}=model, k=exporting?2:1;
+  const values=rows.flatMap(r=>range?[r.p25,r.estimate,r.p75]:[r.before,r.after]).filter(Number.isFinite);
+  const lo=Math.min(...values),hi=Math.max(...values);
+  const step=[.1,.2,.25,.5,1,2,3,5,10].find(d=>Math.ceil(hi/d)-Math.floor(lo/d)<=5) || 10;
+  const min=Math.floor(lo/step)*step,max=Math.max(min+step,Math.ceil(hi/step)*step);
+  const ink="#14344e",muted="#526b82",blue="#1166aa",band="#cee5f7";
+  const plugin={id:"expectationComparison",afterDatasetsDraw(chart){
+    const {ctx}=chart,w=chart.width/k,h=chart.height/k,small=w<500,compact=w<400;
+    if (w<=0 || h<=0) return;
+    const size=compact?12:small?13:15, col=compact?41:small?51:70;
+    const left=range?(compact?73:100):(compact?91:small?106:127);
+    const count=range || !compact?3:2;
+    const right=Math.max(left+1,w-count*col-(compact?12:26));
+    const x=v=>left+(v-min)*(right-left)/(max-min);
+    const column=j=>w-4-j*col;
+    ctx.save();
+    ctx.scale(k,k);
+    ctx.textBaseline="middle";
+    function text(str,x,y,align="left",color=ink,bold=false,width=w,font=size){
+      ctx.font=(bold?"600 ":"")+font+'px "Source Sans", sans-serif';
+      ctx.fillStyle=color;ctx.textAlign=align;ctx.fillText(str,x,y,width);
+    }
+    function dot(x,y,color,open=false,r=5) {
+      ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);
+      ctx.fillStyle=open?"#fff":color;ctx.fill();
+      if(open){ctx.strokeStyle=color;ctx.lineWidth=1.8;ctx.stroke();}
+    }
+    if (range) {
+      ctx.fillStyle=band;ctx.fillRect(3,9,18,12);
+      text("Middle 50%",27,15);
+      ctx.fillStyle=blue;ctx.fillRect(110,6,3,18);
+      text("Estimate",120,15);
+      text(formatMonth(model.date),column(0),15,"right",muted);
+    } else {
+      dot(10,15,ink,true);text(formatMonth(model.from),21,15);
+      dot(110,15,ink);text(formatMonth(model.date),121,15,"left",ink,true);
+    }
+    const headers=range?["75th","Est.","25th"]:["Δ pp",formatMonth(model.date),formatMonth(model.from)];
+    text(range?"Horizon":"Source",3,47,"left",muted);
+    headers.slice(0,count).forEach((str,i)=>text(compact?str.replace(/ (19|20)/," ’"):str,column(i),47,"right",muted,false,col-2,size-1));
+    const ticks=Math.round((max-min)/step);
+    for(let i=0;i<=ticks;i++){
+      if (i>0 && i<ticks && (right-left)/ticks<47 && (right-left<145 || i!==Math.floor(ticks/2))) continue;
+      const v=min+i*step;
+      ctx.fillStyle="#dee7ef";ctx.fillRect(x(v),63,1,h-72);
+      text(+v.toFixed(2)+"%",x(v),47,"center",muted,false,42,size-1);
+    }
+    rows.forEach((r,i)=>{
+      const y=chart.scales.y.getPixelForValue(i)/k;
+      const color=range?blue:palette[r.index];
+      if (!range) {ctx.fillStyle=color;ctx.fillRect(2,y-7,4,14);}
+      text(r.label,range?2:11,y,"left",ink,false,left-(range?14:24));
+      const a=range?r.p25:r.before,b=range?r.p75:r.after;
+      if (a!==null && b!==null) {
+        ctx.fillStyle=range?band:color;
+        ctx.fillRect(x(Math.min(a,b)),y-(range?7:1.5),Math.max(1,Math.abs(x(a)-x(b))),range?14:3);
+      }
+      if (range) {
+        ctx.fillStyle=blue;ctx.fillRect(x(r.estimate)-1.5,y-11,3,22);
+      } else {
+        if(a!==null) dot(x(a),y,color,true);
+        if(b!==null) dot(x(b),y,color,false,a!==null && Math.abs(x(a)-x(b))<5?2.7:5);
+      }
+      const numbers=range?[rate(b),rate(r.estimate),rate(a)]:[signed(r.delta),rate(b),rate(a)];
+      numbers.slice(0,count).forEach((s,j)=>text(s,column(j),y,"right",j===1?ink:muted,j===1,col-2));
+    });
+    ctx.restore();
+  }};
+  return {type:"bar",plugins:[plugin],
+    data:{labels:rows.map(r=>r.label),datasets:[{data:rows.map(r=>range?r.estimate:r.after),backgroundColor:"transparent",hoverBackgroundColor:"transparent"}]},
+    options:{indexAxis:"y",responsive:!exporting,maintainAspectRatio:false,animation:false,
+      layout:{padding:{top:64*k,bottom:10*k}},interaction:{mode:"nearest",axis:"y",intersect:false},
+      scales:{x:{display:false,min,max},y:{display:false,offset:true}},
+      plugins:{legend:{display:false},briefingLabels:{enabled:false},tooltip:{displayColors:false,callbacks:{
+        title:([p])=>rows[p.dataIndex].label,
+        label:({dataIndex:i})=>{
+          const r=rows[i];
+          if (range) return [rate(r.p25)+"% – "+rate(r.p75)+"%",r.n+" forecasters"];
+          return [formatMonth(model.from)+"  "+(r.before===null?"—":rate(r.before)+"%"),
+            formatMonth(model.date)+"  "+rate(r.after)+"%"];
+        }
+      }}}
+    }};
 }
 
 // Keep real Chart.js bars for touch, hover and exports. On small screens
 // each horizon gets its own row, with a common scale across all three.
 export function expectationConfig(model,exporting,palette) {
+  if (model.view==="history") return trendConfig(model,exporting,palette);
+  if (model.view==="change" || model.view==="range") return comparisonConfig(model,exporting,palette);
   const bars=model.groups.flatMap(g=>g.bars);
   const values=bars.map(b=>b.value), colors=bars.map(b=>palette[b.index]);
   const floor=Math.min(0,Math.floor(Math.min(...values.filter(Number.isFinite))));
