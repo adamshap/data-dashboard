@@ -76,7 +76,7 @@ export function importReviewChanged(previous, current) {
 }
 
 // Presentation and import state are scoped to one open calculator.
-export function setup(root, base, sep, { number, quarter, readQuarter }) {
+export function setup(root, base, sep, { number, quarter, readQuarter }, {saved,onChange}={}) {
   const $ = (s) => root.querySelector(s);
   root.insertAdjacentHTML(
     "beforeend",
@@ -130,6 +130,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
 
   $(".ok-path-actions").append($("#ok-load-sep"));
   $("#ok-load-sep").textContent = "Reset to SEP";
+  let ready = false;
   function showAnnual(yes) {
     root.classList.toggle("annualMode", yes);
     $("#annual").hidden = !yes;
@@ -138,6 +139,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
       b.classList.toggle("selected", chosen);
       b.setAttribute("aria-pressed", chosen);
     }
+    if (ready) onChange?.();
     if (root.getBoundingClientRect().top < 0) root.scrollIntoView();
   }
   $("#yearly").onclick = () => showAnnual(true);
@@ -1050,6 +1052,12 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
   } catch {
     by("saved").textContent = "Session only";
   }
+  // The tab's active editor is separate from the shared, vintage-specific draft.
+  // Restoring a view must never apply a draft or overwrite quarterly edits.
+  if (saved?.vintage === keyName && typeof saved.annual === "boolean")
+    showAnnual(saved.annual || annualState().pending);
+  ready = true;
+  root.entryView = () => ({vintage:keyName, annual:!$("#annual").hidden});
   new MutationObserver(() => {
     if (!mappingEl.hidden && by("sample").childElementCount === 0) by("settings").open = true;
   }).observe(by("notice"), { childList: true });

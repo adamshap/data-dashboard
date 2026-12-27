@@ -5392,7 +5392,7 @@ def check_command_box(page, case):
                     settings.append("stack-show")
                 if key in ("path","oil"):
                     settings.append("curve-labels" if key=="path" else "oil-labels")
-                elif key not in ("trend","waterfall"):
+                elif key not in case["historyOnly"]:
                     settings.extend(["recessions","series-label-toggle"])
                 if key in ("inflation","inflation-bands","inflation-timing"):
                     settings.append("edit-series")
@@ -7061,13 +7061,42 @@ def check_iterate_prices(page, spec):
         picker.locator('[data-month="'+value+'"]').click()
 
     scenario = spec["scenario"]
-    if scenario == "partialAverage" and spec.get("omit"):
+    if scenario == "partialBands":
+        set_stack_average(page)
+        page.evaluate(SNAPSHOT,spec["request"])
+        for basket in spec["indices"]:
+            expect(page.locator("#band-index")).to_be_visible()
+            if page.locator("#band-index").input_value()!=basket:
+                page.locator("#band-index").select_option(basket)
+                page.wait_for_function("!$('band-index').disabled")
+            expected = [f"bands_{basket}_weighted_{i}" for i in spec["keep"]]
+            if not page.evaluate("""ids=>{
+                const m=chart.data.stackAverage, bars=stackedChartDatasets();
+                return m?.subtotal && m.rows.length===ids.length && bars.length===ids.length &&
+                    ids.every(id=>bars.some(d=>d.seriesId===id)) && $("stack-show").checked &&
+                    !$("band-note").textContent.includes("sum to published");
+            }""",expected):
+                return f"Partial {basket} breadth stack lost its selection or subtotal"
+    elif scenario == "partialAverage" and spec.get("omit"):
+        if "index" in spec:
+            change("index",spec["index"])
         set_stack_average(page)
         click_chart_action(page, "#series-label-toggle")
         open_series_controls(page)
         page.locator('#legend .remove-series[title*="'+spec["omit"]+'"]').click()
         page.wait_for_function("selected.length===5")
+        if spec.get("preserveStack") and not page.evaluate("""()=>{
+            const m=chart.data.stackAverage;
+            return m?.subtotal && m.rows.length===4 && stackedChartDatasets().length===4 && $("stack-show").checked;
+        }"""):
+            return "Removing one category lost the stack or average"
+        for action, count in zip(("Undo","Redo"),spec.get("undoRedoRows",[])):
+            click_chart_history(page,action)
+            page.wait_for_function("""count=>!historyBusy && stackedChartDatasets().length===count &&
+                chart.data.stackAverage?.rows.length===count && !!chart.data.stackAverage.subtotal===(count<5)""",arg=count)
         page.evaluate(SNAPSHOT, spec["request"])
+        open_stack_options(page)
+        expect(page.locator("#stack-notice")).to_be_visible()
         if not page.evaluate("""s=>{
             const m=chart.data.stackAverage, notice=$('stack-notice');
             if (m?.rows.length!==4 || notice.hidden || !notice.innerText.includes('selected categories')) return false;
@@ -7079,6 +7108,7 @@ def check_iterate_prices(page, spec):
                 m.rows.reduce((sum,row)=>sum+row[k],0).toFixed(1).replace('-','−')+' '+s.units));
         }""", spec):
             return "A subset was presented as the full inflation rate"
+        close_stack_options(page)
         change("basket","Core")
         if not page.evaluate("chart.data.stackAverage?.rows.length===3 && $('stack-notice').hidden"):
             return "The restored full stack still showed a subtotal"
@@ -7490,7 +7520,62 @@ def check_release_fallback(page):
         page.unroute(mirror,respond)
 
 
-def check_date_history_keys(page):
+def check_expectation_heading(page):
+    title = page.locator("#briefing-title")
+    if page.viewport_size["width"]<=640:
+        expect(page.locator("#mobile-chart-title")).to_have_text(title.text_content())
+        expect(title).to_be_hidden()
+        expect(page.locator(".command-result")).not_to_have_text(re.compile("^Inflation expectations ·"))
+    else:
+        expect(title).to_be_visible()
+    expect(page.locator("#briefing-subtitle")).to_be_visible()
+
+
+def check_calculator_resume(page, tool):
+    if tool=="date":
+        page.select_option("#tr-frequency","quarter")
+        page.select_option("#tr-compare","stars")
+        page.select_option("#tr-date",index=2)
+        page.locator(".tr-method summary").click()
+        page.select_option("#tr-calc-q",index=3)
+        selectors = ["#tr-date","#tr-calc-q"]
+        rates = page.locator("[data-pick]").all_text_contents()
+    elif tool=="quarterly":
+        page.locator("#g0").fill("1.7")
+        page.locator("#apply").click()
+        expect(page.locator("#quarterly")).to_have_attribute("aria-pressed","true")
+        selectors = ["#ok-coefficient","#ok-horizon"]
+    elif tool=="breakdown":
+        page.locator("#cp-settings summary").click()
+        page.locator("#cp-value-0").fill("-1.2")
+        page.locator("#cp-value-0").blur()
+        page.locator("#cp-break summary").click()
+        selectors = ["#cp-measure","#cp-horizon","#cp-value-0"]
+    else:
+        page.select_option("#qi-method","target")
+        page.locator("#qi-show-references").click()
+        selectors = ["#qi-method","#qi-target"]
+    before = [page.locator(q).input_value() for q in selectors]
+    page.locator("#menu-interactive summary").click()
+    expect(page.locator("#expectations-month")).to_be_visible()
+    check_expectation_heading(page)
+    page.locator("#menu-calculators summary").click()
+    for q,value in zip(selectors,before):
+        expect(page.locator(q)).to_be_visible()
+        expect(page.locator(q)).to_have_value(value)
+    if tool=="date":
+        expect(page.locator("[data-pick]")).to_have_text(rates)
+    elif tool=="quarterly":
+        expect(page.locator("#quarterly")).to_have_attribute("aria-pressed","true")
+        page.locator("#yearly").click()
+        expect(page.locator("#g0")).to_have_value("1.7")
+    elif tool=="breakdown":
+        expect(page.locator("#cp-break")).to_have_attribute("open","")
+    else:
+        expect(page.locator("#qi-show-references")).to_have_attribute("aria-expanded","true")
+
+
+def check_date_history_keys(page, check_mobile_trigger):
     page.locator("#slider-end-button").click()
     prev, nxt = page.locator("#range-year-prev"), page.locator("#range-year-next")
     prev.press("Enter")
@@ -7502,7 +7587,11 @@ def check_date_history_keys(page):
     for action,other in (("undo","redo"),("redo","undo")):
         button=page.locator("#chart-"+action)
         expect(button).to_be_enabled()
+        mobile = check_mobile_trigger and page.viewport_size["width"]<=640
         for _ in range(4):
+            if mobile:
+                history = open_chart_history(page)
+                expect(button).to_be_visible()
             button.focus()
             page.keyboard.down("Enter")
             page.wait_for_function("!historyBusy")
@@ -7513,7 +7602,14 @@ def check_date_history_keys(page):
             if button.is_disabled():
                 break
         expect(button).to_be_disabled()
-        expect(page.locator("#chart-"+other)).to_be_focused()
+        if mobile:
+            expect(history.locator(".control-panel")).to_be_hidden()
+            expect(history.locator("summary")).to_be_focused()
+            open_chart_history(page)
+            expect(page.locator("#chart-"+other)).to_be_enabled()
+            page.keyboard.press("Escape")
+        else:
+            expect(page.locator("#chart-"+other)).to_be_focused()
     expect(page.locator('.presets [data-years="5"]')).to_have_attribute("aria-pressed","true")
 
 
@@ -7565,7 +7661,7 @@ def run_case(page, case, url, *, live=False):
         if issue:=check_release_fallback(page):
             return "miss",issue,case["request"]
     if case.get("checkDateHistoryKeys"):
-        check_date_history_keys(page)
+        check_date_history_keys(page, case.get("checkMobileHistoryTrigger"))
     steps = case.get("setup", [])
     checks = case.get("verifySteps")
     if checks is not None and len(checks) != len(steps):
@@ -8930,6 +9026,17 @@ def run_case(page, case, url, *, live=False):
             return "miss", f"Calculator ({route}) lost the original chart {prior_series}", restored
         if route=="reload" and note:
             return "miss", "Restored calculator showed the hidden chart's message", note
+    if case.get("checkSelectFit"):
+        original = page.viewport_size
+        for width in (320,375,original["width"]):
+            page.set_viewport_size({**original,"width":width})
+            if not page.evaluate("""()=>[...document.querySelectorAll("#labor-outcomes select")].every(el=>{
+                const s=getComputedStyle(el);
+                return el.offsetWidth>0 && el.clientHeight-parseFloat(s.paddingTop)-parseFloat(s.paddingBottom)>=parseFloat(s.fontSize)*2;
+            }) && document.documentElement.scrollWidth<=innerWidth"""):
+                return "miss","Clipped interactive selector",width
+    if case.get("checkResumeTool") and page.viewport_size["width"]<=640:
+        check_calculator_resume(page,case["checkResumeTool"])
     if case.get("checkExpectationDates"):
         month = page.locator("#expectations-month")
         dates = month.locator("option").evaluate_all("opts=>opts.map(o=>o.value)")
@@ -8984,6 +9091,8 @@ def run_case(page, case, url, *, live=False):
             for mode in ("change","history","range","bars"):
                 page.locator(f'[data-expect-view="{mode}"]').click()
                 page.wait_for_function("m=>briefingView.model.view===m",arg=mode)
+                if case.get("oneExpectationHeading"):
+                    check_expectation_heading(page)
                 if mode=="change":
                     page.select_option("#expectations-compare","2007-02")
                     page.wait_for_function("briefingView.model.from==='2007-02'")

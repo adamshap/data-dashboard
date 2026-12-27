@@ -833,7 +833,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
   $('#tr-inputs').innerHTML=used().map(k=>`<tr><th scope="row">${labels[k]}</th>${d[k].slice(0,8).map((v,i)=>`<td><input type="number" min="${bounds[k][0]}" max="${bounds[k][1]}" step="any" aria-label="${dates[i]+' '+labels[k]}" value="${v.toFixed(3).replace(/(\.\d\d)0$/,'$1')}" data-idx="${i}" data-path="${k}" class="${s.edit[k]?.[i]!=null?'tr-changed':''}"></td>`).join('')}</tr>`).join('');
  }
 
- function pick(index){
+ function pick(index,notify=true){
    if(!geometry)return;
    const {ticks,tracks,X}=geometry;
    selectedDate=Math.min(ticks.length-1,Math.max(1,index));
@@ -850,6 +850,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
    }
    const spot=$('#tr-figure .tr-selected');
    spot?.setAttribute('transform',`translate(${X(selectedDate)},0)`);
+   if(notify)onChange?.();
  }
  function scaleControls(){
    const {ticks,meeting,firstQuarter}=geometry;
@@ -864,7 +865,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
    placeCalendarNote();
    tip.textContent=firstQuarter===1?'No future decision dates published. Showing quarterly estimates.':
     'Estimates split each quarter’s rate change evenly across decisions.'+(firstQuarter>1?' Shading marks quarter ends after '+ticks[firstQuarter-1].title+'.':'');
-   pick(selectedDate);
+   pick(selectedDate,false);
  }
  $('#tr-date').onchange=()=>pick(Number($('#tr-date').value));
 
@@ -1085,9 +1086,16 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
    if(!marketNote.hidden){toggleMarketNote(false);marketInfo.focus({preventScroll:true});return}
    if(drawer){showDrawer(false);$('[data-do="choose"]').focus()}else if(hover>=0)hideTip();else if(focused)chooseFocus('');else if(!request?.portable&&root.contains(e.target))onClose(true)};
  document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);
- $('#tr-calc-q').onchange=()=>{$('#tr-worked').innerHTML=worked(s,paths,Number($('#tr-calc-q').value))};
+ const formula=$('.tr-method'),quarterField=$('#tr-calc-q');
+ quarterField.onchange=()=>{$('#tr-worked').innerHTML=worked(s,paths,Number(quarterField.value));onChange?.()};
+ formula.ontoggle=()=>onChange?.();
 
- function alignDates(){
+ // Indices can shift when a meeting passes or a new quarter starts.
+ function calendarSelection(){
+   const t=geometry?.ticks[selectedDate];
+   return {inspection:t && tickDate(t),formulaQuarter:live.q+1+Number(quarterField.value)};
+ }
+ function alignDates(selection){
    const heads=$('#tr-values thead tr').cells,sel=$('#tr-calc-q');
    sel.querySelector('option[value="-1"]')?.remove();
    dates.slice(0,8).forEach((date,i)=>{
@@ -1098,6 +1106,10 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
      sel.prepend(new Option(label(live.q)+' · current','-1'));
      sel.value='-1';
    }
+   const ticks=timeline(s,[]).ticks;
+   selectedDate=Math.max(1,ticks.findIndex((t,i)=>i>0 && tickDate(t)===selection?.inspection));
+   const option=Array.from(sel.options).find(o=>live.q+1+Number(o.value)===selection?.formulaQuarter);
+   sel.value=(option || sel.options[0]).value;
    for(const [k,i] of [['early',0],['later',4]]){
      const a=dates[i],b=dates[i+3];
      $('[data-do='+k+']').textContent=a.slice(5)==='Q1'?a.slice(0,4):a.slice(5)+' '+a.slice(2,4)+' – '+b.slice(5)+' '+b.slice(2,4);
@@ -1155,9 +1167,9 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
     if($('#tr-update').textContent.startsWith('Refresh unavailable'))$('#tr-update').hidden=true;
     return;
    }
+   const selection=calendarSelection();
    configure(v);
-   if(prev.q!==live.q||prev.decisions.join()!==live.decisions.join())selectedDate=1;
-   s=restore({state:s});alignDates();rebuild();onChange?.();
+   s=restore({state:s});alignDates(selection);rebuild();onChange?.();
    const status=$('#tr-update');
    if(prev.q===live.q&&prev.decisions[0]===live.decisions[0]&&JSON.stringify(prev.asof)===JSON.stringify(v))return;
    status.textContent=(prev.q!==live.q?'Window advanced to '+live.range+'. ': '')+
@@ -1191,7 +1203,8 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
  root.addEventListener('focusout',resume);
  sheet.addEventListener('close',resume);
 
- alignDates();rebuild();if(loadTreasury&&s.treasury)refreshTreasury();
+ formula.open=saved?.formulaOpen===true;
+ alignDates(saved);rebuild();if(loadTreasury&&s.treasury)refreshTreasury();
  // The generated SVG can resize the observed plot itself during rotation.
  let resizeFrame;
  const observer=new ResizeObserver(()=>{
@@ -1199,7 +1212,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
    resizeFrame=requestAnimationFrame(draw);
  });
  observer.observe(plotBox);observer.observe(sheet);
- return {refresh:()=>synchronize(),snapshot:()=>({type:'taylor',state:structuredClone(s)}),close(){
+ return {refresh:()=>synchronize(),snapshot:()=>({type:'taylor',state:structuredClone(s),...calendarSelection(),formulaOpen:formula.open}),close(){
    closed=true;clearInterval(timer);document.removeEventListener('visibilitychange',visible);
    observer.disconnect();cancelAnimationFrame(resizeFrame);compact.removeEventListener('change',sideBar);
    phone.removeEventListener('change',placeActions);

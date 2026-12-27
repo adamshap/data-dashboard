@@ -2212,7 +2212,19 @@ function applySelection(next,{preserveDateRange=false,newChart=false,standalone=
   $("chart-feedback").textContent="";
   const preset=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years;
   const followLatest = !preserveDateRange && (preset==="all" || $("end").value === latest());
-  if (chartGenie && !newChart && !standalone && !deferRender) retainSeriesColors(next);
+  if (chartGenie && !newChart && !standalone && !deferRender) {
+    retainSeriesColors(next);
+    // A removal changes the stack key. Carry the displayed stack and its order
+    // across a subset edit, including removals by command or the series picker.
+    if (next.length<selected.length && next.every(id=>selected.includes(id))) {
+      const bars=stackedChartDatasets().map(d=>d.seriesId);
+      const kept=bars.filter(id=>next.includes(id));
+      if (kept.length>=2 && kept.length<bars.length) {
+        const previous=contributionStack?.key===bars.sort().join(",") ? contributionStack : {};
+        contributionStack={...previous,enabled:true,key:kept.sort().join(",")};
+      }
+    }
+  }
   selected = next;
   if (spendingRankingContext && !selected.includes(spendingRankingContext.id)) spendingRankingContext=undefined;
   if (data.nativeDates) for (const side of ["start","end"]) {
@@ -4117,6 +4129,9 @@ function barAtClick(instance,event) {
     })) return dataset;
   }
 }
+function expectationCaption(model) {
+  return model.view==="bars" ? "Select a bar or source name to highlight it across horizons." : month(model.date);
+}
 function showExpectationControls(view) {
   const visible=view?.model.kind==="expectations";
   const tools=$("expectations-tools"),details=$("expectations-details"),wrap=$("chart").parentElement;
@@ -4361,8 +4376,7 @@ async function executeBriefing(command,engine,{newChart=false,origin}={}) {
     if (command.kind==="oilCurve")
       return {message:oilSummary(model),keepChart:true};
     if (command.kind==="waterfall") return {message:model.summary,keepChart:true};
-    if (command.kind==="expectations") return {message:model.view==="bars"?
-      "Select a bar or source name to highlight it across horizons.":model.subtitle+" · "+month(model.date),keepChart:true};
+    if (command.kind==="expectations") return {message:expectationCaption(model),keepChart:true};
     const reading=model.sourceKey && model.sourceKey!=="spf" ? model.barTitle : model.date;
     return {message:model.title+" · "+reading+".",keepChart:true};
   } catch(error) {return {error:error.message,keepChart:true};}
@@ -5318,7 +5332,8 @@ function syncStackAverage(datasets,items,rate,dates) {
   },()=>({
     dates:data.dates,labels:dates.map(d=>d.d),quarterly:quarterlyChart(),bounds:chartYBounds[bars[0].yAxisID],
     coverageNotice:$("inflation-coverage")?.hidden===false,
-    subtotal:categories && !completeContributionBreakdown(bars.map(d=>items.find(s=>s.id===d.seriesId))),
+    subtotal:bands ? bars.length!==inflationBandColors.length :
+      categories && !completeContributionBreakdown(bars.map(d=>items.find(s=>s.id===d.seriesId))),
     parts:bars.map(d=>{
       const series=items.find(s=>s.id===d.seriesId);
       return {...d,color:d.borderColor,history:chartValuesFor(series,rate)};
@@ -16346,8 +16361,6 @@ async function mountCalculator({engine,ids,request},saved) {
   calculatorView=engine.mount(document.querySelector(".chart-section"),snapshot,request,closeCalculator,
     {saved,onChange:rememberViewPreferences,loadTreasury:latestTreasuryPath});
   document.querySelector(".chart-commands .command-result").textContent="";
-  // Okun saves the draft locally. Only the open calculator belongs to the tab.
-  if (ids===okunIds) calculatorView.snapshot=()=>({type:"okun"});
   rememberViewPreferences();
 }
 async function restoreOpenChartGenieView(saved) {
@@ -16392,7 +16405,7 @@ async function restoreOpenChartGenieView(saved) {
 }
 async function restoreCalculator(saved) {
   if (saved.type==="taylor") return mountCalculator(await calculatorRequest("Taylor rule calculator"),saved);
-  if (saved.type==="okun") return mountCalculator(await calculatorRequest("okun"));
+  if (saved.type==="okun") return mountCalculator(await calculatorRequest("okun"),saved);
   if (saved.type==="corePcePath") return mountCalculator(await corePcePathCalculator(),saved);
   if (saved.measure) return mountCalculator({engine:await quarterlyInflationModule(),ids:quarterlyIds,
     request:{measure:"headline",target:null,annualized:true}},saved);
@@ -17030,8 +17043,11 @@ function syncInflationBands() {
   $("band-source")?.remove();
   const share=breadthSelection();
   const match=share ? [null,share.basket,share.weight] : selected[0]?.match(/^bands_(core_cpi|core_pce|cpi|pce)_(weighted|equal)_\d$/);
+  const partial=!share && selected.length<inflationBandColors.length;
+  const stacked=contributionStack?.enabled && contributionStack.key===selected.slice().sort().join(",");
   panel.hidden=Boolean(!match || scatterView || briefingView || treasuryCurveQuery || recessionQuery ||
-    (!share && (selected.length!==inflationBandColors.length || !selected.every(id=>id.startsWith("bands_"+match[1]+"_"+match[2]+"_")))));
+    (!share && ((partial && (!stacked || selected.length<2)) ||
+      !selected.every(id=>id.startsWith("bands_"+match[1]+"_"+match[2]+"_")))));
   if (panel.hidden) return;
   $("band-view").value=share?"above":"bands";
   $("band-cut-control").hidden=!share;
@@ -17062,6 +17078,7 @@ function syncInflationBands() {
   $("band-note").textContent=(share ? (share.cuts.length>1 ?
     "Each line shows the share with "+period+" inflation above its threshold. " :
     "Share with "+period+" inflation strictly above "+share.cuts[0]+"%. ") :
+    partial ? "Only selected bands contribute to the subtotal. " :
     "Estimated contributions sum to published 12-month inflation. ")+method+
     (match[1].endsWith("cpi")?" Single missing CPI category prices are linearly interpolated between observations. "+gap:"");
   const source=document.createElement("p"),link=document.createElement("a");
@@ -17091,8 +17108,11 @@ async function inflationBandsPreset(reset,range,request={}) {
   const share=reset ? Boolean(request.cuts) : $("band-view").value==="above";
   const panel=$("inflation-bands");
   const monthly=share && !reset && panel.shareRate==="monthly";
+  // Keep selected bands and their palette positions when switching the index.
+  const bands=!reset && !share && selected.length<colors.length && selected.every(id=>id.startsWith("bands_"))
+    ? selected.map(id=>Number(id.slice(-1))) : colors.map((_,i)=>i);
   const ids=share?(request.cuts || $("band-cut").value.split(",")).map(cut=>"above_"+basket+"_"+method+"_"+cut):
-    colors.map((_,i)=>"bands_"+basket+"_weighted_"+i);
+    bands.map(i=>"bands_"+basket+"_weighted_"+i);
   const focused=document.activeElement;
   index.disabled=weight.disabled=$("band-view").disabled=$("band-cut").disabled=true;
   try {
@@ -17118,7 +17138,7 @@ async function inflationBandsPreset(reset,range,request={}) {
     }
     ids.forEach((id,i)=>{
       chartRates[id]=monthly?"monthly":"reported";
-      chartStyles[id]=share?{type:"line"}:{type:"bar",color:colors[i]};
+      chartStyles[id]=share?{type:"line"}:{type:"bar",color:colors[bands[i]]};
       chartAxes[id]="left";
     });
     contributionStack=share?undefined:{key:ids.slice().sort().join(","),enabled:true};
@@ -21459,6 +21479,11 @@ function initChartHistoryLayout(mobile,edit) {
   const group=$("chart-undo").parentElement, options=$("chart-options"), fallback=$("chart-history-options");
   const toolbar=options.parentElement;
   fallback.querySelector("summary").prepend(options.querySelector("summary svg").cloneNode(true));
+  // Undo and Redo return focus to the menu trigger on phones. Ignore the
+  // rest of a held Enter key there, just as on the history buttons.
+  for (const menu of [options,fallback]) menu.querySelector("summary").addEventListener("keydown",event=>{
+    if (event.key==="Enter" && event.repeat) event.preventDefault();
+  });
   // Shared settings keep their listeners and state when they move to the title.
   // Standalone charts hide the toolbar and use the smaller history menu instead.
   function placeOptions(inTitle) {
@@ -21545,6 +21570,7 @@ function initGenieSections(phone,panel,input,guide) {
   function chartCaption() {
     if (treasuryCurveQuery) return treasuryCurveChart?.curveDates ? yieldCurveCaption() : treasuryCurveChart?.pathSummary || "";
     const model=briefingView?.model;
+    if (model?.kind==="expectations") return expectationCaption(model);
     if (model?.kind==="oilCurve") return oilSummary(model);
     if (model?.kind==="waterfall") return model.summary;
     if (model) return model.title+" · "+model.date+".";

@@ -314,8 +314,13 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     </div>`;
   const get=id=>root.querySelector("#qi-"+id);
   const showReferences=get("show-references");
+  const explanation=root.querySelector("details");
+  explanation.open=saved?.explanation===true;
+  explanation.ontoggle=save;
+  showReferences.setAttribute("aria-expanded",String(saved?.references===true));
   showReferences.onclick=()=>{
     showReferences.setAttribute("aria-expanded",String(showReferences.getAttribute("aria-expanded")!=="true"));
+    save();
   };
   const measure=get("measure"),method=get("method"),target=get("target"),unit=get("unit"),solve=get("solve");
   const references=JSON.parse(document.getElementById("inflation-references")?.textContent || "{}");
@@ -497,6 +502,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   container.classList.add("show-quarterly-inflation");
   return {
     snapshot() {return {measure:measure.value,method:method.value,unit:unit.value,
+      references:showReferences.getAttribute("aria-expanded")==="true",explanation:explanation.open,
       clarify:method.value==="clarify"?clarify:undefined,
       target:target.valueAsNumber,solve:solve.value,scenarios:Object.fromEntries([...scenarios].slice(-16))};},
     refresh(next) {snapshot=next;render();},

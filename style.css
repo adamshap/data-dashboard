@@ -3719,6 +3719,11 @@ body[data-dashboard="genie"] :is(#path-dates,#curve-dates,#oil-months) :is(selec
   box-sizing:border-box; background:#f5f8fb; color:#113657; border:1px solid #cbd9e5;
   border-radius:8px; height:40px; padding:6px 8px; font:inherit; font-size:16px; margin:0;
 }
+/* Leave native select text room for descenders in mobile WebKit. */
+body[data-dashboard="genie"] .chart-section :is(.interactive-controls, #oil-months, #path-dates, #curve-dates) select {
+  padding-block:0;
+  line-height:normal;
+}
 .interactive-controls > label select { width:100%; min-width:0; }
 .waterfall-date { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:8px; color:#506477; }
 #inflation-controls button:not(.slideshow-launch) { font:inherit; color:#174f7c; cursor:pointer; border:1px solid #cbd9e5; background:white; border-radius:8px; }
@@ -4008,6 +4013,9 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
     font-size:clamp(16px,4.85vw,19px); font-weight:610; letter-spacing:-.025em; line-height:1.15;
   }
   .chart-commands form:has(#mobile-chart-title:not([hidden])) { align-items:center; }
+  .chart-section:has(#mobile-chart-title:not([hidden])) #briefing-heading:has(#expectations-tools:not([hidden])) #briefing-title {
+    display:none;
+  }
 }
 @media (max-width: 640px) {
   body[data-dashboard="genie"] #legend.mobile-keyed:not(.mobile-open):not([hidden]) { display:none; }

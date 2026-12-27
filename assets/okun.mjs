@@ -1,4 +1,4 @@
-import {setup} from './okun-entry.mjs?v=7';
+import {setup} from './okun-entry.mjs?v=8';
 // A scenario lives only in the open calculator. Published rates come from
 // the dashboard, and no scenario inputs leave the browser.
 // Two monotone cubic segments join the starting, halfway and terminal values.
@@ -697,7 +697,7 @@ export function prepareLayout() {
   document.head.append(layout);
   return layout.ready;
 }
-export function mount(container,snapshot,request,onClose) {
+export function mount(container,snapshot,request,onClose,preferences) {
   prepareLayout();
   const root=document.createElement("section");
   root.id="okun-calibrator";
@@ -1484,7 +1484,7 @@ export function mount(container,snapshot,request,onClose) {
   renderRows();
   container.append(root);
   container.classList.add("show-okun");
-  const dispose=baseline?setup(root,base,sep,{number,quarter,readQuarter}):null;
+  const dispose=baseline?setup(root,base,sep,{number,quarter,readQuarter},preferences):null;
   const tableScroll=get("table-scroll");
   const scrollObserver=new ResizeObserver(()=>{
     const scrolls=tableScroll.scrollWidth>tableScroll.clientWidth+1;
@@ -1493,7 +1493,7 @@ export function mount(container,snapshot,request,onClose) {
     tableScroll.tabIndex=scrolls?0:-1;
   });
   scrollObserver.observe(tableScroll);
-  return {close() {
+  return {snapshot:()=>({type:'okun',...root.entryView?.()}),close() {
     dispose?.();
     scrollObserver.disconnect();
     charts.destroy();
