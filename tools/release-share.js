@@ -28,7 +28,8 @@ function addChartShare(article, measure, releaseDate) {
 // Keep a constant export width even when sharing from a narrow phone.
 async function chartPNG(article, caption) {
   const plot = article.querySelector(".plot");
-  const { width, height } = plot.viewBox.baseVal;
+  const view = plot.viewBox.baseVal;
+  const width = 540, ratio = width / view.width, height = view.height * ratio;
   const scale = 3, pad = 20;
   const labels = [...plot.querySelectorAll("text")];
   // Paint text with the page's loaded Source Sans font. An SVG used as an
@@ -58,7 +59,9 @@ async function chartPNG(article, caption) {
     return ctx.measureText(value).width;
   }
   const stat = article.querySelector(".stat");
-  const room = stat ? width - 102 : width;
+  const change = article.querySelector(".jobs-flows .head > b");
+  if (change) text(change.textContent, width, 35, "650 22px", change.style.color, "right");
+  const room = change ? width - 120 : stat ? width - 102 : width;
   text(article.querySelector("h3").textContent, 0, 34, "620 20px", ink, "left", room);
   const unit = article.querySelector(".head > div:first-child small");
   if (unit) text(unit.textContent, 0, 53, "14px", soft, "left", room);
@@ -69,13 +72,27 @@ async function chartPNG(article, caption) {
   }
   const top = unit || stat ? 62 : 46;
   ctx.drawImage(marks, 0, top, width, height);
+  ctx.save();
+  ctx.translate(0, top);
+  ctx.scale(ratio, ratio);
   for (const label of labels) {
+    const x = +label.getAttribute("x"), y = +label.getAttribute("y");
+    if (change) {
+      // Keep the direction colors and the bold destination of each net movement.
+      const color = label.getAttribute("fill");
+      const prefix = label.firstChild.textContent;
+      const advance = text(prefix, x, y, label.getAttribute("font-weight") + " 11.5px",
+        color, label.getAttribute("text-anchor"));
+      if (label.firstElementChild) text(label.firstElementChild.textContent, x + advance, y, "650 11.5px", color);
+      continue;
+    }
     const font = label.matches(".num") ? "680 17px" :
       label.matches(".end") || label.style.fontWeight ? "600 14px" : "13px";
     const anchor = label.getAttribute("text-anchor");
-    text(label.textContent, +label.getAttribute("x"), top + +label.getAttribute("y"),
+    text(label.textContent, x, y,
       font, label.style.fill || "#5b7182", anchor === "middle" ? "center" : anchor || "left");
   }
+  ctx.restore();
   let y = top + height, x = 0;
   for (const entry of article.querySelectorAll(".key span, .baseline span")) {
     const swatch = entry.style.getPropertyValue("--c");

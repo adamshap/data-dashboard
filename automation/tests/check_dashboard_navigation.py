@@ -212,7 +212,8 @@ def check_release_touch(browser, root):
             expect(group.get_by_role('heading', name='Market-based PCE', exact=True)).to_be_visible()
             expect(group.get_by_role('heading', name='Supply and Demand Driven Core PCE')).to_be_visible()
         if tab == 'Jobs':
-            expect(page.get_by_role('heading', name='Average weekly hours', exact=True)).to_be_visible()
+            expect(page.get_by_role('heading', name='Change in the unemployment rate', exact=True)).to_be_visible()
+            expect(page.get_by_role('heading', name='Average weekly hours', exact=True)).to_have_count(0)
             expect(page.get_by_role('heading', name='Aggregate weekly hours', exact=True)).to_have_count(0)
             duration = page.locator('article').filter(
                 has=page.get_by_role('heading', name='Median weeks unemployed', exact=True))
