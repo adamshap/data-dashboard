@@ -85,6 +85,26 @@ def check_view(page, tab, packet, mobile):
     expect(page.locator(".date")).to_have_text(date)
     charts = page.locator("#charts")
     count = {"pce": 20, "cpi": 12, "jobs": 16, "gdp": 12}[tab]
+    if tab == "jobs":
+        flow = charts.locator(".jobs-flows")
+        expect(flow.locator("h3")).to_have_text("Change in the unemployment rate")
+        expect(charts.get_by_role("heading", name="Average weekly hours")).to_have_count(0)
+        if packet.get("flows"):
+            readings = packet["flows"]
+            change = round(readings["change"], 3)
+            label = f"{change:+.3f}".replace("-", "−") if change else "0.000"
+            expect(flow.locator(".head b")).to_have_text(label + " pp")
+            expect(flow.locator(".flow-chart rect")).to_have_count(4)
+            expect(flow.locator(".flow-chart")).to_contain_text(latest)
+            expect(flow.locator(".flow-chart")).to_contain_text("Population adjustments")
+            flow.locator(".share-chart").click()
+            page.wait_for_function("document.querySelector('#chart-preview img').naturalWidth === 1740")
+            expect(page.locator("#save-chart")).to_have_attribute("download", re.compile("Change-in-the-unemployment-rate"))
+            page.locator("#chart-preview form button").click()
+        else:
+            expect(flow.locator("small")).to_have_text(f"Labor force flows are unavailable for {latest}.")
+            expect(flow.locator(".share-chart")).to_have_count(0)
+            count -= 1
     expect(charts.locator(".plot")).to_have_count(count)
     expect(charts.locator(".share-chart")).to_have_count(count)
     for years in (5, 3, 1):
@@ -274,7 +294,7 @@ def check_wide_reading(page):
 
 
 def check_packet_refresh(page, packets):
-    """A new month and a delayed Jobs PDF can arrive in two separate deployments."""
+    """A new month and delayed Jobs flows can arrive in two separate deployments."""
     page.set_viewport_size(dict(width=280, height=600))
     page.locator("nav").get_by_role("button", name="GDP", exact=True).tap()
     expect(page.locator("#charts")).to_have_attribute("data-report", "gdp")

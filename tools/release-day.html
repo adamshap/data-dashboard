@@ -746,6 +746,12 @@
       @media screen and (max-width: 350px) {
         .chart-actions { margin-inline: 8px; gap: 8px; font-size: 14px; }
       }
+      @media screen {
+        .jobs-flows .head { min-height: 0; }
+        .jobs-flows h3 { text-wrap: balance; }
+        .jobs-flows b { font-size: 21px; white-space: nowrap; }
+        .flow-chart { font-size: 11.5px; }
+      }
       @media print {
         .share-chart, #chart-preview, #chart-preview::backdrop { display: none; }
         /* RELEASE_PRINT */
@@ -1044,13 +1050,7 @@
                 blue,
                 "bar",
               ),
-              c(
-                "Average weekly hours",
-                "awhaetp",
-                "reported",
-                "Private sector · Hours per employee",
-                teal,
-              ),
+              { type: "flows", name: "Change in the unemployment rate", unit: "Percentage points" },
             ],
             "Where jobs changed": [
               jobs(
@@ -1171,7 +1171,6 @@
                     : o.unit == idx || o.id[0] == "cpi_ex_shelter"
                       ? 3
                       : o.unit == r ||
-                          o.unit.includes("Hours") ||
                           o.unit.toLowerCase().includes("share") ||
                           o.unit === participation
                         ? 1
@@ -1183,11 +1182,9 @@
                 ? "k"
                 : o.unit == idx
                   ? ""
-                  : o.unit.includes("Hours")
-                    ? " h"
-                    : o.type == "stack"
-                      ? " pp"
-                      : "%");
+                  : o.type == "stack"
+                    ? " pp"
+                    : "%");
       }
       const date = (i) => page === 3 ? quarterLabel(i - n + 1) :
         new Date(
@@ -1545,6 +1542,7 @@
         return art;
       }
       function draw(o, width) {
+        if (o.type === "flows") return jobsFlowChart(o.name, releases.jobs.flows);
         if (o.type == "jobs") return changes(o, width);
         let data = series(o),
           [a, b] = data,
@@ -1562,7 +1560,7 @@
           compare = year && !stack && !o.unit.includes("thousands") && o.unit !== idx,
           avgs = o.id.map((k, i) => db[k].avg[year]?.[rate(o, i)]),
           bench = compare && avgs.every(Number.isFinite),
-          formatAverage = (v) => o.id[0] === "awhaetp" ? v.toFixed(2) + " h" : fmt(v, o);
+          formatAverage = (v) => fmt(v, o);
         if (paper.matches) {
           if (stack) colors = o.colors || ["#006983", "#efa841", "#268576", "#d33f36"];
           else if (combo) colors = ["#5498ae", "#063b51"];
@@ -2094,12 +2092,11 @@
         }
         $("p").textContent = summary.join(" ");
       }
-      // In the PDF, pair the unemployment rate with its monthly decomposition.
-      // The report on screen keeps the interactive workweek history.
-      function jobsFlowChart(flow) {
+      // The decomposition always covers the two latest release months.
+      function jobsFlowChart(name, flow) {
         const card = document.createElement("article");
         card.className = "jobs-flows";
-        const title = "<h3>Change in the unemployment rate</h3>";
+        const title = "<h3>" + name + "</h3>";
         if (!flow) {
           card.innerHTML = title + "<small>Labor force flows are unavailable for " + date(n - 1) + ".</small>";
           return card;
@@ -2142,7 +2139,7 @@
         });
         svg += `<path d="M${x(end)} ${ys[4]}V${ys[5]}" stroke="#93aabd" stroke-dasharray="2 2"/>`;
         card.innerHTML = `<div class="head">${title}<b style="color:${tone(change)}">${pp(change)} pp</b></div>
-          <svg class="flow-chart" viewBox="0 0 345 169">${svg + edge(start, ys[0], date(n - 2), "white") + edge(end, ys.at(-1), date(n - 1), ink)}</svg>`;
+          <svg class="plot flow-chart" viewBox="0 0 345 169">${svg + edge(start, ys[0], date(n - 2), "white") + edge(end, ys.at(-1), date(n - 1), ink)}</svg>`;
         return card;
       }
       function drawGroups(groups, releaseDate) {
@@ -2151,19 +2148,15 @@
           g.className = "group";
           g.innerHTML = "<h2>" + t + "</h2><div class=grid></div>";
           for (const o of group) {
-            if (paper.matches && o.id[0] === "awhaetp") {
-              g.lastChild.append(jobsFlowChart(releases.jobs.flows));
-              continue;
-            }
             const fullRow = group.length % 2 === 1 && o === group.at(-1);
             const chart = draw(o, plotWidth(fullRow && o.type !== "jobs"));
             if (fullRow) chart.style.gridColumn = "1 / -1";
-            if (series(o).some((row) => row.at(-1) === null))
+            if (o.type !== "flows" && series(o).some((row) => row.at(-1) === null))
               chart.insertAdjacentHTML(
                 "beforeend",
                 "<small>Latest data incomplete.</small>",
               );
-            if (!paper.matches) addChartShare(chart, o, releaseDate);
+            if (!paper.matches && chart.querySelector(".plot")) addChartShare(chart, o, releaseDate);
             g.lastChild.append(chart);
           }
           $("#charts").append(g);
@@ -2196,7 +2189,7 @@
           const current = await response.json();
           const newer = ["jobs", "pce", "cpi"].some(key => /^\d{4}-\d\d$/.test(current[key]) &&
                   current[key] > releases[key].period);
-          // Flows can complete the Jobs PDF after payrolls have already landed.
+          // Flows can complete the Jobs report after payrolls have already landed.
           const flowsReady = current.jobsFlows === current.jobs && current.jobs === releases.jobs.period &&
             !releases.jobs.flows;
           if (newer || flowsReady || (/^\d{4}-\d\d-\d\d$/.test(current.gdp) && current.gdp > releases.gdp.at(-1).released)) {
