@@ -18,6 +18,18 @@ goatcounter.com including subdomains. Keep these protections across redirects,
 new tabs and companion dashboards. Do not change the user's browser settings.
 Use a plain HTTP fetch for release markers and other checks that need no JavaScript.
 
+## Publishing public dashboard changes from Codex Cloud
+
+Run the available public checks and open a ready pull request from a branch
+in this repository to `main`. Leave the protected build key in GitHub Actions.
+Only when Adam explicitly asks to publish this revision, apply the `publish`
+label as the owner. If you cannot label it, link the PR for Adam to label
+from his phone. A new commit needs fresh approval and a new label event.
+
+GitHub waits for `public-review` on that commit, merges it, then starts
+`Publish dashboard` on `main` for the protected build and live verification.
+If a check fails, report it and keep the checks in place.
+
 ## Default background monitoring
 
 After pushing, capture the commit and workflow links once, report what is

@@ -1,0 +1,96 @@
+name: Publish approved change
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  merge:
+    # Only the owner's label on their own ready, same-repo PR approves this SHA.
+    # Never check out the pull request or run its code with this job's token.
+    if: >-
+      github.repository == 'adamshap/data-dashboard' &&
+      github.run_attempt == '1' &&
+      github.event.label.name == 'publish' &&
+      github.event.sender.id == github.event.repository.owner.id &&
+      github.event.pull_request.user.id == github.event.repository.owner.id &&
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      github.event.pull_request.state == 'open' &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      pull-requests: read
+      contents: write
+    steps:
+      - name: Wait for public review and merge only the approved revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          import json, os, subprocess, time
+
+          with open(os.environ["GITHUB_EVENT_PATH"]) as f:
+              event = json.load(f)
+          repo = event["repository"]
+          pr = event["pull_request"]
+          head = pr["head"]
+          sha = head["sha"]
+          path = f"pulls/{pr['number']}"
+
+          def api(endpoint, *args):
+              url = f"repos/{repo['full_name']}/{endpoint}"
+              return json.loads(subprocess.check_output(["gh", "api", url, *args]))
+
+          def check_approval():
+              live = api(path)
+              if (live["state"] != "open" or live["draft"] or live["base"]["ref"] != "main"
+                      or live["user"]["id"] != repo["owner"]["id"]
+                      or live["head"]["sha"] != sha or live["head"]["ref"] != head["ref"]
+                      or (live["head"]["repo"] or {}).get("id") != repo["id"]
+                      or "publish" not in {label["name"] for label in live["labels"]}):
+                  raise SystemExit("Approval withdrawn or PR changed. Reapply publish to approve a new revision.")
+
+          # A skipped public-review job can still leave a green workflow.
+          endpoint = f"actions/workflows/publish.yml/runs?event=pull_request&head_sha={sha}"
+          deadline = time.monotonic() + 12 * 60
+          while time.monotonic() < deadline:
+              check_approval()
+              runs = api(endpoint)["workflow_runs"]
+              review = next((run for run in runs
+                  if run["head_sha"] == sha and run["head_branch"] == head["ref"]
+                  and (run["head_repository"] or {}).get("id") == repo["id"]
+                  and run["created_at"] >= pr["created_at"]
+                  and (not run["pull_requests"] or any(p["number"] == pr["number"] for p in run["pull_requests"]))), None)
+              if review and review["status"] == "completed":
+                  print(review["html_url"])
+                  jobs = api(f"actions/runs/{review['id']}/jobs")["jobs"]
+                  checks = [job["conclusion"] for job in jobs if job["name"] == "public-review"]
+                  if review["conclusion"] != "success" or checks != ["success"]:
+                      raise SystemExit("Public review did not pass. No merge.")
+                  break
+              time.sleep(10)
+          else:
+              raise SystemExit("No completed public review. Reapply publish once the checks pass.")
+
+          check_approval()
+          result = api(f"{path}/merge", "--method", "PUT", "-f", f"sha={sha}", "-f", "merge_method=squash")
+          if not result.get("merged"):
+              raise SystemExit("GitHub did not merge the approved change.")
+          print("Merged", result["sha"])
+
+  publish:
+    # A merge made with GITHUB_TOKEN does not trigger the normal push workflow.
+    needs: merge
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Start the protected dashboard build and live checks on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref main
