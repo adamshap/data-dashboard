@@ -9675,7 +9675,7 @@ def run_case(page, case, url, *, live=False):
             page.wait_for_function("!$('inflation-builder').busy && !$('basket-editor').hidden")
         # Time-series scenarios exercise the transition grid and its chart on the third tab.
         if case["toolButton"]=="Job market flows" and not any(case.get(k) for k in
-                ("checkFlowDrivers","checkFlowViews","checkFlowReadouts","checkToolTransitions")):
+                ("checkFlowDrivers","checkFlowKeyboard","checkFlowViews","checkFlowReadouts","checkToolTransitions")):
             page.get_by_role("tab",name="Flow history",exact=True).click()
             page.locator("#flow-grid").wait_for()
         if case.get("oilBenchmark") or case.get("checkBrentSwitch"):
@@ -10961,6 +10961,10 @@ def run_case(page, case, url, *, live=False):
     if spec := case.get("checkDateOverlap"):
         if problem := check_date_overlap(page, spec):
             return "miss", problem, case["request"]
+    if case.get("checkRenamedLaborGap"):
+        page.evaluate("requestPlotLabel({series:'all series'})")
+        if "October 2025 household survey unavailable" not in page.locator("#chart-note").text_content():
+            return "miss", "Keep the survey gap after labeling the remaining group", case["request"]
     if spec := case.get("checkLaborSubgroup"):
         if problem := check_labor_subgroup(page, spec):
             return "miss", problem, case["request"]
@@ -12486,6 +12490,18 @@ def run_case(page, case, url, *, live=False):
     if not problem and case.get("checkFlowReadouts"):
         if issue:=check_flow_readouts(page,case["checkFlowReadouts"]):
             return "miss",issue,case["request"]
+    if not problem and case.get("checkFlowKeyboard"):
+        picker=page.locator("#fd-month")
+        picker.select_option(case["checkFlowKeyboard"])
+        page.locator("#fd-net").focus()
+        for key,mode in [("Control+End","net"),("ArrowLeft","history"),("Home","net"),("ArrowRight","all"),("End","history"),("ArrowRight","net")]:
+            page.keyboard.press(key)
+            if picker.input_value()!=case["checkFlowKeyboard"] or not page.locator("#fd-"+mode).evaluate("""tab=>
+                tab===document.activeElement && [...tab.parentElement.children].every(b=>
+                    b.tabIndex===(b===tab?0:-1) && b.getAttribute("aria-selected")===String(b===tab)) &&
+                $(tab.getAttribute("aria-controls")).getAttribute("aria-labelledby")===tab.id &&
+                !$(tab.getAttribute("aria-controls")).hidden"""):
+                return "miss",f"{key} should leave {mode} focused and selected with the chosen month",case["request"]
     if not problem and case.get("checkFlowViews"):
         if issue:=check_flow_views(page,case["checkFlowViews"]):
             return "miss",issue,case["request"]

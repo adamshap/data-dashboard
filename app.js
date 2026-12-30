@@ -6192,7 +6192,7 @@ function draw() {
     } else $("chart-note").textContent+=" NSA series are not seasonally adjusted.";
   }
   if ((laborComparison || flowHistory) && dates.some((x,i)=>x.d==="2025-10" &&
-      datasets.some(d=>(d.laborLabel || flowHistory) && d.data[i]==null)))
+      datasets.some(d=>(flowHistory || laborPanel?.shortLabels?.has(d.seriesId)) && d.data[i]==null)))
     $("chart-note").textContent+=" October 2025 household survey unavailable.";
   if (selected.includes("stl_price_pressures")) $("chart-note").textContent += " Price Pressures Measure: probability of PCE inflation exceeding 2.5% over the next 12 months, not an inflation rate.";
   if (isLaborView()) {
@@ -18330,6 +18330,7 @@ function showFlowDrivers(panel,snapshot,saved) {
   picker.onchange=()=>edit({date:picker.value});
   for (const b of modes) b.onclick=()=>{if (b.dataset.mode!==panel.drivers.mode) edit({mode:b.dataset.mode});};
   box.querySelector(".fd-switch").onkeydown=event=>{
+    if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
     const index=modes.indexOf(event.target), n=modes.length;
     const target={ArrowLeft:(index+n-1)%n,ArrowRight:(index+1)%n,Home:0,End:n-1}[event.key];
     if (index<0 || !Number.isInteger(target)) return;
