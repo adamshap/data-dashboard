@@ -34,6 +34,7 @@ def check_badges(context):
         <div class="release-links">
           <a data-released="2026-12-23T08:30:00-05:00">GDP<span hidden>New</span></a>
           <a data-released="2026-12-04T13:30:00+00:00">Jobs<span hidden>New</span></a>
+          <a data-released="2027">Incomplete<span hidden>New</span></a>
         </div>"""))
     page.goto(url)
     page.add_script_tag(path=ROOT / "assets/release-links.js")
@@ -45,6 +46,9 @@ def check_badges(context):
     page.clock.fast_forward(86_399_999)
     expect(badges).to_have_count(1)
     page.clock.fast_forward(1)
+    expect(badges).to_have_count(0)
+    page.clock.fast_forward(8 * 86_400_000)
+    page.evaluate("window.dispatchEvent(new Event('pageshow'))")
     expect(badges).to_have_count(0)
     page.close()
 
