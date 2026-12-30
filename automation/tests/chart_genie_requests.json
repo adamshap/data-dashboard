@@ -2326,6 +2326,7 @@
   {"group": "WSJ December coverage", "request": "2-year vs 10-year yields", "result": {"series": ["treasury_2y", "treasury_10y"]}},
   {"group": "WSJ December coverage", "request": "quits vs layoffs", "result": {"series": ["jtsqul", "jtsldl"]}},
   {"group": "WSJ December coverage", "request": "labor share vs productivity", "result": {"series": ["prs85006173", "productivity_nonfarm"]}},
+  {"group":"Ten-year breakeven source","request":"10-year Treasury yield vs 10-year breakeven","result":{"series":["treasury_10y","exp_market_10"]},"checkTenYearBreakeven":true},
   {"group": "WSJ December coverage", "request": "financial conditions vs 10-year breakeven", "result": {"series": ["nfci", "exp_market_10"]}},
   {"group": "WSJ December coverage", "request": "show gas prices", "result": {"series": ["cpi_detail_setb01"], "rates": {"cpi_detail_setb01": "level"}}},
   {"group": "WSJ December coverage", "request": "CPI gasoline prices", "result": {"series": ["cpi_detail_setb01"], "rates": {"cpi_detail_setb01": "level"}}},

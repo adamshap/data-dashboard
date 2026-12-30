@@ -11152,6 +11152,14 @@ def run_chart_case(page, case, url, *, live=False):
     if spec := case.get("checkBasketExport"):
         if problem := check_basket_export(page, spec):
             return "miss", problem, case["request"]
+    if case.get("checkTenYearBreakeven"):
+        if not page.evaluate("""() => {
+            const note = document.querySelector('[data-source-series="exp_market_10"]:not([hidden])');
+            return note?.querySelector('a[href^="https://home.treasury.gov/"]') &&
+                note.textContent.includes("TIPS") && note.querySelector('a[href$="/T10YIE"]') &&
+                chart.data.datasets.every(d => chart.scales[d.yAxisID || "y"].options.title.text === "Percent");
+        }"""):
+            return "miss", "Expected Treasury/TIPS attribution, earlier FRED history and percent units", case["request"]
     if spec := case.get("checkBasketSource"):
         if problem := check_basket_source(page, spec):
             return "miss", problem, case["request"]
