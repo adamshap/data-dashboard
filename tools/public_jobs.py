@@ -191,7 +191,7 @@ def _bls_history(ids, first, last):
                 day = _month(row['year'], row['period'])
                 if day in points:
                     raise ValueError('Duplicate CES month')
-                points[day] = row['value']
+                points[day] = row.get('value')
     return data
 
 
@@ -288,7 +288,7 @@ def _collect(add, run, series):
             for sid in direct:
                 try:
                     data[sid] = _validate(histories[sid], *series[sid][3:])
-                except (KeyError, ValueError) as exc:
+                except (KeyError, TypeError, ValueError) as exc:
                     failed[sid] = exc
 
     # The direct BLS observations may themselves establish a newer release.

@@ -134,6 +134,33 @@ class StatePayrollTests(unittest.TestCase):
         self.assertEqual(row[6], {'2025-01-01': 4.7, '2025-02-01': 4.8})
         self.assertEqual(row[7], 'https://data.bls.gov/timeseries/' + SC_MINING)
 
+    def test_bls_zero_revision_with_missing_neighbors_isolated(self):
+        sc = 'SMS45000000000000001'
+
+        def fetch(request, timeout):
+            if isinstance(request, str):
+                return index(sc, SC_MINING)
+            if request.data is None:
+                return b'DATE\n2025-01-01\n2025-02-01\n'
+            series = []
+            for sid in (SC_MINING, sc):
+                values = [neighbor, {'value': 0}, neighbor] if sid == SC_MINING else [{'value': '2400.1'}] * 3
+                rows = [dict(year='2025', period=period, **value)
+                        for period, value in zip(('M03', 'M02', 'M01'), values)]
+                series.append({'seriesID': sid, 'data': rows})
+            return json.dumps({'status': 'REQUEST_SUCCEEDED', 'Results': {'series': series}}).encode()
+
+        key = 'state_payroll_sc_mining_logging'
+        for neighbor in ({}, {'value': None}, {'value': '4.7'}):
+            with self.subTest(neighbor=neighbor):
+                result, errors = self.collect({'SC': 'South Carolina'}, fetch)
+                self.assertIn('state_payroll_sc', result)
+                if neighbor.get('value') is None:
+                    self.assertEqual(set(errors), {key})
+                    self.assertNotIn(key, result)
+                else:
+                    self.assertEqual(result[key][6]['2025-02-01'], 0.0)
+
     def test_lagging_fred_column_uses_spare_bls_slot_or_fails(self):
         def fetch(request, timeout):
             if isinstance(request, str):
