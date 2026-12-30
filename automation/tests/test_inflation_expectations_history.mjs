@@ -51,6 +51,8 @@ for (const exporting of checkPng?[false,true]:[false]) {
   const bar=hover({expectView:"bars",end:"2026-08"});
   assert.equal(bar.title([{dataIndex:3,parsed:{y:2.5}}]),"SPF CPI · 2.50% · Aug 2026");
   assert.equal(bar.label({dataIndex:3}),"Next 4 quarters");
+  assert.equal(bar.title([{dataIndex:1,parsed:{y:null}}]),"NY Fed · — · Aug 2026");
+  assert.equal(bar.title([{dataIndex:1,parsed:{y:0}}]),"NY Fed · 0.00% · Aug 2026");
   function checkChange() {
     const tip=hover({expectView:"change",expectHorizon:change.horizon,expectFrom:change.compare});
     assert.equal(tip.title([{dataIndex:0}]),"Michigan* · 10 years");

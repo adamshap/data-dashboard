@@ -105,6 +105,35 @@ def check_history_columns(page, table):
     check_latest_month(table)
 
 
+def check_date_endpoints(page, activate):
+    table = page.locator(".heatmap-scroll")
+    activate(page.locator("#heat-filters summary"))
+
+    def choose(side, date, label):
+        activate(page.locator("#heat-" + side))
+        page.select_option("#range-year", date[:4])
+        activate(page.locator(f'#range-months button[value="{date}"]'))
+        column = table.locator(f'thead .heatmap-history-column[title="{label}"]')
+        expect(column).to_be_visible(timeout=15000)
+        assert column.evaluate("""el=>{
+            const s=el.closest('.heatmap-scroll'), box=el.getBoundingClientRect();
+            return box.left>=s.querySelector('thead th').getBoundingClientRect().right-1 &&
+                   box.right<=s.getBoundingClientRect().right+1;
+        }"""), (page.url, side, date)
+
+    # All three windows have twelve columns. An old swipe must not hide the
+    # chosen endpoint behind the pinned names or off the right of the screen.
+    table.evaluate("s=>s.scrollLeft=s.scrollWidth")
+    choose("start", "2018-01", "Jan 2018")
+    table.evaluate("s=>s.scrollLeft=0")
+    choose("end", "2020-12", "Dec 2020")
+    table.evaluate("s=>s.scrollLeft=0")
+    activate(page.locator("#heat-reset"))
+    activate(page.locator(".filter-done"))
+    if page.viewport_size["width"] < 1024:
+        check_latest_month(table)
+
+
 def check_mobile_heatmap(page):
     session = page.context.new_cdp_session(page)
     table = page.locator(".heatmap-scroll")
@@ -254,6 +283,7 @@ def check(browser, root, width, origin):
                 check_latest_month(table)
                 page.select_option("#labor-heatmap-family", "Overview")
                 activate(page.locator(".filter-done"))
+        check_date_endpoints(page, activate)
         if width < 1024:
             table = page.locator(".heatmap-scroll")
             # The definition and its links should stay beside the newest months.

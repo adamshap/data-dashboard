@@ -417,7 +417,7 @@ export function expectationConfig(model,exporting,palette) {
       },
       plugins:{legend:{display:false},briefingLabels:{enabled:false},
         tooltip:{displayColors:false,callbacks:{
-          title:([p])=>sources[bars[p.dataIndex].index]+" · "+p.parsed.y.toFixed(2)+"% · "+formatMonth(model.date),
+          title:([p])=>sources[bars[p.dataIndex].index]+" · "+(Number.isFinite(p.parsed.y)?rate(p.parsed.y)+"%":"—")+" · "+formatMonth(model.date),
           label:p=>bars[p.dataIndex].horizon
         }}}
     }

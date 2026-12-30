@@ -684,7 +684,9 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
    sheet.style.setProperty('--offset',(vv?.offsetTop||0)+'px');
    previewChart();
  }
- function previewChart(shown=paths){
+ // A viewport resize (including the mobile keyboard) can redraw an in-progress edit.
+ let draftPaths=null;
+ function previewChart(shown=draftPaths??paths){
    if(!sheet.open)return;
    const box=$('#tr-live'),w=Math.floor(box.getBoundingClientRect().width);
    if(!w)return;
@@ -709,6 +711,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
    $('#tr-dialog-title').textContent=settings?'Assumptions':'Edit economic outlook';
    $('.tr-sheet').hidden=settings;
    if(settings)$('#tr-panel-body').append(controlsBox);
+   alertBox.hidden=true;
    $('#tr-dialog-header').after(alertBox);
    sheet.showModal();sideBar();resizeSheet();
    $('#tr-panel-body').scrollTop=0;
@@ -844,8 +847,8 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
  function grid(){
   const d=inputs(s);
   $('#tr-current-inputs').innerHTML=live.current?`<strong>${label(live.q)} · Current quarter</strong>`+
-    used().map(k=>`<label>${labels[k]}<input data-path="${k}" data-idx="-1" type="number" step="any" min="${bounds[k][0]}" max="${bounds[k][1]}" aria-label="${label(live.q)+' '+labels[k]}" value="${+d[k][-1].toFixed(3)}" class="${s.edit[k]?.[-1]!=null?'tr-changed':''}"></label>`).join(''):'';
-  $('#tr-inputs').innerHTML=used().map(k=>`<tr><th scope="row">${labels[k]}</th>${d[k].slice(0,8).map((v,i)=>`<td><input type="number" min="${bounds[k][0]}" max="${bounds[k][1]}" step="any" aria-label="${dates[i]+' '+labels[k]}" value="${v.toFixed(3).replace(/(\.\d\d)0$/,'$1')}" data-idx="${i}" data-path="${k}" class="${s.edit[k]?.[i]!=null?'tr-changed':''}"></td>`).join('')}</tr>`).join('');
+    used().map(k=>`<label>${labels[k]}<input data-path="${k}" data-idx="-1" type="number" step="any" min="${bounds[k][0]}" max="${bounds[k][1]}" aria-label="${label(live.q)+' '+labels[k]}" value="${s.edit[k]?.[-1]??+d[k][-1].toFixed(3)}" class="${s.edit[k]?.[-1]!=null?'tr-changed':''}"></label>`).join(''):'';
+  $('#tr-inputs').innerHTML=used().map(k=>`<tr><th scope="row">${labels[k]}</th>${d[k].slice(0,8).map((v,i)=>`<td><input type="number" min="${bounds[k][0]}" max="${bounds[k][1]}" step="any" aria-label="${dates[i]+' '+labels[k]}" value="${s.edit[k]?.[i]??v.toFixed(3).replace(/(\.\d\d)0$/,'$1')}" data-idx="${i}" data-path="${k}" class="${s.edit[k]?.[i]!=null?'tr-changed':''}"></td>`).join('')}</tr>`).join('');
  }
 
  function pick(index,notify=true){
@@ -900,7 +903,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
   $('#tr-range').innerHTML='Today – '+dates[7]+' <span>·</span> SEP '+live.sepDate;
   const useU=$('#tr-use-u');
   if(useU){useU.disabled=!s.customU;useU.textContent=useU.disabled?'SEP default':'Use SEP '+per(live.longU)}
-  paths=lines(s);renderValues(paths);
+  paths=lines(s);renderValues(draftPaths??paths);
   $('#tr-worked').innerHTML=worked(s,paths,Number($('#tr-calc-q').value));
   $('#tr-status').textContent=edited()?'Edited inputs':'';
   $('[data-do="clear"]').hidden=!edited();
@@ -1044,7 +1047,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
    focused='';collapsed=false;selectedDate=1;s=initial();$('#tr-update').hidden=true;$('#tr-advanced').open=false;drawer=false;$('#tr-alert').hidden=true;
   }
   if(a==='reset')refreshTreasury();
-  if(a==='use-sep-u'){s.uStar=live.longU;s.customU=false}
+  if(a==='use-sep-u'){s.uStar=live.longU;s.customU=false;rejectedField=null;alertBox.hidden=true}
   if(a==='clear'){
    s.edit={};
    rejectedField=null;
@@ -1057,7 +1060,8 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
   if(el.dataset.toggle)return toggle(el.dataset.toggle);
   if(el.type==='number'){
    const key=el.dataset.path||k, v=el.valueAsNumber;
-   if(!valid(key,v)){el.value=k?s[k]:+inputs(s)[key][+el.dataset.idx].toFixed(3);
+   draftPaths=null;
+   if(!valid(key,v)){el.value=k?s[k]:(s.edit[key]?.[el.dataset.idx]??el.defaultValue);
     if(sheet.open)rejectedField=el;
     alertBox.textContent='Use a value between '+bounds[key][0]+' and '+bounds[key][1]+'. The previous value was restored.';alertBox.hidden=false;return}
    rejectedField=null;alertBox.hidden=true;
@@ -1076,18 +1080,19 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
   // Preview valid input immediately. Commit to the saved scenario only on change.
   if(el.type==='number'&&sheet.open){
     const k=el.dataset.key,key=el.dataset.path||k,v=el.valueAsNumber;
-    let shown=paths;
+    draftPaths=null;
     if(valid(key,v)){
       const draft=structuredClone(s);
       if(k)draft[k]=v;
       else (draft.edit[key]??={})[el.dataset.idx]=v;
-      shown=lines(draft);
+      draftPaths=lines(draft);
     }
-    previewChart(shown);renderValues(shown);return;
+    previewChart();renderValues(draftPaths??paths);return;
   }
   if(e.target.dataset.key!=='rho')return;
   s.rho=e.target.valueAsNumber;labelSmoothing();update();onChange?.()
  });
+ root.addEventListener('focusout',e=>{if(e.target.type==='number')draftPaths=null});
  root.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.type==='number'){e.preventDefault();e.target.blur()}
  });

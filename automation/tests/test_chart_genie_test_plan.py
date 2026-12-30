@@ -41,7 +41,10 @@ class PlanTests(unittest.TestCase):
         self.assertEqual({row["checkPendingChange"] for row in selected if row.get("checkPendingChange")},
                          {"labor", "inflation", "custom", "flows", "trend", "waterfall", "breadth"})
         self.assertTrue(any(row.get("checkBasketHelp") for row in selected))
-        for key, minimum in (("calculatorTransition", 3), ("checkYieldLegend", 2)):
+        for key, minimum in (
+            ("calculatorTransition", 3), ("checkYieldLegend", 2),
+            ("checkTaylorScenario", 3), ("checkQuarterExport", 3), ("checkSurveySelection", 1),
+        ):
             expected = [row[key] for row in cases if row.get(key)]
             self.assertGreaterEqual(len(expected), minimum)
             self.assertEqual([row[key] for row in selected if row.get(key)], expected)

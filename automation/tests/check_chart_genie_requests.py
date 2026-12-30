@@ -6762,6 +6762,77 @@ def check_taylor_edit(page, spec):
     expect(dialog).to_be_hidden()
 
 
+def check_taylor_scenario(page, spec):
+    def action(name):
+        page.locator(f"#taylor [data-do={name}]").click()
+
+    alert = page.locator("#tr-alert")
+    if "uStar" in spec:
+        field = page.locator("#tr-uStar")
+        compact = not field.is_visible()
+        if compact:
+            action("assumptions")
+        original = field.input_value()
+        field.fill(spec["uStar"])
+        field.press("Tab")
+        field.fill(spec["invalid"])
+        field.press("Tab")
+        expect(field).to_have_value(spec["uStar"])
+        expect(alert).to_be_visible()
+        action("use-sep-u")
+        expect(field).to_have_value(original)
+        if alert.is_visible() != spec["alertAfterRestore"]:
+            return "Restoring SEP unemployment left the invalid-entry warning visible"
+        if compact:
+            action("finish")
+        return
+
+    action("edit")
+    core = page.locator('#tr-inputs [data-path="core"][data-idx="0"]')
+    if "draftCore" in spec:
+        size = page.viewport_size
+        points = "#tr-live [data-line=t99] circle"
+        rates = lambda: page.locator(points).evaluate_all("nodes => nodes.map(n => n.dataset.rate)")
+        initial = rates()
+        core.fill(spec["draftCore"])
+        draft = rates()
+        assert draft and draft != initial
+        try:
+            page.set_viewport_size({**size, "height": spec["resizeHeight"]})
+            page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))")
+            if rates() != draft:
+                return "Resizing the outlook lost the uncommitted Taylor preview"
+            action("finish")
+            if page.locator(points.replace("#tr-live", "#tr-figure")).evaluate_all("nodes => nodes.map(n => n.dataset.rate)") != draft:
+                return "Committed Taylor path differs from the preview"
+        finally:
+            page.set_viewport_size(size)
+        return
+
+    unemployment = page.locator('#tr-inputs [data-path="u"][data-idx="0"]')
+    original = (core.input_value(), unemployment.input_value())
+    core.fill(spec["core"])
+    unemployment.fill(spec["u"])
+    action("finish")
+    action("edit")
+    core.fill(spec["invalid"])
+    action("finish")
+    expect(alert).to_be_visible()
+    if core.input_value() != spec["core"]:
+        return "Invalid replacement rounded the previous Taylor input"
+    action("finish")
+    page.locator(f'#taylor [data-key="{spec["rebuild"]}"]').click()
+    action("edit")
+    if core.input_value() != spec["core"] or float(unemployment.input_value()) != float(spec["u"]):
+        return "Rebuilding the outlook changed the accepted Taylor inputs"
+    action("finish")
+    action("reset")
+    action("edit")
+    if (core.input_value(), unemployment.input_value()) != original:
+        return "Reset did not restore the original Taylor inputs"
+    action("finish")
+
+
 def check_calculator_transition(page, transition):
     field = page.locator
     if spec := transition.get("pathReturn"):
@@ -9765,6 +9836,32 @@ def run_case(page, case, url, *, live=False):
         filename,first,last=page.evaluate("()=>{const m=briefingView.model;return [briefingExportSuffix(m),m.dates[0],m.dates.at(-1)]}")
         if not filename or not filename.endswith(last) or first not in filename:
             return "miss","Export filename must match the plotted labor history",filename
+    if spec := case.get("checkQuarterExport"):
+        if edit := spec.get("edit"):
+            edit_inflation_rate(page, edit)
+            click_chart_history(page)
+            click_chart_history(page, "Redo")
+        with page.expect_download() as saved:
+            click_chart_action(page, "#csv")
+        with saved.value.path().open(encoding="utf-8-sig") as stream:
+            header, *rows = csv.reader(stream)
+        export = page.evaluate("""async () => {
+            const labels=[], proto=CanvasRenderingContext2D.prototype, draw=proto.fillText;
+            proto.fillText=function(text,...args){
+                if (this.canvas.width===2200) labels.push(String(text));
+                return draw.call(this,text,...args);
+            };
+            try { await createChartPNG(); } finally { proto.fillText=draw; }
+            const cpi=chart.data.datasets.find(d=>d.seriesId==="cpi");
+            const hover=chartTooltipEntry({dataset:cpi,dataIndex:0,raw:cpi.data[0]},"series").period;
+            return {axis:cpi.yAxisID, hover, values:cpi.data, text:labels.join(" ")};
+        }""")
+        if (spec["csv"] not in header[1] or export["axis"] != spec["axis"] or export["hover"] != spec["hover"] or
+                spec["png"] not in export["text"] or spec["exclude"] in export["text"] or
+                (edit and ([row[0] for row in rows] != [f"2023 Q{i}" for i in range(1,5)] or
+                           abs(float(rows[0][1])-spec["first"]) > 1e-6 or
+                           [float(row[1]) for row in rows] != export["values"]))):
+            return "miss", "Quarterly export disagrees with the edited CPI chart", [header, rows[:1], export]
     if once := case.get("checkPngOnce"):
         label=page.evaluate("pngDataset(chart.data.datasets[0]).label")
         if label.count(once)!=1 or "High school of less" in label:
@@ -10277,6 +10374,31 @@ def run_case(page, case, url, *, live=False):
                 return "miss","Clipped interactive selector",width
     if case.get("checkResumeTool") and page.viewport_size["width"]<=640:
         check_calculator_resume(page,case["checkResumeTool"])
+    if spec := case.get("checkSurveySelection"):
+        page.select_option("#expectations-month",spec["barMonth"])
+        page.wait_for_function("d=>briefingView.model.date===d",arg=spec["barMonth"])
+        # An unavailable bar has zero height. Activate it at its baseline even
+        # when that falls between two physical pixels on the current device.
+        title=page.evaluate("""i=>{
+            const bar=chart.getDatasetMeta(0).data[i];
+            chart.tooltip.setActiveElements([{datasetIndex:0,index:i}],{x:bar.x,y:bar.base});
+            return chart.tooltip.title[0];
+        }""",spec["missingIndex"])
+        if title!=spec["missingTitle"]:
+            return "miss","Unavailable survey reading",title
+        for view in spec["views"]:
+            page.locator(f'[data-expect-view="{view}"]').click()
+            page.wait_for_function("v=>briefingView.model.view===v",arg=view)
+            reply=page.evaluate("q=>runChartCommand(q)",spec["followup"])
+            if not reply.get("clarification") or spec["clarify"] not in reply.get("error",""):
+                return "miss","A date edit should explain how to pick a survey month",(view,reply)
+            latest=page.evaluate("q=>runChartCommand(q)",spec["latest"])
+            if latest.get("error") or not page.evaluate("""([v,d])=>briefingView.model.view===v &&
+                    briefingView.command.end===d""",[view,spec["returnTo"]]):
+                return "miss","A view edit changed the saved survey month",view
+        page.locator('[data-expect-view="bars"]').click()
+        expect(page.locator("#expectations-month")).to_have_value(spec["returnTo"])
+        page.wait_for_function("d=>briefingView.engine.csvRows(briefingView.model)[1][0]===d",arg=spec["returnTo"])
     if case.get("checkExpectationDates"):
         month = page.locator("#expectations-month")
         dates = month.locator("option").evaluate_all("opts=>opts.map(o=>o.value)")
@@ -11783,6 +11905,9 @@ def run_case(page, case, url, *, live=False):
             return "miss", issue, case["request"]
     if not problem and (spec := case.get("checkTaylorEdit")):
         if issue := check_taylor_edit(page, spec):
+            return "miss", issue, case["request"]
+    if not problem and (spec := case.get("checkTaylorScenario")):
+        if issue := check_taylor_scenario(page, spec):
             return "miss", issue, case["request"]
     if not problem and (transition := case.get("calculatorTransition")):
         if issue := check_calculator_transition(page, transition):

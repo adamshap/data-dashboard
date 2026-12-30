@@ -1,5 +1,5 @@
 import {switchOutlook,forecastBars,forecastDifference,referenceIds,spfInflationRequest} from "./outlook-sources.mjs";
-import {expectationIds,expectationModel,expectationRows,expectationConfig} from "./inflation-expectations.mjs?v=11";
+import {expectationIds,expectationModel,expectationRows,expectationConfig} from "./inflation-expectations.mjs?v=12";
 export {switchOutlook,referenceIds};
 
 const palette=["#29567c","#53802c","#a66813"];
@@ -178,6 +178,10 @@ export function edit(text,previous) {
   }
   const date=q.match(new RegExp("^(?:(?:use|same|set (?:the )?month to|switch to|as of|through) )?("+dateText+")$"));
   if (previous.kind!=="labor" && (date || /^(?:use )?(?:latest|last print|latest month)$/.test(q))) {
+    // Only Bar chart has a survey month picker. Other views already end
+    // at their latest survey and must leave the saved bar month alone.
+    if (previous.kind==="expectations" && ["change","history","range"].includes(previous.expectView))
+      return date ? {error:"This view ends at the latest survey. Choose Bar chart to select a survey month."} : {...previous};
     const end=date?dateKey(date[1],true):null;
     return previous.kind==="waterfall" ? {...previous,to:end} : {...previous,end};
   }

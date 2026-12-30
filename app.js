@@ -3060,9 +3060,12 @@ function chartDataset(s,dates,rate,chartType,j) {
   const color=seriesColor(s,j,Boolean(scope && !s.timing_scope && s.measure_type!=="inflation_band"));
   const spanGaps = s.frequency === "Quarterly" || s.frequency === "Annual" || s.frequency==="Semiannual" || !!s.stock_closes || s.observation_schedule === "beige_book";
   const pointRadius = type==="line" ? linePointRadii(visibleValues, spanGaps) : 0;
-  const resolvedRate=selectedSeriesRate(s,rate);
+  // A monthly series can be plotted as quarterly averages after a comparison edit.
+  // Keep hover text and exports on the same basis as these observations.
+  const resolvedRate=selectedSeriesRate(s,rate), displayedRate=legendRateLabel(s,rate);
   return {
-    label: [stacked ? contributionLabel(s) : legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
+    quarterly:s.frequency==="Quarterly",displayedRate,
+    label: [stacked ? contributionLabel(s) : legendSeriesName(s),displayedRate,s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
     yAxisID: seriesAxis(s),
     cpiContribution:s.measure_type==="cpi_contribution",
     isBls: (s.source === "BLS via FRED" && !s.dashboardOrigin && !isLaborView()) || Boolean(s.timing_scope && s.family==="CPI"),
@@ -3131,9 +3134,8 @@ function tooltipSeriesName(s) {
     .replace(/State & local government/gi,"State/local govt").replace(/Production & nonsupervisory/gi,"Production/nonsup.")
     .replace(/expenditure share/gi,"weighted share").replace(/-year ahead/gi,"y ahead");
 }
-function tooltipRateName(s,rate) {
+function tooltipRateName(s,rate,quarterly=s.frequency==="Quarterly") {
   if (s.measure_type==="inflation_share") return rate==="monthly" ? "1m ann." : "y/y";
-  const quarterly=s.frequency==="Quarterly";
   return ({year:"y/y",monthly:"m/m",annualized:"1m ann.",three:quarterly ? "q/q ann." : "3m ann.",
     six:quarterly ? "2q ann." : "6m ann.",quarter:"q/q",quarterAnnualized:"q/q ann."})[rate];
 }
@@ -3145,7 +3147,8 @@ function chartTooltipEntry(c,rate,separatePeriod=false) {
   }
   const s=data.series.find(s=>s.id===c.dataset.seriesId);
   const raw=c.dataset.rawValues?.[c.dataIndex] ?? c.raw;
-  const growthRate=isBreadthRate(s) ? "reported" : selectedSeriesRate(s,rate);
+  const plottedRate=c.dataset.economicRate ?? selectedSeriesRate(s,rate);
+  const growthRate=isBreadthRate(s) ? "reported" : plottedRate;
   let value=isLaborView() ? (laborNormalized(rate,c.dataset.yAxisID) ? format(c.raw)+" SD · " : "")+laborDisplay(s,raw,rate)
     : isLaborSeries(s) || s.measure_type==="labor_level" ? laborDisplay(s,raw,rate)
     : s.measure_type==="reported" && s.unit==="index_level" ? raw==null ? "—" : format(raw)+(/^Standard deviations/.test(s.level_unit)?" SD":" index")
@@ -3166,7 +3169,7 @@ function chartTooltipEntry(c,rate,separatePeriod=false) {
   const monthlyNowcast=s.id==="headline_pce_nowcast" && Number.isFinite(raw)
     ? " ("+format(100*Math.expm1(Math.log1p(raw/100)/12),"monthly")+"% m/m)" : "";
   const part=c.dataset.contributionTooltip;
-  const period=part ? part.period : hasSeriesRates(s) && tooltipRateName(s,selectedSeriesRate(s,rate));
+  const period=part ? part.period : hasSeriesRates(s) && tooltipRateName(s,plottedRate,c.dataset.quarterly);
   const reading=value+monthlyNowcast+(period && !separatePeriod ? " · "+period : "");
   return {name:part?.name || tooltipSeriesName(s),reading,period};
 }
@@ -4819,7 +4822,7 @@ const directSeriesLabelsPlugin={
     const horizons=instance.data.datasets.map((d,i)=>{
       if (!chartGenie || !d.seriesId || d.isAnalysis || !instance.isDatasetVisible(i)) return "";
       const series=data.series.find(s=>s.id===d.seriesId);
-      return series && (pngHorizon(d.economicRate,series.frequency==="Quarterly") ||
+      return series && (pngHorizon(d.economicRate,d.quarterly ?? series.frequency==="Quarterly") ||
         (d.economicRate==="level" ? "level" : ""));
     });
     const mixed=new Set(horizons.filter(Boolean)).size>1;
@@ -6742,7 +6745,7 @@ async function selectHeatDates(range,side,restoredPage=0) {
   heatPage=page;
   heatmapMobileView=view;
   rememberHeatmapView();
-  renderHeatmap();
+  renderHeatmap(range ? side : "end");
 }
 function heatDateControls(dates,selection) {
   const range=selection || {start:dates.at(-12) || dates[0],end:dates.at(-1)};
@@ -6772,7 +6775,7 @@ function heatmapMonths() {
   return dates.slice(start,Math.min(start+12,last+1));
 }
 
-function renderHeatmap() {
+function renderHeatmap(dateSide) {
   if (!data || !$("heatmap-table")) return;
   if (typeof IntersectionObserver!=="undefined" && !heatmapVisible) return;
   $("heatmap-color-scale").style.background = heatmapLegendGradient();
@@ -6982,7 +6985,7 @@ function renderHeatmap() {
   }
   $("heatmap-table").dataset.lastReported=String(lastReported);
   if (historyLeft) heatmapScroller.scrollLeft=historyLeft;
-  syncHeatmapView();
+  syncHeatmapView(dateSide);
 }
 function showHeatmapRanking() {
   renderHeatmap();
@@ -7051,7 +7054,7 @@ if (overviewPage) {
     if (restoreHeatFilters(window.history?.state?.heatmap)) renderHeatmap();
   },0));
 }
-function syncHeatmapView() {
+function syncHeatmapView(dateSide) {
   if (!$("heatmap-table")) return;
   clearHeatmapReading();
   const columns=$("heatmap-head").querySelectorAll("th").length;
@@ -7085,42 +7088,46 @@ function syncHeatmapView() {
     active.tabIndex = -1;
     active.closest("tr").querySelector(".heatmap-cell").tabIndex = 0;
   }
-  // Align the newest month on opening or changing page width. Filters retain the scroll position.
+  // A date edit should reveal that endpoint even when both pages have 12 months.
+  // Other filters retain the user's horizontal position.
+  const picking = dateSide==="start" || dateSide==="end";
   const continuing = scroller.classList.contains("heatmap-history-scroll");
-  const history = !fullDesktop && !currentOnly && (compact || continuing) && $("heatmap-body").childElementCount > 0;
+  const history = !fullDesktop && !currentOnly && (compact || continuing || picking) && $("heatmap-body").childElementCount > 0;
   const months = String(columns - 3);
-  const opening = !continuing ||
+  const opening = picking || !continuing ||
     scroller.style.getPropertyValue("--heatmap-months") !== months;
   scroller.classList.toggle("heatmap-history-scroll", history);
   if (history) {
     if (opening) scroller.style.setProperty("--heatmap-months", months);
-    alignHeatmapHistory(scroller,opening);
+    alignHeatmapHistory(scroller,opening,dateSide==="start");
   }
   syncHeatmapHeader();
 }
-function alignHeatmapHistory(scroller,opening=false) {
+function alignHeatmapHistory(scroller,opening=false,fromStart=false) {
   // End on the latest populated month for this group, without hiding later
   // empty columns or overriding an explicit date range or a user's swipe.
   const cells=$("heatmap-head").querySelector("tr").cells;
   const last=Number($("heatmap-table").dataset.lastReported);
   const end=heatRange || !(last>1) ? cells.length-1 : last+1;
   const width=scroller.clientWidth;
-  if (opening) heatmapHistory.swipe=null;
+  if (opening) Object.assign(heatmapHistory,{swipe:null,fromStart});
   else if (heatmapHistory.width===width) {
     rememberHeatmapSwipe(scroller);
     if (heatmapHistory.end===end) return;
   }
-  const target=scroller.scrollLeft+cells[end].getBoundingClientRect().right-scroller.getBoundingClientRect().right;
-  const latest=Math.max(0,Math.min(scroller.scrollWidth-width,target));
-  scroller.scrollLeft=heatmapHistory.swipe ?? latest;
-  Object.assign(heatmapHistory,{end,width,latest,left:scroller.scrollLeft});
+  const offset=heatmapHistory.fromStart
+    ? cells[3].getBoundingClientRect().left-cells[0].getBoundingClientRect().right
+    : cells[end].getBoundingClientRect().right-scroller.getBoundingClientRect().right;
+  const anchor=Math.max(0,Math.min(scroller.scrollWidth-width,scroller.scrollLeft+offset));
+  scroller.scrollLeft=heatmapHistory.swipe ?? anchor;
+  Object.assign(heatmapHistory,{end,width,anchor,left:scroller.scrollLeft});
 }
 function rememberHeatmapSwipe(scroller) {
   // Rotation can clamp the offset before resize fires. Keep the user's original
   // position so it can be restored when the screen narrows again.
   const left=scroller.scrollLeft;
   if (scroller.clientWidth!==heatmapHistory.width || left===heatmapHistory.left) return;
-  heatmapHistory.swipe=Math.abs(left-heatmapHistory.latest)<2 ? null : left;
+  heatmapHistory.swipe=Math.abs(left-heatmapHistory.anchor)<2 ? null : left;
   heatmapHistory.left=left;
 }
 document.querySelectorAll("[data-heatmap-view]").forEach(button => button.addEventListener("click", () => {
@@ -8062,9 +8069,9 @@ function pngDatasetUnits(dataset) {
   if (analysis) return pngAnalysisUnits(analysis,dataset);
   const series=data.series.find(item=>item.id===dataset.seriesId);
   if (!series) return {unit:pngUnitLabel(dataset.unit)};
-  const rate=selectedSeriesRate(series,"series");
-  const horizon=pngHorizon(rate,series.frequency==="Quarterly");
-  const displayed=legendRateLabel(series,"series");
+  const rate=dataset.economicRate ?? selectedSeriesRate(series,"series");
+  const horizon=pngHorizon(rate,dataset.quarterly ?? series.frequency==="Quarterly");
+  const displayed=dataset.displayedRate ?? legendRateLabel(series,"series");
   if (series.group==="Vacancies · Job openings") return {unit:pngUnitLabel(dataset.unit)};
   const payroll=payrollUnitLabel(series);
   if (payroll && rate!=="change") return {unit:payroll,displayed,horizon};
