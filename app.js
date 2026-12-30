@@ -23792,6 +23792,8 @@ function initChartCommands() {
       // Calculator requests can include internal forecast targets. Do not report them.
       return;
     }
+    // Menu navigation preserves the draft while the parser worker is running.
+    const generation=chartGeneration;
     let interpretation;
     const scatterEdit=scatterView && ScatterEdits.parse(submitted);
     const scatterOperand=scatterEdit?.action==="scatterAxisEdit" && scatterEdit.series && await interpretChartGenie("show "+scatterEdit.series);
@@ -23818,10 +23820,10 @@ function initChartCommands() {
     } catch (error) {
       console.error("Chart Genie parser failed",error);
       const reason="Chart Genie could not load its command parser. Refresh the page and try again.";
-      if (input.value===submitted && !input.readOnly) {markUnanswered(false);result.textContent=reason;}
+      if (generation===chartGeneration && input.value===submitted && !input.readOnly) {markUnanswered(false);result.textContent=reason;}
       return {status:"failed",reason};
     }
-    if (submitted!==input.value || input.readOnly) return {status:"failed",reason:"Superseded before execution."};
+    if (generation!==chartGeneration || submitted!==input.value || input.readOnly) return {status:"failed",reason:"Superseded before execution."};
     // Parsing a month can outlast a newer picker or tab selection. Don't
     // apply the old date to that selection or turn it into a history range.
     const single=interpretation.commands.length===1 && interpretation.commands[0].command;

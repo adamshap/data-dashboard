@@ -9591,7 +9591,30 @@ def run_chart_case(page, case, url, *, live=False):
                 page.evaluate("window.draw=window.originalDraw")
         field = page.locator("#chart-command")
         reveal_command_box(page)
-        field.fill("unfinished request")
+        draft = case.get("pendingQuery", "unfinished request")
+        field.fill(draft)
+        if case.get("pendingQuery"):
+            page.evaluate("""async () => {
+                await prepareChartRequests();
+                const original=parserCall, field=$("chart-command"), form=field.form;
+                const gate=new Promise(resolve=>window.releaseQuery=resolve);
+                window.queryHeld=false;
+                parserCall=async (method,...args)=>{
+                    if (method==="commands" && !field.readOnly) {
+                        parserCall=original;
+                        window.queryHeld=true;
+                        await gate;
+                    }
+                    return original(method,...args);
+                };
+                const submit=form.onsubmit;
+                form.onsubmit=function(event){
+                    form.onsubmit=submit;
+                    return window.pendingQuery=submit.call(this,event);
+                };
+            }""")
+            field.press("Enter")
+            page.wait_for_function("window.queryHeld", timeout=5000)
         headings = page.locator(".command-heading details > summary").all_text_contents()
         if headings != ["Interactive charts", "Calculators", "Examples & Help"]:
             return "miss", "Unexpected chart menu order", headings
@@ -9748,7 +9771,15 @@ def run_chart_case(page, case, url, *, live=False):
             }""")
             if calls:
                 return "miss", "Preset waited for command search", calls
-        if field.input_value() != "unfinished request" or page.locator(".command-heading details[open]").count():
+        if case.get("pendingQuery"):
+            if not page.evaluate("""async () => {
+                const view=calculatorView, revision=historyRevision, ids=selected.join();
+                window.releaseQuery();
+                await window.pendingQuery;
+                return !!view && view===calculatorView && revision===historyRevision && ids===selected.join();
+            }"""):
+                return "miss", "Pending query changed the calculator, chart or undo history", draft
+        if field.input_value() != draft or page.locator(".command-heading details[open]").count():
             return "miss", "Tools did not close or lost the draft", field.input_value()
         if change := case.get("checkPendingChange"):
             return check_pending_chart_change(page, change)
