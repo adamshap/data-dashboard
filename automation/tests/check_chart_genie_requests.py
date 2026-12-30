@@ -8084,6 +8084,11 @@ def check_export_png_file(page, stem, share=False):
 
 
 def check_export_review(page, spec):
+    if "addCurve" in spec:
+        page.locator("#curve-add-date").click()
+        page.locator("#curve-dates input").last.fill(spec["addCurve"])
+        page.wait_for_function("treasuryCurveChart.curveDates.length===2")
+        return check_export_png_file(page, spec["stem"], spec["share"])
     if "link" in spec:
         return check_export_link_restore(page, spec)
     if "oil" in spec:
@@ -11788,6 +11793,18 @@ def run_case(page, case, url, *, live=False):
                 plot.filter(d=>d.stepped).every(d=>same(d.billRates,full.bills.find(r=>r[0]===d.label)));
         }"""):
             return "miss", "Inconsistent Treasury path dates or data after refresh", result["message"]
+    if case.get("checkBillBoundary"):
+        if not page.evaluate("treasuryCurveChart.data.datasets[1].billRates?.[0]==='2002-01-02'"):
+            return "miss", "Missing first adjusted bill date", case["request"]
+        page.evaluate(SNAPSHOT, "compare with 2001-12-31")
+        page.evaluate(SNAPSHOT, "remove the first line")
+        if not page.evaluate("""() => {
+            const [latest,prior]=treasuryCurveChart.data.datasets;
+            const note=$("treasury-curve-source");
+            return latest.hidden && prior.label==="2001-12-31" && !prior.billRates && prior.data[1].x===1 &&
+                note.textContent.includes("Annual steps only") && !note.querySelector('a[href*="frbsf.org"]');
+        }"""):
+            return "miss", "Missing annual-only disclosure before adjusted bills", case["request"]
     if case.get("checkBillRates"):
         open_path_dates(page)
         picker = page.locator("#path-date")

@@ -7909,6 +7909,11 @@ function interactiveExportSuffix() {
       datasets.filter(d=>!d.hidden && /^\d{4}-\d{2}-\d{2}$/.test(d.label)).map(d=>d.label);
     return ["rate-path",...dates].join("-");
   }
+  if (treasuryCurveQuery?.mode==="nominal") {
+    const {dates,curveSlots,hiddenCurves}=treasuryCurveQuery;
+    if (curveSlots || hiddenCurves?.length || dates.length!==1 || dates[0]!=="latest")
+      return ["treasury-curve",...treasuryCurveChart.data.datasets.filter(d=>!d.hidden).map(d=>d.label)].join("-");
+  }
   if (treasuryCurveQuery) return "treasury-curve";
   let kind;
   if (!$("job-flows").hidden) kind="job-flows-"+$("job-flows").dataset.measure;
@@ -14353,8 +14358,8 @@ function pathStyleButtons() {
     sources.push('<a href="https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_bill_rates" target="_blank" rel="noopener">13- and 26-week T-bill yields</a> '+
       '(continuously compounded) less <a href="https://www.frbsf.org/research-and-insights/data-and-indicators/treasury-yield-premiums/" target="_blank" rel="noopener">SF Fed premium estimates</a>. '+
       'Year 1 averages to the 1-year ACM rate');
-    if (visible.some(d=>d.stepped && !d.billRates)) sources.push('Annual steps only where bill data are unavailable.');
   }
+  if (visible.some(d=>d.stepped && !d.billRates)) sources.push('Annual steps only where bill data are unavailable.');
   if (visible.some(d=>d.pathKey===2)) sources.push('<a href="https://www.newyorkfed.org/markets/reference-rates/effr" target="_blank" rel="noopener">Effective fed funds rate</a>');
   if (visible.some(d=>d.pathKey===3)) sources.push('<a href="https://fred.stlouisfed.org/series/FEDTARMD" target="_blank" rel="noopener">FOMC year-end medians</a>');
   $("treasury-curve-source").innerHTML=sources.join(" · ");
