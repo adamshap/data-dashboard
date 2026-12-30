@@ -4774,7 +4774,11 @@ function enableSeriesLabelDragging(instance) {
     }
     if (drag.pointer!==event.pointerId || (!drag.position && Math.hypot(x-drag.startX,y-drag.startY)<(event.pointerType==="touch"?7:3))) return;
     const {top,bottom,left,right}=instance.chartArea;
-    drag.position=[(x-drag.offsetX-left)/(right-left),(y-drag.offsetY-top)/(bottom-top)]
+    // Readings start in the margin beyond the final point. Include that
+    // margin in their drag coordinates, while series names stay on the plot.
+    const edge=instance.data.stackAverage ? right : instance.width;
+    const span=drag.label.reading ? edge-left-(drag.label.right-drag.label.x) : right-left;
+    drag.position=[(x-drag.offsetX-left)/Math.max(1,span),(y-drag.offsetY-top)/(bottom-top)]
       .map(value=>Math.min(1,Math.max(0,value)));
     instance.draw();
   });
@@ -5707,22 +5711,42 @@ function configureBriefingReadings(config,model,exporting=false) {
   config.options.plugins.chartReadings=readingOptions(config.data.datasets,exporting);
   if (!exporting) syncReadingOptions(config.data.datasets);
 }
+function hasReading(d) {
+  return !d.hidden && !d.skipReading && !d.referenceLabel &&
+    !(d.isAnalysis && chartAnalysis[d.analysisIndex]?.kind==="reference") && d.data.some(Number.isFinite);
+}
 function inflationGuide(datasets) {
   for (const d of datasets) {
+    if (!hasReading(d)) continue;
     if (d.inflationHistory) return {axis:d.yAxisID || "y",value:2,periods:1};
-    if (d.unit!=="percent" || !d.seriesId || !d.data.some(Number.isFinite)) continue;
+    if (d.unit!=="percent" || !d.seriesId) continue;
     const s=data.series.find(item=>item.id===d.seriesId);
-    if (!s || !(inflationBasketOf(s) || /\binflation\b/i.test(s.name) ||
-        ["inflation","expectation"].includes(s.measure_type) && /PCE|CPI|inflation/i.test(s.family+" "+s.name))) continue;
-    if (["level","change","difference"].includes(d.economicRate)) continue;
-    const periods=d.monthlyGrowth ? 12 : /^(qoq|quarterly|quarter)$/.test(d.economicRate) ? 4 : 1;
+    if (!s || ["level","change","difference"].includes(d.economicRate)) continue;
+    // A category price change is inflation. The share of categories above a
+    // cutoff, or the probability of inflation exceeding it, is not a rate.
+    if (["breadth","inflation_share","probability","momentum","inflation_band"].includes(s.measure_type)) continue;
+    if (/\b(?:diffusion|probability|share of|percent of|percentage of)\b/i.test(s.name)) continue;
+    const priceSeries=(!s.measure_type || s.measure_type==="trend") &&
+      (["PCE","CPI","Producer & imports"].includes(s.family) ||
+       ["gdp_prices","domestic_purchases_prices"].includes(s.id));
+    if (!(priceSeries || inflationBasketOf(s) || s.id.startsWith("local_cpi_") ||
+          s.measure_type==="expectation" && s.family==="Expectations" ||
+          /\binflation\b/i.test(s.name))) continue;
+    const analysis=d.isAnalysis && chartAnalysis[d.analysisIndex];
+    let periods=d.monthlyGrowth ? 12 : /^(qoq|quarterly|quarter)$/.test(d.economicRate) ? 4 : 1;
+    if (analysis?.kind==="periodGrowth") {
+      const months=analysis.window===undefined ? growthMonths[analysis.growth] :
+        analysis.window*growthMonths[analysis.frequency];
+      if (!(months>0)) continue;
+      periods=analysis.annualize ? 1 : 12/months;
+    } else if (analysis?.quickQuarterly && analysis.quarterUnannualized) periods=4;
     return {axis:d.yAxisID || "y",value:100*Math.expm1(Math.log1p(.02)/periods),periods};
   }
 }
 function syncReadingOptions(datasets) {
   const latest=$("latest-values"), target=$("inflation-target");
   if (!latest || !target) return;
-  latest.parentElement.hidden=!datasets.some(d=>d.data.some(Number.isFinite));
+  latest.parentElement.hidden=!datasets.some(hasReading);
   latest.checked=!!chartText.latestValues;
   target.parentElement.hidden=!inflationGuide(datasets);
   target.checked=chartText.inflationTarget ?? !!defaultInflationGuide(datasets);
@@ -5733,7 +5757,9 @@ function defaultInflationGuide(datasets) {
 function endpointText(d,v) {
   const suffix={percent:"%",cumulative_percent:"%",pp:" pp",percentage_points:" pp"}[d.unit] || "";
   const decimals=d.monthlyGrowth || suffix===" pp" ? 2 : suffix ? 1 : 0;
-  return v.toLocaleString("en-US",{minimumFractionDigits:decimals,
+  if (v!==0 && Math.abs(v)<.0005)
+    return v.toLocaleString("en-US",{maximumSignificantDigits:2,notation:"scientific"})+suffix;
+  return (v===0 ? 0 : v).toLocaleString("en-US",{minimumFractionDigits:decimals,
     maximumFractionDigits:Math.abs(v)<.1 && v!==0 ? 3 : decimals || 2})+suffix;
 }
 function readingOptions(datasets,exporting=false) {
@@ -5748,8 +5774,8 @@ const chartReadingsPlugin={
     ctx.save();
     ctx.font='700 '+o.size+'px "Source Sans"';
     const widths=c.data.datasets.map((d,i)=>{
-      const v=d.data.findLast(Number.isFinite);
-      return v===undefined || !c.isDatasetVisible(i) ? 0 : ctx.measureText(endpointText(d,v)).width;
+      if (!c.isDatasetVisible(i) || !hasReading(d)) return 0;
+      return ctx.measureText(endpointText(d,d.data.findLast(Number.isFinite))).width;
     });
     ctx.restore();
     c.readingWidth=Math.min(c.width*.31,Math.ceil(Math.max(0,...widths)+o.size));
@@ -5764,7 +5790,7 @@ const chartReadingsPlugin={
     if (!guide) return;
     const y=c.scales[guide.axis]?.getPixelForValue(guide.value);
     const {ctx,chartArea:a}=c;
-    if (!(y>=a.top && y<=a.bottom)) return;
+    if (!Number.isFinite(y) || !(a.right>a.left && a.bottom>a.top && y>=a.top && y<=a.bottom)) return;
     ctx.save();
     ctx.strokeStyle=ctx.fillStyle="#586571";
     ctx.lineWidth=size*.1;
@@ -5776,23 +5802,33 @@ const chartReadingsPlugin={
     ctx.setLineDash([]);
     ctx.strokeStyle="white";ctx.lineWidth=size*.25;
     const baseline=y+(y+size*1.3>a.bottom ? -.4 : 1)*size;
-    ctx.strokeText(label,a.right-4,baseline);
-    ctx.fillText(label,a.right-4,baseline);
+    const room=a.right-a.left-8;
+    if (room>=size*3 && a.bottom-a.top>=size*2) {
+      ctx.strokeText(label,a.right-4,baseline,room);
+      ctx.fillText(label,a.right-4,baseline,room);
+    }
+    ctx.beginPath();
     ctx.restore();
   },
   afterDatasetsDraw(c,_,o) {
     if (!o.enabled) return;
     const {ctx,chartArea:a}=c, state=seriesLabelInteractions.get(c);
-    const rows=[];
+    const rows=[],occurrences=new Map();
     c.data.datasets.forEach((d,j)=>{
-      if (d.skipReading || !c.isDatasetVisible(j) || d.referenceLabel || chartAnalysis[d.analysisIndex]?.kind==="reference") return;
+      // Count before filtering so hiding one line cannot move another label.
+      const identity=d.isAnalysis ? "analysis:"+d.analysisIndex : d.seriesId || d.label;
+      const occurrence=occurrences.get(identity) || 0;
+      occurrences.set(identity,occurrence+1);
+      const key="value:"+identity+(occurrence ? ":"+occurrence : "");
+      if (!c.isDatasetVisible(j) || !hasReading(d)) return;
       const meta=c.getDatasetMeta(j);
-      const i=d.data.findLastIndex((v,i)=>Number.isFinite(v) && meta.data[i]?.x>=a.left-.5 && meta.data[i].x<=a.right+.5);
+      const i=d.data.findLastIndex((v,i)=>Number.isFinite(v) && Number.isFinite(meta.data[i]?.x) &&
+        meta.data[i].x>=a.left-.5 && meta.data[i].x<=a.right+.5);
       if (i<0) return;
       const point=meta.data[i];
-      if (!(point.y>=a.top-.5 && point.y<=a.bottom+.5)) return;
+      if (!Number.isFinite(point.y) || !(point.y>=a.top-.5 && point.y<=a.bottom+.5)) return;
       const color=meta.type==="bar" ? point.options.backgroundColor : d.borderColor;
-      rows.push({point,color,key:"value:"+(d.seriesId || (d.isAnalysis ? "analysis:"+d.analysisIndex : d.label)),text:endpointText(d,d.data[i])});
+      rows.push({point,color,key,text:endpointText(d,d.data[i])});
     });
     if (!rows.length) return;
     rows.sort((x,y)=>x.point.y-y.point.y);
@@ -5806,7 +5842,9 @@ const chartReadingsPlugin={
       next=top+step;
       const pos=(state?.drag?.key===key && state.drag.position) || chartText.seriesLabelPositions?.[key];
       const width=Math.max(1,Math.min(ctx.measureText(text).width,c.readingWidth-size*.8));
-      const x=pos ? Math.min(a.right-width,a.left+a.width*pos[0]) : c.width-c.readingWidth+size*.65;
+      const edge=c.data.stackAverage ? a.right : c.width;
+      const x=pos ? a.left+Math.max(0,edge-a.left-width)*pos[0] :
+        c.data.stackAverage ? Math.max(a.left,a.right-width-size*.6) : c.width-c.readingWidth+size*.65;
       const y=pos ? Math.min(a.bottom-step,a.top+a.height*pos[1]) : top;
       ctx.strokeStyle=ctx.fillStyle=color;
       ctx.lineWidth=size*.07;
@@ -5818,6 +5856,7 @@ const chartReadingsPlugin={
       ctx.strokeText(text,x,y+step/2,width);ctx.fillText(text,x,y+step/2,width);
       state?.boxes.push({key,reading:true,text,size,x,y,right:x+width,bottom:y+step});
     });
+    ctx.beginPath();
     ctx.restore();
   }
 };
@@ -6171,7 +6210,11 @@ function draw() {
   const cfg = { labels: dates.map((x) => x.d), datasets: [...datasets, ...overlays] };
   if (stackControls) {
     const comparison=syncStackAverage(datasets,items,rate,dates);
-    if (comparison) cfg.stackAverage={...comparison,signColors:chartText.signColors,hideGrid:chartText.hideGridlines};
+    if (comparison) {
+      cfg.stackAverage={...comparison,signColors:chartText.signColors,hideGrid:chartText.hideGridlines};
+      // The comparison already prints the latest value for every stacked bar.
+      for (const d of cfg.datasets) if (d.stack==="contributions") d.skipReading=true;
+    }
   }
   if (stackControls && labelToggle) {
     // Direct labels on the comparison replace the duplicate stack chips.
@@ -6184,7 +6227,7 @@ function draw() {
     if (comparing) labelToggle.textContent="Show category legend";
     labelToggle.setAttribute("aria-pressed",String(comparing?expanded:directLabels));
   }
-  if (chartGenie) {syncReadingOptions(datasets);positionChartOptions();}
+  if (chartGenie) {syncReadingOptions(cfg.datasets);positionChartOptions();}
   if (
     seriesWithIds(selected).some((s) => s.measure_type === "expectation")
   )

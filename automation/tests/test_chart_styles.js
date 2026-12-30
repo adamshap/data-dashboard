@@ -1,4 +1,5 @@
 "use strict";
+require("./test_chart_readings.cjs");
 const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
 const source=fs.readFileSync(path.join(__dirname,"../../app.js"),"utf8");
 const slice=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
@@ -214,7 +215,7 @@ legend.afterDraw({...normalizedChart,ctx:{...pen,fillRect(x,y,w,h){if(h===12)sig
 assert.deepEqual(signSwatches,["#1974b8","#cb553b"],"PNG legend paints both sign colors once");
 const readings=vm.createContext({data:{series:[{id:"headline"},{id:"unrate",name:"Unemployment rate"}]},
   inflationBasketOf:s=>s.id==="headline"?"pce":undefined});
-vm.runInContext(slice("function inflationGuide(","function positionChartOptions("),readings);
+vm.runInContext(slice("function hasReading(","function positionChartOptions("),readings);
 const price={seriesId:"headline",unit:"percent",data:[3.8,null],yAxisID:"right"};
 const jobs={...price,seriesId:"unrate",yAxisID:"y"};
 assert.equal(readings.inflationGuide([jobs]),undefined);

@@ -13648,6 +13648,27 @@ def run_chart_case(page, case, url, *, live=False):
             "element => getComputedStyle(element).backgroundImage"
         ) != background:
             problem = "color spectrum disappears on hover"
+    if not problem and (readings := case.get("checkLatestValues")):
+        open_chart_menu(page, "#chart-options")
+        target = page.locator("#inflation-target")
+        if readings.get("stack"):
+            page.locator("#stack-show").check()
+        periods = readings["periods"]
+        if periods:
+            expect(target).to_be_visible()
+            target.check()
+        else:
+            expect(target).to_be_hidden()
+        page.locator("#latest-values").check()
+        page.keyboard.press("Escape")
+        page.wait_for_function("""({periods,stack}) => {
+            const guide=chart.options.plugins.chartReadings.guide;
+            const boxes=seriesLabelInteractions.get(chart)?.boxes.filter(b=>b.reading);
+            return (periods ? guide?.periods===periods && Math.abs((1+guide.value/100)**periods-1.02)<1e-9 : !guide)
+              && boxes?.length===(stack ? 1 : chart.data.datasets.length)
+              && (!stack || (chart.data.stackAverage && boxes[0].right<=chart.chartArea.right))
+              && boxes.every(b=>b.x>=0 && b.right<=chart.width && b.text.endsWith("%"));
+        }""", arg=readings, timeout=10000)
     if not problem and case.get("checkSeriesFontInput"):
         field = page.locator("#chart-command")
         for request, size in [("set the label font size to 18 px", 18), ("undo", 14), ("redo", 18)]:
