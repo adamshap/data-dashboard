@@ -10499,6 +10499,10 @@ def run_case(page, case, url, *, live=False):
         tip=page.locator("#chart-tooltip").inner_text()
         if hit not in tip or "Data unavailable" in tip or "…BO " in tip:
             return "miss","The last plotted budget observation must remain reachable",tip
+    if case.get("centeredEndpoint"):
+        labels = page.evaluate("""() => seriesLabelInteractions.get(chart).boxes.map(box=>box.text)""")
+        if sorted(labels) != ["Unemployment", "Unemployment · 4m centered avg"]:
+            return "miss", "Distinguish the centered average from its source at the endpoints", labels
     if case.get("checkDirectPng") or case.get("checkLaborPngContext") or case.get("checkContributionGap") or any(
         case.get(k) for k in ("checkPastCurveLabels","checkSFRate","checkCpiTimingNote","checkMixedBasketRate")
     ):

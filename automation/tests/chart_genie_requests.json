@@ -1885,6 +1885,7 @@
   {"group": "date windows", "request": "unemployment since 2022-08?", "result": {"series": ["unrate"], "start": "2022-08"}},
   {"group": "date windows", "setup": ["show CPI"], "request": "keep the last 14 years", "result": {"series": ["cpi"], "months": 168}},
   {"group": "chart transforms", "setup": ["show CPI"], "request": "take a 5-period centered moving average of CPI", "result": {"analysis": {"kind": "centered", "ids": ["cpi"]}}},
+  {"group":"Centered average endpoint labels","setup":["show unemployment rate","add a 4 month centered moving average"],"request":"label each series directly","result":{"series":["unrate"],"directLabels":true,"analysis":{"kind":"centered","window":4,"frequency":"month","ids":["unrate"]}},"centeredEndpoint":true},
   {"group": "Centered moving averages", "setup": ["show CPI"], "request": "add a 5 month centered moving avg", "result": {"series": ["cpi"], "analysis": {"kind": "centered", "window": 5, "frequency": "month", "ids": ["cpi"]}}},
   {"group": "Centered moving averages", "setup": ["show CPI vs Core PCE"], "request": "overlay a 5mo cntrd MA on the current chart", "result": {"series": ["cpi","core"], "analysis": {"kind": "centered", "window": 5, "frequency": "month", "ids": ["core"]}}},
   {"group": "Centered moving averages", "setup": ["show real GDP"], "request": "add centered 3q MA", "result": {"series": ["real_gdp"], "analysis": {"kind": "centered", "window": 3, "frequency": "quarter", "ids": ["real_gdp"]}}},

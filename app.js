@@ -11101,7 +11101,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
       ...(command.kind==="subtract" && unit==="billions" ? {economicRate:"level"} : {}),
       sfAverage:["rolling","centered","ema","rollingMedian"].includes(command.kind),
       order:isBasketLine(command) && type==="line" && style?.line==="dashed" ? -1 : Number(type==="bar"),isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
-      ...(command.kind==="residualized" ? {directLabel:label} : {}),
+      ...(command.kind==="residualized" || command.kind==="centered" ? {directLabel:label} : {}),
       stack:undefined,referenceLabel:command.referenceLabel,chartLabel:command.chartLabel,
       yAxisID:command.axis==="left" ? "y" : command.axis==="right" ? "right" : /^(?:unit[3-9]|analysis|ismi|sentiment(?:Left)?)$/.test(command.axis) ? command.axis : basketAxis || (sameUnits ? original.yAxisID : "analysis"),data:values,rawValues:values,
       spanGaps,pointRadius,pointHoverRadius:pointRadius,
