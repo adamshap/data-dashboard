@@ -134,6 +134,26 @@ class StatePayrollTests(unittest.TestCase):
         self.assertEqual(row[6], {'2025-01-01': 4.7, '2025-02-01': 4.8})
         self.assertEqual(row[7], 'https://data.bls.gov/timeseries/' + SC_MINING)
 
+    def test_duplicate_bls_month_rejects_only_affected_series(self):
+        def fetch(request, timeout):
+            if isinstance(request, str):
+                return index(TX, CONS)
+            if request.data is None:
+                return b'DATE,TXNA,TXCONS\n2025-01-01,14000,901\n2025-02-01,.,.\n'
+            def point(period, value):
+                return dict(year='2025', period=period, value=value)
+
+            series = [
+                {'seriesID': TX, 'data': [point('M02', '14100'), point('M02', '14101'), point('M01', '14000')]},
+                {'seriesID': CONS, 'data': [point('M02', '902'), point('M01', '901')]},
+            ]
+            return json.dumps({'status': 'REQUEST_SUCCEEDED', 'Results': {'series': series}}).encode()
+
+        result, errors = self.collect({'TX': 'Texas'}, fetch)
+        self.assertEqual(set(errors), {'state_payroll_tx'})
+        self.assertEqual(set(result), {'state_payroll_tx_construction'})
+        self.assertEqual(result['state_payroll_tx_construction'][6]['2025-02-01'], 902)
+
     def test_bls_zero_revision_with_missing_neighbors_isolated(self):
         sc = 'SMS45000000000000001'
 

@@ -189,9 +189,8 @@ def _bls_history(ids, first, last):
                 if row['period'] == 'M13':
                     continue
                 day = _month(row['year'], row['period'])
-                if day in points:
-                    raise ValueError('Duplicate CES month')
-                points[day] = row.get('value')
+                # Keep duplicate months invalid for per-series validation, even across windows.
+                points[day] = None if day in points else row.get('value')
     return data
 
 
