@@ -2429,6 +2429,7 @@
   {"group":"Plain-language series descriptions","request":"what two years of lending to Treasury earns","result":{"series":["treasury_2y"]}},
   {"group":"Plain-language series descriptions","request":"what the US pays to borrow for a couple years","result":{"series":["treasury_2y"]}},
   {"group":"Plain-language series descriptions","request":"ten year treasury interest rate adjusted for inflation","result":{"series":["treasury_real_10y"]}},
+  {"group":"Series choice code filter","request":"show equipment volume bea","clarification":{"question":"Which series did you mean?","choices":["Agricultural equipment"]},"choose":{"filter":"bea_qty_ib001103_a","id":"bea_qty_ib001103_a","series":["bea_qty_ib001103_a"]}},
   {"group":"Browser series search","request":"people still claiming unemployment benefits since 2022","clarification":{"question":"Did you mean one of these?","choices":["Continued Claims (Insured Unemployment)"]},"choose":{"id":"ccsa","series":["ccsa"],"start":"2022-01"}},
   {"group":"Browser series search","request":"i want to see airfares pre 2000","clarification":{"question":"Which price index?","choices":["Airline fares (CPI)","Air transportation"]},"choose":{"id":"cpi_detail_setg01","series":["cpi_detail_setg01"],"start":"1989-01","end":"1999-12"}},
   {"group":"Browser series search","request":"show airfare CPI before 2000","result":{"series":["cpi_detail_setg01"],"start":"1989-01","end":"1999-12"}},

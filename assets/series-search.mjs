@@ -512,6 +512,7 @@ export function lookup(text,items,vintage) {
   return vintage ? undefined : lookupDescription(text,items);
 }
 
+const choiceItems=new WeakMap();
 export function choiceLabels(items) {
   const labels=items.map(item=>{
     const name=item.name;
@@ -520,21 +521,28 @@ export function choiceLabels(items) {
   });
   const counts=new Map();
   for (const label of labels) counts.set(label,(counts.get(label)||0)+1);
-  return labels.map((label,i)=>{
+  const result=labels.map((label,i)=>{
     const item=items[i];
     if (counts.get(label)===1) return label;
     return [label,item.group,item.code || item.id].filter(Boolean).join(" · ");
   });
+  choiceItems.set(result,items);
+  return result;
 }
 
 // Large matches stay searchable. Only render the current page of buttons.
 export function matchingIndexes(labels,filter) {
-  const terms=normalize(filter).split(" ").filter(Boolean);
+  const query=normalize(filter), items=choiceItems.get(labels);
+  const terms=query.split(" ").filter(Boolean);
   const indexes=[];
   for (let i=0;i<labels.length;i++) {
     if (terms.length) {
       const text=normalize(labels[i]);
-      if (!terms.every(term=>text.includes(term))) continue;
+      if (!terms.every(term=>text.includes(term))) {
+        const item=items?.[i];
+        if (!item || ![item.id,item.code,...item.aliases||[]].some(value=>
+          typeof value==="string" && normalize(value)===query)) continue;
+      }
     }
     indexes.push(i);
   }

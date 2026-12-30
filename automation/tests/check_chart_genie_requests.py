@@ -11878,6 +11878,12 @@ def run_case(page, case, url, *, live=False):
                     return "miss", "unexpected suggestions or changed chart", buttons.all_text_contents()
             if choice := case.get("choose"):
                 choices = page.locator(".command-series-choices")
+                if query := choice.get("filter"):
+                    search = choices.get_by_placeholder("Filter series")
+                    search.fill("unmatched99999")
+                    if choices.get_by_role("status").inner_text() != "No matches" or choices.get_by_role("button").count():
+                        return "miss", "incorrect empty series filter", choice
+                    search.fill(query)
                 if series_id := choice.get("id"):
                     choices.locator(f'button[data-series-id="{series_id}"]').click()
                 else:

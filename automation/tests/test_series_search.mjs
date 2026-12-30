@@ -114,6 +114,11 @@ const labels=choiceLabels([{name:"Private investment",code:"AAA"},{name:"Private
 assert.notEqual(labels[0],labels[1]);
 assert.deepEqual(matchingIndexes(labels,"investment bbb"),[1]);
 assert.deepEqual(matchingIndexes(labels,""),[0,1]);
+const equipment=choiceLabels([{name:"Agricultural equipment",id:"bea_qty_ib001103_a",code:"IB001103",aliases:["Farm machinery"]}]);
+assert.deepEqual(matchingIndexes(equipment,"IB001103"),[0]);
+assert.deepEqual(matchingIndexes(equipment,"bea_qty_ib001103_a"),[0]);
+assert.deepEqual(matchingIndexes(equipment,"farm-machinery"),[0]);
+assert.deepEqual(matchingIndexes(equipment,"IB001104"),[]);
 assert.deepEqual(matchingIndexes(labels,"unrelated"),[]);
 console.log("Short series lookup, units, price baskets, archive dates and choice filters passed.");
 
