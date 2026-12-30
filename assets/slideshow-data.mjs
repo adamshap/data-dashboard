@@ -228,7 +228,7 @@ async function briefing(c,waterfall) {
       throw e;
     }
     if (waterfall) {
-      frames.push({key,name,bars:model.bars,unit:"Change in contributions (pp)",note:model.dateLabels[model.from]+" – "+model.dateLabels[model.to]});
+      frames.push({key,name,bars:model.bars,unit:"12-month inflation (%) · Contributions to change (pp)",note:model.dateLabels[model.from]+" – "+model.dateLabels[model.to]});
     } else {
       const groups=model.groups.map((g,i)=>({label:(Array.isArray(g.label)?g.label[0]:g.label).replace("Housing (shelter)","Shelter"),
         values:g.values,color:c.palette[i]}));

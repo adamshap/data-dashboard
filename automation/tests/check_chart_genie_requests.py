@@ -546,7 +546,16 @@ def check_slide_playback(page, spec):
         play.wait_for(timeout=10000)
         picker = dialog.locator("#ic-picker")
         start = picker.input_value()
-        if spec == "autoPause":
+        if spec == "waterfallUnits":
+            play.click()
+            for title in ("Headline PCE", "Core PCE", "Headline CPI", "Core CPI"):
+                if title != "Headline PCE":
+                    dialog.locator("#ic-next").click()
+                expect(dialog.locator("#ic-title")).to_have_text(title)
+                expect(dialog.locator("#ic-labels")).to_contain_text("12-month inflation (%)")
+                expect(dialog.locator("#ic-labels")).to_contain_text("Contributions to change (pp)")
+                expect(dialog.locator("#ic-fit")).to_be_checked()
+        elif spec == "autoPause":
             dialog.locator("#ic-speed").select_option("2")
             expect(picker).to_have_value(str((int(start)+1)%15), timeout=10000)
             play.click()
