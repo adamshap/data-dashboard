@@ -90,6 +90,7 @@
   {"group":"Expanded public data","setup":[],"request":"NY Fed credit card transitions into serious delinquency","result":{"series":["hhdebt_credit_card_transition_90"]}},
   {"group":"Expanded public data","setup":[],"request":"deposits at small commercial banks","result":{"series":["bank_deposits_small"]}},
   {"group":"Expanded public data","setup":[],"request":"nonstore retail sales","result":{"series":["retail_nonstore"]}},
+  {"group":"Retired calculation source","retiredCalculation":true,"request":"add unemployment rate","result":{"series":["headline","core","unrate"]}},
   {"group":"Real GDP per person","request":"show real GDP per person year over year","result":{"series":["real_gdp_per_capita"],"rates":{"real_gdp_per_capita":"year"}}},
   {"group":"Real GDP per person","request":"real GDP per person vs nominal exports of goods y/y","result":{"series":["real_gdp_per_capita","nominal_exports_goods"],"rates":{"real_gdp_per_capita":"year","nominal_exports_goods":"year"}}},
   {"group":"Employment direction","request":"Is US employment falling?","result":{"series":["payems"],"rates":{"payems":"level"}}},

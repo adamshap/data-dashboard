@@ -391,6 +391,14 @@ function inflationWindowStart(first,start,preset) {
   if (!chartGenie || preset || !start || start>=first || start<data.dates[0]) return first;
   return selected.some(id=>/^(bands_|above_|timing_|(?:cpi|pce)_contrib_)/.test(id)) ? start : first;
 }
+function restoreAvailableSelection(series) {
+  const ids=new Set(series.map(s=>s.id));
+  const hadContent=selected.length || chartAnalysis.length;
+  selected=selected.filter(id=>ids.has(id));
+  if (hadContent && !selected.length && !savedView?.fromDefinition &&
+      !chartAnalysis.some(line=>line.ids.every(id=>ids.has(id))))
+    selected=defaultSeries.filter(id=>ids.has(id));
+}
 window.addEventListener("pagehide",rememberViewPreferences);
 function saveHiddenChartView() {
   if (document.visibilityState==="hidden") rememberViewPreferences();
@@ -7735,9 +7743,7 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   const joined=financial ? [financial,...catalogs.filter(catalog=>catalog!==financial)] : catalogs;
   const next=joined.length ? DashboardData.combine(native,joined) : native;
   if(initial) {
-    const ids=new Set(next.series.map(s=>s.id)),hadSelection=selected.length>0;
-    selected=selected.filter(id=>ids.has(id));
-    if(hadSelection && !selected.length && !savedView?.fromDefinition) selected=defaultSeries.filter(id=>ids.has(id));
+    restoreAvailableSelection(next.series);
     if(chartGenie && savedView && !savedView.fromDefinition && !cycleView()) resetReopenedContributionColors(savedView,next.series);
   }
   // A selection can change while the new release is downloading.

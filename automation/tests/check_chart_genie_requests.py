@@ -9304,6 +9304,20 @@ def run_chart_case(page, case, url, *, live=False):
     if case.get("openCyclicalLink"):
         url += ("&" if "?" in url else "?") + "chart=cyclical-pce"
     open_chart(page, url, live=live)
+    if case.get("retiredCalculation"):
+        page.evaluate("""() => {
+            restoringView=true;
+            window.removeEventListener("pagehide",rememberViewPreferences);
+            document.removeEventListener("visibilitychange",saveHiddenChartView);
+            const line={kind:"relativeTrailing",years:10,ids:["retired_gdp"],label:"Retired GDP"};
+            const raw=JSON.stringify({schema:1,selected:[],analysis:[line]});
+            sessionStorage.setItem(viewStorageKey,raw);
+            if (linkedEntry) sessionStorage.setItem(viewStorageKey+":"+linkedEntry,raw);
+        }""")
+        open_chart(page, url, live=live)
+        if not page.evaluate("""() => savedView?.analysis?.[0]?.ids[0]==="retired_gdp" &&
+                !chartAnalysis.length && selected.join(",")==="headline,core" """):
+            return "miss", "Retired calculation did not restore defaults", case["request"]
     if topic:
         menu = page.locator("#menu-interactive")
         expect(menu).to_have_js_property("open", True)

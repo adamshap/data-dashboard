@@ -36,6 +36,13 @@ function savedSelection(view) {
  const prefs=new Map([[key,JSON.stringify({...old,...view})]]);
  return context("spending",prefs).ctx;
 }
+function reopenSelection(view) {
+ const ctx=savedSelection(view);
+ return Array.from(vm.runInContext('restoreAvailableSelection([{id:"real_pce"},{id:"real_gdp"}]);selected',ctx));
+}
+const retired={...derived,ids:["retired_gdp"]};
+assert.deepEqual(reopenSelection({selected:[],analysis:[retired]}),["real_pce"],"A removed sole analysis source restores the dashboard default");
+assert.deepEqual(reopenSelection({selected:["retired_gdp"],analysis:[derived]}),[],"A surviving analysis keeps its source hidden");
 const stockView=savedSelection({selected:["SP500","NASDAQCOM"],rates:{SP500:"reported"},
  axes:{NASDAQCOM:"right"},styles:{SP500:{line:"dashed"}}});
 assert.deepEqual(Array.from(vm.runInContext("selected",stockView)),["SP500","NASDAQCOM"]);
