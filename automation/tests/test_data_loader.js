@@ -77,6 +77,14 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader
  // the same immutable catalog using its full uncompressed representation.
  const catalog='assets/data/1234567890abcdef12345678.json';
  const body=JSON.stringify(files['first.json']);
+ // An old cached CPI catalog and a bodyless revalidation cannot satisfy a new release.
+ const oldTag={ETag:'"old-cpi"'};
+ faults.push(new Response(body,{headers:oldTag}),new Response(null,{status:304,headers:oldTag}),
+   new Response(JSON.stringify(files['second.json']),{headers:{ETag:'"new-cpi"'}}));
+ const refreshed=await loader.load({...m,browser_data:catalog,version:'v2'},'',['default']);
+ assert.equal(refreshed.series[0].rates.year[1],7,'Stale catalog and ETag recover the requested release');
+ assert.deepEqual(calls.slice(-3).map(c=>c.cache),['force-cache','reload','reload']);
+ assert.ok(calls.slice(-2).every(c=>c.url.startsWith(catalog+'?retry=')));
  const part=(last,total)=>new Response(body,{status:206,headers:{'Content-Range':'bytes 0-'+last+'/'+total}});
  const start=calls.length;
  faults.push(404,part(body.length-1,body.length));

@@ -38,7 +38,7 @@
         const error=Error("Data unavailable (HTTP "+response.status+")");
         missing=(versioned || projection || publication) && response.status===404;
         error.status=response.status;
-        error.retry=missing || (fullRange && response.status===416) || [408,429,500,502,503,504].includes(response.status);
+        error.retry=missing || (fullRange && response.status===416) || [304,408,429,500,502,503,504].includes(response.status);
         throw error;
       } catch (error) {
         if (attempt+1===attempts || !(error.retry || ["TypeError","TimeoutError","SyntaxError"].includes(error.name))) throw error;
@@ -46,9 +46,9 @@
       }
     }
   }
-  async function read(url) {
+  async function read(url,decode) {
     if (!pending.has(url)) {
-      const request=download(url);
+      const request=download(url,"force-cache",decode);
       pending.set(url,request);
       request.finally(()=>pending.delete(url)).catch(()=>{});
     }
@@ -146,7 +146,7 @@
     const members=[...wanted].filter(needsHistory);
     const urls=members.map(s=>s.history_url);
     const extra=[...wanted].filter(s=>s.prefixURL && (!s.prefixLoaded || needsHistory(s)));
-    const histories=await Promise.all([...urls.map(read),...extra.map(s=>read(s.prefixURL))]);
+    const histories=await Promise.all([...urls.map(url=>read(url)),...extra.map(s=>read(s.prefixURL))]);
     // A release can change the requested history while the download is in flight.
     members.forEach((s,i)=>{
       if (s.history_url!==urls[i] || !needsHistory(s)) return;
@@ -165,12 +165,17 @@
     if (prefix==="assets/coverage/" && manifest.extensions && manifest.series?.length) return manifest;
     if (manifest.browser_schema!==1) return read(prefix+"data.json?v="+manifest.version);
     let snapshot;
+    const hash=/^assets\/data\/([a-f0-9]{24})\.json$/.exec(manifest.browser_data)?.[1];
     try {
-      snapshot=await read(manifest.browser_data);
+      snapshot=await read(manifest.browser_data,hash ? async response=>{
+        const data=await response.json();
+        if (data?.version!==manifest.version)
+          throw Object.assign(Error("Snapshot version mismatch"),{retry:true});
+        return data;
+      } : undefined);
     } catch (error) {
       // During a Pages rollout the new hash path can be missing at one edge.
       // Only use a second path if its bytes match this exact release.
-      const hash=/^assets\/data\/([a-f0-9]{24})\.json$/.exec(manifest.browser_data)?.[1];
       if ((error.status!==404 && error.name!=="SyntaxError") || !hash || !["","labor-","spending-"].includes(prefix) ||
           !globalThis.crypto?.subtle) throw error;
       snapshot=await download("assets/"+prefix+"catalog.json?v="+hash,"no-store",async response=>{
