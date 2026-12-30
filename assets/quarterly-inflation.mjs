@@ -336,11 +336,14 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     /^(?:headline|core|cpi|core_cpi)Q[1-4] \d{4}$/.test(key) && Array.isArray(rates) &&
     rates.length===3 && rates.every(rate=>rate===null || Number.isFinite(rate))));
   let period,assumptions,lastResult,scale;
+  // Keep the original input while the other unit displays a rounded equivalent.
+  let originalTarget=Number.isFinite(saved?.originalTarget)?saved.originalTarget:null;
   function update() {
     if (!period) return;
     const reverse=method.value==="target",annualized=unit.value==="annualized";
     const lastOnly=solve.value==="final";
-    const result=calculate(period,assumptions,{target:reverse?target.valueAsNumber:null,annualized,lastOnly});
+    const result=calculate(period,assumptions,{target:reverse?(originalTarget ?? target.valueAsNumber):null,
+      annualized:originalTarget===null?annualized:!annualized,lastOnly});
     lastResult=result;
     const metric=(key,label)=>`<div><strong>${result?format(result[key])+"%":"—"}</strong><span>${label}</span></div>`;
     get("results").innerHTML=(reverse && !annualized?"":metric("quarterly","Q/Q"))+
@@ -462,8 +465,12 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     assumptions[Number(event.target.dataset.index)]=event.target.valueAsNumber;
     update();
   });
-  target.addEventListener("input",update);
+  target.addEventListener("input",()=>{
+    originalTarget=null;
+    update();
+  });
   method.addEventListener("change",()=>{
+    originalTarget=null;
     if (method.value==="target") {
       target.value=lastResult?format(lastResult[unit.value],4):"";
     } else if (lastResult && period) {
@@ -472,7 +479,16 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     render();
   });
   unit.addEventListener("change",()=>{
-    if (lastResult) target.value=format(lastResult[unit.value],4);
+    // Conversion is independent of whether the published months allow this target.
+    const value=target.valueAsNumber;
+    if (originalTarget!==null) {
+      target.value=String(originalTarget);
+      originalTarget=null;
+    } else if (Number.isFinite(value) && value>-100) {
+      const converted=100*Math.expm1(Math.log1p(value/100)*(unit.value==="annualized"?4:.25));
+      originalTarget=value;
+      target.value=format(converted,4);
+    }
     update();
   });
   for (const field of [measure,solve]) field.addEventListener("change",render);
@@ -483,6 +499,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     if (!period) return;
     scenarios.delete(measure.value+period.label);
     target.value="";
+    originalTarget=null;
     method.value="months";
     solve.value="equal";
     unit.value="annualized";
@@ -504,7 +521,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     snapshot() {return {measure:measure.value,method:method.value,unit:unit.value,
       references:showReferences.getAttribute("aria-expanded")==="true",explanation:explanation.open,
       clarify:method.value==="clarify"?clarify:undefined,
-      target:target.valueAsNumber,solve:solve.value,scenarios:Object.fromEntries([...scenarios].slice(-16))};},
+      target:target.valueAsNumber,originalTarget,solve:solve.value,scenarios:Object.fromEntries([...scenarios].slice(-16))};},
     refresh(next) {snapshot=next;render();},
     close() {observer.disconnect();root.remove();container.classList.remove("show-quarterly-inflation");}
   };

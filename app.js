@@ -235,6 +235,13 @@ if(savedView) {
   }
   if (savedView.chartText?.hideGridlines===true) chartText.hideGridlines=true;
   if (chartGenie && savedView.chartText?.cyclicalPce===true) chartText.cyclicalPce=true;
+  // A comparison matching the basket total is hidden until their rates diverge.
+  const merged=savedView.chartText?.mergedComparison;
+  if (chartGenie && merged?.stackComparison===true && merged.kind==="alternateRate" &&
+      Array.isArray(merged.ids) && merged.ids.length===1 && selected.includes(merged.ids[0]) &&
+      Array.isArray(merged.sourceRates) && merged.sourceRates.length===1 &&
+      merged.sourceRates[0]===chartRates[merged.ids[0]] && typeof merged.label==="string" && merged.label.length<=300 &&
+      !chartAnalysis.some(line=>line.stackComparison)) chartText.mergedComparison=merged;
   const presetWidth=savedView.chartText?.presetBarWidth;
   if (Number.isFinite(presetWidth) && presetWidth>=.15 && presetWidth<=1) chartText.presetBarWidth=presetWidth;
   for (const [key,max] of [["seriesLabelSize",28],["headingSize",32]]) {
@@ -1165,7 +1172,9 @@ function fullSeriesDefinition(s) {
 function seriesLabel(s) {
   const name=displaySeriesName(s);
   const label=jobOpeningsLabel(s) || name + (isLaborView() && s.code?.startsWith("JTS") ? s.unit === "percent" ? /rate$/i.test(name) ? "" : " (rate)" : " (level)" : "");
-  return label + (axisSide(s) === "right" ? " (right axis)" : s.seasonal_adjustment === "NSA" ? " (NSA)" : "");
+  const right=axisSide(s)==="right";
+  const nsa=s.seasonal_adjustment==="NSA" && (!right || chartGenie);
+  return label + (nsa ? " (NSA)" : "") + (right ? " (right axis)" : "");
 }
 function manufacturingVariant(id, basis, series) {
   const candidate = id.replace(/^(real|nominal)_/, basis + "_");
@@ -5233,14 +5242,16 @@ async function showCyclicalPce(view="contributions",rate="year",range) {
     for (const id of ids) chartRates[id]=rate;
   } else {
     const prior=range && cycleView();
-    const {title,headingSize}=chartText;
+    const {title,headingSize,hideGridlines,seriesLabels}=chartText;
     const colors=ids.map((_,i)=>prior && chartStyles[cycleSeries[prior][i]]?.color);
     if (seriesWithIds(ids).length!==2 ||
         !await changeSelection(ids.slice(),{newChart:true,standalone:!range,deferRender:true}))
       return {error:"Could not load the SF Fed inflation series.",keepChart:true};
-    // Changing units resets the axes, but the user's heading belongs to both views.
+    // Reset unit-specific axes while retaining chart-wide display choices.
     if (prior && title) chartText.title=title;
     if (prior && headingSize) chartText.headingSize=headingSize;
+    if (prior && hideGridlines) chartText.hideGridlines=true;
+    if (prior && seriesLabels) chartText.seriesLabels=seriesLabels;
     chartText.cyclicalPce=true;
     replaceStackAnalysis();
     ids.forEach((id,i)=>{
@@ -6202,7 +6213,10 @@ function applyDateSlider(side) {
     if(first<0) {first=0;last=1;}
     if(last>sliderMonths.length-1) {last=sliderMonths.length-1;first=last-1;}
   }
-  $("start").value=sliderMonths[first];$("end").value=sliderMonths[last];
+  // Quarter ticks are period ends. Keep the untouched calendar bound when
+  // returning to monthly data, unless the two-point minimum moved it too.
+  if (side==="start" || first!==+$("slider-start").value) $("start").value=sliderMonths[first];
+  if (side==="end" || last!==+$("slider-end").value) $("end").value=sliderMonths[last];
   document.querySelectorAll("[data-years]").forEach(button=>button.setAttribute("aria-pressed","false"));
   syncDateSlider(true);updateDateRangeLabel();
   if (chartGenie) lastUserRange=chartRangeSnapshot();
@@ -6268,7 +6282,7 @@ function closeDateRange(restoreFocus=false) {
   button.setAttribute("aria-expanded","false");
   if (restoreFocus) button.focus({preventScroll:true});
 }
-function positionDateRange() {
+function positionDateRange(event) {
   if (!activePicker) return;
   const {button,panel,side}=activePicker;
   if (!button.offsetWidth) return closeDateRange();
@@ -6286,6 +6300,10 @@ function positionDateRange() {
   panel.style.top=Math.max(top+6,Math.min(wanted,top+height-panel.offsetHeight-6))+"px";
   const x=side==="start"?box.left:box.right-panel.offsetWidth;
   panel.style.left=Math.max(left+inset,Math.min(x,left+width-inset-panel.offsetWidth))+"px";
+  // Keep keyboard focus visible in a short or zoomed viewport without
+  // pulling the picker back when the user scrolls it manually.
+  if (event?.type!=="scroll" && panel.contains(document.activeElement))
+    document.activeElement.scrollIntoView({block:"nearest",inline:"nearest"});
 }
 function openMonthPicker(button,side,dates,current,choose,panel=rangePanel,quarterly=false,allowReselect=false) {
   const toggle=activePicker?.button===button;
@@ -6322,8 +6340,8 @@ function openMonthPicker(button,side,dates,current,choose,panel=rangePanel,quart
       };
       return item;
     }));
-    positionDateRange();
     if (focusDate) (grid.querySelector('[value="'+focusDate+'"]:enabled') || grid.querySelector(":enabled"))?.focus({preventScroll:true});
+    positionDateRange();
   }
   year.onchange=()=>showYear();
   prev.onclick=()=>{year.selectedIndex--;showYear();};
@@ -7699,7 +7717,9 @@ $("series-picker")?.addEventListener("toggle", () => {
   } else {
     $("source-dates").open=false;
     closeDateRange();
-    positionPicker();
+    // Legend edits can change axes without changing the selection or catalog.
+    if (chartGenie && data) syncPicker();
+    else positionPicker();
     if (data && pickerVersion!==version) renderPicker();
   }
 });

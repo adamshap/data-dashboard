@@ -53,6 +53,10 @@ class PlanTests(unittest.TestCase):
             ("Forecast control recovery", 3),
             ("Labor subgroup history", 2),
             ("Horizon export and timing comparison", 2),
+            ("Inflation measure and unit switches", 3),
+            ("Compact legend axis history", 2),
+            ("Inflation view switch persistence", 2),
+            ("History range endpoints", 2),
         ):
             expected = [row for row in cases if row["group"] == group]
             self.assertGreaterEqual(len(expected), minimum)

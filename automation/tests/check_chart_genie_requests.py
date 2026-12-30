@@ -924,6 +924,26 @@ def check_stacked_inflation_edits(page, edit):
     page.evaluate(SNAPSHOT, "add core CPI year over year")
     if not page.evaluate("selected.includes('core_cpi')"):
         return "Could not add Core CPI to the inflation stack"
+    if edit == "reloadComparison":
+        page.select_option("#contribution-index", "CPI")
+        page.wait_for_function("!$('contribution-index').disabled")
+        page.select_option("#contribution-basket", "Core")
+        page.wait_for_function("!$('contribution-basket').disabled")
+        if not page.evaluate("""selected.includes('core_cpi') && $('contribution-rate').value==='year' &&
+                chart.data.datasets.filter(d=>d.seriesId==='core_cpi').length===1"""):
+            return "The Core CPI comparison should coincide with the annual total"
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector("body:not([data-chart-loading])", timeout=20_000)
+        page.select_option("#contribution-rate", "monthly")
+        if not page.evaluate("""()=>{
+            const lines=chart.data.datasets.filter(d=>d.seriesId==='core_cpi' && d.type==='line');
+            const source=data.series.find(s=>s.id==='core_cpi').rates;
+            return lines.length===2 && ['year','monthly'].every(rate=>lines.some(d=>
+                d.economicRate===rate && d.data.some(Number.isFinite) &&
+                visibleDates().every(({i},k)=>d.data[k]===source[rate][i])));
+        }"""):
+            return "Reload lost the independent annual Core CPI comparison when switching to monthly"
+        return
     if edit == "rate":
         open_series_controls(page)
         page.locator("#legend .stack-handle").first.press("ArrowDown")
@@ -4178,6 +4198,43 @@ def check_series_editing(page, spec):
     chips = page.locator("#legend .series-choice")
     editor = page.locator("#series-editor")
     apply = editor.locator(".series-apply-rate")
+    if key := spec.get("axisHistory"):
+        def check_axis(right):
+            page.locator("#series-picker > summary").click()
+            name = page.locator("#picker-selected-list .picker-selected-name").first
+            # The details toggle refreshes the selected labels after the click.
+            if right:
+                expect(name).to_contain_text("(right axis)")
+            else:
+                expect(name).not_to_contain_text("(right axis)")
+            if spec.get("nsa"):
+                expect(name).to_contain_text("(NSA)")
+            page.locator("#series-done").click()
+            if not page.evaluate("""([id,right])=>{
+                const d=chart.data.datasets[0], source=data.series.find(s=>s.id===id);
+                const values=source.rates.monthly, labels=chart.data.labels;
+                return d.seriesId===id && d.yAxisID===(right?"right":"y") &&
+                    d.economicRate==="monthly" && d.data.some(Number.isFinite) &&
+                    d.data.every((v,i)=>v===values[data.dates.indexOf(labels[i])]) &&
+                    document.querySelector("#legend .series-summary").textContent===(right?"MoM · Right":"MoM");
+            }""", [key, right]):
+                return "Legend, monthly observations and plotted axis must agree"
+
+        chips.first.locator(".series-options").click()
+        editor.locator(".series-rate").select_option("monthly")
+        editor.locator(".series-axis").select_option("right")
+        if issue := check_axis(True):
+            return issue
+        for action, right in (("Undo", False), ("Redo", True)):
+            click_chart_history(page, action)
+            page.wait_for_function("!historyBusy")
+            if issue := check_axis(right):
+                return issue
+        if chips.count() == 2:
+            chips.last.locator(".remove-series").click()
+            page.wait_for_function("selected.length===1 && chart.data.datasets.length===1")
+            return check_axis(True)
+        return
     if "add" in spec:
         def add(ids):
             page.locator("#series-picker summary").click()
@@ -4950,6 +5007,30 @@ def check_calculator_review(page, review):
             method.select_option("target")
             if target.input_value() or not field("#qi-validation").is_visible():
                 return "An incomplete forecast restored a discarded target after Reset"
+        field("#qi-reset").click()
+    elif review == "quarterlyTargetUnits":
+        measure, unit, target = field("#qi-measure"), field("#qi-unit"), field("#qi-target")
+        field("#qi-rows input").last.fill("0.3712")
+        for series in ("core_cpi", "cpi", "core", "headline"):
+            measure.select_option(series)
+        if field("#qi-rows input").last.input_value() != "0.3712":
+            return "Changing measures lost the manual headline PCE monthly forecast"
+        field("#qi-method").select_option("target")
+        target.fill("2.25")
+        unit.select_option("quarterly")
+        if target.input_value() != "0.5578":
+            return "Incorrect quarterly equivalent of a 2.25% annualized target"
+        measure.select_option("core_cpi")
+        unit.select_option("annualized")
+        if float(target.input_value()) != 2.25:
+            return "Switching units changed the annualized target to " + target.input_value()
+        unit.select_option("quarterly")
+        target.fill("-50")
+        invalid = field("#qi-validation").is_visible()
+        unit.select_option("annualized")
+        if float(target.input_value()) != -93.75 or field("#qi-validation").is_visible() != invalid:
+            return "Changing units reinterpreted a quarterly target when solving for monthly rates"
+        measure.select_option("headline")
         field("#qi-reset").click()
     elif review == "quarterlyEditor":
         inputs = field("#qi-rows input")
@@ -8790,6 +8871,40 @@ def check_calculator_resume(page, tool):
         expect(page.locator("#qi-show-references")).to_have_attribute("aria-expanded","true")
 
 
+def check_quarter_end_edit(page, spec):
+    page.locator('[data-years="5"]').click()
+    click_chart_history(page)
+    page.wait_for_function("!historyBusy")
+    if page.viewport_size["width"] <= 640:
+        page.locator("#slider-end-button").click()
+        page.keyboard.press("ArrowLeft")
+        page.keyboard.press("Enter")
+    else:
+        page.locator("#slider-end").press("ArrowLeft")
+    page.wait_for_function("!sliderDrawPending")
+    expect(page.locator("#end")).to_have_value(spec["end"])
+    page.locator("#legend .remove-series").last.click()
+    expect(page.locator("#slider-start-label")).to_have_text("Jan 2023")
+    expect(page.locator("#start")).to_have_value(spec["monthlyStart"])
+    expect(page.locator("#end")).to_have_value(spec["end"])
+
+
+def check_range_focus(page, date):
+    original = page.viewport_size
+    try:
+        page.locator("#slider-end-button").click()
+        current = page.locator(f'#range-months [value="{date}"]')
+        expect(current).to_be_focused()
+        page.set_viewport_size({**original, "height": 180})
+        page.wait_for_function("$('date-range-picker').offsetHeight <= 180")
+        expect(current).to_be_in_viewport(ratio=1, timeout=1500)
+        page.keyboard.press("ArrowLeft")
+        expect(page.locator("#range-months :focus")).to_be_in_viewport(ratio=1, timeout=1500)
+    finally:
+        page.keyboard.press("Escape")
+        page.set_viewport_size(original)
+
+
 def check_date_history_keys(page, check_mobile_trigger):
     page.locator("#slider-end-button").click()
     prev, nxt = page.locator("#range-year-prev"), page.locator("#range-year-next")
@@ -11807,6 +11922,10 @@ def run_case(page, case, url, *, live=False):
                 remove.left-edit.right>=6 && remove.right<=innerWidth;
         })"""):
             return "miss", "Mobile edit and remove targets are too small or too close", None
+    if not problem and (spec := case.get("checkQuarterEndEdit")):
+        check_quarter_end_edit(page, spec)
+    if not problem and (date := case.get("checkRangeFocus")):
+        check_range_focus(page, date)
     if not problem and case.get("checkRangeBelowPlot"):
         problem = check_range_below_plot(page)
     if not problem and (spec := case.get("checkSeriesEditing")):

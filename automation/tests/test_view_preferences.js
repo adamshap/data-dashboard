@@ -7,7 +7,7 @@ store.set(key,JSON.stringify(old));
 const persistent=new Map([[key,JSON.stringify(old)],['goatcounter-ignore','true']]);
 function context(dashboard='spending',session=store) {
  const nodes={start:{value:''},end:{value:''},recessions:{checked:false,disabled:false}};
- const ctx=vm.createContext({document:{body:{dataset:{dashboard}},getElementById:id=>nodes[id],querySelector:()=>null,querySelectorAll:()=>[]},window:{addEventListener(){}},sessionStorage:{getItem:k=>session.get(k)||null,setItem:(k,v)=>session.set(k,v)},localStorage:{removeItem:k=>persistent.delete(k)},latest:()=> '2026-11',draw(){},setRange(v){ctx.quick=v;},isLaborView:()=>dashboard==='labor'});
+ const ctx=vm.createContext({document:{addEventListener(){},body:{dataset:{dashboard}},getElementById:id=>nodes[id],querySelector:()=>null,querySelectorAll:()=>[]},window:{addEventListener(){}},sessionStorage:{getItem:k=>session.get(k)||null,setItem:(k,v)=>session.set(k,v)},localStorage:{removeItem:k=>persistent.delete(k)},latest:()=> '2026-11',draw(){},setRange(v){ctx.quick=v;},isLaborView:()=>dashboard==='labor'});
  vm.runInContext(source,ctx);return {ctx,nodes};
 }
 let {ctx,nodes}=context();
@@ -48,4 +48,13 @@ const spread={kind:"subtract",ids:["SP500","NASDAQCOM"],label:"Index spread"};
 const restored=savedSelection({selected:[],analysis:[cpi,spread,{...cpi,ids:["cpi_detail_sa0",null]},{...cpi,ids:["unrate"]}]});
 assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(chartAnalysis)",restored)),[cpi,spread]);
 assert.equal(vm.runInContext("savedView",savedSelection({selected:["SP500/other"]})),null);
+const comparison={kind:"alternateRate",stackComparison:true,ids:["core_cpi"],sourceRates:["year"],label:"Core CPI",style:{type:"line",color:"#526b79"}};
+function restoredComparison(mergedComparison) {
+ const view={schema:1,selected:["core_cpi","cpi_contrib_core_housing"],rates:{core_cpi:"year"},chartText:{mergedComparison}};
+ const session=new Map([["economic-dashboard:view:chart-genie:v1",JSON.stringify(view)]]);
+ return vm.runInContext("JSON.stringify(chartText.mergedComparison)",context("genie",session).ctx);
+}
+assert.deepEqual(JSON.parse(restoredComparison(comparison)),comparison);
+assert.equal(restoredComparison({...comparison,ids:["headline"]}),undefined);
+assert.equal(restoredComparison({...comparison,sourceRates:["monthly"]}),undefined);
 console.log('Per-dashboard choices survive navigation and reloads within a tab session; fresh sessions start at defaults. Data updates and analytics preferences remain independent.');

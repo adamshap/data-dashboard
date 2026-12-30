@@ -150,6 +150,9 @@ assert.deepEqual(ctx.valuesFor(ismi,"series"),ismi.rates.reported);
 ctx.selected=["ismi"];ctx.syncRateMode();assert.equal(ctx.valueScales(12).y.display,false);
 assert.equal(ctx.valueScales(12).ismi.grid.drawOnChartArea,false);
 ctx.chartGenie=true;
+ctx.chartAxes={import_nonfuel:"right"};
+assert.equal(ctx.seriesLabel({id:"import_nonfuel",name:"Import prices",seasonal_adjustment:"NSA"}),
+  "Import prices (NSA) (right axis)");
 ctx.chartAxes={};
 const rightOnly=ctx.valueScales(12);
 assert.notEqual(rightOnly.ismi.grid.drawOnChartArea,false,"Chart Genie uses the visible axis for the grid");

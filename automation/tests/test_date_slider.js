@@ -16,6 +16,21 @@ for(const [start,end] of [['1900-01','2099-12'],['2099-01','2099-12'],['1900-01'
  assert.ok(s.start>=0 && s.end<s.months.length && s.start<=s.end);
 }
 assert.equal(ctx.dateSliderState([], '2025-01','2026-10','','',false).months.length,0);
+// Moving To on a quarterly comparison must leave January available when
+// the quarterly series is removed. At the calendar edge both handles can move.
+const controls={start:{value:"2025-01"},end:{value:"2025-12"},
+  "slider-start":{value:"0"},"slider-end":{value:"2"}};
+const slider=vm.createContext({$:id=>controls[id],sliderMonths:dates.filter(d=>+d.slice(5)%3===0),
+  chartGenie:false,document:{querySelectorAll:()=>[]},syncDateSlider(){},updateDateRangeLabel(){},sliderDrawPending:true});
+vm.runInContext(source.slice(source.indexOf("function applyDateSlider("),
+  source.indexOf('for(const side of ["start","end"]) $("slider-"+side)')),slider);
+slider.applyDateSlider("end");
+assert.equal(controls.start.value,"2025-01");
+assert.equal(controls.end.value,"2025-09");
+controls["slider-end"].value="0";
+slider.applyDateSlider("start");
+assert.equal(controls.start.value,"2025-03");
+assert.equal(controls.end.value,"2025-06");
 for(const page of ['chart-genie.html']) {
  const html=fs.readFileSync(path.join(root,page),'utf8');
  assert.ok(!html.includes('selected-table-section'),'Removed table is absent from '+page);

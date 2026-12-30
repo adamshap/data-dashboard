@@ -9,6 +9,22 @@ data.outlook_models={headline:{3:read("barometer-quarter.json"),12:read("baromet
   cpi:read("barometer-measures.json").measures.cpi};
 const bases=["CPI","PCE","CPI and PCE"].map(s=>parse(s+" with forecasts"));
 const make=c=>makeModel(c,data,null,()=>false);
+const nextPce=parse("show the next quarter SPF PCE forecast");
+const nextCore=edit("switch to core PCE",nextPce);
+for (const [command,id,label] of [
+  [nextCore,"exp_spf_core_pce_next","SPF core PCE"],
+  [edit("switch to headline PCE",nextCore),"exp_spf_pce_next","SPF PCE"]
+]) {
+  const model=make(command);
+  assert.deepEqual(referenceIds(command),[id]);
+  assert.equal(model.bars[0].label,label);
+  assert.ok(model.subtitle.startsWith(label+" · "));
+  const series=data.series.find(row=>row.id===id);
+  assert.equal(model.bars[0].forecasts[0].estimate,series.rates.reported[data.dates.indexOf(series.through)]);
+  for (const request of ["switch to CPI","switch to both measures"])
+    assert.match(edit(request,command).error,/specific to PCE/);
+}
+
 const starts=bases.map(make);
 const specs=[
   ["ny",["1Y","3Y","5Y"],["NY Fed","new york fed expectations","N.Y. Fed","NYFED SCE","survey of consumer expectations"]],

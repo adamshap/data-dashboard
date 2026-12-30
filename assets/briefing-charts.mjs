@@ -152,10 +152,12 @@ export function switchMeasure(text,previous) {
     if (both) return null;
     return {...previous,family,only:scope || previous.only};
   }
-  if (family==="cpi" && ["next","nextCore"].includes(previous.source))
+  const nextQuarter=["next","nextCore"].includes(previous.source);
+  if (nextQuarter && family!=="pce")
     return {error:"This next-quarter SPF series is specific to PCE. Try “CPI with forecasts” for the CPI outlook."};
   const result={...previous};
   const core=scope ? scope==="core" : Boolean(previous.core || ["core_cpi","core"].includes(previous.measure));
+  if (nextQuarter) result.source=core?"nextCore":"next";
   if (core) {
     result.core=true;
     if (scope==="core" && (!previous.source || previous.source==="spf")) {
