@@ -5580,6 +5580,26 @@ def check_custom_inflation_controls(page, scenario, expected=None):
         if not page.evaluate("chartAnalysis[0].basketCategories.join()==='12' && chartAnalysis[1].basketCategories.join()==='12,172'"):
             return "Editing the duplicate affected the original"
         return
+    if scenario=="removeRankedBasket":
+        choose("volatility","5")
+        count=page.locator(".basket-cut").text_content()
+        page.locator("#basket-add").click()
+        page.locator("#basket-new").click()
+        ready()
+        choose("index","cpi")
+        choose("volatility","25")
+        groups=page.locator("#basket-series-notes details")
+        if groups.count()!=2:
+            return "Expected separate PCE and CPI exclusion notes"
+        page.locator("#basket-style").click()
+        page.locator(".chart-style-menu .style-remove:not(.style-stack)").click()
+        ready()
+        if groups.count()!=1 or "5%" not in groups.first.text_content() or "25%" in groups.first.text_content():
+            return "Exclusion notes retained the deleted CPI cut "+str([t[:60] for t in groups.all_text_contents()])
+        page.locator("#basket-series [data-slot]").click()
+        if page.locator("#basket-volatility").input_value()!="5" or page.locator(".basket-cut").text_content()!=count:
+            return "Surviving PCE cutoff or count changed"
+        return
     if scenario=="compareSeries":
         def wait_lines(n):
             page.wait_for_function("""n=>!$('inflation-builder').busy &&
@@ -7658,6 +7678,17 @@ def check_custom_review(page, spec):
         choose("rate", spec["requestRate"])
         if page.evaluate(snapshot) != before or spec["earliest"] not in field(".command-result").inner_text():
             return "An unsupported y/y choice must keep both monthly series and give the earliest available month"
+    elif scenario == "emptySearchClear":
+        summary.click()
+        field("#basket-search").fill(spec["search"])
+        if field("#basket-tree").inner_text() != "No matching categories.":
+            return "Expected an empty category search"
+        if page.viewport_size["width"] <= 640:
+            page.keyboard.press("Escape")
+        field("#basket-chips").get_by_text("Clear all", exact=True).click(delay=100, timeout=3000)
+        ready()
+        if field("#basket-chips button").count() or field("#basket-count").text_content() != "0 excluded":
+            return "Clear all left exclusions after an empty category search"
     elif scenario == "pickerFocus":
         summary.click()
         field("#basket-search").fill(spec["search"])

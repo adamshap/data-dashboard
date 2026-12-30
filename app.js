@@ -18799,6 +18799,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     if (!current()) {
       active=entries[0].basketSlot.id; editing=false;
       readSlot(entries[0].basketSlot);
+      renderNote();
       render();
     }
     // Show four comparable readings. Show the active line's gap and
@@ -19062,7 +19063,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     note.querySelector("tbody").replaceChildren(rows);
   }
   allRanks.onchange=renderNote;
-  function render(focused=document.activeElement) {
+  function render(focused=document.activeElement, searchOnly=false) {
     renderComparison();
     const current=sets[family];
     const raw=search.value.trim().toLowerCase();
@@ -19141,6 +19142,8 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     }
     tree.replaceChildren(fragment);
     tree.scrollTop=scroll;
+    // Closing a search on pointerdown must preserve the chip awaiting its click.
+    if (searchOnly) return;
     chips.replaceChildren();
     for (const id of current) {
       const node=model.nodes.get(id);
@@ -19470,7 +19473,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
   rate.onchange=()=>update(family,rate.value,sets[family]);
   volatility.onchange=()=>update(family,change,sets[family],false,
     Number(volatility.value.replace(/^oil-/,"")),volatility.value.startsWith("oil-"));
-  search.oninput=()=>{tree.scrollTop=0;render();};
+  search.oninput=()=>{tree.scrollTop=0;render(document.activeElement,true);};
   // A rejected choice never became part of the basket. Refresh the warning
   // during the action itself, before a pending toggle event can be coalesced.
   function refreshBasketWarning() {
@@ -19505,7 +19508,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     if (picker.open) {
       fitBasket();
     }
-    else if (search.value) {search.value="";tree.scrollTop=0;render();}
+    else if (search.value) {search.value="";tree.scrollTop=0;render(document.activeElement,true);}
   };
   if (!panel.initialized) {
     window.matchMedia("(max-width: 900px)").addEventListener("change",()=>{
