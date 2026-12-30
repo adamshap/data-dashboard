@@ -63,4 +63,5 @@ assert.deepEqual(slider.children.filter(n=>"data-update-index" in n.attrs).map(n
 assert.match(plot(points.slice(0,2),points[1][0]).children[0].attrs["aria-valuetext"],/^Dec 15, /);
 assert.match(plot(points).children[0].attrs["aria-valuetext"],/Published/);
 assert.equal(plot(points.slice(0,1),points[0][0]).textContent,"Tracking since Dec 14");
+assert.equal(plot(points.slice(1,2),points[0][0]).textContent,"Tracking since Dec 15 · Published");
 console.log("CPI definitions, source links and forecast update captions passed.");

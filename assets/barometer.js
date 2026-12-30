@@ -22,7 +22,11 @@
   const monthlyRate = annual => 100*Math.expm1(Math.log1p(annual/100)/12);
   function monthlyHistory(rows) {
     const target = monthlyRate(2);
-    const history = rows.map(row=>({date:row.date,value:row.monthly ?? monthlyRate(row.value)}));
+    // Let renderHistory fill interior gaps between actual readings.
+    const history = rows.map(row=>({
+      date:row.date,
+      value:row.monthly ?? (Number.isFinite(row.value) ? monthlyRate(row.value) : null)
+    })).filter(row=>Number.isFinite(row.value));
     // Center the reference line on the monthly equivalent of 2% and include every peak.
     const span = Math.max(.5,...history.map(row=>Math.abs(row.value-target)));
     return history.map(row=>({...row,position:.5+(row.value-target)/(2*span)}));
@@ -117,7 +121,8 @@
     const last=points.length-1;
     const recalculated=points.map(([stamp])=>isRecalculated(row,stamp));
     if (last<1) {
-      host.textContent=last===0 ? "Tracking since "+publicationDay.format(dates[0]) : "No earlier estimates yet.";
+      const status=monthly && !recalculated[0] && !row.dataComparison ? " · Published" : "";
+      host.textContent=last===0 ? "Tracking since "+publicationDay.format(dates[0])+status : "No earlier estimates yet.";
       return;
     }
     const lo=Math.min(...values),hi=Math.max(...values);

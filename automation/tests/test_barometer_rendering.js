@@ -454,6 +454,17 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
    assert.equal(monthly.querySelector('.barometer-history-tooltip').querySelector('.barometer-tooltip-date').textContent,'Nov 2026');
   }
  }
+ // Explicit nulls behave like omitted months, while a legacy zero is a reading.
+ changes[0]({detail:{nowcasts:{headline:{...headline,history:[
+  {date:'2026-08',monthly:null},{date:'2026-09',value:0},
+  {date:'2026-10',monthly:null,value:null},...headline.history,{date:'2026-12',monthly:null}
+ ]}}}});
+ const monthlyTip=monthly.querySelector('.barometer-history-tooltip');
+ for (const [key,date,value] of [['Home','Sep 2026','0.00%'],['ArrowRight','Oct 2026','No estimate'],['End','Nov 2026','0.10%']]) {
+  monthlyChart.onkeydown({key,preventDefault(){}});
+  assert.equal(monthlyTip.querySelector('.barometer-tooltip-date').textContent,date);
+  assert.equal(monthlyTip.querySelector('.barometer-tooltip-value').textContent,value);
+ }
  refresh(.4);
  assert.equal(monthly.querySelector('.barometer-reading').textContent,'0.40%');
  // An empty monthly series must not take away a valid current forecast's updates.
