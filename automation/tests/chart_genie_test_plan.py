@@ -43,6 +43,8 @@ def select_cases(cases, previous=None, groups=(), quick=False, affected=()):
         "Goods contribution categories", "Picker punctuation",
         "Loan delinquency scope", "JOLTS follow-up units", "Cumulative chart readings",
         "Interrupt add series before calculator",
+        "Real GDP per person",
+        "Employment direction",
     }
     selected.update(index for index, case in enumerate(cases)
                     if case["group"] in transition_groups or any(case.get(key) for key in required)

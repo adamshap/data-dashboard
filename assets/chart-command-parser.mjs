@@ -11593,6 +11593,8 @@ function everydayPhrasing(text) {
   if (replace) return "swap to " + replace[1];
   if (/^(?:is|has) (?:(?:core|headline) )?(?:(?:cpi|pce) )?inflation (?:picking up|picked up|accelerating|accelerated|slowing(?: down)?|slowed(?: down)?|cooling|heating up)$/i.test(body)) return body;
   const direction = body.match(/^(?:is|are|has|have|was|were) (?:the )?(.+?) (?:rising|falling|going (?:up|down)|coming down|increasing|decreasing|declining|cooling(?: off| down)?|heating up|slowing(?: down)?|accelerating|picking up|getting (?:better|worse)|improving|worsening|easing|peaking|softening|weakening|strengthening)(?: (?:lately|now|recently|again|yet|this year|anymore))?$/i);
+  if (direction && /^(?:(?:u\.?s\.?) )?(?:total )?(?:non[ -]?farm )?(?:(?:payroll )?employment|payrolls)$/i.test(direction[1]) && /\b(?:rising|falling|going (?:up|down)|coming down|increasing|decreasing|declining)\b/i.test(body))
+    return "show total nonfarm payroll employment " + (/\bthis year$/i.test(body) ? "this year" : "over the last 3 years");
   if (direction && !/^(?:labor|jobs?) market$/i.test(direction[1])) return "show " + direction[1] + " over the last 3 years";
   if (/^how many jobs (?:were |have been |did (?:we|the (?:us |u\.s\. )?economy|employers|the country) |has the (?:us |u\.s\. )?economy |have employers )?(?:add|added|create|created|gain|gained)\b/i.test(body))
     return "show payroll growth over the last 2 years";

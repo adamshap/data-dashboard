@@ -305,6 +305,12 @@ const ChartTopicRequests=(()=>{
     while (casualTail.test(subject) && !subjects.has(subject.replace(/^the /,"")))
       subject=subject.replace(casualTail,"");
     const exact=subject.replace(/^the /,"");
+    if (!future && exact==="total nonfarm payroll employment")
+      return {ids:["payems"],rate:"level",period,add};
+    // Falling payroll gains can still mean rising employment. Use the level
+    // only when the direction question is about employment itself.
+    if (!future && /^(?:(?:is|are) )?(?:the )?(?:(?:us|u s) )?(?:(?:total )?(?:nonfarm |non farm )?(?:payroll )?employment|(?:nonfarm |non farm )?payrolls) (?:falling|rising|increasing|decreasing|growing|declining|shrinking|going (?:up|down))$/.test(exact))
+      return {ids:["payems"],rate:"level",period,add};
     if (/^market based (?:core pce services|pce core services|core services pce) (?:less|without|excluding|ex) (?:airfares?|air fares?|airline fares?|air transportation)(?: (?:yoy|y y|year over year))?$/.test(exact))
       return {ids:["pce_detail_price_384","pce_detail_price_376","pce_detail_price_207"],
         question:"The catalog has no separate market-based airfare component to remove. Which related series would you like to chart?",rate:"year",add,period};

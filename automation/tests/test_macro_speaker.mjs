@@ -3,6 +3,14 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 const file = process.argv[2] || 'assets/chart-topic-requests.js';
 const match = vm.runInNewContext(fs.readFileSync(file,'utf8') + '\nChartTopicRequests.match');
+for (const query of ["Is US employment falling?", "Are nonfarm payrolls rising?", "Is U.S. payroll employment declining since 2019?"]) {
+  const hit=match(query);
+  if (hit?.ids.join()!=="payems" || hit.rate!=="level" ||
+      query.includes("2019") && hit.period?.since!=="2019") throw Error(query);
+}
+for (const query of ["Are payroll gains falling?", "Is employment growth falling?", "Is unemployment rising?"]) {
+  if (match(query)?.ids.includes("payems")) throw Error(query);
+}
 const subjects = [
   [
     "payems_change",

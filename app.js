@@ -10057,7 +10057,7 @@ const commonIndicatorNames={
   "ismi_cpi":["CPI ISMI","ISMI CPI","ISMI for CPI","ISMI for headline CPI","headline CPI ISMI","CPI inflation momentum"],
   "ismi_core_cpi":["core CPI ISMI","ISMI for core CPI","CPI core ISMI","core CPI inflation momentum"],
   "stl_price_pressures":["STLPPM","St Louis Fed inflation pressure probability"],
-  "real_gdp_per_capita":["GDP per person","per capita GDP"],
+  "real_gdp_per_capita":["GDP per person","real GDP per person","per capita GDP","real per capita GDP"],
   "real_gdp_gdi_average":["GDP GDI average"],
   "housing_under_construction":["housing units under construction"],
   "real_data_centers":["data center investment","data centre investment","real data center investment","real data centers investment","investment in data centers","data centers","data center construction"],
