@@ -65,7 +65,12 @@
     }
     if (!coefficients.every(Number.isFinite)) return null;
     const evaluate=value=>coefficients.reduceRight((sum,coefficient)=>sum*value+coefficient,0);
-    const mean=y.reduce((sum,value)=>sum+value,0)/y.length;
+    const flat=y.every(value=>value===y[0]);
+    if (flat) {
+      coefficients.fill(0);
+      coefficients[0]=y[0];
+    }
+    const mean=flat ? y[0] : y.reduce((sum,value)=>sum+value,0)/y.length;
     const total=y.reduce((sum,value)=>sum+(value-mean)**2,0);
     const residual=y.reduce((sum,value,index)=>sum+(value-evaluate(t[index]))**2,0);
     const r2=total>0 ? Math.max(0,Math.min(1,1-residual/total)) : null;

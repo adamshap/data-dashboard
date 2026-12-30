@@ -223,6 +223,7 @@ SNAPSHOT = """async text => {
         yRange: [chart.scales.y?.min, chart.scales.y?.max],
         analyses: chartAnalysis.map(({kind, ids, level, growth, window, frequency, annualize, base}) =>
             ({kind, ids, level, growth, window, frequency, annualize, base})),
+        scatterYBounds: chartYBounds["scatter:y"],
         rates: chartRates, scatterX: scatterView?.x?.id,
         scatterGrowthX: displayedScatter?.plots?.[0]?.points.length ?
             chartAnalysis.find(a=>a.kind==="periodGrowth" && a.label===scatterView?.x?.analysis)?.ids[0] : null,
@@ -359,6 +360,7 @@ def check_result(result, expected):
         "historyDepth": result.get("historyDepth") == expected.get("historyDepth"),
         "gridHidden": result["gridHidden"] == expected.get("gridHidden"),
         "scatterGrowthX": result.get("scatterGrowthX") == expected.get("scatterGrowthX"),
+        "scatterYBounds": result.get("scatterYBounds") == expected.get("scatterYBounds"),
         "scatterX": result.get("scatterX") == expected.get("scatterX"),
         "regressionDegree": result["regressionDegree"] == expected.get("regressionDegree"),
         "start": result["start"] == expected.get("start"),

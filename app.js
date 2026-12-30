@@ -4052,7 +4052,12 @@ async function setScatterAxis(command) {
   if (!model || model.plots.some(plot=>plot.points.length<minimum))
     return {error:command.swap ? "The swapped axes have no paired observations for one or more series in this date range." :
       "That change leaves fewer than two paired observations for a series in this date range.",keepChart:true};
-  if (!secondY && existing>=0 && existing!==slot) {
+  if (secondY && existing>=0 && existing!==slot && (slot===1 || existing===1)) {
+    // A shared Y title describes both series and cannot follow just one to X.
+    delete chartText.x;
+    delete chartText.y;
+    delete chartYBounds["scatter:y"];
+  } else if (!secondY && existing>=0 && existing!==slot) {
     // Custom titles describe the series. Y limits would clip the former X values.
     const {x,y}=chartText;
     if (x) chartText.y=x; else delete chartText.y;
@@ -13723,6 +13728,14 @@ function comparePlottedMovement(items) {
     names[changes[0]>changes[1] ? 0 : 1]+" moved more ("+names[0]+" "+amounts[0]+", "+names[1]+" "+amounts[1]+unit+")";
   return " "+summary+" in absolute change over "+analysisPeriod(data.dates[first],data.dates[last])+".";
 }
+function chartStatistic(kind,values,other,percentile) {
+  const stats=ChartCommands.statistic(kind,values,other,percentile);
+  // A rounded mean can give a constant decimal series apparent variance.
+  if (kind==="correlation" && stats.indices.length &&
+      [values,other].some(series=>stats.indices.every(i=>series[i]===series[stats.indices[0]])))
+    return {...stats,value:null};
+  return stats;
+}
 function showPlottedStatistic(command) {
   const plotted=chart.data.datasets.filter(dataset=>!dataset.isAnalysis || chartAnalysis[dataset.analysisIndex].kind!=="benchmark");
   if (plotted.length!==2) return {error:"Plot exactly two series or name the two series to compare."};
@@ -13740,7 +13753,7 @@ function showPlottedStatistic(command) {
     const lookup=new Map(derived?.input.dates.map((date,i)=>[date,derived.values[i]]));
     return points.map(point=>lookup.get(point.date));
   });
-  const {value,indices}=ChartCommands.statistic(command.kind,...samples);
+  const {value,indices}=chartStatistic(command.kind,...samples);
   if (!Number.isFinite(value)) return {error:"There are too few overlapping observations or one series is constant."};
   const [first,last]=[points[indices[0]].date,points[indices.at(-1)].date];
   const title=command.kind==="correlation" ? "Correlation" : "Covariance";
@@ -22425,7 +22438,7 @@ async function executeChartCommand(input,prepared,proof={}) {
       restoreRates();return {error:"This chart uses "+(quarterlyChart()?"quarters":"months")+". Choose a matching window or use periods."};
     }
     if (command.action==="stat") {
-      const stats=ChartCommands.statistic(command.kind,inputs.sample,inputs.other,command.percentile);
+      const stats=chartStatistic(command.kind,inputs.sample,inputs.other,command.percentile);
       restoreRates();
       if (stats.value===null) return {error:"There are too few usable observations or one series is constant."};
       const [first,last]=[inputs.dates[stats.indices[0]],inputs.dates[stats.indices.at(-1)]];

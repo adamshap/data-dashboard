@@ -103,6 +103,10 @@ const shifted=Array.from({length:25},(_,i)=>{
   const t=(i-12)/12;
   return {x:1e8+i,y:2-3*t+4*t**2-2*t**3};
 });
+const flat=fit([2.285092,3.051771,3.266195].map(x=>({x,y:5.6})),2);
+assert.equal(flat.r2,null);
+assert.equal(flat.statistic,"");
+assert.ok(flat.curve.every(point=>point.y===5.6));
 const cubic=fit(shifted,3);
 assert.equal(cubic.degree,3);
 assert.equal(cubic.r2,1);
