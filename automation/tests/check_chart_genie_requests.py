@@ -8131,6 +8131,80 @@ def check_path_color_drag(page):
         return "Undo did not restore the starting path color"
 
 
+def check_pending_chart_change(page, change):
+    """Hold the data response even on a warm cache. Never use elapsed time as the success condition."""
+    control, value = {
+        "labor": ("labor-measure", "unemployment"),
+        "inflation": ("contribution-index", "CPI"),
+        "custom": ("basket-index", "cpi"),
+    }[change]
+    labor = change == "labor"
+    initial = page.input_value("#" + control)
+    for action in ("fail", "complete", "switch"):
+        previous = page.evaluate("[currentExportTitle(),chart.data.datasets.map(d=>d.label)]")
+        page.evaluate("""({id, fail}) => {
+            const owner = $(id);
+            const handler = owner.onchange;
+            window.historyFinished = false;
+            owner.onchange = async function(event) {
+                owner.onchange = handler;
+                try { return await handler.call(owner,event); }
+                finally { window.historyFinished = true; }
+            };
+            const original = DashboardData.ensure;
+            const gate = new Promise(resolve => window.releaseHistory = resolve);
+            window.historyHeld = false;
+            DashboardData.ensure = async (...args) => {
+                DashboardData.ensure = original;
+                window.historyHeld = true;
+                await gate;
+                if (fail) throw new Error("Simulated unavailable chart history");
+                return original(...args);
+            };
+            window.resetHistory = () => { DashboardData.ensure = original; window.releaseHistory(); };
+        }""", {"id": "labor-outcomes" if labor else control, "fail": action=="fail"})
+        try:
+            page.select_option("#" + control, value)
+            page.wait_for_function("window.historyHeld", timeout=5000)
+            for name in ("csv", "png", "share"):
+                if page.locator("#"+name).is_enabled():
+                    return "miss", "Export enabled during a measure change", [change, name]
+            if action=="switch":
+                open_genie_menu(page, page.locator("#menu-interactive"))
+                key = "inflation" if labor else "labor-outcomes"
+                chart = page.locator(f'button[data-preset="{key}"]')
+                expand_chart_topic(page, chart)
+                chart.click(timeout=5000)
+                page.wait_for_function("!$('chart-command').readOnly", timeout=10000)
+                if not page.evaluate("id => !$(id).hidden", "basket-control" if labor else "labor-outcomes"):
+                    return "miss", "New chart did not open while previous data were pending", change
+                expected = page.evaluate("[currentExportTitle(),chart.data.datasets.map(d=>d.label)]")
+                expect(page.locator("#csv")).to_be_enabled(timeout=3000)
+        finally:
+            page.evaluate("window.resetHistory()")
+        page.wait_for_function("id => window.historyFinished && !$(id).disabled && !$('chart-command').readOnly",
+                               arg=control,timeout=10000)
+        actual = page.evaluate("[currentExportTitle(),chart.data.datasets.map(d=>d.label)]")
+        if action=="switch":
+            if actual != expected:
+                return "miss", "A delayed request replaced a newer chart", change
+        elif action=="fail":
+            if actual != previous or page.input_value("#"+control) != initial:
+                return "miss", "Failed request did not restore the prior measure and export", [change, actual]
+        else:
+            title = page.evaluate("currentExportTitle()")
+            label = page.evaluate("chart.data.datasets[0].label")
+            term = "Unemployment" if labor else "CPI"
+            if term not in label or term not in title:
+                return "miss", "Loaded measure and export title disagree", [label, title]
+        for name in ("csv", "png", "share"):
+            expect(page.locator("#"+name)).to_be_enabled(timeout=3000)
+        if action=="complete":
+            page.select_option("#"+control, initial)
+            page.wait_for_function("id => !$(id).disabled && !pendingChartLoad()",arg=control,timeout=10000)
+    return "correct", None, None
+
+
 def run_case(page, case, url, *, live=False):
     # Pages redirects to the custom domain. Reset the chart on its actual
     # origin, including when the last case left only a derived series.
@@ -8629,6 +8703,8 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Preset waited for command search", calls
         if field.input_value() != "unfinished request" or page.locator(".command-heading details[open]").count():
             return "miss", "Tools did not close or lost the draft", field.input_value()
+        if change := case.get("checkPendingChange"):
+            return check_pending_chart_change(page, change)
         if maturities := case.get("maturityLabels"):
             spacing = page.evaluate("""labels=>{
                 const plot=treasuryCurveChart, axis=plot.scales.x;
@@ -8828,8 +8904,9 @@ def run_case(page, case, url, *, live=False):
             if help_box.get_attribute("open") is not None:
                 return "miss","Custom inflation help should start collapsed",None
             help_box.locator("summary").click()
-            if not help_box.locator("p").is_visible() or "used cars" not in help_box.inner_text():
-                return "miss","Missing exclusion example",None
+            paragraphs=help_box.locator("p:visible").all_inner_texts()
+            if not paragraphs or any(term not in " ".join(paragraphs) for term in case["checkBasketHelp"]):
+                return "miss","Missing Custom inflation instructions",paragraphs
             help_box.locator("summary").click()
             if page.locator("#basket-rate option").all_text_contents()!=["m/m","1m ann.","3m ann.","6m ann.","y/y"]:
                 return "miss","Unexpected custom rate labels",None
