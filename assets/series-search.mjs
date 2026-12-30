@@ -526,22 +526,26 @@ export function choiceLabels(items) {
     if (counts.get(label)===1) return label;
     return [label,item.group,item.code || item.id].filter(Boolean).join(" · ");
   });
-  choiceItems.set(result,items);
+  choiceItems.set(result,{items,keys:[]});
   return result;
 }
 
 // Large matches stay searchable. Only render the current page of buttons.
 export function matchingIndexes(labels,filter) {
-  const query=normalize(filter), items=choiceItems.get(labels);
+  const filterKey=value=>normalize(String(value ?? "").normalize("NFD").replace(/\p{M}/gu,""));
+  const query=filterKey(filter), choices=choiceItems.get(labels);
   const terms=query.split(" ").filter(Boolean);
   const indexes=[];
   for (let i=0;i<labels.length;i++) {
     if (terms.length) {
-      const text=normalize(labels[i]);
+      // Reuse normalized keys across keystrokes for this set of choices only.
+      const item=choices?.items[i];
+      const keys=choices && (choices.keys[i] ??= {text:filterKey(labels[i])+" "+filterKey(item?.code)});
+      const text=keys?.text ?? filterKey(labels[i]);
       if (!terms.every(term=>text.includes(term))) {
-        const item=items?.[i];
-        if (!item || ![item.id,item.code,...item.aliases||[]].some(value=>
-          typeof value==="string" && normalize(value)===query)) continue;
+        if (!item) continue;
+        keys.exact ??= [item.id,...item.aliases||[]].filter(value=>typeof value==="string").map(filterKey);
+        if (!keys.exact.includes(query)) continue;
       }
     }
     indexes.push(i);

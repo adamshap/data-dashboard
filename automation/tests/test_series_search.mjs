@@ -119,6 +119,9 @@ assert.deepEqual(matchingIndexes(equipment,"IB001103"),[0]);
 assert.deepEqual(matchingIndexes(equipment,"bea_qty_ib001103_a"),[0]);
 assert.deepEqual(matchingIndexes(equipment,"farm-machinery"),[0]);
 assert.deepEqual(matchingIndexes(equipment,"IB001104"),[]);
+const typed=choiceLabels([{name:"Agricultural equipment",code:"IB001103"},{name:"Mining equipment",code:"IB001104"}]);
+for (const [query,expected] of [["IB00110",[0,1]],["IB001104",[1]],["IB00110",[0,1]],["agr\u00edcultural, IB00110",[0]],["mining IB001103",[]]])
+  assert.deepEqual(matchingIndexes(typed,query),expected,query);
 assert.deepEqual(matchingIndexes(labels,"unrelated"),[]);
 console.log("Short series lookup, units, price baskets, archive dates and choice filters passed.");
 
