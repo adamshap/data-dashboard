@@ -186,6 +186,26 @@ class DebtTests(unittest.TestCase):
         self.assertIn('hhdebt_total_transition_30', errors)
         self.assertIn('hhdebt_total_transition_90', entries)
 
+    def test_dated_note_before_current_header_is_not_an_observation(self):
+        book = report()
+        book["status"]["A3"] = date(2004, 4, 30)
+        entries, errors = self.collect(book)
+        self.assertFalse(errors)
+        self.assertIn("hhdebt_total_delinquency_30", entries)
+
+    def test_duplicate_headers_beyond_six_rows_fail_closed(self):
+        book = report()
+        sheet = book['status']
+        sheet.insert_rows(4, 4)
+        sheet['C3'] = 'Current'
+        sheet['C8'] = ' CURRENT '
+        archive = openpyxl.load_workbook(BytesIO(historical()))
+        archive.active.insert_cols(4, 4)
+        archive.active['G4'] = 'Mortage'
+        entries, errors = self.collect(book, book_bytes(archive))
+        self.assertEqual(set(errors), {'hhdebt_total_delinquency_30', 'hhdebt_mortgage'})
+        self.assertEqual(len(entries), 27)
+
     def test_archive_revision_date_and_quarter_header(self):
         archive = openpyxl.load_workbook(BytesIO(historical()))
         sheet = archive.active

@@ -142,7 +142,11 @@ def _column(tables, title, labels, first, last, *, historical=False):
             raise ValueError(f'Expected one quarter header in {title}')
         start = headers[0]
         rows = list(zip(*rows[start:]))
-    matches = [(i, j) for i, row in enumerate(rows[:6]) for j, v in enumerate(row)
+    # Padding varies across sheets. Check every label before the first observation.
+    start = next((i for i, row in enumerate(rows)
+                  if row and (day := _quarter(row[0])) and first <= day <= last
+                  and any(type(value) in (int, float) for value in row[1:])), len(rows))
+    matches = [(i, j) for i, row in enumerate(rows[:start]) for j, v in enumerate(row)
                if str(v).strip().lower() in labels]
     if len(matches) != 1:
         raise ValueError(f'Expected one {labels} column in {title}')
