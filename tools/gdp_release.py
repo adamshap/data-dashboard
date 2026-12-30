@@ -7,6 +7,7 @@ from datetime import datetime, time
 from email.utils import parsedate_to_datetime
 from http.client import HTTPException
 from io import BytesIO
+from itertools import islice
 import json
 from math import isfinite
 from pathlib import Path
@@ -134,7 +135,11 @@ def cells(content, period, day, section):
             if name[1] != str(section):
                 continue
             rows = iter(book[name].values)
-            header = [next(rows) for _ in range(8)]
+            header = list(islice(rows, 8))
+            stamps = [(i, j) for i, row in enumerate(header) for j, v in enumerate(row)
+                      if isinstance(v, str) and v.startswith("Data published ")]
+            if len(header) != 8 or stamps != [(4, 0)]:
+                raise ValueError(f"Missing, shifted or duplicate publication header in {name}")
             stamp = datetime.strptime(header[4][0], "Data published %B %d, %Y").date()
             if stamp != day:
                 raise ValueError(f"{name} published {stamp}, expected {day}")

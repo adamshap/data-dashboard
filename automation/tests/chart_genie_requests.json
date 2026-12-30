@@ -2298,6 +2298,7 @@
   {"group": "Treasury yield curves", "setup": ["show the nominal Treasury yield curve for January 5th, 2024"], "verifySteps": [{"treasuryCurve": "2024-01-05"}], "request": "show nominal and real Treasury yield curves for Jan 3 2024", "result": {"pathTitle": "Nominal and real Treasury yield curves", "message": ["Nominal and real Treasury yield curves", "2024-01-03"]}},
   {"group": "Chicago Fed labor", "request": "UR hist advnace Oct 26", "result": {"histogram": {"month": "2026-10", "edition": "advance", "probabilities": [5.5, 10.6, 21.8, 29.5, 19.5, 8.7, 4.3]}}},
   {"group": "Chicago Fed labor", "setup": ["Chicago Fed advance UR forecast"], "request": "show a histogram for October 2026", "result": {"histogram": {"month": "2026-10", "edition": "advance", "probabilities": [5.5, 10.6, 21.8, 29.5, 19.5, 8.7, 4.3]}}},
+  {"group":"OMB public debt dollars","request":"show OMB debt held by the public projections","result":{"series":["projection_omb_2025_62ec0dc8cf0ddd3c"]}},
   {"group": "Budget projections", "request": "compare CBO debt held by the public projections from 2025-01 and 2026-02", "result": {"projectionVintages": ["CBO 2025-01", "CBO 2026-02"], "start": "2025-09"}},
   {"group": "Budget projections", "request": "compare CBO and OMB GDP growth projections", "result": {"projectionVintages": ["CBO 2026-02", "OMB FY2027"]}},
   {"group": "Budget projections", "request": "show OMB GDP projections from FY2025", "result": {"projectionVintages": ["OMB FY2025"]}},

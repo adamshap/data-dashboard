@@ -168,6 +168,23 @@ class SpendingRecovery(unittest.TestCase):
 
 
 class Releases(unittest.TestCase):
+    def test_ambiguous_publication_header(self):
+        import openpyxl
+
+        for dates in (("A6",), ("A5", "A6")):
+            with self.subTest(dates=dates):
+                book = openpyxl.Workbook()
+                sheet = book.active
+                sheet.title = "T20307-Q"
+                for cell in dates:
+                    sheet[cell] = "Data published December 23, 2026"
+                sheet["D8"] = "1990Q1"
+                sheet.append([1, "Core PCE", "DPCCRV", 2.1])
+                raw = BytesIO()
+                book.save(raw)
+                with self.assertRaises(ValueError):
+                    gdp.cells(raw.getvalue(), "1990Q1", NOW.date(), 2)
+
     def test_recovery(self):
         dates = gdp.release_calendar(CALENDAR)
         later = NOW.replace(hour=11)

@@ -161,7 +161,7 @@ function score(item, subject) {
       (item.code.endsWith("_proj_debt_held_by_public_gdp_share") ? 4 : 0);
   }
   if (/^(?:public debt|debt held by (?:the )?public|federal debt|national debt)$/.test(subject)) {
-    if (!searchable.includes("debt held by") || !searchable.includes("public") ||
+    if (!/\bdebt held by (?:the )?public\b/.test(searchable) ||
         /change|gdp share|beginning|net of|gross/.test(searchable) || !/billions/i.test(item.unit)) return 0;
     return 148 + (/10-year budget/i.test(item.source) ? 12 : 0) + (/projected debt held/i.test(item.name) ? 6 : 0);
   }
