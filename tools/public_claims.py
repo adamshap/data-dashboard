@@ -74,11 +74,13 @@ def _published_counts(codes):
 def _points(rows, kind, code, published):
     _, period, base, equivalent = MEASURES[kind]
     points = {}
+    seen = set()
     for row in rows:
         day = row[period]
         end = date.fromisoformat(day)
-        if day != end.isoformat() or end.weekday() != 5 or day in points:
+        if day != end.isoformat() or end.weekday() != 5 or day in seen:
             raise ValueError(f'{code} invalid or duplicate Saturday {day}')
+        seen.add(day)
         # Continued claims refer to the week of unemployment, one week
         # before the filing week. Use the reported date, including at year-end.
         if kind == 'continued' and end + timedelta(days=7) != date.fromisoformat(row['rptdate']):

@@ -85,6 +85,14 @@ class ClaimsTests(unittest.TestCase):
         self.assertIn('MSICLAIMS', warnings.getvalue())
         self.assertIn('2026-12-19', warnings.getvalue())
 
+    def test_duplicate_continued_week_after_unconfirmed_zero_at_year_end(self):
+        raw = (HEADER + 'MS,2026-01-03,2025-12-27,5,0,0,0,0,0,0,0\n'
+               'MS,2026-01-03,2025-12-27,5,0,0,0,6,0,0,0\n')
+        rows, _ = claims._reports(raw.encode())
+        for reports in (rows['MS'], rows['MS'][::-1]):
+            with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, 'duplicate Saturday 2025-12-27'):
+                claims._points(reports, 'continued', 'MSCCLAIMS', {'2025-12-20': 7})
+
     def test_bad_reflected_date_and_negative_count_are_isolated(self):
         raw = (HEADER + TEXAS.replace('1986-01-25', '1986-01-18') +
                'DC,2026-01-03,2025-12-27,-1,1,20,2,80,11,42,6\n')
