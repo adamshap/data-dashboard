@@ -4811,6 +4811,27 @@ def check_yield_legend(page, spec):
     return check_exports(labels())
 
 
+def check_curve_retry(page):
+    return page.evaluate("""async () => {
+        const history=await treasuryCurveData;
+        let release;
+        treasuryCurveData=new Promise(resolve=>release=resolve);
+        const dated=date=>({action:"treasuryCurve",mode:"nominal",dates:[date]});
+        const pending=showTreasuryCurve(dated("2024-01-04"));
+        $("treasury-curve-close").click();
+        treasuryCurveData=Promise.resolve(history);
+        await showTreasuryCurve(dated("2024-01-05"));
+        const retry=treasuryCurveChart;
+        release(history);
+        const reply=await pending;
+        const title=$("treasury-curve-title").textContent;
+        const rows=yieldCurveCSVRows(treasuryCurveChart,title).slice(1);
+        if (!reply.cancelled || retry!==treasuryCurveChart || !title || !rows.length ||
+            rows.some(([name,date])=>name!==title || date!=="2024-01-05"))
+            return "Late Treasury command changed retry or CSV: "+JSON.stringify(rows[0]);
+    }""")
+
+
 def check_treasury_continuity(page, spec, initial):
     if spec.get("reload"):
         select_treasury_view(page,"impliedPath")
@@ -10775,6 +10796,21 @@ def run_case(page, case, url, *, live=False):
     if spec := case.get("checkReviewLabor"):
         if problem := check_review_labor(page, spec):
             return "miss", problem, spec["scenario"]
+    if preset := case.get("checkPresetBack"):
+        genie = page.url.split("?")[0]
+        page.goto(genie + "?chart=" + preset, wait_until="domcontentloaded")
+        page.wait_for_selector("body:not([data-chart-loading])")
+        history_button = page.locator('[data-expect-view="history"]')
+        history_button.click()
+        page.wait_for_function("!new URLSearchParams(location.search).has('chart')")
+        page.go_back(wait_until="domcontentloaded")
+        page.wait_for_selector("body:not([data-chart-loading])")
+        if issue := check_result(page.evaluate(SNAPSHOT, None), case["result"]):
+            return "miss", "Back lost the previous chart: " + issue, case["request"]
+        page.go_forward(wait_until="domcontentloaded")
+        page.wait_for_selector("body:not([data-chart-loading])")
+        if not history_button.is_visible() or history_button.get_attribute("aria-pressed") != "true":
+            return "miss", "Forward lost the edited preset", case["request"]
     if spec := case.get("checkExportReview"):
         if problem := check_export_review(page, spec):
             return "miss", problem, case["request"]
@@ -12517,7 +12553,7 @@ def run_case(page, case, url, *, live=False):
             return "miss","Removing a legend entry left a stale flow button",None
         if page.evaluate("document.documentElement.scrollWidth>window.innerWidth"):
             return "miss","Flow matrix overflows the viewport",None
-    for key,check in (("checkResumeCanvas",check_chart_resume),
+    for key,check in (("checkCurveRetry",check_curve_retry),("checkResumeCanvas",check_chart_resume),
                       ("checkMobileShare",check_mobile_chart_share),("checkYieldDates",check_yield_dates)):
         if not problem and case.get(key):
             if issue:=check(page):

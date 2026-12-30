@@ -362,6 +362,8 @@ function rememberViewPreferences() {
       if (linkedPreset) keepLinkedChartEntry("chart","series","rate");
       else keepLinkedChartEntry("series","rate");
     }
+    // Back must also restore a plain Chart Genie page after a bookmark replaces the tab default.
+    if (chartGenie && !linkedEntry) keepLinkedChartEntry();
     if (linkedEntry) sessionStorage.setItem(viewStorageKey+":"+linkedEntry,raw);
   } catch {} // Private browsing or full storage must never prevent the data from loading.
 }
@@ -15155,6 +15157,7 @@ function toggleYieldCurve(event,item,legend) {
 
 async function showTreasuryCurve(command,origin,edit) {
   if (command.mode==="impliedPath") return showImpliedPath(command);
+  const previousChart=origin ?? treasuryCurveChart;
   // The menu warms both default views in one small request. Historical and
   // custom curves still load the full archive, as do older releases.
   let history;
@@ -15175,7 +15178,7 @@ async function showTreasuryCurve(command,origin,edit) {
     try {history=await treasuryCurveData;}
     catch { /* Preserve the existing chart and allow retry. */ }
   }
-  if (origin && origin!==treasuryCurveChart) return {cancelled:true,keepChart:true};
+  if (previousChart && previousChart!==treasuryCurveChart) return {cancelled:true,keepChart:true};
   if (!history) return {error:"The Treasury curve data could not be loaded. Try again.",keepChart:true,downloadFailed:true};
   // Apply a pending date edit to the current labels and legend visibility.
   if (edit) command=edit(treasuryCurveQuery);
