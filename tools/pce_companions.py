@@ -42,9 +42,13 @@ def complete(row, i):
 
 
 def should_refresh(data, read=published):
-    month = data["bea_through"]
+    try:
+        month = release_month(data["bea_through"])
+        i = data["dates"].index(month)
+    except (KeyError, ValueError):
+        print("::warning::Missing or invalid local BEA month, requesting refresh")
+        return True
     series = {s["id"]: s for s in data["series"]}
-    i = data["dates"].index(month)
     refresh = False
     for repo, ids in GROUPS.items():
         oldest = min(series.get(key, {}).get("through") or "" for key in ids)

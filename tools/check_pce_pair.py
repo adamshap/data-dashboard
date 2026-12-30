@@ -46,12 +46,13 @@ def check(data, detail, manifest):
         if (prior["levels"] != row["levels"] or
                 prior.get("through", month) != row.get("through", month)):
             raise ValueError(f"Conflicting detail for {code}")
-    shared = {row["code"]: row for row in data["series"]
+    shared = [row for row in data["series"]
               if row.get("code") in indexes and
-              (row.get("source") == "BEA" or row.get("code") in required)}
-    if missing := required - shared.keys():
+              (row.get("source") == "BEA" or row.get("code") in required)]
+    if missing := required - {row["code"] for row in shared}:
         raise ValueError(f"Missing PCE price series: {sorted(missing)}")
-    for code, series in shared.items():
+    for series in shared:
+        code = series["code"]
         item = indexes[code]
         levels = item["levels"]
         if (len(levels) != len(dates) or series.get("through", month) != month

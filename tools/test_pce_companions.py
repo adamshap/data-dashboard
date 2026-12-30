@@ -22,6 +22,13 @@ class CompanionTiming(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     published("ismi-webapp")
 
+    def test_missing_local_bea_month_requests_refresh(self):
+        for override in ({"bea_through": ""}, {"bea_through": None}, {"dates": ["2026-10"]}):
+            with self.subTest(override=override):
+                self.assertTrue(should_refresh(self.data | override, self.fail))
+        del self.data["bea_through"]
+        self.assertTrue(should_refresh(self.data, self.fail))
+
     def test_either_can_publish_first(self):
         for first in GROUPS:
             self.assertTrue(should_refresh(

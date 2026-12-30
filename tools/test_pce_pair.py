@@ -47,6 +47,18 @@ class TestPair(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(self.data, detail, self.manifest)
 
+    def test_repeated_aggregate_codes_check_every_row(self):
+        first = self.data["series"][0]
+        duplicate = dict(first, rates=first["rates"].copy())
+        self.data["series"].insert(0, duplicate)
+        check(self.data, self.detail, self.manifest)
+        duplicate["rates"]["monthly"] = [None, 0.064833]
+        for reverse in (False, True):
+            if reverse:
+                self.data["series"].reverse()
+            with self.assertRaisesRegex(ValueError, "DPCERG 2026-07 monthly"):
+                check(self.data, self.detail, self.manifest)
+
     def test_repeated_detail_codes_must_agree(self):
         # A price index can appear in two branches of the same table.
         first = self.detail["series"][0]
