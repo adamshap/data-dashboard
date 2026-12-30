@@ -14005,7 +14005,7 @@ function applyAnalysisSeriesCommand(command,index) {
   const input=analysisInput(next,items,"series");
   if (!input) return {error:"Choose a window that matches the series’ observation frequency."};
   if (command.action==="stat") {
-    const {value,indices}=ChartCommands.statistic(next.kind,input.sample,undefined,next.percentile);
+    const {value,indices}=chartStatistic(next.kind,input.sample,undefined,next.percentile);
     if (!Number.isFinite(value)) return {error:"The series has too few usable observations in that period."};
     const measure=next.kind==="percentile" ? "Percentile "+next.percentile : next.kind[0].toUpperCase()+next.kind.slice(1);
     return {message:measure+" of "+(gap ? "the gap" : name)+" = "+formatAnalysisValue(value)+" · "+analysisObservationCount(indices.length)+"."};
@@ -14058,11 +14058,50 @@ function comparePlottedMovement(items) {
   return " "+summary+" in absolute change over "+analysisPeriod(data.dates[first],data.dates[last])+".";
 }
 function chartStatistic(kind,values,other,percentile) {
+  if (kind==="percentile" && (!Number.isFinite(percentile) || percentile<0 || percentile>100))
+    return {value:null,indices:[]};
   const stats=ChartCommands.statistic(kind,values,other,percentile);
-  // A rounded mean can give a constant decimal series apparent variance.
-  if (kind==="correlation" && stats.indices.length &&
-      [values,other].some(series=>stats.indices.every(i=>series[i]===series[stats.indices[0]])))
-    return {...stats,value:null};
+  if (!stats.indices.length) return kind==="count" ? {...stats,value:0} : stats;
+  if (!Number.isFinite(stats.value) && ["percentile","median","interquartile range"].includes(kind)) {
+    // An interval spanning opposite extremes can overflow before interpolation.
+    const scaled=stats.indices.map(i=>values[i]/2);
+    const value=2*ChartCommands.statistic(kind,scaled,[],percentile).value;
+    return {...stats,value:Number.isFinite(value) ? value : null};
+  }
+  if (kind==="average" || kind==="mean") {
+    // Neumaier summation keeps small terms between large opposing values.
+    const average=scale=>{
+      let sum=0, correction=0;
+      for (const i of stats.indices) {
+        const x=values[i]/scale, next=sum+x;
+        correction+=Math.abs(sum)>=Math.abs(x) ? (sum-next)+x : (x-next)+sum;
+        sum=next;
+      }
+      return ((sum+correction)/stats.indices.length)*scale;
+    };
+    const value=average(1);
+    return {...stats,value:Number.isFinite(value) ? value : average(stats.indices.reduce((m,i)=>Math.max(m,Math.abs(values[i])),0))};
+  }
+  // Center on an observed value before computing the mean. This avoids
+  // introducing spurious variation in flat or tightly clustered samples.
+  const paired=kind==="correlation" || kind==="covariance";
+  if (stats.indices.length>1 && (paired || ["variance","standard deviation","std dev"].includes(kind))) {
+    const centered=series=>{
+      const sample=stats.indices.map(i=>series[i]);
+      const offset=sample[0];
+      let shifted=sample.map(v=>v-offset);
+      if (kind!=="correlation") return shifted;
+      // Correlation is scale invariant. Normalize before multiplying sums
+      // of squares, including when the input range overflows a double.
+      if (!shifted.every(Number.isFinite)) shifted=sample;
+      const scale=shifted.reduce((m,v)=>Math.max(m,Math.abs(v)),0);
+      return scale ? shifted.map(v=>v/scale) : shifted;
+    };
+    const x=centered(values),y=paired ? centered(other) : undefined;
+    if (!x.every(Number.isFinite) || (y && !y.every(Number.isFinite))) return {...stats,value:null};
+    const stable=ChartCommands.statistic(kind,x,y);
+    return {...stats,value:Number.isFinite(stable.value) ? stable.value : null};
+  }
   return stats;
 }
 function showPlottedStatistic(command) {
@@ -22824,14 +22863,20 @@ async function executeChartCommand(input,prepared,proof={}) {
   }
   let primary=findCommandSeries(command.series,items);
   if (canAdd && command.series) primary=findCommandSeries(command.series,available);
+  // A named statistic can use a series outside the displayed selection.
+  // Keep current-series matches first and leave the visible chart untouched.
+  const statistic=command.action==="stat";
+  if (statistic && primary.error && !primary.choices && command.series)
+    primary=findCommandSeries(command.series,data.series);
   if (primary.error) return primary;
-  const other=command.other && findCommandSeries(command.other,replacingInputs ? data.series : items);
+  let other=command.other && findCommandSeries(command.other,replacingInputs ? data.series : items);
+  if (statistic && other?.error && !other.choices) other=findCommandSeries(command.other,data.series);
   if (other?.error) return other;
   const id=primary.series.id, name=legendSeriesName(primary.series);
   const inputIds=other ? [id,other.series.id] : [id];
   const retained=replacingInputs ? analysisAfterTransform(inputIds) : null;
   const transformedSelection=replacingInputs ? ChartCommands.chartSelectionAfter("transform",selected,inputIds) : null;
-  if (replacingInputs) {
+  if (replacingInputs || statistic && inputIds.some(key=>!selected.includes(key))) {
     const snapshot=data;
     try {await DashboardData.ensure(snapshot,inputIds);}
     catch {return {error:"Could not load the inputs for the calculation."};}
@@ -22916,6 +22961,7 @@ async function executeChartCommand(input,prepared,proof={}) {
       const stats=chartStatistic(command.kind,inputs.sample,inputs.other,command.percentile);
       restoreRates();
       if (stats.value===null) return {error:"There are too few usable observations or one series is constant."};
+      if (!stats.indices.length) return {message:"Count of "+name+" = 0 · No observations in the requested period."};
       const [first,last]=[inputs.dates[stats.indices[0]],inputs.dates[stats.indices.at(-1)]];
       const measure=command.kind==="percentile"?"Percentile "+command.percentile:command.kind[0].toUpperCase()+command.kind.slice(1);
       const label=other?measure+" between "+name+" and "+legendSeriesName(other.series):measure+" of "+name;

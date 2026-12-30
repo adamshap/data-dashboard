@@ -9,11 +9,14 @@
     return new Intl.NumberFormat("en",{maximumSignificantDigits:4}).format(value);
   };
 
+  // Give fitted coefficients more precision than tick and tooltip values.
+  const coefficient=value=>String(Number(value.toPrecision(6)));
   const maxDegree=10;
   const validDegree=degree=>Number.isInteger(degree) && degree>=1 && degree<=maxDegree;
 
   function fit(points,degree=1) {
     if (!validDegree(degree)) return null;
+    points=points.filter(p=>Number.isFinite(p?.x) && Number.isFinite(p?.y));
     if (degree>1) return fitPolynomial(points,degree);
     if (points.length<3) return null;
     let n=0,mx=0,my=0,xx=0,yy=0,xy=0;
@@ -31,8 +34,11 @@
     if (!Number.isFinite(slope) || !Number.isFinite(intercept)) return null;
     const r2=yy>0 ? Math.max(0,Math.min(1,xy/xx*(xy/yy))) : null;
     const [min,max]=points.reduce(([lo,hi],point)=>[Math.min(lo,point.x),Math.max(hi,point.x)],[Infinity,-Infinity]);
+    // Avoid subtracting two rounded, large terms for tightly spaced x values.
+    const centered=Math.abs(mx)>10*(max-min) && slope!==0;
+    const predictor=centered ? "(x "+(mx<0?"+":"−")+" "+Math.abs(mx)+")" : "x";
     return {slope,intercept,r2,endpoints:[min,max].map(x=>({x,y:my+slope*(x-mx)})),
-      equation:"ŷ = "+format(intercept)+" "+(slope<0?"−":"+")+" "+format(Math.abs(slope))+" × x",
+      equation:"ŷ = "+coefficient(centered ? my : intercept)+" "+(slope<0?"−":"+")+" "+coefficient(Math.abs(slope))+" × "+predictor,
       statistic:r2===null ? "" : "R² = "+r2.toFixed(3)};
   }
 
@@ -81,11 +87,14 @@
     const superscript="⁰¹²³⁴⁵⁶⁷⁸⁹";
     const terms=coefficients.slice(1).map((coef,index)=>{
       const exponent=index ? String(index+1).replace(/\d/g,digit=>superscript[digit]) : "";
-      return (coef<0 ? "−" : "+")+" "+format(Math.abs(coef))+" × t"+exponent;
+      return (coef<0 ? "−" : "+")+" "+coefficient(Math.abs(coef))+" × t"+exponent;
     });
-    const rounded=value=>Number(value.toPrecision(6));
+    // Rounding a large center to six digits can shift the displayed curve
+    // by an entire sample window. Preserve the coordinate transformation.
+    const rounded=value=>Math.abs(Number(value.toPrecision(6))-value)>scale*1e-6
+      ? value : Number(value.toPrecision(6));
     const coordinate="t = (x "+(center<0 ? "+" : "−")+" "+rounded(Math.abs(center))+") / "+rounded(scale);
-    return {degree,curve,r2,equation:"ŷ = "+format(coefficients[0])+" "+terms.join(" ")+" · "+coordinate,
+    return {degree,curve,r2,equation:"ŷ = "+coefficient(coefficients[0])+" "+terms.join(" ")+" · "+coordinate,
       statistic:r2===null ? "" : "R² = "+r2.toFixed(3)};
   }
 
