@@ -186,6 +186,28 @@ class DebtTests(unittest.TestCase):
         self.assertIn('hhdebt_total_transition_30', errors)
         self.assertIn('hhdebt_total_transition_90', entries)
 
+    def test_archive_revision_date_and_quarter_header(self):
+        archive = openpyxl.load_workbook(BytesIO(historical()))
+        sheet = archive.active
+        sheet.insert_rows(3)
+        sheet['A3'], sheet['B3'] = 'Revised', date(2025, 1, 8)
+        sheet['G5'], sheet['H5'] = .12, .13
+        entries, errors = self.collect(report(), book_bytes(archive))
+        self.assertFalse(errors)
+        points = entries['hhdebt_mortgage']['points']
+        self.assertEqual(points['1999-10-01'], 120)
+        self.assertEqual(points['2000-01-01'], 130)
+
+        sheet.append([cell.value for cell in sheet[4]])
+        entries, errors = self.collect(report(), book_bytes(archive))
+        self.assertIn('hhdebt_mortgage', errors)
+
+        sheet.delete_rows(sheet.max_row)
+        sheet.delete_rows(3, 2)
+        entries, errors = self.collect(report(), book_bytes(archive))
+        self.assertIn('hhdebt_mortgage', errors)
+        self.assertIn('hhdebt_mortgage_delinquency', entries)
+
     def test_archive_failure_preserves_independent_updates(self):
         entries, errors = self.collect(report(), OSError('offline'))
         self.assertIn('hhdebt_archive', errors)

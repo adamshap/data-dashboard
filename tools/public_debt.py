@@ -135,7 +135,11 @@ def _column(tables, title, labels, first, last, *, historical=False):
         raise ValueError(f'Unexpected units for {title}: {units}')
     if historical:
         # Before 2003 dates run across the sheet and products down the left.
-        start = next(i for i, row in enumerate(rows) if any(_quarter(v) for v in row))
+        # A revision date above the header can also be an Excel date.
+        headers = [i for i, row in enumerate(rows) if {first, last} <= {_quarter(v) for v in row}]
+        if len(headers) != 1:
+            raise ValueError(f'Expected one quarter header in {title}')
+        start = headers[0]
         rows = list(zip(*rows[start:]))
     matches = [(i, j) for i, row in enumerate(rows[:6]) for j, v in enumerate(row)
                if str(v).strip().lower() in labels]

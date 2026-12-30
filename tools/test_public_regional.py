@@ -134,6 +134,15 @@ class RegionalTests(unittest.TestCase):
             self.assertEqual(set(self.errors), {'sqgdp1'})
             self.assertEqual(set(self.entries), {'state_income_tx', 'state_pcpi_tx'})
 
+    def test_duplicate_quarter_across_unit_rejected(self):
+        raw = BytesIO()
+        with ZipFile(raw, 'w') as z:
+            z.writestr('SQGDP1__ALL_AREAS_2005_2005.csv',
+                       'GeoName,TableName,LineCode,2005:Q1,Unit,2005:Q1\n'
+                       'Texas,SQGDP1,3,100,Millions of current dollars,999\n')
+        with self.assertRaisesRegex(ValueError, 'Duplicate SQGDP1 quarter 2005:Q1'):
+            regional._read_table(raw.getvalue(), 'SQGDP1')
+
     def test_no_interpolation_or_nonfinite_levels(self):
         dates = {'2005:Q1': '2005-01-01', '2005:Q2': '2005-04-01', '2005:Q3': '2005-07-01'}
         for bad in ('(NA)', '', 'nan', 'inf', '0'):

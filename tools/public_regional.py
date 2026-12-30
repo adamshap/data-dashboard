@@ -33,7 +33,12 @@ def _read_table(raw, table):
         raise ValueError(f'Missing {table} columns')
     dates = {}
     previous = None
-    for column in fields[fields.index('Unit') + 1:]:
+    start = fields.index('Unit') + 1
+    # DictReader silently keeps the last value for a repeated header.
+    metadata = set(fields[:start])
+    for column in fields[start:]:
+        if column in metadata or column in dates:
+            raise ValueError(f'Duplicate {table} quarter {column}')
         match = re.fullmatch(r'(\d{4}):Q([1-4])', column)
         if not match:
             raise ValueError(f'Invalid {table} quarter {column}')
