@@ -20422,7 +20422,7 @@ const cpsRaces=new Map([
 ]);
 // Match a topic without treating every occurrence of "inflation" or "rate" as a tool request.
 const chartTopics=[
-  ["expectations",/\b(?:inflation (?:expectations?|beliefs?|outlook)|expected inflation|expectations? (?:for|of|about) (?:future )?inflation|(?:expect|think|believe).*?\b(?:inflation|prices?)|inflation.*?\bexpect(?:ed|ing)?|inflation surveys?|price expectations?)\b/],
+  ["expectations",/\b(?:inflation (?:expectations?|beliefs?|outlook)|expected inflation|future inflation|expectations? (?:for|of|about) (?:future )?inflation|(?:expect|think|believe|predict).*?\b(?:inflation|prices?)|inflation.*?\bexpect(?:ed|ing)?|inflation surveys?|price expectations?)\b/],
   ["cyclical-pce",/\b(?:a?cyclical|non[ -]?cyclical)\b.*\b(?:pce|prices?|inflation|acyclical)\b|\b(?:inflation|pce)\b.*\ba?cyclical\b/],
   ["inflation-timing",/\b(?:inflation|pce|cpi)\b.*\b(?:3[ -]month (?:blocks?|periods?|chunks?)|quarterly contributions|when did it happen)\b|\bwhen (?:did|was).*\binflation\b/],
   ["inflation-bands",/\b(?:breadth|diffusion|how broad|broad[ -]?based|widespread|pervasive)\b.*\b(?:inflation|price|prices|pce|cpi)\b|\b(?:inflation|pce|cpi)\b.*\b(?:breadth|diffusion|bands?|buckets?|widespread|broad based)\b|\b(?:how many|share of) (?:categories|prices).*(?:rising|up|falling|above|below)/],
@@ -20453,9 +20453,10 @@ function chartRecommendation(text,current=[]) {
   if (/^(?:add|remove|delete|drop|hide|rename|edit|shade|color|label|title|set|change (?:the )?(?:color|title)|annotate|overlay|subtract|divide|index|undo|redo)\b/.test(q)) return;
   const split=demographicSplit(q.replace(/\b(population|cnp16ov|uscptot(?: index)?) (ethni\w*)\b/,"$1 by $2"));
   const key=chartTopics.find(([,pattern])=>pattern.test(q))?.[0] || (split && "labor-outcomes");
-  if (!key) return;
+  if (!key || key==="budget" && /\b(?:debt|deficit|revenue|spending|outlays?)\b/.test(q) ||
+      key==="forecast" && /\b20\d\d\b/.test(q)) return;
   const broad=/^(?:what(?:'s| is| are| do| does| about)|how (?:is|are|do|does|did|many|much|broad)|where (?:are|is)|why (?:is|did|are)|tell me about|explain|help (?:me )?(?:with|understand)|any (?:charts?|data) (?:on|for|about)|i want to (?:see|explore)|can i (?:see|explore)|explore)\b/.test(q)
-    && !/\d|%|\b(?:since|before|after|vs|versus|except|excluding|minus|less|from|unadjusted|real|core|state|michigan|ny fed|spf|breakeven|median|spread|historical)\b/.test(q);
+    && !/\d|%|\b(?:since|before|after|vs|versus|except|excluding|minus|less|from|unadjusted|cpi|pce|real|core|state|michigan|ny fed|spf|breakeven|median|spread|historical|weekly earnings|earnings|wages|salary|household income|attainment|college)\b/.test(q);
   if (key!=="labor-outcomes") return {key,broad};
   const bare=/^(?:(?:compare|split|break down|show(?: me)?|what about|how about|same) )?(?:it |this |the same )?(?:by )?(?:age(?: groups?)?|race(?: and ethnicity)?|sex|gender|ethnicity|education(?:al attainment)?|demographics?)$/.test(q);
   const all=pattern=>current.length && current.every(id=>pattern.test(id));
@@ -20832,7 +20833,7 @@ async function editInteractiveControl(input,prepared) {
       return refuse("This chart covers the U.S. only.");
   }
   if (!labor.hidden) {
-    if ($("labor-measure").value==="population" && /\b(?:by state|by education)\b/.test(text))
+    if ($("labor-measure").value==="population" && /\b(?:by states?|by education|states?|in [a-z]+ state)\b/.test(text))
       return refuse("Population counts cover age, sex, race and ethnicity. Switch to a rate for states or education.");
     // Match the active comparison first. A catalog lookup for “women”
     // would otherwise lose both the working-age filter and the chart range.

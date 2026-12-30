@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import "./test_population_inflation.mjs";
 import {readFileSync} from "node:fs";
 import {parse,edit,makeModel,csvRows,configuration,referenceIds} from "../../assets/briefing-charts.mjs";
 

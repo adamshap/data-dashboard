@@ -107,6 +107,11 @@ for (const bad of ["CPI forecasts to 2029","SPF inflation projections through 20
   assert.notEqual(parse(bad)?.source,"sep",bad);
 for (const edit of ["add a line","rename inflation expectations","set title to GDP contributions","remove inflation expectations","label by age","undo"])
   assert.equal(ctx.chartRecommendation(edit),undefined,edit);
+assert.ok(!ctx.chartRecommendation("How broad is CPI inflation?").broad);
+assert.equal(ctx.chartRecommendation("what is the CBO debt to GDP forecast?"),undefined);
+const beyond=makeModel(parse("inflation forecasts through 2099"),data,extra,()=>false);
+assert.deepEqual(beyond.terms,years);
+assert.ok(beyond.subtitle.includes(years.at(-1)));
 const reviewed=JSON.parse(read("automation/tests/chart_genie_requests.json")).filter(c=>c.checkRecommendation);
 const presets=new Set([...read("chart-genie.html").matchAll(/data-preset="([^"]+)"/g)].map(m=>m[1]));
 assert.deepEqual(new Set(reviewed.map(c=>c.checkRecommendation.key)),presets);

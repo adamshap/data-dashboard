@@ -16,6 +16,20 @@ import chart_catalog as catalog
 
 
 class PublicCatalogTests(unittest.TestCase):
+    def test_civilian_population(self):
+        groups = {code: {'2026-01-01': 24, '2026-03-01': 25} for code in catalog.CPS_POPULATION}
+        total = {'2026-01-01': 100, '2026-02-01': 101}
+        published = {}
+        def save(key, name, code, source, unit, scale, frequency, definition, aliases, points, url):
+            self.assertEqual((unit, frequency), ('thousands', 'Monthly'))
+            published[key] = points
+        catalog.population_breakdowns(save, total, groups)
+        self.assertEqual(published['civilian_population_non_hispanic'], {'2026-01-01': 76})
+        self.assertEqual(published['lnu00000009'], groups['LNU00000009'])
+        groups['LNU00000009']['2026-01-01'] = 110
+        with self.assertRaises(ValueError):
+            catalog.population_breakdowns(save, total, groups)
+
     def test_periods(self):
         for m in ('01', '12'):
             self.assertEqual(catalog.observation_month(f'2025-{m}-01', 'Annual'), catalog.idx('2025-12'))
@@ -264,7 +278,8 @@ class PublicCatalogTests(unittest.TestCase):
                   patch.dict(sys.modules,fred_download=SimpleNamespace(read=offline)),redirect_stdout(StringIO())):
                 with self.assertRaises(SystemExit):  # Other providers deliberately unavailable.
                     catalog.build(None)
-            self.assertCountEqual(requested,['JTS'+i+'000000000'+kind for i in industries for kind in ('JOL','QUL')])
+            jolts = ['JTS'+i+'000000000'+kind for i in industries for kind in ('JOL','QUL')]
+            self.assertCountEqual(requested, [*catalog.CPS_POPULATION, *jolts])
             after = json.loads((output/'manifest.json').read_bytes())
             self.assertEqual({s['through'] for s in after['series'] if s['id'] in keys},{f'{year}-10'})
             for key in keys:
