@@ -2282,6 +2282,12 @@ function applySelection(next,{preserveDateRange=false,newChart=false,standalone=
     // A removal changes the stack key. Carry the displayed stack and its order
     // across a subset edit, including removals by command or the series picker.
     if (next.length<selected.length && next.every(id=>selected.includes(id))) {
+      // A different unit can inherit the vacated right axis on the next draw.
+      if (chartText.right) {
+        const right=(chart?.data.datasets || []).filter(d=>d.yAxisID==="right");
+        if (right.length && right.every(d=>selected.includes(d.seriesId) && !next.includes(d.seriesId)))
+          delete chartText.right;
+      }
       const bars=stackedChartDatasets().map(d=>d.seriesId);
       const kept=bars.filter(id=>next.includes(id));
       if (kept.length>=2 && kept.length<bars.length) {
