@@ -31,7 +31,7 @@ def check(data, detail, manifest):
 
     indexes = {}
     for row in detail["series"]:
-        indexes.setdefault(row["code"], row["levels"])
+        indexes.setdefault(row["code"], row)
     required = {"DPCERG", "DPCCRG", "DGDSRG", "DSERRG"}
     shared = {row["code"]: row for row in data["series"]
               if row.get("code") in indexes and
@@ -39,9 +39,18 @@ def check(data, detail, manifest):
     if missing := required - shared.keys():
         raise ValueError(f"Missing PCE price series: {sorted(missing)}")
     for code, series in shared.items():
-        levels = indexes[code]
-        if len(levels) != len(dates) or series.get("through", month) != month:
+        item = indexes[code]
+        levels = item["levels"]
+        if (len(levels) != len(dates) or series.get("through", month) != month
+                or item.get("through", month) != month):
             raise ValueError(f"{code} does not cover {month}")
+        # Some indexes start later, but cannot skip months once reporting.
+        started = False
+        for date, level in zip(dates, levels):
+            if level is not None:
+                started = True
+            elif started:
+                raise ValueError(f"{code} {date} missing detail level")
         for key, (lag, power) in HORIZONS.items():
             if end < lag:
                 continue

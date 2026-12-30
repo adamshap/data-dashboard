@@ -1,5 +1,9 @@
+from io import BytesIO
+import json
 import unittest
-from pce_companions import GROUPS, should_refresh
+from unittest.mock import patch
+
+from pce_companions import GROUPS, published, should_refresh
 
 
 class CompanionTiming(unittest.TestCase):
@@ -9,6 +13,14 @@ class CompanionTiming(unittest.TestCase):
              "rates": {field: [1, 0] for field in ("reported", "monthly", "year")}}
             for ids in GROUPS.values() for key in ids
         ]}
+
+    def test_invalid_release_month_rejected_by_reader(self):
+        for month in ("", None, "2026-13", "2026-11-01"):
+            responses = [BytesIO(json.dumps(payload).encode()) for payload in
+                         ({"version": "a" * 64}, {"data_through": month})]
+            with self.subTest(month=month), patch("pce_companions.urlopen", side_effect=responses):
+                with self.assertRaises(ValueError):
+                    published("ismi-webapp")
 
     def test_either_can_publish_first(self):
         for first in GROUPS:

@@ -47,6 +47,21 @@ class TestPair(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(self.data, detail, self.manifest)
 
+    def test_stale_detail_period(self):
+        self.detail["series"][0]["through"] = "2026-06"
+        with self.assertRaisesRegex(ValueError, "DPCERG.*2026-07"):
+            check(self.data, self.detail, self.manifest)
+
+    def test_matching_interior_gap(self):
+        for panel in (self.data, self.detail):
+            panel["dates"] = ["2026-04", "2026-05", "2026-06", "2026-07"]
+        for row, item in zip(self.data["series"], self.detail["series"]):
+            item["levels"] = [100, None, 100, 100]
+            row["rates"] = {key: [None, None, None, 0]
+                            for key in ("monthly", "annualized", "three")}
+        with self.assertRaisesRegex(ValueError, "DPCERG 2026-05"):
+            check(self.data, self.detail, self.manifest)
+
     def test_revisions(self):
         check(self.data, self.detail, self.manifest)
         for series, revised in zip(self.data["series"], [0.064833, 0.141572]):

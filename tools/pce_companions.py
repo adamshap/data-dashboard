@@ -16,6 +16,12 @@ GROUPS = {
 }
 
 
+def release_month(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", value):
+        raise ValueError("Invalid month")
+    return value
+
+
 def published(repo):
     base = f"https://adamshap.github.io/{repo}/"
     with urlopen(base + f"data-manifest.json?v={time.time_ns()}", timeout=12) as response:
@@ -23,7 +29,7 @@ def published(repo):
     if not re.fullmatch("[a-f0-9]{64}", version):
         raise ValueError("Invalid release version")
     with urlopen(base + f"data/{version}/data-update.json", timeout=12) as response:
-        return json.load(response)["data_through"]
+        return release_month(json.load(response)["data_through"])
 
 
 def complete(row, i):
@@ -45,9 +51,7 @@ def should_refresh(data, read=published):
         if oldest >= month and all(complete(series[key], i) for key in ids):
             continue
         try:
-            available = read(repo)
-            if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", available):
-                raise ValueError("Invalid month")
+            available = release_month(read(repo))
         except (OSError, HTTPException, KeyError, ValueError, TypeError) as exc:
             print(f"::warning::{repo} unavailable ({type(exc).__name__}), retry next check")
             continue
