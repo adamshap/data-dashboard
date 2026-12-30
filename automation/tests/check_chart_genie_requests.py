@@ -6427,9 +6427,9 @@ def check_command_box(page, case):
                     settings.append("curve-labels" if key=="path" else "oil-labels")
                 elif key not in case["historyOnly"]:
                     settings.append("recessions")
-                    if key in ("inflation","inflation-bands","inflation-timing","cyclical-pce","job-flows","labor-outcomes"):
+                    if key in ("inflation","custom-inflation","inflation-bands","inflation-timing","cyclical-pce","job-flows","labor-outcomes"):
                         settings.append("latest-values")
-                    if key == "inflation":
+                    if key in ("inflation","custom-inflation"):
                         settings.append("inflation-target")
                     settings.append("series-label-toggle")
                 if key in ("inflation","inflation-bands","inflation-timing"):
