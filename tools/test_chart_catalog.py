@@ -244,7 +244,17 @@ class PublicCatalogTests(unittest.TestCase):
         rows = f'{a} 2026 M05 7\n{a} 2026 M05 6\n{b} 2026 M05 0'
         points, duplicates = catalog.jolts_industry_points(rows, ids)
         self.assertEqual(duplicates, {a})
+        self.assertEqual(points['100000'], {})
         self.assertEqual(points['230000'], {'2026-05-01': 0.0})
+
+    def test_jolts_invalid_value_isolated_by_industry(self):
+        ids = {code: 'JTS' + code + '000000000JOL' for code in ('100000', '230000')}
+        a, b = ids.values()
+        for value in ('N/A', 'NaN', '-1'):
+            rows = f'{a} 2026 M05 {value}\n{b} 2026 M05 0'
+            points, invalid = catalog.jolts_industry_points(rows, ids)
+            self.assertEqual(invalid, {a})
+            self.assertEqual(points['230000'], {'2026-05-01': 0.0})
 
     def test_jolts_revisions_and_missing_month(self):
         prior = {'2026-06-01':10,'2026-07-01':11}

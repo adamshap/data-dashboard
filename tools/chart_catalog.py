@@ -267,14 +267,25 @@ def jolts_bulk_rows(published, ids):
 def jolts_industry_points(published, ids):
     """Keep conflicting series separate so other industries can still refresh."""
     by_industry = {code: {} for code in ids}
-    duplicates = set()
+    invalid_series = set()
     for sid, day, value in jolts_bulk_rows(published, set(ids.values())):
         points = by_industry[sid[3:9]]
         if day in points:
-            duplicates.add(sid)
+            invalid_series.add(sid)
         else:
-            points[day] = float(value)
-    return by_industry, duplicates
+            try:
+                number = float(value)
+            except ValueError:
+                invalid_series.add(sid)
+                continue
+            if math.isfinite(number) and number >= 0:
+                points[day] = number
+            else:
+                invalid_series.add(sid)
+    # A quarantined series must not set the expected release month for its peers.
+    for sid in invalid_series:
+        by_industry[sid[3:9]].clear()
+    return by_industry, invalid_series
 
 
 def merge_jolts(old, bulk, recent, expected):
@@ -845,7 +856,7 @@ def build(cache):
             if cache: raise
             published=''
         ids = {industry:'JTS'+industry+'000000000'+kind for industry in industries}
-        by_industry, duplicates = jolts_industry_points(published, ids)
+        by_industry, invalid_series = jolts_industry_points(published, ids)
         codes = {i:'JTS'+(i if i.endswith('99') else i[:4])+kind for i in industries}
         recent = {}
         if not cache:
@@ -858,7 +869,7 @@ def build(cache):
             last = {ids[i]: max(p, default=catalog.get(codes[i].lower(), {}).get('through', ''))
                     for i, p in by_industry.items()}
             missing = [ids[k] for k,p in by_industry.items()
-                       if not p or max(p)[:7] < max(jolts_month,probe)]
+                       if ids[k] not in invalid_series and (not p or max(p)[:7] < max(jolts_month,probe))]
             for offset in range(0,len(missing),25):
                 batch = missing[offset:offset+25]
                 try:
@@ -871,8 +882,8 @@ def build(cache):
         def publish(industry):
             code=codes[industry]
             sid=ids[industry]
-            if sid in duplicates:
-                raise ValueError('Duplicate JOLTS month for ' + sid)
+            if sid in invalid_series:
+                raise ValueError('Invalid or duplicate JOLTS observation for ' + sid)
             pts=by_industry[industry]
             if cache and (cache/(code+'.csv')).exists():
                 fresher=data(code)
