@@ -23,6 +23,11 @@ class ConsumerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             monthly_sales(raw.replace(b'1995 ',b'1996 '))
 
+    def test_census_sales_reject_blank_month_in_partial_year(self):
+        history = ''.join(str(y)+'\t'+'\t'.join(['10000']*12)+'\n' for y in range(1992,2026))
+        with self.assertRaises(ValueError):
+            monthly_sales((history+'2026\t20000\t\t40000').encode())
+
     def test_control_uses_same_month_and_avoids_double_subtraction(self):
         rows = {'44W72':{'2026-11':546378},'44400':{'2026-11':44345},'72200':{'2026-11':94059}}
         self.assertEqual(control(rows),{'2026-11':407974})

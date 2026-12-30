@@ -162,9 +162,12 @@ def _publish(add, key, area, place, item, code, frequency, meta, rows):
     if frequency == 'Monthly':
         # Chart Genie packs these on a monthly grid. Detect the current cycle
         # per item, since local shelter/rent can be monthly even in bimonthly areas.
-        recent = sorted(points)[-12:]
-        parity = {int(day[5:7]) % 2 for day in recent}
-        if area not in _DISCONTINUED and len(recent) == 12 and len(parity) == 1:
+        recent = [int(day[:4]) * 12 + int(day[5:7]) for day in sorted(points)[-12:]]
+        parity = {month % 2 for month in recent}
+        # Allow missing releases, but require most intervals to be two months.
+        pairs = sum(b - a == 2 for a, b in zip(recent, recent[1:]))
+        if (area not in _DISCONTINUED and len(recent) == 12 and len(parity) == 1
+                and pairs >= 6):
             cycle = 'odd' if 1 in parity else 'even'
             name += ' (bimonthly)'
             definition += f'Bimonthly ({cycle} months) in recent years. '

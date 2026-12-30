@@ -47,6 +47,9 @@ def monthly_sales(raw):
         row = line.split()
         if not row or not re.fullmatch(r'\d{4}', row[0]):
             continue
+        # split() would shift later sales into a blank month in the final year.
+        if re.search(r'\t *\t', line.strip()):
+            raise ValueError('Incomplete Census sales history')
         for month, value in enumerate(row[1:], 1):
             if month > 12 or not value.isdigit() or int(value) <= 0:
                 raise ValueError('Invalid Census sales observation')

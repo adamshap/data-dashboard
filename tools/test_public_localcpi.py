@@ -68,6 +68,21 @@ class LocalCPITests(unittest.TestCase):
         self.assertIn('odd months', entry[7])
         self.assertEqual(max(entry[9]), '2024-11-01')
 
+    def test_sparse_even_months_are_not_bimonthly(self):
+        meta = dict(area_code='S49B', item_code='SA0', seasonal='U', periodicity_code='R',
+                    series_title='All items in San Francisco', base_period='1982-84=100',
+                    begin_year='2020', begin_period='M06', end_year='2026', end_period='M02')
+        rows = [f'{year}\tM{month:02}\t301.0'.encode() for year in range(2020, 2026)
+                for month in (6, 12)]
+        rows.extend([b'2025\tM13\t297.0', b'2026\tM02\t-\tX'])
+        added = []
+        spec = next(cpi._series({'S49B': 'San Francisco'}))
+        cpi._publish(lambda *args, **kwargs: added.append(args), *spec, meta, rows)
+        entry, = added
+        self.assertNotIn('bimonthly', entry[1])
+        self.assertEqual(max(entry[9]), '2025-12-01')
+        self.assertEqual(entry[9]['2025-12-01'], 301.0)
+
     def test_bad_rows_do_not_replace_history(self):
         meta = dict(begin_year='2026', begin_period='M01', end_year='2026', end_period='M02')
         first = b'2026\tM01\t100'
