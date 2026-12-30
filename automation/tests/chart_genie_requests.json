@@ -1057,6 +1057,8 @@
   {"group":"Chart interaction review","request":"show core PCE","result":{"series":["core"]},"checkChartInteraction":"landscapeTopics"},
   {"group":"Series pagination focus","request":"show CPI","result":{"series":["cpi"]},"checkPickerPaginationFocus":true},
   {"group":"Choose series","request":"show CPI","result":{"series":["cpi"]},"checkSeriesPicker":{"search":"WTI","id":"commodity_wti","limit":80,"mainPce":["headline","core"],"excluded":"Headline PCE Inflation Nowcast"}},
+  {"group":"Picker punctuation","request":"show CPI","result":{"series":["cpi"]},"checkSeriesPicker":{"search":"  SPF   10\u2011ye  ","id":"exp_spf_cpi_10","limit":80,"mainPce":["headline","core"],"excluded":"Headline PCE Inflation Nowcast"}},
+  {"group":"Picker punctuation","request":"show CPI","result":{"series":["cpi"]},"checkSeriesPicker":{"search":"energy&hous","id":"pce_nonhousing_services","limit":80,"mainPce":["headline","core"],"excluded":"Headline PCE Inflation Nowcast"}},
   {"group":"Choose series","request":"show headline PCE inflation nowcast","result":{"series":["headline_pce_nowcast"]}},
   {"group":"Custom inflation checks","request":"Custom inflation","toolButton":"Custom inflation","toolSection":"Interactive charts","checkDirectPreset":true,"checkCustomInflation":"benchmarks","result":{"series":["headline"]},"checkBenchmarks":["headline","core","trimmed","mct"]},
   {"group":"Custom inflation checks","request":"Custom inflation","toolButton":"Custom inflation","toolSection":"Interactive charts","checkDirectPreset":true,"checkCustomInflation":"cpiBenchmarks","result":{"series":["headline"]},"checkBenchmarks":["cpi_detail_sa0","cpi_detail_sa0l1e","trimmed_cpi","median_cpi"]},

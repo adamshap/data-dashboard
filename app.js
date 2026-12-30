@@ -2131,24 +2131,25 @@ function syncPicker() {
       : "Up to 5 series";
   positionPicker();
 }
+function pickerMatchText(text) {
+  return text.toLowerCase().replace(/[\u2010-\u2013]/g,"-").replace(/\s*&\s*/g,"&");
+}
 function filterPicker() {
-  const terms = $("series-search")
-    .value.trim()
-    .toLowerCase()
+  const terms = $("series-search").value.trim()
     .split(/\s+/)
-    .filter(Boolean);
+    .filter(Boolean).map(pickerMatchText);
   if (chartGenie) return data && showPickerPage(terms);
   let shown = 0;
   document.querySelectorAll("#series-menu fieldset").forEach((group) => {
     let found = 0;
     group.querySelectorAll("label").forEach((label) => {
-      const text = (
+      const text = pickerMatchText(
         (group.dataset.origin || "") + " " + group.querySelector("legend").textContent +
         " " +
         label.textContent +
         " " +
         label.dataset.definition
-      ).toLowerCase();
+      );
       const show =
         (seriesFamily === "All" || group.dataset.origin === seriesFamily || group.dataset.family === seriesFamily || isLaborView() && (seriesFamily === "Pay" ? ["Wages","Compensation & unit labor costs"].includes(group.dataset.family) : seriesFamily === "Jobs" && !["Wages","Compensation & unit labor costs"].includes(group.dataset.family))) &&
         terms.every((term) => text.includes(term));
@@ -2562,8 +2563,8 @@ function* pickerRows(groups,family) {
 }
 function pickerSearchText(group,row) {
   const s=row.series;
-  return row.search ||= (group.origin+" "+group.name+" "+pickerCaption(s)+" "+
-    pickerDefinition(row,seriesLabel(s))+" "+s.id+" "+(s.code || "")).toLowerCase();
+  return row.search ||= pickerMatchText(group.origin+" "+group.name+" "+pickerCaption(s)+" "+
+    pickerDefinition(row,seriesLabel(s))+" "+s.id+" "+(s.code || ""));
 }
 // Start indexing after opening, without competing with scrolling or a live
 // search. The search can always compute any missing entries on demand.
