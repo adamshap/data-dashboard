@@ -31,12 +31,13 @@ def _bulk(filename, ids):
     for line in raw.decode('utf-8-sig').splitlines():
         if not line.startswith('JTS'):
             continue
-        fields = line.split()
+        # Preserve blank tab-separated values so numeric footnotes stay separate.
+        fields = [field.strip() for field in line.split('\t')] if '\t' in line else line.split()
         if len(fields) < 4 or fields[0] not in series:
             continue
         sid, year, period, value = fields[:4]
         if (re.fullmatch(r'\d{4}', year) and re.fullmatch(r'M(0[1-9]|1[0-2])', period)
-                and value != '-'):
+                and value not in ('', '-')):
             series[sid].append((f'{year}-{period[1:]}-01', value))
     if not any(series.values()):
         raise ValueError('No JOLTS industry data in ' + filename)

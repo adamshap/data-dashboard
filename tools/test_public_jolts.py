@@ -113,6 +113,22 @@ class PublicJoltsTests(unittest.TestCase):
         self.assertTrue(all(u.startswith('https://download.bls.gov/') for u in self.downloads))
         self.assertEqual(self.batches, [])
 
+    def test_bulk_isolates_missing_and_duplicate_cells_and_keeps_zero(self):
+        def read(url, timeout):
+            raw = self.fetch(url, timeout)
+            if not url.endswith('3.Hires'):
+                return raw
+            cell = (HIRES + '   \t2025\tM12\t').encode()
+            rate = cell.replace(b'HIL', b'HIR')
+            duplicate = cell.replace(b'230000', b'300000') + b'25'
+            return (raw.replace(cell + b'25', cell + b'   \t1')
+                    .replace(rate + b'1.2', rate + b'0.0') + b'\n' + duplicate)
+
+        self.collect(date(2026, 9, 10), read)
+        self.assertEqual(set(self.errors), {'jts2300hil', 'jts3000hil'})
+        self.assertEqual(len(self.entries), 106)
+        self.assertEqual(self.entries['jts2300hir']['points']['2025-12-01'], 0)
+
     def test_failed_api_batch_does_not_publish_frozen_data(self):
         def read(request, timeout=30):
             if not isinstance(request, str) and HIRES in json.loads(request.data)['seriesid']:
