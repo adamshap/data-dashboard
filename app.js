@@ -20723,13 +20723,13 @@ async function editInteractiveControl(input,prepared) {
   const flows=$("job-flows");
   if (!flows.hidden) {
     const item=/^(add|remove) ([eun])\s*(?:to|→|->)\s*([eun])$/.exec(text);
-    const unit=/^(?:(?:show(?: me)?|plot|display|use|switch to|change to) )?(?:(?:it|them|(?:the |these )?(?:(?:job|job market|labor force) )?flows?) )?(?:(?:in|as) )?(people(?: in thousands)?|counts?|thousands(?: of (?:people|persons))?|(?:transition |flow )?rates?)$/.exec(text);
+    const unit=/^(?:(?:show(?: me)?|plot|display|use|switch to|change to) )?(?:(?:it|them|(?:the |these )?(?:(?:job|job market|labor force) )?flows?) )?(?:(?:in|as) )?(people(?: in thousands)?|counts?|thousands(?: of (?:people|persons))?|(?:transition |flow )?rates?|percent(?:ages?)?|%)$/.exec(text);
     if (!item && !unit) return;
     const code=item && (item[2]+item[3]).toUpperCase();
     const next=!item ? flows.codes : item[1]==="remove" ? flows.codes.filter(c=>c!==code) : [...new Set([...flows.codes,code])];
     if (item && next.length===flows.codes.length) return refuse(item[1]==="remove"?"That flow isn’t plotted.":"That flow is already shown.");
     if (!next.length || next.length>5) return refuse("Select between one and five flows.");
-    return jobFlowsPreset(next,unit ? unit[1].includes("rate")?"rate":"count" : flows.dataset.measure,
+    return jobFlowsPreset(next,unit ? /rate|percent|%/.test(unit[1])?"rate":"count" : flows.dataset.measure,
       {range:chartViewSnapshot().range});
   }
 }
