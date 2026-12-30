@@ -20,7 +20,10 @@ def marker():
     for attempt in range(3):
         try:
             with urlopen(f"https://econheatmap.org/release-revision.txt?check={time.time_ns()}", timeout=12) as response:
-                raw = response.read(256).decode().strip()
+                body = response.read(257)
+            if len(body) > 256:
+                raise ValueError("Invalid release marker")
+            raw = body.decode().strip()
             match = re.fullmatch(r"([0-9]+)-([0-9]+) ([0-9a-f]{40})", raw)
             if not match:
                 raise ValueError("Invalid release marker")

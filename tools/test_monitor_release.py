@@ -1,3 +1,4 @@
+from io import BytesIO
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -25,6 +26,14 @@ class ReleaseChecks(unittest.TestCase):
     def check_release(self):
         with patch.object(monitor, "api", self.api):
             monitor.audit("123", "2", "new", self.now)
+
+    def test_marker_rejects_trailing_html_with_old_revision(self):
+        body = (b"123-2 " + b"a" * 40 + b"\n").ljust(256)
+        body += b'<html><script type="application/json">{"revision":"old"}</script></html>'
+        with patch.object(monitor, "urlopen", side_effect=lambda *a, **kw: BytesIO(body)), \
+                patch.object(monitor.time, "sleep"):
+            with self.assertRaisesRegex(ValueError, "Invalid release marker"):
+                monitor.marker()
 
     def test_superseding_deployment(self):
         self.check_release()
