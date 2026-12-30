@@ -11245,6 +11245,26 @@ def run_chart_case(page, case, url, *, live=False):
         page.locator('[data-expect-view="bars"]').click()
         expect(page.locator("#expectations-month")).to_have_value(spec["returnTo"])
         page.wait_for_function("d=>briefingView.engine.csvRows(briefingView.model)[1][0]===d",arg=spec["returnTo"])
+    if survey := case.get("savedSurvey"):
+        month = page.locator("#expectations-month")
+        month.select_option(survey["month"])
+        page.wait_for_function("d=>briefingView.model.date===d", arg=survey["month"])
+        position = page.evaluate("""i=>{
+            const b=chart.getDatasetMeta(0).data[i];
+            return {x:b.x,y:(b.base+b.y)/2};
+        }""", survey["source"])
+        page.locator("#chart").click(position=position)
+        page.wait_for_function("i=>briefingView.model.focusedSource===i", arg=survey["source"], timeout=3000)
+        for view in ("change", "bars"):
+            button = page.locator(f'#expectations-tools [data-expect-view="{view}"]')
+            button.click()
+            expect(button).to_have_attribute("aria-pressed", "true")
+        for step in ("switch", "reload"):
+            if step == "reload":
+                page.reload()
+            expect(month).to_have_value(survey["month"])
+            if page.evaluate("briefingView.model.focusedSource") != survey["source"]:
+                return "miss", "Lost survey source after "+step, survey
     if case.get("checkExpectationDates"):
         month = page.locator("#expectations-month")
         dates = month.locator("option").evaluate_all("opts=>opts.map(o=>o.value)")

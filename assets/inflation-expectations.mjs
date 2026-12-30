@@ -145,6 +145,7 @@ export function expectationModel(command,snapshot) {
   const missing=groups.some(g=>g.bars.some(b=>b.value===null));
   return {kind:"expectations",view:"bars",title:"Inflation expectations",subtitle:"Annual rate (%)",
     referenceIds:expectationIds,date,dates,groups,extra,
+    focusedSource:sources[command.focusedSource] && Number.isInteger(command.focusedSource) ? command.focusedSource : null,
     note:"* Michigan asks about the next 5–10 years. NY Fed asks about the fifth year alone."+
       (missing?" A dash means no reading is available.":""),
     source:sourceNote};
@@ -415,6 +416,7 @@ export function expectationConfig(model,exporting,palette) {
         const index=sourceAt(event,elements);
         if (index==null) return;
         model.focusedSource=model.focusedSource===index?null:index;
+        model.onSourceChange?.(model.focusedSource);
         const set=chart.data.datasets[0];
         set.backgroundColor=set.hoverBackgroundColor=colors();
         chart.update("none");

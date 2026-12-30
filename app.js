@@ -4450,11 +4450,15 @@ function showExpectationControls(view) {
   wrap.classList.toggle("expectations-alternate",visible && view.model.view!=="bars");
   details.previousElementSibling.textContent=visible && view.model.view==="bars"?"Sources & other horizons":"Sources & notes";
   if (!visible) return;
-  const {model,engine,command}=view;
+  const {model,engine}=view;
+  if (model.view==="bars") model.onSourceChange=focusedSource=>{
+    view.command={...view.command,focusedSource};
+    rememberViewPreferences();
+  };
   const bars=model.view==="bars",change=model.view==="change",history=model.view==="history";
   async function update(fields) {
     const before=captureChartEdit();
-    const reply=await executeBriefing({...command,...fields},engine,{origin:view});
+    const reply=await executeBriefing({...view.command,...fields},engine,{origin:view});
     if (reply.cancelled) return;
     if (reply.error) showExpectationControls(view);
     else {rememberChartEdit(before);rememberViewPreferences();}
