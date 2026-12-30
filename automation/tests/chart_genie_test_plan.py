@@ -39,6 +39,7 @@ def select_cases(cases, previous=None, groups=(), quick=False, affected=()):
         "Inflation path category edits", "Oil comparison edits", "Waterfall comparisons and readings", "Genie keyboard navigation",
         "Forecast control recovery", "Labor subgroup history", "Horizon export and timing comparison",
         "Inflation measure and unit switches", "Compact legend axis history", "Inflation view switch persistence", "History range endpoints",
+        "Flat paired observations",
     }
     selected.update(index for index, case in enumerate(cases)
                     if case["group"] in transition_groups or any(case.get(key) for key in required))

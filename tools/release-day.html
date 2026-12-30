@@ -445,7 +445,6 @@
       @media (max-width: 760px) {
         .controls label {
           font-size: 14px;
-          order: 3;
           width: 100%;
         }
         .key {
@@ -658,10 +657,10 @@
         #estimate div, #estimate button { flex: 1 0 auto; }
         #estimate button { padding: 6px 4px; font-size: 14px; }
         #estimate .quarter { font-size: 14px; }
-        .controls:has(#estimate:not([hidden])) label { order: 0; width: auto; }
+        .controls:has(#estimate:not([hidden])) label { width: auto; }
       }
       @media screen and (max-width: 319px) {
-        .controls:has(#estimate:not([hidden])) label { order: 3; width: 100%; }
+        .controls:has(#estimate:not([hidden])) label { width: 100%; }
       }
       @container (max-width: 275px) {
         .comparison col:first-child { width: 111px; }
@@ -1939,7 +1938,7 @@
         source.href = gdp ? current.archive + "/Section1all_xls.xlsx" : current.source;
         source.target = "_blank";
         source.rel = "noopener noreferrer";
-        source.setAttribute("aria-label", gdp ? "BEA GDP release tables (Excel)" : "Official " + tabs[page].toUpperCase() + " release");
+        source.setAttribute("aria-label", gdp ? "BEA GDP release tables (Excel)" : (page === 0 ? "BEA" : "BLS") + " official " + tabs[page].toUpperCase() + " release");
         if (gdp) slot.append(" · ");
         else {
           const time = document.createElement("time");
@@ -2226,8 +2225,14 @@
       $("#average").onchange = render;
       window.addEventListener("hashchange", () => {
         // Browser Back and Forward can change the release behind a modal.
+        const restoreFocus = chartPreview.open ||
+          document.activeElement.closest("#charts, #publication, footer, #estimate, .pdf-options");
         if (chartPreview.open) chartPreview.close();
         render();
+        if (restoreFocus && (document.activeElement === document.body ||
+            !document.activeElement.getClientRects().length)) {
+          $("nav button.on").focus();
+        }
       });
       paper.addEventListener("change", render);
       document.fonts.ready.then(render);

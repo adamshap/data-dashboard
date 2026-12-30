@@ -356,6 +356,19 @@ def check_packet_refresh(page, packets):
     expect(page.locator(".baseline")).to_have_count(0)
 
 
+def check_report_keyboard(page):
+    page.locator("nav button").nth(2).press("Enter")
+    expect(page.locator("#charts")).to_have_attribute("data-report", "jobs")
+    if page.locator("#publication a").count():
+        expect(page.locator("#publication a")).to_have_accessible_name("BLS official JOBS release")
+    page.locator("nav button").last.focus()
+    page.keyboard.press("Tab")
+    expect(page.locator("#average")).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(page.locator(".ranges button").first).to_be_focused()
+    assert page.locator("#average").bounding_box()["y"] <= page.locator(".ranges button").first.bounding_box()["y"] + 8
+
+
 def run(browser, url, mobile):
     context = isolated(browser, mobile)
     if not mobile:
@@ -377,6 +390,8 @@ def run(browser, url, mobile):
     expect(page.locator("#charts")).to_have_attribute("data-report", "gdp")
     expect(page.locator("#chart-preview")).to_be_hidden()
     expect(page.locator("#save-chart")).not_to_have_attribute("href", re.compile(".+"))
+    expect(page.locator("nav button").last).to_be_focused()
+    check_report_keyboard(page)
     if mobile:
         for width in (320, 430, 375):
             page.set_viewport_size(dict(width=width, height=850))
