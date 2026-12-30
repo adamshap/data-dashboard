@@ -142,7 +142,7 @@ export function expectationModel(command,snapshot) {
     })
   }));
   const extra=Object.entries(other).map(([id,label])=>({label,value:read(id)}));
-  const missing=groups.some(g=>g.bars.some(b=>b.value===null));
+  const missing=extra.some(e=>e.value===null) || groups.some(g=>g.bars.some(b=>b.value===null));
   return {kind:"expectations",view:"bars",title:"Inflation expectations",subtitle:"Annual rate (%)",
     referenceIds:expectationIds,date,dates,groups,extra,
     focusedSource:sources[command.focusedSource] && Number.isInteger(command.focusedSource) ? command.focusedSource : null,

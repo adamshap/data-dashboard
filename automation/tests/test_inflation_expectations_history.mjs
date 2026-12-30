@@ -46,6 +46,15 @@ const snapshot={
   series:expectationIds.map(id=>({id,rates:{reported:id.startsWith("exp_spf_")?[null,2.5,2.49]:[3.6,3.4,3.3]}})),
   spf_inflation:{survey:"2026 Q4",cpi:forecasts(2.44),pce:forecasts(2.36)}
 };
+// A missing detail alone still puts a dash in the selected survey month.
+const detail=requests.find(c=>c.missingSurveyDetail).missingSurveyDetail;
+for (const blank of [null,""]) {
+  const series=snapshot.series.map(s=>s.id===detail.id?{...s,rates:{reported:[3.6,blank,3.3]}}:s);
+  const older=expectationModel({end:detail.month},{...snapshot,series});
+  assert.ok(older.extra.some(e=>e.value===null));
+  assert.ok(older.note.includes(detail.note));
+  assert.ok(!expectationModel({},{...snapshot,series}).note.includes(detail.note));
+}
 for (const exporting of checkPng?[false,true]:[false]) {
   const hover=command=>expectationConfig(expectationModel(command,snapshot),exporting,[]).options.plugins.tooltip.callbacks;
   const bar=hover({expectView:"bars",end:"2026-08"});
