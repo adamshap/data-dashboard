@@ -2,6 +2,7 @@
   {"group":"National claims wording","request":"pls show me new unemployment claims","result":{"series":["icsa"]}},
   {"group":"Flat paired observations","setup":["scatter unemployment against CPI from 2004-04 through 2004-06"],"request":"add a polynomial regression line of order 2","checkScatterCaption":"3 paired monthly observations","result":{"scatterX":"cpi","regressionDegree":2,"start":"2004-04","end":"2004-06"}},
   {"group":"Flat paired observations","setup":["plot unemployment and CPI from 2004-04 through 2004-06"],"request":"show the correlation between these two series","decline":"There are too few overlapping observations or one series is constant."},
+  {"group":"Rebased latest readings","setup":["show unemployment rate from January 2020 to April 2020"],"request":"rebase unemployment rate to 100","checkRebasedReading":true,"result":{"analysis":{"kind":"rebase","ids":["unrate"]}}},
   {"group":"Latest value labels","request":"show headline PCE and core PCE inflation since 2018","result":{"series":["headline","core"]}},
   {"group":"Expanded public data","setup":[],"request":"California real GDP versus Texas real GDP","result":{"series":["state_rgdp_ca","state_rgdp_tx"]}},
   {"group":"Expanded public data","setup":[],"request":"Texas and Ohio payrolls","result":{"series":["state_payroll_tx","state_payroll_oh"]}},

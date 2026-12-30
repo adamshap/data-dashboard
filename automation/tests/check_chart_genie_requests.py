@@ -10148,6 +10148,16 @@ def run_chart_case(page, case, url, *, live=False):
     if case.get("checkNoChartOptions"):
         if page.locator("#chart-options:visible, .recession-option:visible, #series-label-toggle:visible").count():
             return "miss", "An unavailable setting is shown on the scatterplot", case["request"]
+    if case.get("checkRebasedReading"):
+        error = page.evaluate("""() => {
+            const line = chart.data.datasets.find(d => d.isAnalysis);
+            const value = line.data.findLast(Number.isFinite);
+            const label = endpointText(line, value), message = latestChartReadings().message;
+            if (message?.includes("undefined") || value < 300 || label !== value.toLocaleString("en-US", {maximumFractionDigits:2}) ||
+                !message?.endsWith(" " + Number(value.toFixed(1)))) return {value, label, message};
+        }""")
+        if error:
+            return "miss", "Expected latest index without source percent suffix", error
     if view := case.get("checkRecessionOptions"):
         control=page.locator("#recessions")
         expect(control).to_have_count(1)

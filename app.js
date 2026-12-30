@@ -10803,7 +10803,7 @@ function analysisLabel(command, names, period) {
     case "centered": return name+" · "+window+" centered moving average";
     case "gaussian": return name+" · Gaussian filter (σ = "+window+")";
     case "bandpass": return name+" · Baxter–King band-pass";
-    case "rebase": return name+" · 100 at "+command.base;
+    case "rebase": return name+" · 100 at "+(command.base || "first observation");
     case "normalizedIndex": return name+" · 100 in "+month(command.base);
     case "cumulativeGrowth": return name+" · Cumulative growth since "+month(command.base);
     case "log": return "ln("+name+")";
@@ -11362,7 +11362,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const isGap=!command.gapBenchmark && (command.selectedGap || command.gapInput);
     const line=["regular","bold","dashed","dotted"].includes(style?.line) ? lineStyleFor(style.line,style.width)
       : isGap ? lineStyleFor("regular",style?.width) : {width:style?.width ?? 1.8,dash:[5,4]};
-    const unit=command.sourceUnit || original.unit;
+    const unit=command.kind==="rebase" ? "normalized_index" : command.sourceUnit || original.unit;
     const relativePercent=["relative","relativeTrailing"].includes(command.kind) && unit==="percent";
     const name=primary.detail_kind==="price" ? command.label.replace(primary.name,displaySeriesName(primary)) : command.label;
     const label=name+(relativePercent?" (pp)":"");
