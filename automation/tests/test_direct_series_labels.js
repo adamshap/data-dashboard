@@ -186,3 +186,22 @@ for (const phrase of ["restore the legend","restore labels","label the y axis La
   assert.equal(fontRequest(phrase),null,phrase);
 }
 console.log("Passed "+fontCases.size.toLocaleString("en-US")+" distinct label enlargement requests and font routing checks.");
+
+// Capture actual canvas text paint after switching from SF Fed to the default palette.
+const renderInk=vm.runInNewContext(
+  fs.readFileSync(path.join(root,"assets/sf-fed-format.js"),"utf8")+
+  app.slice(app.indexOf("const colors = ["),app.indexOf(";",app.indexOf("const colors = ["))+1)+
+  app.slice(app.indexOf("function seriesColor("),app.indexOf("const chartStylePointerQuery"))+
+  app.slice(app.indexOf("const directSeriesLabelsPlugin="),app.indexOf("function enableStackLegend("))+
+  "({directSeriesLabelsPlugin,seriesColor,SFFedFormat})",
+  {seriesLabelInteractions:new WeakMap(),chartText:{},chartGenie:false,spendingView:false,
+    compactSeriesLabel:text=>text,canvasLines:(_,text)=>[text]});
+const teal=renderInk.seriesColor({id:"cpi"},2);
+const paint=[];
+const noop=()=>{};
+const ctx={save:noop,restore:noop,beginPath:noop,moveTo:noop,lineTo:noop,stroke:noop,strokeText:noop,
+  measureText:()=>({width:30}),fillText(){paint.push(this.fillStyle);}};
+renderInk.directSeriesLabelsPlugin.afterDatasetsDraw({ctx,chartArea:{left:0,right:300,top:0,bottom:200},
+  data:{datasets:[{label:"CPI",data:[1],borderColor:teal}]},isDatasetVisible:()=>true,
+  getDatasetMeta:()=>({data:[{x:300,y:100}]}),getSortedVisibleDatasetMetas:()=>[]},null,{enabled:true,gutter:100});
+assert.deepEqual(paint,[renderInk.SFFedFormat.labelColor(teal)]);

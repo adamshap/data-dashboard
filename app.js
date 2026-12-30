@@ -4973,7 +4973,8 @@ const directSeriesLabelsPlugin={
       const name=individual || dataset.directLabel || dataset.label;
       return [{key,meta,name,custom,position,horizon:mixed && horizons[index],swatch:dataset.labelSwatch,
         x:points[i].x,y:Math.min(bottom,Math.max(top,y)),text:custom || (dataset.headlineBenchmark ? name : compactSeriesLabel(name)),
-        color:dataset.labelInk || dataset.sfTextColor || dataset.borderColor}];
+        color:dataset.labelInk || dataset.sfTextColor ||
+          (typeof SFFedFormat!=="undefined" ? SFFedFormat.labelColor(dataset.borderColor) : dataset.borderColor)}];
     }).sort((a,b)=>a.y-b.y);
     if (!labels.length) return;
     // Restore qualifiers if abbreviating would make different measures look identical.
