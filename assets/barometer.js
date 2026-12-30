@@ -1160,7 +1160,7 @@
       const latest = historyData.at(-1);
       const revision = inflation ? inflationRelease : result.revision;
       updateControls(inflation?measure+"/"+horizon:root.id,latest.date,latestValue,
-                     latest.target_period ?? latest.target_end ?? latest.date,revision);
+                     latest.target_period ?? latest.target_end ?? (inflation ? result.target_end : latest.date),revision);
       renderHistory(historyData);
       publishImportance(root, result.importance);
       root.querySelector(".barometer-instrument").setAttribute("data-reading-ready","");

@@ -512,6 +512,12 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
     const horizon=url.startsWith('barometer-year')?'12':'3';
     const data=payload('inflation-'+horizon);
     data.history.at(-1).target_period=rows['headline/'+horizon].period;
+    // A later release can carry the forecast end only on the dial itself.
+    if (release==='second' && horizon==='3') {
+     data.as_of=data.history.at(-1).date;
+     data.target_end=data.history.at(-1).target_period;
+     delete data.history.at(-1).target_period;
+    }
     return {...data,version:release};
    }}}});
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../../assets/barometer.js'),'utf8'),page);
