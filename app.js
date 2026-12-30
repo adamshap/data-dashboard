@@ -8300,9 +8300,17 @@ const exportInsetLegend = {
     ctx.textBaseline="middle";
     for (const [j,{d,lines}] of rows.entries()) {
       if (j===split) {x=left+maxWidth+12;top=y+padding;}
-      ctx.strokeStyle=d.borderColor;ctx.fillStyle=d.backgroundColor;ctx.lineWidth=Math.min(d.borderWidth || 4,4);
+      ctx.strokeStyle=d.borderColor;ctx.lineWidth=Math.min(d.borderWidth || 4,4);
       ctx.setLineDash(d.borderDash || []);
-      if ((d.type || instance.config.type) === "bar") ctx.fillRect(x+padding,top+lineHeight/2-6,swatch,12);
+      if ((d.type || instance.config.type) === "bar") {
+        // Sign-colored bars carry one color per observation. Canvas needs one per fill.
+        const fills=Array.isArray(d.backgroundColor) ?
+          [...new Set(d.backgroundColor.filter((_,i)=>Number.isFinite(d.data[i])))] : [d.backgroundColor];
+        fills.forEach((color,i)=>{
+          ctx.fillStyle=color;
+          ctx.fillRect(x+padding+i*swatch/fills.length,top+lineHeight/2-6,swatch/fills.length,12);
+        });
+      }
       else {ctx.beginPath();ctx.moveTo(x+padding,top+lineHeight/2);ctx.lineTo(x+padding+swatch,top+lineHeight/2);ctx.stroke();}
       ctx.fillStyle="#344b58";
       lines.forEach((line,i)=>ctx.fillText(line,x+textOffset,top+lineHeight/2+i*lineHeight,textWidth));

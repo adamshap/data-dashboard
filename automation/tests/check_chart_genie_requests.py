@@ -10163,7 +10163,8 @@ def run_case(page, case, url, *, live=False):
             chart.tooltip.setActiveElements([],pos);
             return info;
         }""")
-        if not info or info[:2] != [expected_bars, "Total contribution" + info[2].replace("-0.00","0.00") + " pp"]:
+        caption = "Visible subtotal" if case.get("checkSubtotal") else "Total contribution"
+        if not info or info[:2] != [expected_bars, caption + info[2].replace("-0.00","0.00") + " pp"]:
             return "miss", "Contribution total must sum only the unrounded bars", info
     if years := case.get("checkManualRange"):
         # Use the visible command box too. The API-only snapshot does not write its reply.

@@ -182,6 +182,11 @@ legend.afterDraw(normalizedChart);
 const distinctBases=texts.join(" ");
 assert.match(distinctBases,/Feb 2026 = 100/);
 assert.match(distinctBases,/Jan 2026 = 100/);
+const signSwatches=[];
+legend.afterDraw({...normalizedChart,ctx:{...pen,fillRect(x,y,w,h){if(h===12)signSwatches.push(this.fillStyle);}},
+  data:{datasets:[{label:"Energy",type:"bar",stack:"contributions",data:[1,-2,3],
+    backgroundColor:["#1974b8","#cb553b","#1974b8"]}]}});
+assert.deepEqual(signSwatches,["#1974b8","#cb553b"],"PNG legend paints both sign colors once");
 const actions={png:{},share:{},"png-title":{value:" CPI "}};
 const exportModes=[];
 vm.runInNewContext(slice('if (!overviewPage) $("png").onclick', "async function loadOverview("),{
