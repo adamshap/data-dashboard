@@ -47,6 +47,13 @@ class TestPair(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(self.data, detail, self.manifest)
 
+    def test_duplicate_release_month_cannot_hide_conflicting_rates(self):
+        self.data["dates"] = [*self.data["dates"], "2026-07"]
+        for row in self.data["series"]:
+            row["rates"] = {key: values + [99] for key, values in row["rates"].items()}
+        with self.assertRaisesRegex(ValueError, "calendars"):
+            check(self.data, self.detail, self.manifest)
+
     def test_repeated_aggregate_codes_check_every_row(self):
         first = self.data["series"][0]
         duplicate = dict(first, rates=first["rates"].copy())

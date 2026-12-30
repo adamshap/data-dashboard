@@ -22,7 +22,7 @@ def check(data, detail, manifest):
     # Check every shared price series, including the four contribution baskets.
     end = data["dates"].index(month)
     dates = data["dates"][:end + 1]
-    if detail["dates"] != dates or dates != sorted(set(dates)):
+    if detail["dates"] != dates or data["dates"] != sorted(set(data["dates"])):
         raise ValueError("PCE aggregate and detail calendars disagree")
     for previous, current in zip(dates, dates[1:]):
         year, number = map(int, previous.split("-"))

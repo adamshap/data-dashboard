@@ -100,8 +100,13 @@ def _last(rows, column):
 
 def _ny(blob, hlw):
     rows = _rows(blob, "HLW Estimates" if hlw else "data")
-    header = next(i for i, row in enumerate(rows) if row[0] == "Date")
+    headers = [i for i, row in enumerate(rows) if row[0] == "Date"]
+    if len(headers) != 1 or not headers[0] or rows[headers[0]].count("Date") != 1:
+        raise ValueError("Expected one New York Fed date header")
+    header = headers[0]
     group, label = ("Natural Rate (r*)", "US") if hlw else ("One-Sided Estimates", "rstar")
+    if rows[header - 1].count(group) != 1:
+        raise ValueError(f"Expected one New York Fed group for {group}")
     col = rows[header - 1].index(group)
     if rows[header][col] != label:
         raise ValueError(f"Unexpected New York Fed column for {group}")
@@ -140,8 +145,10 @@ def _lm_chart(document):
 
 def _lm_book(body):
     rows = _rows(body, "LM_RealRate")
-    if rows[0][0] != "Date":
+    if rows[0][0] != "Date" or rows[0].count("Date") != 1:
         raise ValueError("Unexpected Richmond Fed date column")
+    if rows[0].count("Median") != 1:
+        raise ValueError("Expected one Richmond Fed Median column")
     return _last(rows[1:], rows[0].index("Median"))
 
 

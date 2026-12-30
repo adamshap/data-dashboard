@@ -48,6 +48,19 @@ class TestStars(unittest.TestCase):
         remote = {stars.NY_DATA + "Holston_Laubach_Williams_current_estimates.xlsx": f}
         self.assertEqual(stars.hlw(remote.__getitem__), {"date": "2026-07-01", "value": 1.09})
 
+    def test_duplicate_estimate_group_or_date(self):
+        for sheet, group, label in [("data", "One-Sided Estimates", "rstar"),
+                                    ("HLW Estimates", "Natural Rate (r*)", "US")]:
+            with self.subTest(sheet=sheet):
+                f = workbook(sheet, [[None, group, group], ["Date", label, label],
+                                     [date(2026, 7, 1), 1.01, 1.87]])
+                with self.assertRaisesRegex(ValueError, "Expected one New York Fed group"):
+                    stars._ny(f, sheet != "data")
+        f = workbook("LM_RealRate", [["Date", "Date", "Median"],
+                                     [date(2026, 7, 1), date(2026, 4, 1), 1.87]])
+        with self.assertRaisesRegex(ValueError, "date column"):
+            stars._lm_book(f)
+
     def test_reject_truncated_new_york_workbook(self):
         f = workbook("data", [
             ["Final data point: 2027Q1"], [None, "One-Sided Estimates"],
@@ -84,6 +97,13 @@ class TestStars(unittest.TestCase):
             f = workbook("LM_RealRate", [["Date", "Median"], *pair])
             with self.assertRaisesRegex(ValueError, "Conflicting neutral rates"):
                 stars.lm({stars.LM_XLSX: f}.__getitem__)
+
+    def test_lm_duplicate_median(self):
+        f = workbook("LM_RealRate", [
+            ["Date", "Median", "Median"], [date(2026, 9, 30), 1.01, 1.87],
+        ])
+        with self.assertRaisesRegex(ValueError, "Expected one Richmond Fed Median column"):
+            stars.lm({stars.LM_XLSX: f}.__getitem__)
 
     def test_lm_ambiguous_date(self):
         f = workbook("LM_RealRate", [
