@@ -4,6 +4,7 @@
   {"group":"Flat paired observations","setup":["plot unemployment and CPI from 2004-04 through 2004-06"],"request":"show the correlation between these two series","decline":"There are too few overlapping observations or one series is constant."},
   {"group":"Rebased latest readings","setup":["show unemployment rate from January 2020 to April 2020"],"request":"rebase unemployment rate to 100","checkRebasedReading":true,"result":{"analysis":{"kind":"rebase","ids":["unrate"]}}},
   {"group":"Latest value labels","request":"show headline PCE and core PCE inflation since 2018","result":{"series":["headline","core"]}},
+  {"group":"Local CPI NSA display","request":"Pittsburgh CPI and Chicago CPI since 2010","result":{"series":["local_cpi_pittsburgh_semiannual","local_cpi_chicago"]}},
   {"group":"Expanded public data","setup":[],"request":"California real GDP versus Texas real GDP","result":{"series":["state_rgdp_ca","state_rgdp_tx"]}},
   {"group":"Expanded public data","setup":[],"request":"Texas and Ohio payrolls","result":{"series":["state_payroll_tx","state_payroll_oh"]}},
   {"group":"Expanded public data","setup":[],"request":"household debt delinquency rate","result":{"series":["hhdebt_total_delinquency_30"]}},

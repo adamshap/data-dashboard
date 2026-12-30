@@ -82,6 +82,12 @@ async function check() {
   assert.ok(Math.abs(csv()[2][1]-100*(345.151/csvIndex("2023-02")-1))<1e-8);
   function csvIndex(month) { return item(sf).levels[data.dates.indexOf(month)]; }
 
+  ctx.selected=[half,rent];
+  for (const id of ctx.selected)
+    assert.match(ctx.chartDataset(item(id),ctx.visibleDates(),"series","line",0).label,/\bNSA\b/);
+  assert.equal(ctx.commandRateChoice(item(half),"monthly"),undefined);
+  assert.equal(ctx.commandRateChoice(item(half),"six"),"six");
+  assert.equal(item(rent).rates.monthly[data.dates.indexOf("2025-11")],null,"October is missing");
   ctx.selected=[half,gdp];
   assert.equal(ctx.quarterlyChart(),false);
   assert.equal(csv().slice(1).filter(row=>row[1]!=="").length,4);

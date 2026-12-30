@@ -76,6 +76,8 @@
   function addCpiDetailRates(series,dates) {
     const levels=series.rates?.reported;
     if (series.measure_type!=="cpi_detail" || series.rates.year || !levels?.some(Number.isFinite)) return;
+    if (series.id?.startsWith("local_cpi_") && /\bnot seasonally adjusted\b/i.test(series.definition))
+      series.seasonal_adjustment ??= "NSA";
     const {exclusion_nsa:unadjusted}=series.rates;
     const index=new Map(dates.map((date,i)=>[Number(date.slice(0,4))*12+Number(date.slice(5)),i]));
     const growth=(values,i,j,power)=>Number.isFinite(values?.[i]) && values[j]>0
