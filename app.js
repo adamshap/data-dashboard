@@ -228,6 +228,8 @@ if(savedView) {
   }
   if (chartGenie && typeof StackAverage!=="undefined" && StackAverage.valid(savedView.chartText?.stackAverage))
     chartText.stackAverage=savedView.chartText.stackAverage;
+  for (const key of ["latestValues","inflationTarget"])
+    if (typeof savedView.chartText?.[key]==="boolean") chartText[key]=savedView.chartText[key];
   if (savedView.chartText?.signColors===true) chartText.signColors=true;
   if (chartGenie && savedView.chartText?.sfFed===true && typeof SFFedFormat!=="undefined") {
     chartText.sfFed=true;
@@ -262,7 +264,7 @@ if(savedView) {
     typeof title==="string" && title.trim().length && title.length<=120);
   if (extraTitles.length) chartText.extraAxisTitles=Object.fromEntries(extraTitles);
   const positions=Object.entries(savedView.chartText?.seriesLabelPositions || {}).filter(([key,position])=>
-    /^(?:series|analysis):.{1,320}$/.test(key) && Array.isArray(position) && position.length===2 &&
+    /^(?:series|analysis|value):.{1,320}$/.test(key) && Array.isArray(position) && position.length===2 &&
     position.every(value=>Number.isFinite(value) && value>=0 && value<=1));
   if (positions.length) chartText.seriesLabelPositions=Object.fromEntries(positions);
   const labelText=Object.entries(savedView.chartText?.seriesLabelText || {}).filter(([key,text])=>
@@ -4554,6 +4556,7 @@ function drawBriefing() {
     canvas.setAttribute("aria-label",[model.title,model.subtitle,...summary.map(r=>r.join(", ")),model.note].join(". "));
   }
   chart=engine.mount(canvas,model,drawBriefing,(target,config)=>{
+    configureBriefingReadings(config,model);
     if (model.kind==="expectations") return new Chart(target,config);
     labeledAxes(config.options.scales,12);
     applyAxisTickSizes(config.options.scales,"briefing");
@@ -4707,7 +4710,7 @@ function enableSeriesLabelDragging(instance) {
     }
     instance.draw();
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
-    if (commit && !drag.position) {
+    if (commit && !drag.position && !drag.label.reading) {
       const bounds=canvas.getBoundingClientRect();
       const {key,text,x,bottom}=drag.label;
       openChartEditMenu({kind:"seriesLabel",key,text},{
@@ -5608,6 +5611,134 @@ function activeLaborPanel() {
 }
 // Keep the existing controls and their state. Only settings that are usable
 // on this chart and screen count toward the Options menu.
+function configureBriefingReadings(config,model,exporting=false) {
+  if (model.kind!=="line" && !(model.kind==="expectations" && model.view==="history") &&
+      !(model.kind==="spfOutlook" && config.type==="line")) return;
+  for (const d of config.data.datasets) {
+    d.unit="percent";
+    d.inflationHistory=model.kind!=="line";
+    d.skipReading=d.type==="bar";
+  }
+  (config.plugins ||= []).push(directSeriesLabelsPlugin,chartReadingsPlugin);
+  config.options.plugins ||= {};
+  config.options.plugins.directSeriesLabels={enabled:false,interactive:!exporting};
+  config.options.plugins.chartReadings=readingOptions(config.data.datasets,exporting);
+  if (!exporting) syncReadingOptions(config.data.datasets);
+}
+function inflationGuide(datasets) {
+  for (const d of datasets) {
+    if (d.inflationHistory) return {axis:d.yAxisID || "y",value:2,periods:1};
+    if (d.unit!=="percent" || !d.seriesId || !d.data.some(Number.isFinite)) continue;
+    const s=data.series.find(item=>item.id===d.seriesId);
+    if (!s || !(inflationBasketOf(s) || /\binflation\b/i.test(s.name) ||
+        ["inflation","expectation"].includes(s.measure_type) && /PCE|CPI|inflation/i.test(s.family+" "+s.name))) continue;
+    if (["level","change","difference"].includes(d.economicRate)) continue;
+    const periods=d.monthlyGrowth ? 12 : /^(qoq|quarterly|quarter)$/.test(d.economicRate) ? 4 : 1;
+    return {axis:d.yAxisID || "y",value:100*Math.expm1(Math.log1p(.02)/periods),periods};
+  }
+}
+function syncReadingOptions(datasets) {
+  const latest=$("latest-values"), target=$("inflation-target");
+  if (!latest || !target) return;
+  latest.parentElement.hidden=!datasets.some(d=>d.data.some(Number.isFinite));
+  latest.checked=!!chartText.latestValues;
+  target.parentElement.hidden=!inflationGuide(datasets);
+  target.checked=chartText.inflationTarget ?? !!defaultInflationGuide(datasets);
+}
+function defaultInflationGuide(datasets) {
+  return chartText.sfFed && SFFedFormat.inflation(datasets);
+}
+function endpointText(d,v) {
+  const suffix={percent:"%",pp:" pp",percentage_points:" pp"}[d.unit] || "";
+  const decimals=d.monthlyGrowth || suffix===" pp" ? 2 : suffix ? 1 : 0;
+  return v.toLocaleString("en-US",{minimumFractionDigits:decimals,
+    maximumFractionDigits:Math.abs(v)<.1 && v!==0 ? 3 : decimals || 2})+suffix;
+}
+function readingOptions(datasets,exporting=false) {
+  return {size:exporting ? 56 : 14,enabled:!!chartText.latestValues,
+    guide:(chartText.inflationTarget ?? defaultInflationGuide(datasets)) ? inflationGuide(datasets) : null};
+}
+const chartReadingsPlugin={
+  id:"chartReadings",
+  beforeLayout(c,_,o) {
+    if (!o.enabled) return;
+    const ctx=c.ctx;
+    ctx.save();
+    ctx.font='700 '+o.size+'px "Source Sans"';
+    const widths=c.data.datasets.map((d,i)=>{
+      const v=d.data.findLast(Number.isFinite);
+      return v===undefined || !c.isDatasetVisible(i) ? 0 : ctx.measureText(endpointText(d,v)).width;
+    });
+    ctx.restore();
+    c.readingWidth=Math.min(c.width*.31,Math.ceil(Math.max(0,...widths)+o.size));
+    c.options.layout.padding.right=c.readingWidth;
+  },
+  afterDataLimits(c,{scale},{guide}) {
+    if (!guide || scale.id!==guide.axis) return;
+    if (scale.options.min==null) scale.min=Math.min(scale.min,guide.value);
+    if (scale.options.max==null) scale.max=Math.max(scale.max,guide.value);
+  },
+  afterDraw(c,_,{guide,size}) {
+    if (!guide) return;
+    const y=c.scales[guide.axis]?.getPixelForValue(guide.value);
+    const {ctx,chartArea:a}=c;
+    if (!(y>=a.top && y<=a.bottom)) return;
+    ctx.save();
+    ctx.strokeStyle=ctx.fillStyle="#586571";
+    ctx.lineWidth=size*.1;
+    ctx.setLineDash([size*.36,size*.28]);
+    ctx.beginPath();ctx.moveTo(a.left,y);ctx.lineTo(a.right,y);ctx.stroke();
+    ctx.font='600 '+Math.round(size*.9)+'px "Source Sans"';
+    ctx.textAlign="right";
+    const label=guide.periods===1 ? "2% target" : "2% annual target";
+    ctx.setLineDash([]);
+    ctx.strokeStyle="white";ctx.lineWidth=size*.25;
+    const baseline=y+(y+size*1.3>a.bottom ? -.4 : 1)*size;
+    ctx.strokeText(label,a.right-4,baseline);
+    ctx.fillText(label,a.right-4,baseline);
+    ctx.restore();
+  },
+  afterDatasetsDraw(c,_,o) {
+    if (!o.enabled) return;
+    const {ctx,chartArea:a}=c, state=seriesLabelInteractions.get(c);
+    const rows=[];
+    c.data.datasets.forEach((d,j)=>{
+      if (d.skipReading || !c.isDatasetVisible(j) || d.referenceLabel || chartAnalysis[d.analysisIndex]?.kind==="reference") return;
+      const meta=c.getDatasetMeta(j);
+      const i=d.data.findLastIndex((v,i)=>Number.isFinite(v) && meta.data[i]?.x>=a.left-.5 && meta.data[i].x<=a.right+.5);
+      if (i<0) return;
+      const point=meta.data[i];
+      if (!(point.y>=a.top-.5 && point.y<=a.bottom+.5)) return;
+      const color=meta.type==="bar" ? point.options.backgroundColor : d.borderColor;
+      rows.push({point,color,key:"value:"+(d.seriesId || (d.isAnalysis ? "analysis:"+d.analysisIndex : d.label)),text:endpointText(d,d.data[i])});
+    });
+    if (!rows.length) return;
+    rows.sort((x,y)=>x.point.y-y.point.y);
+    const step=Math.min(o.size*1.25,a.height/rows.length), size=Math.min(o.size,step*.9);
+    ctx.save();
+    ctx.font='700 '+size+'px "Source Sans"';
+    ctx.textAlign="left";ctx.textBaseline="middle";
+    let next=a.top;
+    rows.forEach(({point:p,key,text,color},i)=>{
+      const top=Math.min(a.bottom-step*(rows.length-i),Math.max(next,p.y-step/2));
+      next=top+step;
+      const pos=(state?.drag?.key===key && state.drag.position) || chartText.seriesLabelPositions?.[key];
+      const width=Math.max(1,Math.min(ctx.measureText(text).width,c.readingWidth-size*.8));
+      const x=pos ? Math.min(a.right-width,a.left+a.width*pos[0]) : c.width-c.readingWidth+size*.65;
+      const y=pos ? Math.min(a.bottom-step,a.top+a.height*pos[1]) : top;
+      ctx.strokeStyle=ctx.fillStyle=color;
+      ctx.lineWidth=size*.07;
+      if (pos || Math.abs(y+step/2-p.y)>size*.35) {
+        ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(x+(x<p.x ? width : 0),y+step/2);ctx.stroke();
+      }
+      ctx.beginPath();ctx.arc(p.x,p.y,size*.21,0,2*Math.PI);ctx.fill();
+      ctx.strokeStyle="white";ctx.lineWidth=size*.19;
+      ctx.strokeText(text,x,y+step/2,width);ctx.fillText(text,x,y+step/2,width);
+      state?.boxes.push({key,reading:true,text,size,x,y,right:x+width,bottom:y+step});
+    });
+    ctx.restore();
+  }
+};
 function positionChartOptions() {
   const menu=$("chart-options");
   if (!menu) return;
@@ -5622,7 +5753,8 @@ function positionChartOptions() {
     return !shading.hidden && !$("recessions").disabled;
   });
   const average=panel.querySelector("#stack-average:not([hidden])");
-  const single=!compact && !average && available.length===1 && available[0];
+  const readings=$("latest-values") && !$("latest-values").parentElement.hidden;
+  const single=!readings && !compact && !average && available.length===1 && available[0];
   const focus=document.activeElement;
   for (const el of [label,shading,edit]) {
     if (el===single) {
@@ -5633,7 +5765,7 @@ function positionChartOptions() {
       else panel.append(el);
     }
   }
-  menu.hidden=!average && available.length<(compact?1:2);
+  menu.hidden=!readings && !average && available.length<(compact?1:2);
   if (menu.hidden) menu.open=false;
   if (focus===menu.querySelector("summary") && single) {
     (single===shading ? $("recessions") : single).focus({preventScroll:true});
@@ -5664,6 +5796,7 @@ function draw() {
   const coverage=chartGenie && $("inflation-coverage");
   if (coverage) coverage.hidden=true;
   if (stackControls && (briefingView || scatterView)) StackAverage.sync(false);
+  if (chartGenie && (briefingView || scatterView)) syncReadingOptions([]);
   if (chartGenie && (drawBriefing() || drawScatter())) {
     // The covered time series keeps its analysis, but its edit and remove
     // buttons belong only to that chart. renderChartAnalysis rebuilds them.
@@ -5961,7 +6094,7 @@ function draw() {
     if (comparing) labelToggle.textContent="Show category legend";
     labelToggle.setAttribute("aria-pressed",String(comparing?expanded:directLabels));
   }
-  if (chartGenie) positionChartOptions();
+  if (chartGenie) {syncReadingOptions(datasets);positionChartOptions();}
   if (
     seriesWithIds(selected).some((s) => s.measure_type === "expectation")
   )
@@ -6031,7 +6164,7 @@ function draw() {
     // Keep overlays at their own values when the contribution scale stacks bars.
     cfg.datasets.forEach((dataset,i)=>{if (!dataset.stack) dataset.stack="overlay-"+i;});
   }
-  const gutter=directLabels ? directLabelSpace($("chart").getContext("2d"),cfg.datasets,chartText.seriesLabelSize || 12) : 0;
+  const gutter=directLabels && !chartText.latestValues ? directLabelSpace($("chart").getContext("2d"),cfg.datasets,chartText.seriesLabelSize || 12) : 0;
   if (chart && (chartText.sfFed || chart.config.plugins?.some(p=>p.id==="sfFedLayout"))) {
     chart.destroy();chart=undefined;
   }
@@ -6052,13 +6185,14 @@ function draw() {
     chart.options.plugins.recessionBands = recessionOptions();
     chart.options.plugins.chartEvents = chartEventOptions(12);
     chart.options.layout.padding={right:gutter};
+    chart.options.plugins.chartReadings=readingOptions(cfg.datasets);
     chart.options.plugins.directSeriesLabels = {enabled:directLabels,interactive:chartGenie,gutter};
     chart.data = cfg;
     chart.update("none");
     return;
   }
   const plotConfig = {
-    plugins: [recessionPlugin,timeSeriesTextFit,chartEventPlugin,directSeriesLabelsPlugin,chartAxisEditPlugin,...(chartGenie ? [genieTooltipInteraction] : []),
+    plugins: [recessionPlugin,timeSeriesTextFit,chartEventPlugin,directSeriesLabelsPlugin,chartReadingsPlugin,chartAxisEditPlugin,...(chartGenie ? [genieTooltipInteraction] : []),
       ...(stackControls ? [StackAverage.plugin] : [])],
     type: chartType,
     data: cfg,
@@ -6136,8 +6270,9 @@ function draw() {
     const sources=[...new Set(seriesWithIds(chartInputIds(),true).map(s=>s.source).filter(Boolean))];
     const axis=plotConfig.options.scales.y;
     const unit=timeSeriesUnit(axis);
-    SFFedFormat.apply(plotConfig,{title:chartTitle(),unit,source:sources.length?"Source: "+sources.join(", "):""});
+    SFFedFormat.apply(plotConfig,{guide:false,title:chartTitle(),unit,source:sources.length?"Source: "+sources.join(", "):""});
   }
+  plotConfig.options.plugins.chartReadings=readingOptions(cfg.datasets);
   chart = new Chart($("chart"),plotConfig);
 }
 function chartHistoryStart() {
@@ -7637,6 +7772,15 @@ $("recessions")?.addEventListener("change", () => {
   draw();
   if (before) rememberChartEdit(before);
 });
+for (const [id,key] of [["latest-values","latestValues"],["inflation-target","inflationTarget"]])
+  $(id)?.addEventListener("change",event=>{
+    const before=captureChartEdit();
+    chartText[key]=event.target.checked;
+    draw();
+    rememberChartEdit(before);
+    rememberViewPreferences();
+  });
+
 $("series-label-toggle")?.addEventListener("click",()=>{
   if (chart?.data.stackAverage) {
     const legend=$("legend");
@@ -8282,7 +8426,7 @@ const exportInsetLegend = {
   afterDraw(instance) {
     exportInsetLegend.layout(instance,false);
   },
-  layout(instance,measure,size=chartText.seriesLabelSize ? chartText.seriesLabelSize*2 : 26) {
+  layout(instance,measure,size=chartText.seriesLabelSize ? chartText.seriesLabelSize*3 : 48) {
     const {ctx,chartArea:area}=instance;
     if (!area) return;
     const entries=instance.data.datasets.filter(d=>d.data.some(Number.isFinite) &&
@@ -8309,7 +8453,8 @@ const exportInsetLegend = {
         if (height<tallest) {tallest=height;split=i;}
       }
     }
-    const height=tallest+2*padding-4+(sharedBase ? 30 : 0);
+    const baseSize=Math.round(size*.84);
+    const height=tallest+2*padding-4+(sharedBase ? baseSize+8 : 0);
     if (height>390 && size>20) {
       ctx.restore();
       return exportInsetLegend.layout(instance,measure,size-2);
@@ -8343,9 +8488,9 @@ const exportInsetLegend = {
       top+=lines.length*lineHeight+4;
     }
     if (sharedBase) {
-      ctx.font='22px "Source Sans"';
+      ctx.font=baseSize+'px "Source Sans"';
       ctx.fillStyle="#526977";
-      ctx.fillText(sharedBase,left+textOffset,y+padding+tallest+11,textWidth);
+      ctx.fillText(sharedBase,left+textOffset,y+padding+tallest+baseSize/2,textWidth);
     }
     ctx.restore();
   }
@@ -8488,10 +8633,10 @@ async function createChartPNG(title = currentExportTitle()) {
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, 2400, 1400);
   ctx.fillStyle = "#243640";
-  const headingSize=Math.round((chartText.headingSize || 20)*2.2);
+  const headingSize=Math.round((chartText.headingSize || 20)*3.5);
   const headingStep=headingSize+8;
-  ctx.font = '500 '+headingSize+'px "Source Sans"';
-  if (chartText.sfFed) {ctx.fillStyle=SFFedFormat.heading;ctx.font='700 48px "Source Sans"';}
+  ctx.font = '700 '+headingSize+'px "Source Sans"';
+  if (chartText.sfFed) {ctx.fillStyle=SFFedFormat.heading;ctx.font='700 66px "Source Sans"';}
   let rateNote="";
   const horizon=chartGenie ? pngSharedHorizon(title) : "";
   if (horizon) {
@@ -8500,7 +8645,7 @@ async function createChartPNG(title = currentExportTitle()) {
   }
   const titleLines = canvasLines(ctx, title, 2200);
   titleLines.forEach((line, i) => ctx.fillText(line, 90, 80 + i * headingStep, 2200));
-  ctx.font = '22px "Source Sans"';
+  ctx.font = '34px "Source Sans"';
   const noteLines = canvasLines(ctx, $("chart-note").textContent.trim().replace("Choose growth rates beside each series; rates and job counts keep published units.","Rates and job counts use published units."), 2180);
   if (rateNote) noteLines.unshift(rateNote);
   // Carry the common sample and subtotal caveats with the exported comparison.
@@ -8520,19 +8665,19 @@ async function createChartPNG(title = currentExportTitle()) {
   if ($("recessions").checked) sources.add("NBER dates / FRED USREC");
   if (basketNotes.length && sources.has("BEA")) sources.delete("BEA · Detailed PCE");
   const sourceText=(basketNotes.length && sources.size===1 ? "Source: " : "Sources: ")+[...sources].join(", ");
-  ctx.font = '24px "Source Sans"';
+  ctx.font = '36px "Source Sans"';
   const sourceLines = canvasLines(ctx, sourceText, 2180);
-  const sourceY = 1345 - (sourceLines.length - 1) * 28;
-  const noteY = sourceY - 40 - Math.max(0, noteLines.length - 1) * 26;
-  const plotTop = titleLines.length ? 120 + (titleLines.length - 1) * headingStep : 64;
+  const sourceY = 1345 - (sourceLines.length - 1) * 42;
+  const noteY = sourceY - 52 - Math.max(0, noteLines.length - 1) * 40;
+  const plotTop = titleLines.length ? 145 + (titleLines.length - 1) * headingStep : 64;
   const plotHeight = (noteLines.length ? noteY - 35 : sourceY - 45) - plotTop;
   const plot = document.createElement("canvas");
   plot.width = 2200;
   plot.height = plotHeight;
   const datasets=chart.data.datasets.filter(d=>d.data.some(Number.isFinite)).map(pngDataset);
-  const labelSize=Math.round((chartText.seriesLabelSize || 12)*2.5);
-  const gutter=directLabelSpace(ctx,datasets,labelSize,true);
-  const scales=valueScales(40,datasets,chartYBounds,chartText.valueLabelSizes);
+  const labelSize=Math.round((chartText.seriesLabelSize || 12)*4.2);
+  const gutter=chartText.latestValues ? 0 : directLabelSpace(ctx,datasets,labelSize,true);
+  const scales=valueScales(52,datasets,chartYBounds,chartText.valueLabelSizes);
   for (const [id,scale] of Object.entries(scales)) {
     if (datasets.some(d=>d.yAxisID===id && d.basketAxis)) continue;
     const units=new Set(datasets.filter(d=>d.yAxisID===id).map(d=>d.pngUnit).filter(Boolean));
@@ -8548,7 +8693,7 @@ async function createChartPNG(title = currentExportTitle()) {
   const tickClearance=legendHeight ? Math.ceil(.65*Math.max(40,...Object.values(scales)
     .filter(s=>s.display!==false).map(s=>s.ticks?.font?.size || 40))) : 0;
   const plotConfig = {
-    plugins: [recessionPlugin,timeSeriesTextFit,...(chartText.seriesLabels==="direct" ? [] : [exportInsetLegend]),chartEventPlugin,directSeriesLabelsPlugin,
+    plugins: [recessionPlugin,timeSeriesTextFit,...(chartText.seriesLabels==="direct" ? [] : [exportInsetLegend]),chartEventPlugin,directSeriesLabelsPlugin,chartReadingsPlugin,
       ...(chart.data.stackAverage ? [StackAverage.plugin] : [])],
     type: selectedChartType(),
     data: {
@@ -8563,7 +8708,8 @@ async function createChartPNG(title = currentExportTitle()) {
       layout:{padding:{right:gutter,top:legendHeight+tickClearance}},
       plugins: {
         recessionBands: recessionOptions(),
-        chartEvents: chartEventOptions(30),
+        chartReadings:readingOptions(datasets,true),
+        chartEvents: chartEventOptions(42),
         directSeriesLabels: {enabled:chartText.seriesLabels==="direct",fontSize:labelSize,gutter},
         legend: { display: false },
         tooltip: { enabled: false },
@@ -8576,24 +8722,24 @@ async function createChartPNG(title = currentExportTitle()) {
           ticks: {
             maxTicksLimit: 7,
             maxRotation: 0,
-            font: { size: Math.round(40*(chartText.dateLabelSize || 12)/12), family: "Source Sans" },
+            font: { size: Math.round(52*(chartText.dateLabelSize || 12)/12), family: "Source Sans" },
             callback: function (v) {
               return chartDateLabel(this.getLabelForValue(v));
             },
           },
         },
         ...scales,
-      },40),
+      },52),
     },
   };
-  if (chartText.sfFed) SFFedFormat.apply(plotConfig,{exporting:true,unit:timeSeriesUnit(plotConfig.options.scales.y),guide:SFFedFormat.inflation(chart.data.datasets)});
+  if (chartText.sfFed) SFFedFormat.apply(plotConfig,{exporting:true,unit:timeSeriesUnit(plotConfig.options.scales.y),guide:false});
   drawExportPlot(ctx,plot,plotConfig,90,plotTop);
-  ctx.font = '24px "Source Sans"';
+  ctx.font = '36px "Source Sans"';
   ctx.fillStyle = "#687d87";
-  ctx.font = '22px "Source Sans"';
-  noteLines.forEach((line, i) => ctx.fillText(line, 90, noteY + i * 26));
-  ctx.font = '24px "Source Sans"';
-  sourceLines.forEach((line, i) => ctx.fillText(line, 90, sourceY + i * 28));
+  ctx.font = '34px "Source Sans"';
+  noteLines.forEach((line, i) => ctx.fillText(line, 90, noteY + i * 40));
+  ctx.font = '36px "Source Sans"';
+  sourceLines.forEach((line, i) => ctx.fillText(line, 90, sourceY + i * 42));
   return new Promise((resolve, reject) =>
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
@@ -8631,6 +8777,7 @@ async function createBriefingPNG({engine,model},title) {
   const plot=document.createElement("canvas");
   plot.width=2220;plot.height=noteY-subtitleY-65;
   const config=engine.configuration(model,true);
+  configureBriefingReadings(config,model,true);
   configurePresetBars(config,false);
   labeledAxes(config.options.scales,38);
   applyAxisTickSizes(config.options.scales,"briefing",28/12);
