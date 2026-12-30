@@ -6665,7 +6665,9 @@ function heatmapSeries(s, dates, rate = "year") {
   if (rate === "heatmap") rate=selectedSeriesRate(s,rate);
   const values = (s.measure_type==="breadth" && rate==="monthly" ? s.rates.monthly : s.rates.reported) || s.rates[rate] || [],
     reference = s.benchmark_unavailable ? [] : dates.flatMap((date, i) => date >= "2016-01" && date <= "2019-12" && Number.isFinite(values[i]) ? [values[i]] : []),
-    mean = reference.length >= 2 ? reference.reduce((sum, v) => sum + v, 0) / reference.length : null,
+    // Preserve a constant benchmark exactly so rounding cannot create a false direction.
+    mean = reference.length < 2 ? null : reference.every(v => v === reference[0]) ? reference[0]
+      : reference.reduce((sum, v) => sum + v, 0) / reference.length,
     sd = mean === null ? null : Math.sqrt(reference.reduce((sum, v) => sum + (v - mean) ** 2, 0) / (reference.length - 1));
   let latestIndex = -1;
   dates.forEach((date, i) => { if (Number.isFinite(values[i])) latestIndex = i; });

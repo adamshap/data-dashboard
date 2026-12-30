@@ -45,6 +45,11 @@ assert.equal(ctx.heatmapSeries({rates:{reported:[99,0,null,2,99,-.1,null],monthl
 r=ctx.heatmapSeries({rates:{reported:[null,null,null,null,null,3,4]}},dates);
 assert.equal(r.mean,null);assert.equal(ctx.heatmapScore(4,r.mean,r.sd),null);
 assert.equal(r.latestIndex,6);
+// Missing year-over-year bases leave three identical benchmark readings.
+const flat=ctx.heatmapSeries({rates:{year:[null,1.9,1.9,1.9,null,1.9,null]}},["2016-01","2017-01","2018-01","2019-01","2020-01",...dates.slice(5)]);
+assert.equal(flat.sd,0,"Constant year-over-year benchmark has zero spread");
+assert.equal(ctx.heatmapColor(ctx.heatmapScore(flat.values[5],flat.mean,flat.sd)),ctx.heatmapColor(0),"Matching inflation stays neutral");
+assert.equal(ctx.heatmapColor(ctx.heatmapScore(flat.values[6],flat.mean,flat.sd)),"transparent");
 assert.equal(ctx.heatmapScore(1,1,0),0);
 assert.equal(ctx.heatmapScore(2,1,0),Infinity);
 assert.equal(ctx.heatmapScore(0,1,0),-Infinity);
