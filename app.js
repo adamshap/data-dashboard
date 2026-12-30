@@ -12963,6 +12963,7 @@ async function showContributions(command,intent,interactiveRange,comparisons=[])
     if (scope==="cpiGoods" && name==="food") return "saf1";
     if (scope==="cpiGoods" && name==="energy") return "sace";
     if (scope==="goods" || scope==="cpiGoods") {
+      if (name==="energy services" || name==="food and energy") return undefined;
       if (/^core (?:durables|durable goods)$/.test(name)) return "durables";
       if (/^core (?:nondurables|nondurable goods)$/.test(name)) return "core_nondurables";
     }
