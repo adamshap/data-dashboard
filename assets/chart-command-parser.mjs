@@ -10637,6 +10637,11 @@ for (const [kind, nouns2] of Object.entries(loans)) {
         }
   }
 }
+aliases2("hhdebt_credit_card", "bankcard balances");
+aliases2("hhdebt_heloc", "home equity revolving balances");
+aliases2("hhdebt_other", "other debt balances", "other consumer debt");
+aliases2("hhdebt_student_loan", "student debt", "student loans outstanding");
+aliases2("hhdebt_total_delinquency", "household debt delinquency rate (90+ days)");
 aliases2("hhdebt_total", "household debt", "total household debt", "household debt balances", "household debt outstanding");
 aliases2(
   "hhdebt_total_delinquency_30",
@@ -10675,7 +10680,7 @@ add(cpiMeasures, "", ["cpi", "headline cpi", "all items cpi", "cpi all items", "
 add(cpiMeasures, "_core", ["cpi core", "core cpi", "core consumer price index", "cpi less food and energy", "cpi excluding food and energy"]);
 add(cpiMeasures, "_shelter", ["cpi shelter", "shelter cpi", "shelter index"]);
 add(cpiMeasures, "_rent", ["rent cpi", "cpi rent", "cpi rent of primary residence", "rent of primary residence cpi"]);
-add(cpiMeasures, "_oer", ["oer", "owners equivalent rent", "cpi oer", "oer cpi", "owners equivalent rent cpi"]);
+add(cpiMeasures, "_oer", ["oer", "owners equivalent rent", "cpi oer", "oer cpi", "owners equivalent rent cpi", "cpi owners equivalent rent"]);
 add(stateMeasures, "state_rgdp", ["real gdp", "real gross domestic product", "real state gdp", "real gross state product", "real gsp", "inflation adjusted gdp", "rgdp"]);
 add(stateMeasures, "state_gdp", ["nominal gdp", "gdp", "state gdp", "gross domestic product", "gross state product", "current dollar gdp", "gsp", "gdp in current dollars"]);
 add(stateMeasures, "state_income", ["personal income", "state personal income", "total personal income", "aggregate personal income"]);
@@ -10725,7 +10730,7 @@ function separate(text, places, callback) {
 function locationCpi(q) {
   const year = /\b(?:inflation|yoy|y\/y|year over year|12 month (?:change|growth))\b/.test(q);
   const freq = /\bsemiannual\b/.test(q) ? "_semiannual" : /\bannual average\b/.test(q) ? "_annual" : "";
-  const subject = clean(q.replace(/\b(?:semiannual|annual average|yoy|y\/y|year over year|12 month (?:change|growth))\b/g, "").replace(/\bcpi u\b/g, "cpi").replace(/\bcpi inflation\b/g, "cpi").replace(/\binflation(?: rate)?\b/g, "cpi").replace(/\b(?:regional|local|metro area|metro)\b/g, ""));
+  const subject = clean(q.replace(/\b(?:semiannual|annual average|yoy|y\/y|year over year|12 month (?:change|growth))\b/g, "").replace(/\bsize class b\/c\b/g, "size class bc").replace(/\bcpi u\b/g, "cpi").replace(/\bcpi inflation\b/g, "cpi").replace(/\binflation(?: rate)?\b/g, "cpi").replace(/\b(?:regional|local|metro area|metro)\b/g, ""));
   return separate(subject, local, (area, measure) => {
     const suffix2 = cpiMeasures.get(measure);
     if (suffix2 === void 0 || freq === "_semiannual" && !halfAreas.has(areas[area]) || freq === "_annual" && area !== "tampa") return;
@@ -10733,13 +10738,16 @@ function locationCpi(q) {
   });
 }
 function single(text, regions2, original) {
-  const raw = clean(text.replace(/\s+\((?:discontinued|bimonthly|90\+ days|30\+ days)\)/gi, "").replace(/\((semiannual|annual) average\)/i, "$1 average"));
+  const raw = clean(text.replace(/\s+\((?:discontinued|bimonthly)\)/gi, "").replace(/\((semiannual|annual) average\)/i, "$1 average").replace(/ (early delinquency) \(30\+ days\)$/, " $1").replace(/ (serious delinquency) \(90\+ days\)$/, " $1").replace(/delinquency rate \(90\+ days\)$/, "serious delinquency rate"));
   const regionalCode = raw.match(/^([a-z]{2})(rqgsp|nqgsp|otot)$/);
   if (regionalCode && regions2.has(regionalCode[1]))
     return { id: "state_" + { rqgsp: "rgdp", nqgsp: "gdp", otot: "income" }[regionalCode[2]] + "_" + regionalCode[1] };
-  const q = raw.replace(/^(?:(?:us|united states|national|weekly|monthly|quarterly|historical|total us|eia|bls|bea|census|ny fed|new york fed|fed h8|h8|dol|the|history of|time series of|a chart of|give me|pull up|let me see) )+/, "").replace(/ (?:history|over time|historical data|time series|data|in the us)$/, "").replace(/\b(30|90)\+ day delinquency transition rate$/, (_, n) => "transition into " + (n === "30" ? "early" : "serious") + " delinquency").replace(/semiannual average/g, "semiannual");
-  if (/^weekly /.test(raw) && !/(?:claims|insured unemployment|deposits|^eia |oil|refiner|petroleum|gasoline|distillate|crude|spr|jet fuel)/.test(q)) return;
-  const id = terms.get(raw) || terms.get(q);
+  const q = raw.replace(/^(?:(?:us|united states|national|weekly|monthly|quarterly|historical|total us|eia|bls|bea|census|ny fed|new york fed|fed h8|h8|dol|the|history of|time series of|a chart of|give me|pull up|let me see) )+/, "").replace(/ (?:history|over time|historical data|time series|data|in the us)$/, "").replace(/\b(30|90)\+ day delinquency transition rate$/, (_, n) => "transition into " + (n === "30" ? "early" : "serious") + " delinquency").replace(/semiannual average/g, "semiannual").replace(/\btampa (.+) annual$/, "tampa $1 annual average");
+  if (/\bdelinquen/.test(q) && /\(30\+ days\)$/.test(q)) {
+    if (/^household debt delinquency rate/.test(q)) return { id: "hhdebt_total_delinquency_30" };
+    return { reason: "I don\u2019t have a 30+ day delinquency share for that loan type." };
+  }
+  const id = terms.get(clean(text)) || terms.get(raw) || terms.get(q);
   if (id) return { id };
   const sales = q.replace(/\b(?:excluding|without|less|exclude|excluding both)\b/, "ex").replace(/\b(?:motor vehicles|cars|auto)\b/g, "autos").replace(/\bgasoline\b/g, "gas").replace(/\s+(?:and|plus|\+|\/)\s+|\//g, " ");
   const exclusions2 = sales.match(/^retail sales ex (autos gas|gas autos|autos|gas)$/);
@@ -10756,17 +10764,38 @@ function single(text, regions2, original) {
   if (/\b(?:cpi|consumer price|inflation|oer|equivalent rent|shelter index)\b/.test(q)) return locationCpi(q);
   if (!/\b(?:claims|unemployment|payrolls?|employment|jobs|nfp|gdp|rgdp|income|pcpi|product|gsp)\b/.test(q)) return;
   if (/ (?:in|or)$/.test(q) && !/\b(?:IN|OR)\b/.test(original)) return;
+  if (/\bme\b/.test(q) && !/\bME\b/.test(original)) return { reason: "Which state would you like to see?" };
   const subject = q.replace(/\b(?:the )?state of /, "").replace(/\bwashington d c\b/, "washington dc");
   const key = separate(subject, regions2, (region, measure) => stateSeries(region.slice(5), measure));
   if (key) return { id: key };
 }
-function expandedIntent(text, regions2, original) {
-  const match = single(text, regions2, original);
+function checked(text, regions2, original, period) {
+  const hit = single(text.replace(/^(?:the )?levels? of /, "").replace(/ (?:in )?levels?$/, ""), regions2, original);
+  if (!hit?.id) return hit;
+  const requested = text.match(/\b(weekly|monthly|quarterly)\b/)?.[1];
+  const actual = /^(claims_|eia_|bank_deposits)/.test(hit.id) ? "weekly" : /^(hhdebt_|state_(?:r?gdp|income|pcpi)_)/.test(hit.id) ? "quarterly" : hit.id.endsWith("_semiannual") ? "semiannual" : hit.id.endsWith("_annual") ? "annual" : "monthly";
+  if (requested && requested !== actual) return { reason: "That series is published " + actual + "." };
+  if (hit.rate && !requested && period && !/_semiannual$/.test(hit.id)) {
+    const area = hit.id.slice(10).replace(/_(?:core|rent|oer|shelter)$/, "");
+    const end = { pittsburgh: 1997, milwaukee: 1986, cincinnati: 1986, kansas_city: 1986, portland_salem: 1986 }[area];
+    if (end && Number(period[0]) > end) {
+      if (Number(period[0]) > 2017) return { reason: "BLS discontinued that local CPI series in 2017." };
+      return { ...hit, id: hit.id + "_semiannual" };
+    }
+  }
+  return hit;
+}
+function expandedIntent(text, regions2, original, period) {
+  const match = checked(text, regions2, original, period);
   if (match) return match;
   const parts = text.split(/\s+(?:versus|vs\.?|and|with)\s+/);
   if (parts.length !== 2) return;
-  const [a, b] = parts.map((part) => single(part, regions2, original));
-  if (a && b && a.id !== b.id && a.rate === b.rate && !a.rate) return { ids: [a.id, b.id] };
+  const [a, b] = parts.map((part) => checked(part, regions2, original, period));
+  if (a?.reason || b?.reason) return a?.reason ? a : b;
+  if (a && b && a.id !== b.id) {
+    const seriesRates = Object.fromEntries([a, b].filter((p) => p.rate).map((p) => [p.id, p.rate]));
+    return { ids: [a.id, b.id], ...a.rate || b.rate ? { seriesRates } : {} };
+  }
   const [left, right] = parts.map(clean);
   const one = regions2.get(left), two = regions2.get(right);
   const measure = one && separate(right, regions2, (_, m) => m) || two && separate(left, regions2, (_, m) => m);
@@ -10960,9 +10989,10 @@ function coverageIntent(q, original = q) {
   const plot = (id2) => ({ action: "guidedChart", operation: "plot", id: id2, ...span });
   const many = (ids) => ({ action: "guidedChart", operation: "coverageComparison", ids, ...span });
   const exact = names.get(clean2(term));
-  if (exact && !previous.has(exact)) return plot(exact);
-  const extra = expandedIntent(term, regions, original);
-  if (extra) return extra.ids ? many(extra.ids) : { ...plot(extra.id), ...extra };
+  if (exact === "credit_card_delinquency" || exact === "mortgage_delinquency") return plot(exact);
+  const extra = expandedIntent(term, regions, original, span.period);
+  if (extra?.reason) return decline(extra.reason);
+  if (extra) return extra.ids ? { ...many(extra.ids), ...extra } : { ...plot(extra.id), ...extra };
   const industry = names.get(clean2(term.replace(/·/g, " ")).replace(/^(?:bls )?jolts? /, ""));
   if (/^jts\d+(?:hi|ld)[lr]$/.test(industry)) return plot(industry);
   const states = () => ({ action: "guidedChart", operation: "states" });

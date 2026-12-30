@@ -71,7 +71,7 @@ class StatePayrollTests(unittest.TestCase):
                     raise OSError('Unavailable')
                 return index(TX, CONS, DC)
             if request.full_url.endswith('DCNA'):
-                return b'DATE,DCNA\n2025-01-01,710\n2025-02-01,712\n'
+                return b'DATE,DCNA\n2025-01-01,710\n2025-02-01,712\n2025-03-01,713\n'
             self.assertTrue(request.full_url.endswith('id=TXNA,TXCONS'))
             return (b'observation_date,TXCONS,TXNA\n2025-01-01,850.1,14000.0\n'
                     b'2025-02-01,853.1,14100.0\n2025-03-01,857.4,14200.0\n')
@@ -133,6 +133,23 @@ class StatePayrollTests(unittest.TestCase):
         self.assertEqual(row[1], SC_MINING)
         self.assertEqual(row[6], {'2025-01-01': 4.7, '2025-02-01': 4.8})
         self.assertEqual(row[7], 'https://data.bls.gov/timeseries/' + SC_MINING)
+
+    def test_lagging_fred_column_uses_spare_bls_slot_or_fails(self):
+        def fetch(request, timeout):
+            if isinstance(request, str):
+                return index(TX, CONS)
+            return b'DATE,TXNA,TXCONS\n2025-01-01,14000,901\n2025-02-01,14100,902\n2025-03-01,14200,.\n'
+
+        points = {'2025-01-01': '901', '2025-02-01': '902'}
+        with patch.object(jobs, '_bls_history', return_value={CONS: points}) as bls:
+            result, errors = self.collect({'TX': 'Texas'}, fetch)
+            self.assertEqual(bls.call_args.args[0], [CONS])
+            self.assertEqual(set(errors), {'state_payroll_tx_construction'})
+            self.assertEqual(set(result), {'state_payroll_tx'})
+            points['2025-03-01'] = '903'
+            result, errors = self.collect({'TX': 'Texas'}, fetch)
+            self.assertFalse(errors)
+            self.assertEqual(result['state_payroll_tx_construction'][6]['2025-03-01'], 903)
 
     def test_partial_source_failure_does_not_discard_other_series(self):
         def fetch(request, timeout):

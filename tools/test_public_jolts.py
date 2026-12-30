@@ -134,9 +134,9 @@ class PublicJoltsTests(unittest.TestCase):
                                {'2001-02-01': 12}, '2001-02')
 
     def test_january_benchmark_updates_prior_five_years(self):
-        with patch.object(jolts, 'bls_recent', side_effect=[
+        with patch('chart_catalog.bls_recent', side_effect=[
                 {HIRES: {'2027-01-01': 345}}, {HIRES: {'2022-01-01': 320}}]) as api:
-            points = jolts._updates([HIRES], 2027, {HIRES: '2026-12-01'})
+            points = jolts.jolts_updates([HIRES], 2027, {HIRES: '2026-12-01'}, self.fetch)
         self.assertEqual([call.args[1] for call in api.call_args_list], [2027, 2024])
         self.assertEqual(points[HIRES], {'2027-01-01': 345, '2022-01-01': 320})
 

@@ -36,6 +36,7 @@ jobs:
           node --check tools/private-build.cjs
           node tools/test-private-build.cjs
           node automation/tests/test_chart_axes.js
+          node automation/tests/test_chart_coverage.cjs
           node automation/tests/test_economic_charts.js
           node automation/tests/test_lfp_ages.cjs
           node automation/tests/test_cps_labor.cjs
@@ -44,6 +45,14 @@ jobs:
           node automation/tests/test_spending.js
           node automation/tests/test_chart_styles.js
           node automation/tests/test_barometer_rendering.js
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Verify public data adapters and committed histories
+        run: |
+          python -m pip install openpyxl==3.1.5 xlrd==2.0.2
+          python tools/test_chart_catalog.py
+          python -m unittest discover -s tools -p 'test_public_*.py'
 
   prepare:
     if: github.event_name != 'pull_request'

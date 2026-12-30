@@ -242,7 +242,7 @@ def _publish(add, key, sid, spec, raw, direct):
     add(key, name, code, 'BLS · CES', 'thousands', 'Thousands of jobs', 'Monthly',
         f'Seasonally adjusted {detail} payroll jobs in {state}. '
         f'BLS Current Employment Statistics, establishment survey ({sid}){via}.',
-        aliases, _validate(raw, start, end) if direct else raw, url=url, group='State payrolls')
+        aliases, raw, url=url, group='State payrolls')
 
 
 def _collect(add, run, series):
@@ -272,16 +272,27 @@ def _collect(add, run, series):
                 except (KeyError, ValueError) as exc:
                     failed[sid] = exc
 
-    # One unregistered BLS batch also covers isolated FRED failures. Bound
-    # requests during an outage. Each decade consumes one public API call.
-    direct = [sid for sid in _DIRECT if sid in series] + list(failed)
+    # An old BLS directory can make a lagging FRED column look complete.
+    # Use spare slots in the same bounded BLS request to repair those columns.
+    latest = max((max(p) for p in data.values()), default='')
+    lagging = [sid for sid, points in data.items() if max(points) < latest]
+    direct = [sid for sid in _DIRECT if sid in series] + list(failed) + lagging
     direct = direct[:25]
     if direct:
         first = min(int(series[s][3][:4]) for s in direct)
         try:
-            data.update(_bls_history(direct, first, date.today().year))
+            histories = _bls_history(direct, first, date.today().year)
         except Exception as exc:
             failed.update(dict.fromkeys(direct, exc))
+        else:
+            for sid in direct:
+                try:
+                    data[sid] = _validate(histories[sid], *series[sid][3:])
+                except (KeyError, ValueError) as exc:
+                    failed[sid] = exc
+
+    # The direct BLS observations may themselves establish a newer release.
+    latest = max((max(p) for p in data.values()), default='')
 
     for sid, spec in series.items():
         abbr, sector, *_ = spec
@@ -291,6 +302,8 @@ def _collect(add, run, series):
         def publish():
             if sid not in data:
                 raise ValueError(f'{sid} unavailable: {failed[sid]}')
+            if max(data[sid]) < latest:
+                raise ValueError(f'{sid} behind state CES release {latest}')
             _publish(add, key, sid, spec, data[sid], sid in direct)
 
         run(key, publish)

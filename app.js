@@ -756,14 +756,27 @@ function timingHistoryIds(ids,catalog) {
   const totals=ids.filter(id=>/^timing_cpi.*_total$/.test(id));
   return totals.length ? [...ids,...totals.flatMap(id=>timingAnnualIds(catalog.find(s=>s.id===id),catalog))] : ids;
 }
+// BLS publishes some local indexes on alternate months, but housing components
+// for the same area can be monthly. Use the individual series' publication cycle.
+function localCpiMonths(s) {
+  if (!s.id?.startsWith("local_cpi_")) return 0;
+  return s.frequency==="Annual" ? 12 : s.frequency==="Semiannual" ? 6 :
+    s.frequency==="Quarterly" ? 3 : /\bbimonthly\b/i.test(s.name) ? 2 : 1;
+}
+function sparseLocalCpi(s) {
+  return localCpiMonths(s)>1 && s.frequency!=="Quarterly";
+}
 function quarterlyChart(ids=chartInputIds()) {
-  if (ids.some(id=>isExplicitQuarterlyRate(chartRates[id])) ||
-      typeof chartAnalysis!=="undefined" && chartAnalysis.some(item=>item.quickQuarterly)) return true;
   // Preserve native observations that cannot be represented by a quarterly
   // growth rate, including short CPI histories published only as index levels.
   // This runs for every date and axis label of every redraw, so the plotted
   // series are read from an index instead of a scan of the whole catalog.
   const plotted=seriesWithIds(ids);
+  // A complete three-month average cannot represent a bimonthly index. Leave
+  // quarterly peers in their quarter-end slots on the shared monthly calendar.
+  if (plotted.some(sparseLocalCpi)) return false;
+  if (ids.some(id=>isExplicitQuarterlyRate(chartRates[id])) ||
+      typeof chartAnalysis!=="undefined" && chartAnalysis.some(item=>item.quickQuarterly)) return true;
   if (typeof chartGenie!=="undefined" && chartGenie && plotted.some(s=>
       s.frequency==="Annual" || s.measure_type==="forecast" ||
         s.measure_type==="cpi_detail" && s.rates.reported && !s.rates.year?.some(Number.isFinite))) return false;
@@ -791,7 +804,7 @@ function seriesWithIds(ids, catalogOrder=false) {
 }
 function asQuarterlySeries(s, dates) {
   // An annual close can be paired with an observed quarter-end on the same date.
-  if (s.frequency==="Annual") return s;
+  if (s.frequency==="Annual" || sparseLocalCpi(s)) return s;
   if (s.frequency === "Quarterly") {
     // SPF observations are stamped with their survey month. A quarterly comparison
     // positions the published observation in its quarter without changing its source date.
@@ -2058,13 +2071,16 @@ function stockCloseDates(items,start,end) {
 }
 function visibleDates() {
   const start=$("start").value,end=$("end").value,quarterly=quarterlyChart();
-  if (!quarterly && chartAnalysis.every(line=>line.selectedGap && line.kind==="subtract")) {
+  if (!quarterly && chartAnalysis.every(supportsCloseDates)) {
     const items=chartSeries(chartInputIds());
     if (items.length && items.every(s=>s.stock_closes)) return stockCloseDates(items,start,end);
   }
   return data.dates
     .map((d, i) => ({ d, i }))
     .filter((x) => x.d >= start && x.d <= end && (!quarterly || +x.d.slice(5) % 3 === 0));
+}
+function supportsCloseDates(line) {
+  return line.kind==="reference" || (line.selectedGap && line.kind==="subtract");
 }
 function syncPicker() {
   const allChoices=pendingSelection || selected;
@@ -3052,6 +3068,31 @@ function linePointRadii(values, spanGaps) {
   const radii = observed.map((exists, i) => exists && !observed[i-1] && !observed[i+1] ? 3 : 0);
   return radii.includes(3) ? radii : 0;
 }
+// Category scales have a slot even for an empty month. Chart.js measures a
+// numeric spanGaps against the adjacent slot, not the last published value.
+// Keep every null intact for tooltips and CSV, and suppress the stroke across
+// missing releases in both the live chart and the PNG.
+function localCpiLine(series,dates,values) {
+  const step=localCpiMonths(series);
+  const breaks=Array(values.length).fill(false);
+  const radii=Array(values.length).fill(0);
+  let prior=-1;
+  for (let i=0;i<values.length;i++) {
+    if (!Number.isFinite(values[i])) continue;
+    radii[i]=3;
+    if (prior>=0) {
+      if (dates[i].i-dates[prior].i<=step) radii[i]=radii[prior]=0;
+      else breaks.fill(true,prior+1,i);
+    }
+    prior=i;
+  }
+  const spanGaps=step>1;
+  const segment=spanGaps && breaks.includes(true) ? {
+    borderColor:({p0DataIndex:a,p1DataIndex:b})=>breaks[a] || breaks[b] ? "transparent" : undefined
+  } : undefined;
+  const pointRadius=radii.includes(3) ? radii : 0;
+  return {spanGaps,segment,missingRelease:breaks,pointRadius,pointHoverRadius:pointRadius};
+}
 // CPI endpoints can survive a missing intermediate three-month boundary.
 // For baskets without an index use only the complete, disjoint annual groups.
 function timingAnnualIds(s,catalog) {
@@ -3078,7 +3119,7 @@ function chartDataset(s,dates,rate,chartType,j) {
   const stacked=type==="bar" && scope && canStackContributions();
   const color=seriesColor(s,j,Boolean(scope && !s.timing_scope && s.measure_type!=="inflation_band"));
   const spanGaps = s.frequency === "Quarterly" || s.frequency === "Annual" || s.frequency==="Semiannual" ||
-    s.id?.startsWith("local_cpi_") || !!s.stock_closes || s.observation_schedule === "beige_book";
+    !!s.stock_closes || s.observation_schedule === "beige_book";
   const pointRadius = type==="line" ? linePointRadii(visibleValues, spanGaps) : 0;
   // A monthly series can be plotted as quarterly averages after a comparison edit.
   // Keep hover text and exports on the same basis as these observations.
@@ -3114,6 +3155,7 @@ function chartDataset(s,dates,rate,chartType,j) {
     pointHitRadius: 12,
     tension: 0,
     spanGaps,
+    ...(type==="line" && localCpiMonths(s) ? localCpiLine(s,dates,visibleValues) : {}),
   };
 }
 // Bottom to top, shared by the interactive bars and slideshow. CPI goods
@@ -3511,7 +3553,8 @@ const genieTooltipInteraction={
       // Annual and quarterly series intentionally span the intervening
       // months. Let index mode find the actual point on these sparse plots.
       if (/^\d{4}-\d\d(?:-\d\d)?$/.test(date) && visible.length &&
-          !visible.every(meta=>instance.data.datasets[meta.index].spanGaps===true) &&
+          !visible.every(meta=>instance.data.datasets[meta.index].spanGaps===true &&
+            !instance.data.datasets[meta.index].missingRelease?.[index]) &&
           visible.every(meta=>meta.data[index]?.skip || !Number.isFinite(meta.controller.getParsed(index)?.y))) {
         instance.setActiveElements([]);
         instance.tooltip.setActiveElements([],{x:event.x,y:event.y});
@@ -3552,9 +3595,9 @@ function seriesAtChartClick(chart, event) {
     if (meta.type !== "line") continue;
     const dataset = chart.data.datasets[meta.index];
     let previous;
-    for (const point of meta.data) {
+    for (const [index,point] of meta.data.entries()) {
       if (point.skip || !Number.isFinite(point.y)) {
-        if (!dataset.spanGaps) previous = undefined;
+        if (!dataset.spanGaps || dataset.missingRelease?.[index]) previous = undefined;
         continue;
       }
       const start = previous || point;
@@ -3718,6 +3761,7 @@ function scatterAxes(view) {
   return view.secondY ? [view.y,view.x,view.secondY] : [view.y,view.x];
 }
 function scatterQuarterly(refs) {
+  if (refs.some(ref=>ref.id && seriesWithIds([ref.id]).some(sparseLocalCpi))) return false;
   return refs.some(ref=>ref.id
     ? isExplicitQuarterlyRate(ref.rate || chartRates[ref.id]) ||
       data.series.some(item=>item.id===ref.id && item.frequency==="Quarterly")
@@ -3847,7 +3891,8 @@ async function showScatter(command) {
     try {await DashboardData.ensure(snapshot,ids);}
     catch {return {error:"Could not load those series.",keepChart:true};}
     if (data!==snapshot) return {error:"The data changed while loading. Try again.",keepChart:true};
-    const quarterly=matches.some(match=>match.series.frequency==="Quarterly");
+    const quarterly=matches.some(match=>match.series.frequency==="Quarterly") &&
+      !matches.some(match=>sparseLocalCpi(match.series));
     axes=matches.map((match,i)=>{
       const requested=command.scatterRates?.[i] || match.rate;
       const item=quarterly ? asQuarterlySeries(match.series,snapshot.dates) : match.series;
@@ -4785,9 +4830,9 @@ function clearSeriesLabelSpot(lines,area,placed,x,y,width,height,inset) {
       const pad=inset+line.options.borderWidth/2;
       const lo=left-pad,hi=left+width+pad;
       let prev;
-      for (const point of meta.data) {
+      for (const [index,point] of meta.data.entries()) {
         if (point.skip) {
-          if (!line.options.spanGaps) prev=null;
+          if (!line.options.spanGaps || meta.controller?.getDataset()?.missingRelease?.[index]) prev=null;
           continue;
         }
         if (point.stop) prev=null;
@@ -6060,10 +6105,18 @@ function draw() {
         : "");
   if (items.some(s=>s.contribution_scope==="gdp"))
     $("chart-note").textContent += " GDP contributions are annualized percentage points from BEA Table 1.1.2.";
+  const inputs=seriesWithIds(chartInputIds());
+  const aggregatedWeekly=inputs.some(s=>s.frequency==="Weekly" && s.stock_closes) && !dates[0]?.closes;
+  if (aggregatedWeekly)
+    $("chart-note").textContent += quarterlyChart()
+      ? " Weekly series use the average of the last available readings in each of the three months."
+      : " Weekly series use the last available reading in each month.";
+  if (inputs.some(sparseLocalCpi) && inputs.some(s=>s.frequency==="Quarterly"))
+    $("chart-note").textContent += " Local CPI uses published months. Quarterly observations appear at quarter end.";
   if (quarterlyChart())
-    $("chart-note").textContent += " Complete quarters only." +
+    $("chart-note").textContent += (aggregatedWeekly ? "" : " Complete quarters only.") +
       (items.some(s => s.aggregation === "BEA published quarterly levels") ? " PCE uses BEA quarterly data." : "") +
-      (items.some(s => s.aggregation === "Quarterly average of monthly levels") ? " Other monthly measures use quarterly averages." : "");
+      (items.some(s => !s.stock_closes && s.aggregation === "Quarterly average of monthly levels") ? " Other monthly measures use quarterly averages." : "");
   if (seriesWithIds(selected).some(s => isIndexMeasure(s)))
     $("chart-note").textContent += " Indexes use standard deviations from 2016–2019; the CSV uses published values.";
   if (selected.includes("real_retail") && ["year", "reported"].includes(selectedSeriesRate(items.find(s=>s.id==="real_retail"),rate)))
@@ -10799,7 +10852,7 @@ function periodGrowthValues(command) {
   const lag=custom ? command.window*growthMonths[command.frequency] : growthMonths[command.growth];
   if (!Number.isSafeInteger(lag) || lag<1 || lag>=dates.length) return null;
   const quarterly=isQuarterGrowthWindow(command) || command.sourceQuarterly;
-  if ((quarterly && lag%3) || (custom && source.frequency==="Annual" && lag%12)) return null;
+  if ((quarterly && (lag%3 || sparseLocalCpi(source))) || (custom && source.frequency==="Annual" && lag%12)) return null;
   const input={dates};
   const item=quarterly ? asQuarterlySeries(source,dates) : source;
   const published=custom && !quarterly && !command.seriesInput && standardInflationRate(source.id,lag,command.annualize);
@@ -11259,7 +11312,9 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     if (!primary || command.paused) return [];
     const original=datasets.find(dataset=>dataset.seriesId===primary.id)
       || chartDataset(primary,visible,rate,selectedChartType(),command.colorIndex || 0);
-    const derived=visible[0]?.closes && command.kind==="subtract"
+    const derived=visible[0]?.closes && command.kind==="reference"
+      ? {input:{dates:visible.map(point=>point.d)},values:visible.map(()=>command.level)}
+      : visible[0]?.closes && command.kind==="subtract"
       ? stockCloseGap(command,visible) : deriveChartValues(command,items,rate);
     if (!derived) return [];
     const byDate=new Map(derived.input.dates.map((date,j)=>[date,derived.values[j]]));
@@ -11290,6 +11345,8 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
       stack:undefined,referenceLabel:command.referenceLabel,chartLabel:command.chartLabel,
       yAxisID:command.axis==="left" ? "y" : command.axis==="right" ? "right" : /^(?:unit[3-9]|analysis|ismi|sentiment(?:Left)?)$/.test(command.axis) ? command.axis : basketAxis || (sameUnits ? original.yAxisID : "analysis"),data:values,rawValues:values,
       spanGaps,pointRadius,pointHoverRadius:pointRadius,
+      ...(localCpiMonths(primary) ? type==="line" && command.kind!=="reference"
+        ? localCpiLine(primary,visible,values) : {segment:undefined,missingRelease:undefined} : {}),
       ...(style?.barWidth===undefined ? {} : barWidthOptions(style.barWidth)),
       borderColor:color,backgroundColor:color,borderWidth:type==="bar" ? 0 : line.width,borderDash:type==="bar" ? [] : line.dash,
     }];
@@ -11564,6 +11621,7 @@ function renderChartEvents() {
 }
 function commandRateChoice(series, rate, quarterly=quarterlyChart()) {
   if (rate==="quarter" || rate==="quarterAnnualized") {
+    if (sparseLocalCpi(series)) return undefined;
     // Native quarterly releases already store their annualized growth in "three".
     // Monthly inputs need an explicit quarterly rate through selection and export.
     if (rate==="quarterAnnualized" && series.frequency==="Quarterly" && series.rates.three?.some(Number.isFinite))
@@ -11572,8 +11630,9 @@ function commandRateChoice(series, rate, quarterly=quarterlyChart()) {
   }
   if (isBreadthRate(series) && ["year","monthly","annualized"].includes(rate))
     return selectedSeriesRate(series,rate);
-  if(rate==="level" && series.rates.reported?.some(Number.isFinite) &&
-      /^jts.*(?:hil|qul|ldl|jol|tsl|osl)$/.test(series.id))return "reported";
+  if (rate==="level" && series.rates.reported?.some(Number.isFinite) &&
+      (series.measure_type==="published_finance" && series.refresh_group && !["percent","pp"].includes(series.unit) ||
+       /^jts.*(?:hil|qul|ldl|jol|tsl|osl)$/.test(series.id))) return "reported";
   if (!hasSeriesRates(series)) return undefined;
   const desired=rate==="monthly" && isEmploymentCount(series) && !quarterly ? "change" : rate;
   if (!rateChoices(null,[series]).some(([value])=>value===desired)) return undefined;
@@ -12195,7 +12254,8 @@ async function addChartSeries(command,input) {
   try {await DashboardData.ensure(snapshot,ids);}
   catch {return {error:"Could not load the requested series."};}
   if (data!==snapshot) return {error:"The data just updated. Run the command again."};
-  const quarterly=requested.some(({series})=>series.frequency==="Quarterly") || quarterlyChart();
+  const quarterly=(requested.some(({series})=>series.frequency==="Quarterly") || quarterlyChart()) &&
+    !seriesWithIds(next).some(sparseLocalCpi);
   const stackRate=scope==="gdp" ? "three" : scope ? selectedSeriesRate(stack[0],"series") : undefined;
   const builder=chartGenie && $("inflation-builder");
   const basket=builder && !builder.hidden && !builder.busy && builder.matchesPlot?.();
@@ -12768,7 +12828,8 @@ async function showBriefingChart(command,beforeDraw) {
   if (command.relationship && ids.length!==2) return {error:"Choose two different indicators to compare."};
   if (ids.length>5) return {error:"Choose up to five series."};
   const analysis=command.analysis;
-  const quarterly=requested.some(({series})=>series.frequency==="Quarterly");
+  const quarterly=requested.some(({series})=>series.frequency==="Quarterly") &&
+    !requested.some(({series})=>sparseLocalCpi(series));
   if (analysis?.kind==="rolling" && (ids.length!==1 || analysis.window<2 ||
       (analysis.frequency==="month" && quarterly) || (analysis.frequency==="quarter" && !quarterly)))
     return {error:"Choose one series and a moving average that matches its chart frequency."};
@@ -12786,7 +12847,9 @@ async function showBriefingChart(command,beforeDraw) {
   if (alternate?.error) return alternate;
   const unsupported=rates.find(choice=>choice.error);
   if (unsupported) return unsupported;
-  const percentIndex=requested.findIndex(({series})=>(series.unit || "percent")==="percent" && !isIndexMeasure(series));
+  const percentIndex=requested.findIndex(({series},i)=>!isIndexMeasure(series) &&
+    (series.measure_type==="cpi_detail" ? seriesUnitAtRate(series,rates[i].resolved || "level")==="Percent"
+      : (series.unit || "percent")==="percent"));
   if (analysis?.kind==="reference" && percentIndex<0) return {error:"Choose a percentage series for a percent reference line."};
   const last=requested.map(({series})=>series.through).sort().at(-1);
   if (!chartGenie && command.period && (command.period[0]>last || command.period[1]<data.dates[0]))
@@ -13732,7 +13795,8 @@ async function showGap(command) {
   try {await DashboardData.ensure(snapshot,ids);}
   catch {return {error:"Could not load both series. Try again."};}
   if (snapshot!==data) return {error:"The data just updated. Run the command again."};
-  const quarterly=inputs.some(input=>input.series.frequency==="Quarterly");
+  const quarterly=inputs.some(input=>input.series.frequency==="Quarterly") &&
+    !inputs.some(input=>sparseLocalCpi(input.series));
   const items=inputs.map(({series})=>quarterly ? asQuarterlySeries(series,snapshot.dates) : series);
   if (ids.includes("potential_gdp") && ids.some(id=>id==="nominal_gdp" || id==="real_gdp_per_capita"))
     return {error:"Potential GDP is a real aggregate. Use real GDP for a comparable level.",keepChart:true,clarification:true};
@@ -14348,7 +14412,7 @@ function eventPeriodError(period) {
   if (!validEventDate(day)) return {error:"Enter a valid date or month.",keepChart:true};
   // Check the full series before widening the month controls. A day outside
   // the zoom window can be valid, but a missing close must never move a line.
-  if (day.length===10 && !quarterlyChart() && chartAnalysis.every(line=>line.selectedGap && line.kind==="subtract")) {
+  if (day.length===10 && !quarterlyChart() && chartAnalysis.every(supportsCloseDates)) {
     const items=chartSeries(chartInputIds());
     if (items.length && items.every(s=>s.stock_closes) &&
         !items.some(s=>s.stock_closes.some(([date,value])=>date===day && Number.isFinite(value))))
@@ -19902,7 +19966,7 @@ async function guidedChart(plan,input) {
   if (operation==="states") return ask("Which state or states? For example, try California and Texas unemployment rates.");
   if (operation==="source") return {message:plan.owner+" requires written permission for redistribution. View the charts on FRED.",
     links:plan.codes.map(code=>[plan.owner+" "+code,"https://fred.stlouisfed.org/series/"+code]),keepChart:true};
-  if (operation==="coverageComparison") return showBriefingChart({broadTopics:plan.ids,
+  if (operation==="coverageComparison") return showBriefingChart({broadTopics:plan.ids,seriesRates:plan.seriesRates,
     ...(plan.period ? {period:chartDisplayBounds(plan.period),openDates:plan.period.map(d=>!d)} : {})});
   if (operation==="latest") return latestChartReadings();
   if (operation==="reading") return inflationReading(id,plan.date);
@@ -22525,7 +22589,7 @@ async function executeChartCommand(input,prepared,proof={}) {
     catch {return {error:"Could not load the inputs for the calculation."};}
     if (data!==snapshot) return {error:"The data just updated. Run the command again."};
     const raw=inputIds.map(key=>snapshot.series.find(item=>item.id===key));
-    command.quarterly=(raw.some(s=>s.frequency==="Quarterly") ||
+    command.quarterly=!raw.some(sparseLocalCpi) && (raw.some(s=>s.frequency==="Quarterly") ||
       (inputIds.every(key=>selected.includes(key)) && quarterlyChart()));
     items=command.quarterly ? raw.map(item=>asQuarterlySeries(item,snapshot.dates)) : raw;
     primary.series=items[0];

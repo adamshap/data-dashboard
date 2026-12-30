@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import re
 
-from chart_catalog import bls_recent, idx, label, merge_jolts
+from chart_catalog import idx, jolts_updates, label, merge_jolts
 from public_sources import fetch
 
 
@@ -41,21 +41,6 @@ def _bulk(filename, ids):
     if not any(series.values()):
         raise ValueError('No JOLTS industry data in ' + filename)
     return series
-
-
-def _updates(batch, year, last):
-    # The API revises the preliminary month in the flat files as well as
-    # providing new observations. The shared reader requests three years.
-    recent = bls_recent(batch, year, fetch)
-    # If a frozen file predates a January benchmark, cover the full five
-    # previous years of seasonal revisions using the same 25-ID batches.
-    release_year = int(max(max(p) for p in recent.values())[:4])
-    older = [sid for sid in batch if int(last[sid][:4]) < release_year]
-    if older:
-        for end in range(year - 3, release_year - 6, -3):
-            for sid, points in bls_recent(older, end, fetch).items():
-                recent[sid].update(points)
-    return recent
 
 
 def _publish(add, code, name, sid, rows, recent, expected):
@@ -106,7 +91,7 @@ def collect(add, run):
     for offset in range(0, len(pending), 25):
         batch = pending[offset:offset + 25]
         run(f'jolts_recent_{offset // 25 + 1}',
-            lambda: recent.update(_updates(batch, today.year, last)))
+            lambda: recent.update(jolts_updates(batch, today.year, last, fetch)))
     if recent:
         expected = max(expected, max(max(p) for p in recent.values())[:7])
 

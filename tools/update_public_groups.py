@@ -43,9 +43,33 @@ def refresh(kind, seed=None):
     return rows, issues
 
 
-def update(kinds, seed=None):
+def _catalog():
     original = json.loads((cc.OUT/'manifest.json').read_bytes())
-    catalog = {row['id']:row for row in original['series']}
+    return {row['id']:row for row in original['series']}
+
+
+def _verify(catalog, kinds=None):
+    cc.check_histories(catalog, cc.OUT)
+    bea, jolts = cc.publication_months(cc.ROOT)
+    if kinds is not None and not set(SOURCES).issubset(kinds):
+        catalog = {k:s for k,s in catalog.items() if s.get('refresh_group') in kinds}
+    return cc.coverage_issues(catalog, cc.OUT, date.today(), bea, jolts)
+
+
+def check():
+    """Compare all release peers after adopting the independently staged refreshes."""
+    issues = _verify(_catalog())
+    for issue in issues[:30]:
+        print('::warning::'+issue)
+    if issues:
+        # A stale but intact history can ship alongside successful updates.
+        # Unexpected errors (including integrity failures) must block adoption.
+        print(f'{len(issues)} combined catalog freshness issues.')
+        raise SystemExit(3)
+
+
+def update(kinds, seed=None):
+    catalog = _catalog()
     writer = cc.series_writer(catalog,None,{})
     issues = []
     with ThreadPoolExecutor(max_workers=3) as pool:
@@ -56,6 +80,11 @@ def update(kinds, seed=None):
             missing = expected - rows.keys()
             if missing:
                 issues.append(f'{kind} retained {len(missing)} missing series (first: {min(missing)})')
+            if kind == 'jobs' and rows:
+                months = {max(row['points'])[:7] for row in rows.values()}
+                if len(months) != 1 or any(catalog[k]['through'] not in months for k in missing):
+                    issues.append('Retained state payrolls because release months disagree')
+                    continue
             count = 0
             for key,row in sorted(rows.items()):
                 if key in catalog and key not in expected:
@@ -71,10 +100,7 @@ def update(kinds, seed=None):
                     catalog[key].update(measure_type='cpi_detail',level_unit=row['horizon'])
                 count += 1
             print(f'{kind}: updated {count} series')
-    cc.check_histories(catalog,cc.OUT)
-    bea, jolts = cc.publication_months(cc.ROOT)
-    updated = {k:s for k,s in catalog.items() if s.get('refresh_group') in kinds}
-    issues.extend(cc.coverage_issues(updated,cc.OUT,date.today(),bea,jolts))
+    issues.extend(_verify(catalog, kinds))
     if issues:
         for issue in issues[:30]:
             print('::warning::'+issue)
@@ -89,7 +115,14 @@ if __name__ == '__main__':
     import argparse
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--seed',type=Path,help='Import reviewed source snapshots')
-    cli.add_argument('--groups',nargs='+',choices=(*SOURCES,'localcpi/discontinued'))
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument('--groups',nargs='+',choices=(*SOURCES,'localcpi/discontinued'))
+    mode.add_argument('--skip-jobs',action='store_true',help='Run payrolls in a separate stage')
+    mode.add_argument('--check',action='store_true',help='Verify the combined catalog without refreshing')
     args = cli.parse_args()
-    default = (*SOURCES,'localcpi/discontinued') if args.seed else SOURCES
-    update(tuple(args.groups or default), args.seed)
+    if args.check:
+        check()
+    else:
+        default = (*SOURCES,'localcpi/discontinued') if args.seed else SOURCES
+        kinds = tuple(k for k in (args.groups or default) if not args.skip_jobs or k != 'jobs')
+        update(kinds, args.seed)

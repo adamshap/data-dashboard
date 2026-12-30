@@ -24,7 +24,7 @@ jobs:
       cancel-in-progress: false
     env:
       FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
-    timeout-minutes: 40
+    timeout-minutes: 55
     outputs:
       changed: ${{ steps.commit.outputs.changed }}
     steps:
@@ -68,13 +68,38 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/groups/assets"
           cp -r assets/coverage "$RUNNER_TEMP/groups/assets/"
-          GENIE_ASSETS="$RUNNER_TEMP/groups/assets" python -u tools/update_public_groups.py
-      - name: Save changed source data
-        id: commit
+          GENIE_ASSETS="$RUNNER_TEMP/groups/assets" python -u tools/update_public_groups.py --skip-jobs
+      - name: Adopt verified public groups
         run: |
           if test -f "$RUNNER_TEMP/groups/assets/finished"; then
             cp -r "$RUNNER_TEMP/groups/assets/coverage" assets/
           fi
+      - name: Refresh state payrolls separately
+        id: payrolls
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          mkdir -p "$RUNNER_TEMP/payrolls/assets"
+          cp -r assets/coverage "$RUNNER_TEMP/payrolls/assets/"
+          GENIE_ASSETS="$RUNNER_TEMP/payrolls/assets" timeout -k 15s 8m python -u tools/update_public_groups.py --groups jobs
+      - name: Adopt only a complete payroll release
+        if: steps.payrolls.outcome == 'success'
+        run: |
+          test -f "$RUNNER_TEMP/payrolls/assets/finished"
+          cp -r "$RUNNER_TEMP/payrolls/assets/coverage" assets/
+      - name: Check combined public series
+        id: combined
+        run: |
+          status=0
+          python -u tools/update_public_groups.py --check || status=$?
+          if [ "$status" -eq 3 ]; then
+            echo 'stale=true' >> "$GITHUB_OUTPUT"
+          else
+            exit "$status"
+          fi
+      - name: Save changed source data
+        id: commit
+        run: |
           git add assets/coverage assets/sep-dots.json assets/implied-path.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
@@ -86,7 +111,10 @@ jobs:
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Check refresh status
-        if: steps.path.outcome != 'success' || steps.catalog.outcome != 'success' || steps.groups.outcome != 'success'
+        if: >-
+          steps.path.outcome != 'success' || steps.catalog.outcome != 'success' ||
+          steps.groups.outcome != 'success' || steps.payrolls.outcome != 'success' ||
+          steps.combined.outputs.stale == 'true'
         run: exit 1
   deploy:
     needs: update
