@@ -90,6 +90,18 @@ for (const exporting of [false,true]) {
   assert.equal(drawnLabel(note,exporting).join(" "),note);
   assert.equal(drawnLabel("W".repeat(100),exporting).join(""),"W".repeat(100));
 }
+// April's unemployment spike squeezes the first two observations into one corner.
+{
+  const clustered=[{x:3.5,y:63.3,label:"January"},{x:3.6,y:63.4,label:"February"},{x:14.8,y:60.2}];
+  const config=configuration({...model,plots:[{...plot,points:clustered}]},{width:390});
+  const boxes=[],noop=()=>{};
+  const ctx={save:noop,restore:noop,beginPath:noop,moveTo:noop,lineTo:noop,stroke:noop,fillText:noop,
+    measureText:text=>({width:text.length*6}),fillRect:(x,y,w,h)=>boxes.push({x,y,w,h})};
+  config.plugins[0].afterDatasetsDraw({...config,ctx,chartArea:{left:0,right:220,top:0,bottom:200,width:220,height:200},
+    getDatasetMeta:()=>({data:[{x:0,y:6},{x:2,y:0},{x:220,y:200}]})});
+  const [a,b]=boxes;
+  assert.ok(a.y+a.h<=b.y || b.y+b.h<=a.y,"clustered labels overlap");
+}
 const second={...plot,color:"#a94726",radius:7,regression};
 const dual=configuration({...model,plots:[{...plot,regression},second]});
 assert.equal(dual.data.datasets.length,4);

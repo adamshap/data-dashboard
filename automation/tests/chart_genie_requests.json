@@ -97,6 +97,7 @@
   {"group":"Employment direction","request":"Are payroll gains falling?","result":{"series":["payems_change"]}},
   {"group":"Historical GDP pair","request":"real GDP and nominal GDP in 1958","result":{"selected":["real_gdp","nominal_gdp"],"start":"1958-01","firstPoint":"1958-03","end":"1958-12"}},
   {"group":"Expanded public data","setup":[],"request":"nominal GDP in Ohio","result":{"series":["state_gdp_oh"]}},
+  {"group":"Scatter outlier labels","setup":["scatter labor force participation against unemployment with a regression line from January 2020 to April 2020","label January 2020 as January"],"request":"label February 2020 as February","result":{"scatterX":"unrate","regressionDegree":1,"message":["Labeled 2020-02"]}},
   {"group":"scatter","request":"scatter labor force participation against unemployment since 1950","result":{"selected":["civpart","unrate"],"scatterX":"unrate","start":"1950-01"}},
   {"group":"scatter","setup":["scatter CPI vs unemployment with a regression line from 1960 to 2025"],"request":"label April 2020 as \"COVID shock and the national unemployment peak during the first wave of the pandemic\"","result":{"scatterX":"unrate","regressionDegree":1,"message":["Labeled 2020-04"]}},
   {"group":"scatter","request":"scatter nominal GDP against real retail sales with a regression line from 2015-04 through 2023-04","result":{"selected":["nominal_gdp","real_retail"],"scatterX":"real_retail","regressionDegree":1}},

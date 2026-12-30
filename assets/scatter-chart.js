@@ -172,7 +172,18 @@
           const w=Math.min(area.width,Math.max(...lines.map(measure))+2*pad);
           const places=[[x+gap,y-gap-h],[x+gap,y+gap],[x-gap-w,y-gap-h],[x-gap-w,y+gap]]
             .map(([a,b])=>({x:Math.max(area.left,Math.min(a,area.right-w)),y:Math.max(area.top,Math.min(b,area.bottom-h)),w,h}));
-          const box=places.find(b=>occupied.every(o=>b.x+b.w<=o.x||o.x+o.w<=b.x||b.y+b.h<=o.y||o.y+o.h<=b.y)) || places[0];
+          const free=b=>occupied.every(o=>b.x+b.w<=o.x||o.x+o.w<=b.x||b.y+b.h<=o.y||o.y+o.h<=b.y);
+          let box=places.find(free);
+          // An outlier can crowd several labels against the same chart edge.
+          if (!box) {
+            for (const other of occupied) {
+              box=[other.y-h-pad,other.y+other.h+pad]
+                .filter(top=>top>=area.top && top+h<=area.bottom)
+                .map(top=>({...places[0],y:top})).find(free);
+              if (box) break;
+            }
+            box ||= places[0];
+          }
           occupied.push(box);
           ctx.strokeStyle=ink;
           ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(Math.max(box.x,Math.min(x,box.x+w)),Math.max(box.y,Math.min(y,box.y+h)));ctx.stroke();
