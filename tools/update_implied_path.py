@@ -166,7 +166,11 @@ def align_path(daily, monthly, bills, observations):
     for i in range(len(bills) - 1, -1, -1):
         day = bills[i][0]
         if day in common:
-            return dict(daily=daily, monthly=monthly, effr=[day, funds[day]], bills=bills[:i+1])
+            aligned = bills[:i+1]
+            for stamp, *rates in aligned:
+                if len(rates) != 2 or not all(type(r) in (int, float) and math.isfinite(r) for r in rates):
+                    raise ValueError(f"Incomplete adjusted Treasury bills on {stamp}")
+            return dict(daily=daily, monthly=monthly, effr=[day, funds[day]], bills=aligned)
     raise ValueError("No common date for adjusted bills, ACM and effective fed funds")
 
 

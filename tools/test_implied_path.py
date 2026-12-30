@@ -80,6 +80,15 @@ class ImpliedPath(unittest.TestCase):
         with self.assertRaises(ValueError):
             path.align_path(daily, [], bills[:1], funds[1:])
 
+    def test_reject_incomplete_stored_bills(self):
+        days = ["2026-12-22", "2026-12-23", "2026-12-24"]
+        daily = [[d, *([4]*10)] for d in days]
+        funds = [dict(type="EFFR", effectiveDate=d, percentRate=4.14) for d in days]
+        for rates in ([4.44], [None, 4.61]):
+            bills = [[days[0], 4.44, 4.61], [days[1], *rates]]
+            with self.subTest(rates=rates), self.assertRaises(ValueError):
+                path.align_path(daily, [], bills, funds)
+
     def test_incomplete_update_keeps_last_good_file(self):
         days = ["2026-12-22", "2026-12-23", "2026-12-24"]
         good = dict(daily=[[d, *([4]*10)] for d in days], monthly=[[days[0], 4, 4]],
