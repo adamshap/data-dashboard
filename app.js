@@ -4852,7 +4852,7 @@ const directSeriesLabelsPlugin={
     // A shared axis title cannot disambiguate a monthly line from a yearly one.
     // Keep the suffix out of the editable name so it follows subsequent rate changes.
     const horizons=instance.data.datasets.map((d,i)=>{
-      if (!chartGenie || !d.seriesId || d.isAnalysis || !instance.isDatasetVisible(i)) return "";
+      if (!chartGenie || !d.seriesId || (d.isAnalysis && !d.alternateRate) || !instance.isDatasetVisible(i)) return "";
       const series=data.series.find(s=>s.id===d.seriesId);
       return series && (pngHorizon(d.economicRate,d.quarterly ?? series.frequency==="Quarterly") ||
         (d.economicRate==="level" ? "level" : ""));
@@ -5740,7 +5740,18 @@ function draw() {
     }
   }
   const overlays = chartAnalysisDatasets(datasets, dates, chartSeries(chartInputIds(selected,data.series)), rate);
-  if (chartGenie) compactBasketLabels(datasets,overlays);
+  if (chartGenie) {
+    for (const overlay of overlays) {
+      if (!overlay.alternateRate) continue;
+      const base=datasets.find(d=>d.seriesId===overlay.seriesId);
+      if (base && items.find(s=>s.id===base.seriesId)?.seasonal_adjustment==="NSA") {
+        if (!base.directLabel.endsWith(" (NSA)")) base.directLabel+=" (NSA)";
+        overlay.directLabel=base.directLabel;
+        if (!overlay.label.endsWith(" (NSA)")) overlay.label+=" (NSA)";
+      }
+    }
+    compactBasketLabels(datasets,overlays);
+  }
   if (chartText.sfFed) {
     for (const d of [...datasets,...overlays]) d.sfLegend=d.basketLabel || d.label;
     const bar=datasets[0],avg=overlays[0];
@@ -11110,6 +11121,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const pointRadius=type==="line" ? linePointRadii(values,spanGaps) : 0;
     return [{
       ...original,label,type,monthlyGrowth:monthlyAnalysis(command,items,rate),
+      ...(command.kind==="alternateRate" && !command.stackComparison ? {alternateRate:true,economicRate:command.sourceRates[0]} : {}),
       ...(command.stackComparison ? {economicRate:command.sourceRates[0],directLabel:label,contributionTooltip:undefined} : {}),
       ...(command.kind==="subtract" && unit==="billions" ? {economicRate:"level"} : {}),
       sfAverage:["rolling","centered","ema","rollingMedian"].includes(command.kind),

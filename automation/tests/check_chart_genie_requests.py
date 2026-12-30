@@ -10652,6 +10652,16 @@ def run_case(page, case, url, *, live=False):
             return "miss", "Only use the manufacturing note for shipments and orders", info
         if any(v.lower().count("nominal") > 1 for v in [info["title"], *info["labels"]]):
             return "miss", "Show nominal once per title or legend entry", info
+    if case.get("checkNsaRateLabels"):
+        labels = page.evaluate("""() => {
+            const ctx=chart.ctx, draw=ctx.fillText, text=[];
+            ctx.fillText=function(value,...args){text.push(value);return draw.call(this,value,...args)};
+            try { chart.draw(); } finally { ctx.fillText=draw; }
+            return [$("legend").textContent,$("chart-analysis-legend").textContent,text.join(" ")];
+        }""")
+        if not ("NSA" in labels[0] and "NSA" in labels[1] and "Year-over-year" in labels[1]
+                and labels[2].count("NSA")>=2 and "m/m" in labels[2] and "y/y" in labels[2]):
+            return "miss", "Missing CPI adjustment or rate", labels
     if spec := case.get("checkHoverAndPng"):
         if issue := check_catalog_readout(page,spec):
             return issue

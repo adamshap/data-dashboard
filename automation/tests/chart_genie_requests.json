@@ -888,6 +888,7 @@
   {"group":"Exact public codes","request":"POPTHM","result":{"series":["total_population"]}},
   {"group":"Exact public codes","request":"MEHOINUSA672N","result":{"series":["median_household_income_real"]}},
   {"group":"Exact public codes","request":"GDPPOT","result":{"series":["potential_gdp"]}},
+  {"group":"NSA CPI rate labels","setup":["show [cpi_detail_ssee041] m/m as bars and y/y as a line"],"request":"label each series directly","result":{"selected":["cpi_detail_ssee041"],"analysis":{"kind":"alternateRate","ids":["cpi_detail_ssee041"]},"directLabels":true},"checkNsaRateLabels":true},
   {"group":"Exact public codes","request":"CPIAUCNS","result":{"series":["cpi_nsa"]}},
   {"group":"Exact public codes","request":"PPIACO","result":{"series":["ppi_all_commodities"]}},
   {"group":"Exact public codes","request":"G_BP_To_6M","result":{"series":["livingston_cpi_6"]}},
