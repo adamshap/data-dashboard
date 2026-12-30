@@ -75,11 +75,15 @@ function comparisonModel(command,snapshot,values,dates) {
   const model={kind:"expectations",title:"Inflation expectations",date,horizon,options,
     referenceIds:expectationIds,source:sourceNote};
   if (command.expectView==="change") {
-    if (dates.length<2) throw Error("Two surveys are needed to compare expectations.");
+    // Require a matched pair for this horizon, keeping individual source gaps.
+    const positions=new Map(snapshot.dates.map((d,i)=>[d,i]));
+    const end=positions.get(date);
+    const comparable=t=>t<end && options.some(o=>read(o.id,t)!==null && read(o.id,end)!==null);
+    dates=dates.filter(d=>d===date || comparable(positions.get(d)));
+    if (dates.length<2) throw Error("Two comparable surveys are needed to compare expectations.");
     // January is on the monthly timeline, outside the quarterly SPF survey dates.
     const january=date.slice(0,4)+"-01";
-    const jan=snapshot.dates.indexOf(january),end=snapshot.dates.indexOf(date);
-    const hasJanuary=jan>=0 && jan<end && options.some(o=>read(o.id,jan)!==null && read(o.id,end)!==null);
+    const hasJanuary=comparable(positions.get(january));
     const shortcuts=comparisonShortcuts(dates,hasJanuary?january:null);
     const choice=shortcuts.find(s=>s.key===command.expectFrom);
     if (choice && !choice.date) throw Error("That comparison is unavailable. Choose another period.");

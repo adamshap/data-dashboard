@@ -68,3 +68,17 @@ for (const exporting of checkPng?[false,true]:[false]) {
   }
   if (repeatAfterSwitch) checkChange();
 }
+
+// The five-year series start late and skip August. Other horizons still report.
+{
+  const dates=["2025-11","2026-05","2026-08","2026-11"];
+  const series=expectationIds.map(id=>({id,rates:{reported:
+    id.endsWith("_5")?[null,2,null,2.5]:[1,2,3,4]}}));
+  const change=(expectHorizon,expectFrom)=>expectationModel(
+    {expectView:"change",expectHorizon,expectFrom},{dates,series});
+  assert.equal(change(0).from,"2026-08");
+  assert.equal(change(1).from,"2026-05");
+  assert.equal(change(1).rows[0].delta,.5);
+  assert.throws(()=>change(1,"1y"),/unavailable/);
+  assert.equal(change(2).from,"2026-08");
+}
