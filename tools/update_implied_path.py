@@ -23,6 +23,12 @@ EFFR = "https://markets.newyorkfed.org/api/rates/unsecured/effr/last/30.json"
 OUT = Path(__file__).resolve().parents[1]/"assets/implied-path.json"
 
 
+def _unique_column(headers, name, source):
+    if headers.count(name) > 1:
+        raise ValueError(f"Duplicate {source} column: {name}")
+    return headers.index(name)
+
+
 def bill_premiums(raw):
     """Read SF Fed premiums only. Their fitted yield curve excludes Treasury bills."""
     from io import BytesIO
@@ -34,7 +40,7 @@ def bill_premiums(raw):
         ws.reset_dimensions()
         rows = iter(ws.values)
         header = next(rows)
-        columns = [header.index(prefix + term) for term in ("03MO", "06MO")]
+        columns = [_unique_column(header, prefix + term, "SF Fed") for term in ("03MO", "06MO")]
         values = {}
         for row in rows:
             day = row[0].date().isoformat()
@@ -135,7 +141,7 @@ def verified_forwards(values):
 
 def rows(sheet):
     headers = sheet.row_values(0)
-    indices = [headers.index(f"ACMRNY{n:02}") for n in range(1, 11)]
+    indices = [_unique_column(headers, f"ACMRNY{n:02}", "ACM yield") for n in range(1, 11)]
     result = []
     for i in range(1, sheet.nrows):
         row = sheet.row_values(i)

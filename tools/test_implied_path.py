@@ -19,7 +19,7 @@ HEADERS = (b"Date,13 WEEKS BANK DISCOUNT,13 WEEKS COUPON EQUIVALENT,"
 class ImpliedPath(unittest.TestCase):
     def test_adjusted_bills(self):
         from openpyxl import Workbook
-        def workbook(three_month, premium=-0.00013365):
+        def workbook(three_month, premium=-0.00013365, duplicate=False):
             book = Workbook()
             book.remove(book.active)
             for name, prefix, values in (
@@ -30,6 +30,9 @@ class ImpliedPath(unittest.TestCase):
                 sheet = book.create_sheet("Observed " + name)
                 sheet.append(["DATE", prefix + "03MO", prefix + "06MO", prefix + "01YR"])
                 sheet.append([datetime(1998, 1, 2), *values])
+                if duplicate and prefix == "OTERMP":
+                    sheet["E1"] = "OTERMP03MO"
+                    sheet["E2"] = 0.002
             raw = BytesIO()
             book.save(raw)
             return raw.getvalue()
@@ -39,6 +42,8 @@ class ImpliedPath(unittest.TestCase):
         self.assertEqual(bill_premiums(workbook(0.047576, 0))["1998-01-02"][0], 0)
         with self.assertRaisesRegex(ValueError, "Invalid SF Fed data"):
             bill_premiums(workbook(0.047576, False))
+        with self.assertRaisesRegex(ValueError, "OTERMP03MO"):
+            bill_premiums(workbook(0.04770965, duplicate=True))
 
     def test_bill_quotes_use_investment_yields_and_same_day_premiums(self):
         quotes = treasury_bills(HEADERS + b"1/2/02,1.71,1.74,1.81,1.85\n"
@@ -152,6 +157,14 @@ class ImpliedPath(unittest.TestCase):
             with patch.object(path, "build", return_value=revised):
                 path.refresh(None, target)
             self.assertEqual(json.loads(target.read_bytes()), revised)
+
+    def test_reject_duplicate_acm_yield(self):
+        from unittest.mock import Mock
+        headers = ["DATE", "ACMRNY01", *[f"ACMRNY{n:02}" for n in range(1, 11)]]
+        data = ["16-Dec-2026", 3.75, 4.59, 4.55, 4.51, 4.47, 4.44, 4.41, 4.38, 4.36, 4.34, 4.31]
+        sheet = Mock(nrows=2, row_values=[headers, data].__getitem__)
+        with self.assertRaisesRegex(ValueError, "Duplicate ACM yield column: ACMRNY01"):
+            path.rows(sheet)
 
     def test_repair_only_from_complete_curve(self):
         rates = [3 + i / 8 for i in range(10)]
