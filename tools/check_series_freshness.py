@@ -9,6 +9,7 @@ import re
 import sys
 from urllib.request import urlopen
 from zoneinfo import ZoneInfo
+from chart_catalog import weekly_issue
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "automation"))
@@ -126,6 +127,7 @@ def gdpnow_issues(records, spending, cutoff):
 
 def coverage_issues(root, data, openings, today, archives):
     issues = []
+    payrolls = max((s["through"] for s in data["series"] if s.get("refresh_group") == "jobs"), default="")
     for row in data["series"]:
         key = row["id"]
         file = root / "assets" / "coverage" / (key + ".json")
@@ -138,13 +140,18 @@ def coverage_issues(root, data, openings, today, archives):
                 valid &= data["dates"][values["start"] + end] == row["through"]
             if not valid:
                 issues.append(f"{key}: coverage dates disagree with chart history")
+            elif row["frequency"] == "Weekly" and archives.get(key) != row["through"]:
+                if issue := weekly_issue(key, payload, today, row["through"]):
+                    issues.append(issue)
         except (OSError, KeyError, TypeError, IndexError, ValueError):
             issues.append(f"{key}: missing or unreadable chart history")
         if row["source"] == "BLS · JOLTS" and row["through"] < openings:
             issues.append(f"{key}: missing industry JOLTS for {openings}")
+        if row.get("refresh_group") == "jobs" and row["through"] < payrolls:
+            issues.append(f"{key}: missing state payrolls for {payrolls}")
         if row["frequency"] == "Annual" and not row["through"].endswith("-12"):
             issues.append(f"{key}: annual observation not dated at year-end")
-        if overdue(row, today, archives) and not (row["source"] == "BLS · JOLTS" and row["through"] < openings):
+        if row["frequency"] != "Weekly" and overdue(row, today, archives) and not (row["source"] == "BLS · JOLTS" and row["through"] < openings):
             issues.append(f"{key}: stalled chart history through {row['through']}")
     return issues
 

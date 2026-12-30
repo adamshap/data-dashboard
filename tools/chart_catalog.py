@@ -8,7 +8,6 @@ from io import BytesIO, StringIO
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import csv, hashlib, json, math, os, re, sys, time
-import openpyxl
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = Path(os.environ.get('GENIE_ASSETS',ROOT/'assets'))/'coverage'
@@ -171,6 +170,19 @@ def bls_recent(ids, year, read):
     return out
 
 
+def jolts_updates(batch, year, last, read):
+    """Include the five prior years revised with January's JOLTS estimates."""
+    recent = bls_recent(batch, year, read)
+    release_year = int(max(max(p) for p in recent.values())[:4])
+    # A January run can still be reporting the previous calendar year.
+    older = [sid for sid in batch if last[sid][:4] < str(release_year)]
+    if older:
+        for end in range(year - 3, release_year - 6, -3):
+            for sid, points in bls_recent(older, end, read).items():
+                recent[sid].update(points)
+    return recent
+
+
 def publication_months(root):
     """Use already published dashboard observations, never an assumed release date."""
     bea = jolts = ''
@@ -182,16 +194,39 @@ def publication_months(root):
     return bea, jolts
 
 
-def coverage_issues(catalog, output, today, bea='', jolts=''):
+def weekly_issue(key, payload, today, through):
+    """Use the actual closing date, including for stalls within the same month."""
+    try:
+        last, value = payload['stock_closes'][-1]
+        observed = date.fromisoformat(last)
+        if observed.isoformat() != last or last[:7] != through or not math.isfinite(value):
+            raise ValueError
+    except (KeyError, IndexError, ValueError, TypeError):
+        return f'{key} missing or invalid last weekly observation'
+    # State continued claims describe the week before the filing week.
+    allowance = 21 if key.startswith('claims_continued_') else 15
+    # ETA published placeholders for Mississippi on Dec 23, 2026.
+    if (key, last) in {('claims_initial_ms', '2026-12-12'), ('claims_continued_ms', '2026-12-05')} and today <= date(2026, 12, 31):
+        return ''
+    if observed < today - timedelta(days=allowance):
+        return f'{key} last weekly observation {last}'
+    return ''
+
+
+def coverage_issues(catalog, output, today, bea='', jolts='', *, include_groups=True):
     """Check observations as well as HTTP outcomes. Allow slower release schedules."""
+    if not include_groups:
+        catalog = {k:s for k,s in catalog.items() if not s.get('refresh_group')}
     issues = []
     month = idx(today.isoformat())
+    archives = json.loads(Path(__file__).with_name('series_history.json').read_bytes())
     family = ('a229rx0','total_population','population_growth')
     bea = max([bea] + [catalog[key]['through'] for key in family if key in catalog])
     jolts = max([jolts] + [s['through'] for s in catalog.values() if s.get('source') == 'BLS · JOLTS'])
+    payrolls = max((s['through'] for s in catalog.values() if s.get('refresh_group') == 'jobs'), default='')
     for key, row in catalog.items():
         through = row['through']
-        if (key, through) in {('wu_xia_shadow','2022-02'), ('drtscrel','2013-09')}:
+        if archives.get(key) == through:
             continue
         frequency = row['frequency']
         limit = {'Monthly':3, 'Quarterly':7, 'Annual':24, 'Semiannual':7, 'Weekly':1}[frequency]
@@ -202,12 +237,14 @@ def coverage_issues(catalog, output, today, bea='', jolts=''):
             expected = bea
         if row.get('source') == 'BLS · JOLTS':
             expected = jolts
+        if row.get('refresh_group') == 'jobs':
+            expected = payrolls
         if through < expected or month-idx(through) > limit:
             issues.append(f'{key} through {through}, expected {expected or "a more recent release"}')
         elif frequency == 'Weekly':
-            last = json.loads((output/(key+'.json')).read_bytes())['stock_closes'][-1][0]
-            if date.fromisoformat(last) < today-timedelta(days=15):
-                issues.append(f'{key} last weekly observation {last}')
+            payload = json.loads((output/(key+'.json')).read_bytes())
+            if issue := weekly_issue(key, payload, today, through):
+                issues.append(issue)
     return issues
 
 
@@ -297,6 +334,8 @@ def fetch(url):
         return response.read()
 
 def sheet(raw,name=None):
+    # The standalone freshness monitor imports the calendar checks without Excel dependencies.
+    import openpyxl
     w=openpyxl.load_workbook(BytesIO(raw),data_only=True,read_only=True)
     try:
         return list((w[name] if name else w.active).values)
@@ -461,25 +500,7 @@ def bis_prices(read):
     return pts
 
 
-def build(cache):
-    sys.path.insert(0,str(ROOT/"automation"))
-    previous=json.loads((OUT/'manifest.json').read_bytes()) if (OUT/'manifest.json').exists() else {}
-    catalog={s['id']:s for s in previous.get('series',[])}
-    issues=[]
-    moved={}
-    bea = jolts_month = ''
-    households = {}
-    if not cache:
-        correct_annual_dates(catalog, OUT)
-        bea, jolts_month = publication_months(ROOT)
-        try:
-            households = bea_households(fetch(BEA_URL))
-            if max(households['POPTHM'])[:7] < bea:
-                raise ValueError('BEA table behind published release')
-            bea = max(households['POPTHM'])[:7]
-        except Exception as exc:
-            households = {}
-            print(f'::warning::BEA table 2.6 unavailable ({type(exc).__name__}), checking FRED')
+def series_writer(catalog, cache, moved):
     def add(key,name,code,source,unit,horizon,frequency,definition,aliases,points,url=None,group='Economic data'):
         if not points or not all(math.isfinite(n) for n in points.values()): raise ValueError(key)
         observations={observation_month(t,frequency):v for t,v in sorted(points.items())}
@@ -509,11 +530,47 @@ def build(cache):
                 prior = previous_payload['stock_closes']
                 if not {t for t,_ in prior} <= points.keys():
                     raise ValueError('Lost weekly observations')
+        if frequency == 'Weekly':
+            if any(date.fromisoformat(day).isoformat() != day for day in points):
+                raise ValueError('Invalid weekly observation date')
         path.write_bytes(raw)
         catalog[key]=dict(id=key,name=name,provider_name=name,group=group,family=group,source=source,
             source_url=url or 'https://fred.stlouisfed.org/series/'+code,unit=unit,horizon=horizon,
             definition=definition,code=code,frequency=frequency,chart_only=True,measure_type='published_finance',
             aliases=aliases,through=through,rates={'reported':[]},history_url=f'assets/coverage/{key}.json?v={digest(raw)}')
+    return add
+
+
+def write_manifest(catalog):
+    extensions=json.loads((OUT/'prefixes.json').read_bytes())
+    latest=max(idx(s['through']) for s in catalog.values())
+    obj=dict(extensions=extensions,series=list(catalog.values()),dates=[label(i) for i in range(FIRST,latest+1)])
+    obj['version']=digest(encode(obj))
+    (OUT/'manifest.json').write_bytes(encode(obj))
+    print(len(catalog),'series and',len(extensions),'history extensions')
+    if 'GENIE_ASSETS' in os.environ: (OUT.parent/'finished').touch()
+
+
+def build(cache):
+    sys.path.insert(0,str(ROOT/"automation"))
+    previous=json.loads((OUT/'manifest.json').read_bytes()) if (OUT/'manifest.json').exists() else {}
+    catalog={s['id']:s for s in previous.get('series',[])}
+    issues=[]
+    moved={}
+    bea = jolts_month = ''
+    households = {}
+    if not cache:
+        correct_annual_dates(catalog, OUT)
+        bea, jolts_month = publication_months(ROOT)
+        try:
+            households = bea_households(fetch(BEA_URL))
+            if max(households['POPTHM'])[:7] < bea:
+                raise ValueError('BEA table behind published release')
+            bea = max(households['POPTHM'])[:7]
+        except Exception as exc:
+            households = {}
+            print(f'::warning::BEA table 2.6 unavailable ({type(exc).__name__}), checking FRED')
+    add=series_writer(catalog,cache,moved)
     def run(key,fn):
         try: fn()
         except Exception as exc:
@@ -714,6 +771,7 @@ def build(cache):
             if group in industries and sid=='JTS'+group+'000000000'+kind and re.fullmatch('M(0[1-9]|1[0-2])',m) and v!='-':
                 by_industry[group][y+'-'+m[1:]+'-01']=float(v)
         ids = {industry:'JTS'+industry+'000000000'+kind for industry in industries}
+        codes = {i:'JTS'+(i if i.endswith('99') else i[:4])+kind for i in industries}
         recent = {}
         if not cache:
             latest = max((row['through'] for row in catalog.values() if row.get('source')=='BLS · JOLTS'), default='')
@@ -722,19 +780,21 @@ def build(cache):
             # Bulk files can be valid but frozen. Probe the API even when the
             # national dashboard has yet to ingest the next monthly release.
             probe = label(idx(date.today().isoformat())-2)
+            last = {ids[i]: max(p, default=catalog.get(codes[i].lower(), {}).get('through', ''))
+                    for i, p in by_industry.items()}
             missing = [ids[k] for k,p in by_industry.items()
                        if not p or max(p)[:7] < max(jolts_month,probe)]
             for offset in range(0,len(missing),25):
                 batch = missing[offset:offset+25]
                 try:
-                    recent.update(bls_recent(batch, date.today().year, fetch))
+                    recent.update(jolts_updates(batch, date.today().year, last, fetch))
                 except Exception as exc:
                     print(f'::warning::JOLTS {kind} batch unavailable ({type(exc).__name__})')
                     issues.append(f'JOLTS {kind} batch {offset//25+1}')
             if recent:
                 jolts_month = max(jolts_month, max(max(p)[:7] for p in recent.values()))
         def publish(industry):
-            code='JTS'+(industry if industry.endswith('99') else industry[:4])+kind
+            code=codes[industry]
             sid=ids[industry]
             pts=by_industry[industry]
             if cache and (cache/(code+'.csv')).exists():
@@ -759,14 +819,9 @@ def build(cache):
         raise ValueError('Incomplete public catalog')
     check_histories(catalog, OUT)
     if not cache:
-        issues.extend(coverage_issues(catalog,OUT,date.today(),bea,jolts_month))
-    extensions=json.loads((OUT/'prefixes.json').read_bytes())
-    latest=max(idx(s['through']) for s in catalog.values())
-    obj=dict(extensions=extensions,series=list(catalog.values()),dates=[label(i) for i in range(FIRST,latest+1)])
-    obj['version']=digest(encode(obj))
-    (OUT/'manifest.json').write_bytes(encode(obj))
-    print(len(catalog),'series and',len(extensions),'history extensions')
-    if 'GENIE_ASSETS' in os.environ: (OUT.parent/'finished').touch()
+        # The grouped adapters run later. Check their freshness in the combined catalog.
+        issues.extend(coverage_issues(catalog,OUT,date.today(),bea,jolts_month,include_groups=False))
+    write_manifest(catalog)
     if issues: raise SystemExit('Sources not refreshed: '+', '.join(issues))
 
 if __name__=='__main__':
