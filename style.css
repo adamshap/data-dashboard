@@ -1341,16 +1341,29 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
 @media (max-width: 640px) {
   .mobile-reading div { justify-content:space-between; column-gap:8px; }
   .mobile-reading small { flex-basis:100%; }
-  /* Keep whole months next to the pinned name, including on small phones. */
+  /* Current, average and months share one grid. Aligning any month to the
+     right then leaves a whole column beside the sticky name, even on short pages. */
   .heatmap-history-scroll #heatmap-table {
     --measure-width: clamp(120px, 100cqi - 200px, 158px);
-    --month-width: clamp(42px, (100cqi - var(--measure-width)) / 4, 66px);
-    width: max(100%, var(--measure-width) + 2 * 76px + var(--heatmap-months, 12) * var(--month-width));
+    --visible-columns: 3;
+    --column-width: (100cqi - var(--measure-width)) / var(--visible-columns);
+    width: max(100%, var(--measure-width) + (2 + var(--heatmap-months, 12)) * var(--column-width));
     min-width: 0;
   }
+  @container (min-width: 320px) {
+    .heatmap-history-scroll #heatmap-table { --visible-columns: 4; }
+  }
+  @container (min-width: 428px) {
+    .heatmap-history-scroll #heatmap-table { --visible-columns: 5; }
+  }
+  @container (min-width: 488px) {
+    .heatmap-history-scroll #heatmap-table { --visible-columns: 6; }
+  }
   .heatmap-history-scroll #heatmap-table th:first-child { width: var(--measure-width); }
-  .heatmap-history-scroll #heatmap-table thead th:nth-child(2) { width: 76px; }
-  .heatmap-history-scroll #heatmap-table thead th { white-space: normal; }
+  .heatmap-history-scroll #heatmap-table thead th:nth-child(2),
+  .heatmap-history-scroll #heatmap-table thead th:nth-child(3) { width: auto; }
+  .heatmap-history-scroll #heatmap-table thead th,
+  .heatmap-history-scroll :is(.heatmap-current-month, .heatmap-asof) { white-space: normal; }
   .heatmap-history-scroll .measure-name { overflow-wrap: anywhere; }
   @container (max-width: 327px) {
     .heatmap-history-scroll .heatmap-cell { font-size: 13px; }

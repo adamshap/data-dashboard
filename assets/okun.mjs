@@ -1,4 +1,4 @@
-import {setup} from './okun-entry.mjs?v=8';
+import {setup} from './okun-entry.mjs?v=9';
 // A scenario lives only in the open calculator. Published rates come from
 // the dashboard, and no scenario inputs leave the browser.
 // Two monotone cubic segments join the starting, halfway and terminal values.
@@ -321,8 +321,10 @@ export function switchGrowthDraft(draft,annualized) {
   if (draft.original!==undefined) return draft.original;
   const exact=convertGrowthDraft(draft,annualized);
   if (exact===draft) return draft;
-  const rounded=Number(exact).toPrecision(4);
-  return {original:draft,exact,display:String(Number(rounded))};
+  const rounded=Number(Number(exact).toPrecision(4));
+  // Never display an admissible growth rate as a complete loss of GDP.
+  const display=rounded===-100 && Number(exact)>-100?exact:String(rounded);
+  return {original:draft,exact,display};
 }
 
 // Accept two Excel columns, one series at a time, or two horizontal paths.
@@ -1398,7 +1400,8 @@ export function mount(container,snapshot,request,onClose,preferences) {
     for(let q=base+1;q<=plan.last;q++){
       const g=plan.rate(q,0),u=actual(q,1)??plan.rate(q,1);
       if(!Number.isFinite(g)||!Number.isFinite(u))return "No quarterly projection for "+quarter(q)+".";
-      forecast.set(q,[annualized()?g:100*Math.expm1(Math.log1p(g/100)/4),u].map(v=>Number(v.toFixed(4))));
+      // Validate the same four-decimal annualized projection in either view.
+      forecast.set(q,[g,u].map(v=>Number(v.toFixed(4))));
     }
     return importForecast(forecast,true);
   };
@@ -1412,7 +1415,11 @@ export function mount(container,snapshot,request,onClose,preferences) {
     changed=true;
     addedThrough=null;
     drafts.clear();
-    for (const [q,values] of imported) drafts.set(q,values);
+    for (const [q,values] of imported) {
+      // Use the normal unit switch so Q/Q retains the validated original.
+      if (annual && !annualized()) values[0]=switchGrowthDraft(values[0],false);
+      drafts.set(q,values);
+    }
     renderRows();
     return "";
   }

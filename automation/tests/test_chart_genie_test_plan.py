@@ -35,12 +35,16 @@ class PlanTests(unittest.TestCase):
         selected = select_cases(self.cases, self.cases, quick=True)
         self.assertEqual([row["request"] for row in selected], ["labor-0", "prices-0", "scatter-0"])
 
-    def test_release_always_checks_pending_changes_and_help(self):
+    def test_release_always_checks_multi_step_regressions(self):
         cases = json.loads(Path(__file__).with_name("chart_genie_requests.json").read_text(encoding="utf8"))
         selected = select_cases(cases, cases, quick=True)
         self.assertEqual({row["checkPendingChange"] for row in selected if row.get("checkPendingChange")},
-                         {"labor", "inflation", "custom"})
+                         {"labor", "inflation", "custom", "flows", "trend", "waterfall", "breadth"})
         self.assertTrue(any(row.get("checkBasketHelp") for row in selected))
+        for key, minimum in (("calculatorTransition", 3), ("checkYieldLegend", 2)):
+            expected = [row[key] for row in cases if row.get(key)]
+            self.assertGreaterEqual(len(expected), minimum)
+            self.assertEqual([row[key] for row in selected if row.get(key)], expected)
 
     def test_changed_expectation_and_setup_are_not_skipped(self):
         current = [dict(row) for row in self.cases]

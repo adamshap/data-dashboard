@@ -76,6 +76,35 @@ def check_page_scroll(page, session, table, history=False):
     assert table.evaluate("s=>s.scrollTop") == 0
 
 
+def check_history_columns(page, table):
+    # A short range (or the last page of a longer one) used to leave part of
+    # Current or the average behind the sticky names, cutting off leading digits.
+    portrait = page.viewport_size
+    page.locator("#heat-filters summary").tap()
+    for count, date in enumerate(page.evaluate("data.dates.slice(-12, -9)"), 1):
+        page.locator("#heat-end").tap()
+        page.select_option("#range-year", date[:4])
+        page.locator(f'#range-months button[value="{date}"]').tap()
+        expect(table.locator("thead .heatmap-history-column")).to_have_count(count)
+        for width, height in [(320, 568), (390, 844)]:
+            resize_history(page, width, height)
+            assert table.evaluate("""s=>{
+                const head=s.querySelector('thead tr'), edge=head.cells[0].getBoundingClientRect().right;
+                const end=s.getBoundingClientRect().right;
+                const labels=s.querySelectorAll('thead th, .heatmap-asof');
+                if ([...labels].some(el=>el.scrollWidth>el.clientWidth+1)) return false;
+                return [head, s.querySelector('.heatmap-row')].every(row=>{
+                    const boxes=[...row.cells].slice(1).map(cell=>cell.getBoundingClientRect());
+                    return Math.abs(boxes.at(-1).right-end)<1 &&
+                        boxes.every(r=>r.width>0 && (r.right<=edge+1 || r.left>=edge-1));
+                });
+            }"""), (page.url, width, date)
+    page.locator("#heat-reset").tap()
+    page.locator(".filter-done").tap()
+    resize_history(page, **portrait)
+    check_latest_month(table)
+
+
 def check_mobile_heatmap(page):
     session = page.context.new_cdp_session(page)
     table = page.locator(".heatmap-scroll")
@@ -139,6 +168,7 @@ def check_mobile_heatmap(page):
         resize_history(page, width, height)
         check_latest_month(table)
     check_page_scroll(page, session, table, history=True)
+    check_history_columns(page, table)
     session.detach()
 
 

@@ -77,6 +77,36 @@
     while (digits<6 && (Number((b-a).toFixed(digits))===0 || a.toFixed(digits)===b.toFixed(digits))) digits++;
     return digits;
   }
+  // Use the same decimal rounding for the printed amounts and their sum.
+  // Update endpoints are published to six places. Never balance a difference
+  // by changing an individual contribution.
+  const movementFormats=Array.from({length:7},(_,digits)=>new Intl.NumberFormat("en-US",{
+    minimumFractionDigits:digits,maximumFractionDigits:digits,useGrouping:false
+  }).format);
+  function movementPrecision(delta,drivers,minimum,monthly) {
+    const total=drivers.reduce((sum,[,effect])=>sum+effect,0);
+    // Rounding both endpoints can introduce at most one unit in the last place.
+    const unexplained=Math.abs(total-delta)>1e-6+1e-12;
+    for (let digits=minimum;digits<=6;digits++) {
+      const format=movementFormats[digits];
+      const units=value=>Number(format(value).replace(".",""));
+      let sum=0,hidden=0,hiddenCount=0;
+      for (const [,effect] of drivers) {
+        const rounded=units(effect);
+        sum+=rounded;
+        if (effect && !rounded) {
+          hidden+=effect;
+          hiddenCount++;
+        }
+      }
+      const change=units(delta);
+      // Several tiny effects can be material together. Prefer showing them
+      // individually, then group only those below the six-place limit.
+      if (digits<6 && (unexplained || !change || change!==sum || units(hidden) || (monthly && hiddenCount))) continue;
+      const combined=units(hidden)/10**digits;
+      return {digits,combined,difference:(change-sum-units(hidden))/10**digits,unexplained};
+    }
+  }
   function isRecalculated(row,stamp) {
     return Boolean(row.recalculatedThrough) && Date.parse(stamp)<=Date.parse(row.recalculatedThrough);
   }
@@ -300,7 +330,7 @@
       history.classList.toggle("show-updates",showRecent);
     }
     recent.onclick=()=>{chooseView(true);populate();};
-    long.onclick=()=>chooseView(false);
+    long.onclick=()=>{chooseView(false);resetSelection();};
     chooseView(true);
     dial.setAttribute("role","button");
     dial.setAttribute("tabindex","0");
@@ -421,18 +451,22 @@
       // Legacy details can describe a whole replay. Never apply that total to just its last step.
       const fallback=latest && !entry && !(replay && archive.points?.length>1);
       const drivers=interval?.drivers ?? (fallback ? releaseComparison || row.drivers : []);
-      const delta=pair[1][1]-pair[0][1];
-      let digits=unit==="k"?1:unit==="V/U" || (delta!==0 && Math.abs(delta)<.01)?3:2;
-      if (levelDigits!==undefined && Math.abs(delta)<.01) digits=4;
-      digits=changeDigits(pair[0][1],pair[1][1],digits);
+      const delta=Number((pair[1][1]-pair[0][1]).toFixed(6));
+      let minimum=unit==="k"?1:unit==="V/U" || (delta!==0 && Math.abs(delta)<.01)?3:2;
+      if (levelDigits!==undefined && Math.abs(delta)<.01) minimum=4;
+      minimum=changeDigits(pair[0][1],pair[1][1],minimum);
       if (unit==="pp" && drivers.some(([,v])=>Math.abs(v)>=.0005 && Math.abs(v)<.005))
-        digits=Math.max(3,digits);
-      while (digits<6 && delta && drivers.length && !drivers.some(([,v])=>Number(v.toFixed(digits)))) digits++;
-      const amount=(n,signed=false,level=false,precision=digits)=>{
-        // A small revision can move the dial while both rounded levels look identical.
-        // Update levels are stored to six places. Remove subtraction noise at half-hundredths.
-        const magnitude=monthly && !level ? Number(Math.abs(n).toFixed(6)) : Math.abs(n);
-        const abs=monthly ? hundredth(magnitude) : level ? tenth(magnitude) : magnitude.toFixed(precision);
+        minimum=Math.max(3,minimum);
+      const effects=drivers.map(([label,change,releaseDate])=>{
+        const released=interval ? releaseDate : releaseComparison ? releaseDate || archive.date : row.driverReleaseDates?.[label] || row.driverReleaseDate;
+        if ((unit==="V/U" || levelDigits!==undefined) && released) minimum=changeDigits(0,change,minimum);
+        return [label+(released ? " · "+publicationDay.format(releaseDay(released)) : ""),change];
+      });
+      const {digits,combined,difference,unexplained}=delta && effects.length
+        ? movementPrecision(delta,effects,monthly?2:minimum,monthly) : {digits:minimum};
+      const amount=(n,signed=false,level=false,precision=monthly?2:digits)=>{
+        const magnitude=Math.abs(n);
+        const abs=level ? (monthly?hundredth:tenth)(magnitude) : movementFormats[precision](magnitude);
         if (monthly && !level && n && abs==="0.00") return (n<0?"↓":"↑")+" <0.01 pp";
         const sign=Number(abs)===0?"":n<0?"−":signed?"+":"";
         return sign+abs+(unit==="k"?"k":unit==="pp" && level?"%":" "+unit);
@@ -462,13 +496,27 @@
       const shownDelta=monthly && delta===0 ? levels[at][1]-levels[at-1][1] : delta;
       line(body,"Change",shownDelta===0?"No change":amount(shownDelta,true));
       if (delta===0) return;
-      for (const [label,change,releaseDate] of drivers) {
-        const released=interval ? releaseDate : releaseComparison ? releaseDate || archive.date : row.driverReleaseDates?.[label] || row.driverReleaseDate;
-        const date=released ? " · "+publicationDay.format(releaseDay(released)) : "";
-        const precision=(unit==="V/U" || levelDigits!==undefined) && released ? changeDigits(0,change,digits) : digits;
-        if (monthly ? change!==0 : Number(change.toFixed(precision))) line(body,label+date,amount(change,true,false,precision));
+      for (const [label,change] of effects) {
+        if (monthly ? change!==0 : Number(movementFormats[digits](change))) line(body,label,amount(change,true));
       }
-      if (!drivers.length) body.append(make("p","Breakdown unavailable for this update."));
+      if (!effects.length) body.append(make("p","Breakdown unavailable for this update."));
+      // Monthly cards retain hundredths and direction arrows. Show the arithmetic
+      // separately when those labels obscure a split between releases.
+      if (combined) {
+        const names=effects.filter(([,v])=>v && !Number(movementFormats[digits](v))).map(([name])=>name);
+        body.append(make("p",names.join(", ")+" combined "+amount(combined,true,false,digits)+"."));
+      }
+      if (monthly && digits>2 && (effects.length>1 || difference)) {
+        const terms=effects.map(([,v])=>v).filter(v=>Number(movementFormats[digits](v)));
+        if (combined) terms.push(combined);
+        const net=delta-difference;
+        const amounts=terms.map(v=>amount(v,true,false,digits));
+        if (amounts.length) body.append(make("p","At higher precision, "+amounts.join(" ")+" = "+amount(net,true,false,digits)+"."));
+      }
+      if (difference) {
+        const label=unexplained ? "Unexplained difference" : "Rounding difference";
+        body.append(make("p",label+" "+amount(difference,true,false,digits)+"."));
+      }
     }
     history.addEventListener("toggle",()=>{
       if (history.open) {

@@ -181,7 +181,7 @@ def displayed_number(text, expected, monthly=False, movement=False):
     return precision
 
 
-def check_breakdown(stats, row, index=-1, monthly=False):
+def check_breakdown(stats, row, index=-1, monthly=False, notes=()):
     points = visible(row)
     if index == -1:
         index = len(points)-1
@@ -205,7 +205,6 @@ def check_breakdown(stats, row, index=-1, monthly=False):
     # Some effects round to zero. Every effect visible at this precision must
     # be rendered and every displayed amount must correspond to a real driver.
     remaining = list(source["drivers"])
-    require(stats[4:], "change displayed without any drivers")
     for label, amount in stats[4:]:
         for i, (name, effect, *_) in enumerate(remaining):
             if label == name or label.startswith(name + " · "):
@@ -216,6 +215,31 @@ def check_breakdown(stats, row, index=-1, monthly=False):
             raise ValueError(f"unexpected driver {label}")
     threshold = 0 if monthly else .5 * 10**-digits
     require(all(abs(d[1]) <= threshold for d in remaining), "missing visible driver")
+    if monthly:
+        require(stats[4:], "change displayed without any drivers")
+        return
+
+    # Compare the visible arithmetic, separately from checking each raw effect.
+    # A combined amount must come from the omitted terms, never from the gap.
+    def shown(amount):
+        return float(amount.split()[0].rstrip("k").replace("−", "-"))
+
+    effects = [shown(amount) for _, amount in stats[4:]]
+    for note in notes:
+        if " combined " in note:
+            amount = note.rsplit(" combined ", 1)[1].removesuffix(".")
+            require(remaining and all(d[0] in note for d in remaining if d[1]), "unnamed combined driver")
+            number(amount, math.fsum(d[1] for d in remaining))
+            effects.append(shown(amount))
+    require(effects, "change displayed without any drivers")
+    gap = shown(stats[3][1]) - math.fsum(effects)
+    if abs(gap) > 1e-10:
+        require(digits == 6, "display precision hides part of the change")
+        rounding = next((n for n in notes if n.startswith("Rounding difference ")), "")
+        require(rounding and abs(math.fsum(d[1] for d in source["drivers"]) - delta) <= 1e-6 + 1e-12,
+                "unexplained difference between visible drivers and change")
+        require(abs(shown(rounding.removeprefix("Rounding difference ").removesuffix(".")) - gap) < 1e-10,
+                "incorrect displayed rounding difference")
 
 
 def check_monthly_history(card, display, expect):
@@ -268,7 +292,7 @@ def exercise(card, row, expect, mobile, monthly=False):
         expect(detail).to_contain_text(re.compile("GDPNow update|Change"))
         stats = detail.locator(".dial-stat").evaluate_all(
             "rows => rows.map(r => [r.querySelector('span').textContent, r.querySelector('strong').textContent])")
-        check_breakdown(stats, row, monthly=monthly)
+        check_breakdown(stats, row, monthly=monthly, notes=detail.locator("p").all_text_contents())
         # Select every actual dot, including the oldest, in nondefault order.
         # A selection must survive pointer exit and reopen a closed disclosure.
         title.click()
@@ -290,14 +314,18 @@ def exercise(card, row, expect, mobile, monthly=False):
             expect(detail).to_be_visible()
             stats = detail.locator(".dial-stat").evaluate_all(
                 "rows => rows.map(r => [r.querySelector('span').textContent, r.querySelector('strong').textContent])")
-            check_breakdown(stats, row, index, monthly)
+            check_breakdown(stats, row, index, monthly, detail.locator("p").all_text_contents())
         slider.press("Home")
         expect(detail).to_contain_text("Starting estimate")
         slider.press("End")
         expect(detail).to_contain_text(re.compile("GDPNow update|Change"))
     first = detail.inner_text()
+    if len(points) > 1:
+        slider.press("Home")
+        expect(detail).to_contain_text("Starting estimate")
     card.get_by_role("button", name="Longer history", exact=True).click()
     expect(plot).to_be_hidden()
+    expect(detail).to_have_text(first, use_inner_text=True)
     chart = card.locator(".barometer-history-chart")
     tip = card.locator(".barometer-history-tooltip")
     expect(chart).to_be_visible()
@@ -326,6 +354,8 @@ def exercise(card, row, expect, mobile, monthly=False):
     recent.click()
     expect(tip).to_be_hidden()
     expect(plot).to_be_visible()
+    if len(points) > 1:
+        expect(slider).to_have_attribute("aria-valuenow", str(len(points)-1))
     expect(detail).to_have_text(first, use_inner_text=True)
     card.locator(".barometer-history > summary").click()
     expect(detail).to_be_hidden()

@@ -4241,7 +4241,8 @@ function oilMonthControls(model) {
     const focused=host.contains(document.activeElement);
     host.inert=true;
     try {
-      const reply=await executeBriefing({...briefingView.command,oilDates},briefingView.engine);
+      const reply=await executeBriefing({...briefingView.command,oilDates},briefingView.engine,{origin:briefingView});
+      if (reply.cancelled) return;
       if (!reply.error) rememberChartEdit(before);
       else host.querySelectorAll("select").forEach((select,i)=>select.value=dates[i]);
       document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
@@ -4446,7 +4447,8 @@ function drawBriefing() {
           reply=await showTreasuryCurve(previous.path);
           if (reply.error) briefingView=current;
           draw();
-        } else reply=await executeBriefing(previous.briefing,current.engine);
+        } else reply=await executeBriefing(previous.briefing,current.engine,{origin:current});
+        if (reply.cancelled) return;
         if (!reply.error) {
           rememberChartEdit(before);
           rememberViewPreferences();
@@ -4519,7 +4521,7 @@ function drawBriefing() {
   });
   return true;
 }
-async function executeBriefing(command,engine,{newChart=false,origin}={}) {
+async function executeBriefing(command,engine,{newChart=false,origin,unlock}={}) {
   if (command.kind==="exit") {
     if (!briefingView) return {error:"There is no briefing chart open.",keepChart:true};
     // The typed exit should return to the same chart as the forecast's Back button.
@@ -4530,7 +4532,10 @@ async function executeBriefing(command,engine,{newChart=false,origin}={}) {
     briefingView=undefined;draw();renderSources();
     return {message:"Returned to the time series."};
   }
-  const snapshot=data;
+  // One request can need both history and a separate set of weights. Keep the
+  // original view and its export controls together through every async step.
+  const snapshot=data, edit=startChartEditLoad(unlock);
+  const superseded=()=>edit.stale || (origin && origin!==briefingView);
   try {
     if (command.error) return {error:command.error,keepChart:true,clarification:true};
     const references=command.kind==="spfOutlook" ? engine.referenceIds(command) : [];
@@ -4540,10 +4545,11 @@ async function executeBriefing(command,engine,{newChart=false,origin}={}) {
       DashboardData.ensure(snapshot,[...engine.seriesIds(command),...references]),
       needsCpiWeights ? inflationPathInputs()?.cpiWeights ?? presetFile(source) : source ? presetFile(source) : null
     ]);
+    if (superseded()) return {cancelled:true,keepChart:true};
     if (snapshot!==data) return {error:"The data just updated. Try the chart again.",keepChart:true};
     const model=engine.makeModel(command,snapshot,extra,date=>Boolean(snapshot.recessions?.periods.some(p=>p.start<=date&&date<p.end)));
     if (model.displayOnly) await engine.prepareBrent(model);
-    if (origin && origin!==briefingView) return {cancelled:true,keepChart:true};
+    if (superseded()) return {cancelled:true,keepChart:true};
     if (command.kind==="oilCurve" && command.oilMonth) {
       command={...command,oilDates:model.curves.map(c=>c.asOf)};
       delete command.oilMonth;
@@ -4565,6 +4571,7 @@ async function executeBriefing(command,engine,{newChart=false,origin}={}) {
       const ids=command.kind==="components" ? model.rateSeriesIds : engine.seriesIds(command);
       if ((newChart || ids.join()!==selected.join()) && !await changeSelection(ids,{newChart,standalone:newChart,deferRender:true}))
         throw Error("Could not load those series.");
+      if (edit.stale) return {cancelled:true,keepChart:true};
     } else if (newChart) {
       // These views sit on top of the same time series. Its label choices
       // still apply when Previous chart returns to the underlying plot.
@@ -4583,7 +4590,11 @@ async function executeBriefing(command,engine,{newChart=false,origin}={}) {
     if (command.kind==="expectations") return {message:expectationCaption(model),keepChart:true};
     const reading=model.sourceKey && model.sourceKey!=="spf" ? model.barTitle : model.date;
     return {message:model.title+" · "+reading+".",keepChart:true};
-  } catch(error) {return {error:error.message,keepChart:true};}
+  } catch(error) {
+    return superseded() ? {cancelled:true,keepChart:true} : {error:error.message,keepChart:true};
+  } finally {
+    edit.finish();
+  }
 }
 const seriesLabelInteractions=new WeakMap();
 function seriesLabelHit(boxes,x,y,touch=false) {
@@ -5038,16 +5049,15 @@ function updateWaterfallControls() {
     close();
     const focused=document.activeElement;
     controls.forEach(el=>el.disabled=true);
-    try {
-      const reply=await executeBriefing({...command,adjustDates:false,...changes},engine);
-      if (!reply.error) rememberChartEdit(before);
-      else updateWaterfallControls();
-      document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
-    } finally {
-      controls.forEach(el=>el.disabled=false);
-      if (controls.includes(focused) && document.activeElement===document.body)
-        focused.focus({preventScroll:true});
-    }
+    const reply=await executeBriefing({...command,adjustDates:false,...changes},engine,{
+      origin:briefingView,unlock:()=>controls.forEach(el=>el.disabled=false)
+    });
+    if (reply.cancelled) return;
+    if (!reply.error) rememberChartEdit(before);
+    else updateWaterfallControls();
+    document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
+    if (controls.includes(focused) && document.activeElement===document.body)
+      focused.focus({preventScroll:true});
   }
   measure.onchange=()=>{
     const [family,only]=measure.value.split("-");
@@ -5128,15 +5138,14 @@ function updateTrendMenu(menu) {
       {kind:"headline",family:category,only};
     const focused=document.activeElement===menu;
     menu.disabled=true;
-    try {
-      const reply=await executeBriefing({...command,...next},briefingView.engine);
-      if (!reply.error) rememberChartEdit(before);
-      document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
-    } finally {
-      menu.disabled=false;
-      updateTrendMenu(menu);
-      if (focused && document.activeElement===document.body) menu.focus({preventScroll:true});
-    }
+    const reply=await executeBriefing({...command,...next},briefingView.engine,{
+      origin:briefingView,unlock:()=>{menu.disabled=false;}
+    });
+    if (reply.cancelled) return;
+    if (!reply.error) rememberChartEdit(before);
+    document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
+    updateTrendMenu(menu);
+    if (focused && document.activeElement===document.body) menu.focus({preventScroll:true});
   };
 }
 // An index or measure change can load history in the background. A date
@@ -7719,6 +7728,7 @@ function startChartNavigation() {
   if (pendingSelection) {
     selectionRequest++;
     pendingSelection=null;
+    if ($("chart-feedback").textContent==="Loading series…") $("chart-feedback").textContent="";
     syncPicker();
   }
   return startChartEditLoad(null,true);
@@ -15004,6 +15014,17 @@ function yieldDateControls(days,refs,slots,min,max) {
   host.querySelectorAll("span").forEach((item,i)=>item.style.setProperty("--date-color",colors[slots[i]]));
 }
 
+function toggleYieldCurve(event,item,legend) {
+  const plot=legend.chart, line=plot.data.datasets[item.datasetIndex];
+  if (!line.hidden && plot.getVisibleDatasetCount()===1) return;
+  const before=captureChartEdit();
+  line.hidden=!line.hidden;
+  treasuryCurveQuery.hiddenCurves=plot.data.datasets.filter(d=>d.hidden).map(d=>d.curveKey);
+  plot.update("none");
+  rememberChartEdit(before);
+  rememberViewPreferences();
+}
+
 async function showTreasuryCurve(command,origin) {
   if (command.mode==="impliedPath") return showImpliedPath(command);
   // The menu warms both default views in one small request. Historical and
@@ -15064,19 +15085,31 @@ async function showTreasuryCurve(command,origin) {
   const slots=observed.map((day,i)=>command.curveSlots?.[resolved.indexOf(day)] ??
     (defaults && refs[i]==="6mo-ago" ? 3 : i%colors.length));
   const curves=[];
-  for (const day of observed) {
+  for (const [i,day] of observed.entries()) {
+    const color=colors[slots[i]];
     const term=Object.fromEntries(keys.map(key=>{
       const points=history[key].rows.find(row=>row[0]===day);
       return [key,history[key].tenors.map((tenor,i)=>({tenor,x:treasuryTenor(tenor),y:points?.[i+1] ?? null}))];
     }));
     if (mode==="breakeven") {
       const nominal=new Map(term.nominal.map(point=>[point.x,point.y]));
-      curves.push({label:day,points:term.real.map(point=>({...point,
+      curves.push({label:day,curveKey:mode+":"+day,color,points:term.real.map(point=>({...point,
         y:Number.isFinite(point.y) && Number.isFinite(nominal.get(point.x)) ?
           Math.round((nominal.get(point.x)-point.y)*100)/100 : null}))});
     } else {
-      for (const key of keys) curves.push({label:keys.length===1 ? day : (key==="real" ? "Real " : "Nominal ")+day,points:term[key]});
+      for (const key of keys) curves.push({
+        label:keys.length===1 ? day : (key==="real" ? "Real " : "Nominal ")+day,
+        curveKey:key+":"+day,color,points:term[key],dashed:mode==="both" && key==="real"
+      });
     }
+  }
+  // A replacement date starts visible. Only surviving trading dates and types
+  // keep their legend state, even when a removal changes dataset positions.
+  const hiddenCurves=curves.map(c=>c.curveKey).filter(key=>command.hiddenCurves?.includes(key));
+  if (hiddenCurves.length===curves.length) {
+    if (origin && command.curveSlots)
+      return {error:"Show another curve in the legend before removing this date.",keepChart:true};
+    hiddenCurves.length=0;
   }
   const defaultTitle={nominal:"Treasury yield curve",real:"Real Treasury yield curve (TIPS)",
     both:"Nominal and real Treasury yield curves",breakeven:"Treasury breakeven inflation curve"}[mode];
@@ -15090,7 +15123,6 @@ async function showTreasuryCurve(command,origin) {
   $("treasury-curve-title").textContent=title;
   $("treasury-curve-canvas").setAttribute("aria-label",title+" at "+observed.join(", "));
   treasuryCurveChart?.destroy();
-  const curveColors=curves.map((_,i)=>colors[mode==="both"?i%colors.length:slots[i]]);
   // Plot only the labeled maturities, using the same spacing on each date.
   const months=mode==="real" || mode==="breakeven" ? [60,84,120,240,360] :
     [1,3,6,12,24,36,60,84,120,240,360];
@@ -15099,17 +15131,26 @@ async function showTreasuryCurve(command,origin) {
     plugins:[chartAxisEditPlugin,{id:"treasuryLabels",afterDatasetsDraw(plot) {
       if (labelable && !plot.options.plugins.legend.display) drawTreasuryLabels(plot,line=>line.caption);
     }}],
-    type:"line",data:{datasets:curves.map(({label,points},i)=>({
+    type:"line",data:{datasets:curves.map(({label,points,color,curveKey,dashed})=>({
       label,caption:captions.get(label)?.text.replace(/months?/,"mo") || label,
+      curveKey,hidden:hiddenCurves.includes(curveKey),
       data:points.map(point=>({...point,x:months.indexOf(point.x*12)}))
-        .filter(point=>point.x>=0 && Number.isFinite(point.y)),borderColor:curveColors[i],
-      backgroundColor:curveColors[i],borderWidth:2.2,pointRadius:0,pointHoverRadius:0,
+        .filter(point=>point.x>=0 && Number.isFinite(point.y)),
+      borderColor:color,backgroundColor:color,borderDash:dashed?[7,4]:[],
+      borderWidth:2.2,pointRadius:0,pointHoverRadius:0,
     }))},
     options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"nearest",axis:"xy",intersect:false},
       layout:{padding:{right:({chart})=>labelable && !chart.options.plugins.legend.display ? (defaults?68:84) : 0}},
       plugins:{chartAxisEdit:{view:"treasury"},legend:{display:curves.length>1 && !direct,
-        labels:captions.size ? {boxWidth:18,boxHeight:3,generateLabels:plot=>
-          Chart.defaults.plugins.legend.labels.generateLabels(plot).map(item=>({...item,text:captions.get(item.text)?.text || item.text}))} : {}
+        onClick:toggleYieldCurve,
+        // Chart.js uses marker styles for point-style keys. Copy the dash
+        // pattern and stroke from the curve so the legend shows the same line.
+        labels:mode==="both" ? {usePointStyle:true,pointStyle:"line",pointStyleWidth:28,
+          generateLabels:plot=>Chart.defaults.plugins.legend.labels.generateLabels(plot).map(item=>{
+            const line=plot.data.datasets[item.datasetIndex];
+            return {...item,lineWidth:line.borderWidth,lineDash:line.borderDash};
+          })} : captions.size ? {boxWidth:18,boxHeight:3,generateLabels:plot=>
+            Chart.defaults.plugins.legend.labels.generateLabels(plot).map(item=>({...item,text:captions.get(item.text)?.text || item.text}))} : {}
       },tooltip:{callbacks:{
         title:([item])=>item.raw.tenor.replace(" yr","-year").replace(" mo","-month"),
         label:item=>item.dataset.label+" · "+format(item.raw.y)+"%",
@@ -15122,7 +15163,7 @@ async function showTreasuryCurve(command,origin) {
   });
   treasuryCurveChart.pathTitle=defaultTitle;
   treasuryCurveChart.curveDates=observed;
-  treasuryCurveQuery={mode,dates:[...command.dates],title:command.title,...(labelable?{directLabels:direct}:{}),
+  treasuryCurveQuery={mode,dates:[...command.dates],title:command.title,hiddenCurves,...(labelable?{directLabels:direct}:{}),
     ...(command.curveSlots ? {dates:refs,curveSlots:slots,directLabels:direct ?? command.directLabels} : {})};
   if (panel) yieldDateControls(observed,refs,slots,defaults?"":calendar[0][0],calendar.at(-1)[0]);
   updateChartDownloadControls(true,[]);
@@ -17611,6 +17652,7 @@ function syncInflationBands() {
   $("band-view").onchange=$("band-cut").onchange=$("band-index").onchange=$("band-weight").onchange=async()=>{
     const {before,commit}=beginPanelEdit();
     const result=await inflationBandsPreset(false,before?.range);
+    if (result.cancelled) return;
     if (result.error) syncInflationBands();
     else commit();
     document.querySelector(".chart-commands .command-result").textContent=result.error || result.message;
@@ -17631,6 +17673,9 @@ async function inflationBandsPreset(reset,range,request={}) {
   const ids=share?(request.cuts || $("band-cut").value.split(",")).map(cut=>"above_"+basket+"_"+method+"_"+cut):
     bands.map(i=>"bands_"+basket+"_weighted_"+i);
   const focused=document.activeElement;
+  const edit=startChartEditLoad(()=>{
+    index.disabled=weight.disabled=$("band-view").disabled=$("band-cut").disabled=false;
+  });
   index.disabled=weight.disabled=$("band-view").disabled=$("band-cut").disabled=true;
   try {
     let dateWindow;
@@ -17638,14 +17683,16 @@ async function inflationBandsPreset(reset,range,request={}) {
       const period=chartDisplayBounds(request.period);
       if (!period) return {error:"Choose a start month before the end month.",keepChart:true,noSuggestions:true};
       await DashboardData.ensure(data,ids);
+      if (edit.stale) return {cancelled:true};
       const values=seriesWithIds(ids).map(s=>s.rates.reported);
       if (values.length!==ids.length || !data.dates.some((d,i)=>d>=period[0] && d<=period[1] &&
           values.every(row=>Number.isFinite(row[i]))))
         return {error:"No inflation breadth data for those dates.",keepChart:true,noSuggestions:true};
       dateWindow={period,openDates:request.period.map(d=>!d)};
     } else if (request.months) dateWindow={months:request.months};
-    if (!await changeSelection(ids,{newChart:true,standalone:true,deferRender:true}))
-      return {error:"Unable to load inflation breadth.",keepChart:true};
+    const applied=await changeSelection(ids,{newChart:true,standalone:true,deferRender:true});
+    if (edit.stale) return {cancelled:true};
+    if (!applied) return {error:"Unable to load inflation breadth.",keepChart:true};
     if (average) chartText.stackAverage=average;
     if (labels) chartText.seriesLabels=labels;
     if (reset) {
@@ -17665,8 +17712,8 @@ async function inflationBandsPreset(reset,range,request={}) {
     renderSources();
     return {message:notice ? chartTitle()+". "+notice : chartTitle()};
   } finally {
-    index.disabled=weight.disabled=$("band-view").disabled=$("band-cut").disabled=false;
-    if (panel.contains(focused) && document.activeElement===document.body) focused.focus({preventScroll:true});
+    edit.finish();
+    if (!edit.stale && panel.contains(focused) && document.activeElement===document.body) focused.focus({preventScroll:true});
   }
 }
 
@@ -17945,7 +17992,7 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false,ra
   const entries=Object.keys(flowSeries).map(c=>[flowId(c,measure),c]);
   const ids=codes.map(c=>flowId(c,measure));
   const snapshot=data;
-  try { await DashboardData.ensure(snapshot,jobFlowInputs(measure)); }
+  try { if (!await loadChartSeries(snapshot,jobFlowInputs(measure))) return {cancelled:true}; }
   catch {return {error:"Could not load the labor force flows.",keepChart:true};}
   if (snapshot!==data) return {error:"Data just refreshed. Try again.",keepChart:true};
   const series=entries.map(([id])=>snapshot.series.find(s=>s.id===id));
@@ -17996,16 +18043,18 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false,ra
       const {before,commit}=beginPanelEdit();
       const focused=document.activeElement;
       const flow=grid.contains(focused) && focused.dataset.flow;
+      const edit=startChartEditLoad(()=>{grid.disabled=unit.disabled=false;});
       grid.disabled=unit.disabled=true;
       try {
         const reply=await jobFlowsPreset(next,unit.querySelector(":checked").value,{range:before?.range});
+        if (edit.stale || reply.cancelled) return;
         if (reply.error) {
           unit.querySelector('[value="'+panel.dataset.measure+'"]').checked=true;
           status.textContent=reply.error;
         } else commit();
       } finally {
-        grid.disabled=unit.disabled=false;
-        if (document.activeElement===document.body) {
+        edit.finish();
+        if (!edit.stale && document.activeElement===document.body) {
           if (unit.contains(focused)) unit.querySelector(":checked").focus({preventScroll:true});
           if (flow) grid.querySelector('[data-flow="'+flow+'"]')?.focus({preventScroll:true});
         }
@@ -18022,7 +18071,7 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false,ra
   if (controlsOnly) {renderFlows();return {};}
   const result=await showBriefingChart({action:"briefingChart",broadTopics:ids,type:"line",period,
     editLaborComparison:Boolean(range) && panel.dataset.measure===measure},renderFlows);
-  if (!result.error) {
+  if (!result.cancelled && !result.error) {
     result.message=jobFlowCaption(codes)+(result.dateWindow?.notice ? ". "+result.dateWindow.notice : "");
     document.querySelector(".chart-commands .command-result").textContent=result.message;
   }
@@ -22456,7 +22505,8 @@ function initGenieSections(phone,panel,input,guide) {
     input.focus();
   };
   const placeOptions=initChartHistoryLayout(phone,edit);
-  const busy=()=>panel.hasAttribute("aria-busy") || input.readOnly || historyBusy || pendingSelection;
+  const busy=()=>panel.hasAttribute("aria-busy") || input.readOnly || historyBusy ||
+    (pendingSelection && !interactiveChartOpen());
   function chartCaption() {
     if (treasuryCurveQuery) return treasuryCurveChart?.curveDates ? yieldCurveCaption() : treasuryCurveChart?.pathSummary || "";
     const model=briefingView?.model;

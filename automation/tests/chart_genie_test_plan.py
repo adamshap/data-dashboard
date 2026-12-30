@@ -28,9 +28,10 @@ def select_cases(cases, previous=None, groups=(), quick=False, affected=()):
     for index, case in enumerate(cases):
         first.setdefault(case["group"], index)
     selected = set(first.values())
-    # Exercise every delayed response and the user-facing help on each release.
+    # Preserve the multi-step regressions even on releases with no case edits.
+    required = ("checkPendingChange", "checkBasketHelp", "calculatorTransition", "checkYieldLegend")
     selected.update(index for index, case in enumerate(cases)
-                    if case.get("checkPendingChange") or case.get("checkBasketHelp"))
+                    if any(case.get(key) for key in required))
     selected.update(index for index, case in enumerate(cases) if case["group"] in affected)
     if previous is not None:
         old = {identity(case) for case in previous}

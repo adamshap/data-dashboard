@@ -148,6 +148,17 @@ near(rising.shares.reduce((a,b)=>a+b,0),100);
 near(rising.shares[1],100*example.weights[1]*(4-3.298184)/rising.delta);
 const flat=calculate({...example,published:[2.003]});
 assert.equal(flat.shares,null,"Matching displayed endpoints have no shares of change");
+assert.equal(flat.flat,true,"A sub-cent move stays flat at chart precision");
+assert.equal(rising.flat,false);
+for (const horizon of [6,12,18,24,36,48]) {
+  const same={...example,published:[4,2.003],history:[example.history[0],example.history[0]]};
+  assert.equal(calculate(same,{horizon}).flat,true,"Ignore earlier historical moves");
+  const back=calculate(same,{horizon,base:true});
+  assert.equal(back.line[back.now].toFixed(2),back.line.at(-1).toFixed(2));
+  assert.ok(back.line.slice(back.now+1,-1).some(rate=>rate.toFixed(2)!=="2.00"));
+  assert.equal(back.flat,false,"An intermediate swing is not a flat scenario");
+  assert.equal(back.shares,null,"Returning to the starting rate still has no net shares");
+}
 assert.equal(inputs(snapshot,"cpi",{}),null);
 const find=id=>snapshot.series.find(r=>r.id===id);
 find("pce_nonhousing_services").rates.year[1]=null;

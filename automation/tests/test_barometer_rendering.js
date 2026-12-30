@@ -134,9 +134,11 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   await new Promise(resolve=>setImmediate(resolve));
   updates.children[0].onkeydown({key:'ArrowLeft',preventDefault(){}});
   assert.match(updates.children[0].attrs['aria-valuetext'],/Dec 15/);
-  views.children[1].onclick();
-  dial.events.click();
   const movement=history.children.find(n=>n.className==='dial-movement');
+  views.children[1].onclick();
+  assert.equal(movement.children[1].children[0].children[2]?.children[0].textContent,'Dec 18',
+    kind+' must clear the hidden selection before opening What moved');
+  dial.events.click();
   assert.ok(movement.open);
   assert.equal(movement.children[1].children[0].children[2].children[0].textContent,'Dec 18',kind);
   views.children[0].onclick();
@@ -144,6 +146,14 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   assert.match(updates.children[0].attrs['aria-valuetext'],/Dec 18/);
   updates.children[0].onkeydown({key:'Home',preventDefault(){}});
   assert.equal(movement.children[1].children[0].children[0].textContent,'Starting estimate');
+  views.children[1].onclick();
+  assert.ok(movement.open);
+  assert.equal(movement.children[1].children[2].children[0].textContent,'Oil prices',
+    'An already open explanation must return to the current drivers');
+  views.children[0].onclick();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(updates.children[0].attrs['aria-valuetext'],/Dec 18/);
+  updates.children[0].onkeydown({key:'Home',preventDefault(){}});
   // Escape must release the pin so the next hover can inspect another update.
   const slider=updates.children[0];
   slider.onkeydown({key:'Escape',preventDefault(){}});
@@ -190,6 +200,46 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
     'Reopening a dial must show the latest change even before toggle fires');
   dial.events.click();
   movement.events.toggle();
+ }
+ // Each displayed contribution is independently rounded. A near cancellation
+ // and individually small terms must still explain the displayed change.
+ {
+  const history=card.querySelector('.barometer-history');
+  const row=details['headline/3'];
+  const move=async (delta,drivers)=>{
+   const before=['2026-12-14T18:00:00Z',Number((4.1-delta).toFixed(6))];
+   const after=['2026-12-18T18:00:00Z',4.1];
+   row.updates=[before,after];
+   row.movements=[{before,after,drivers}];
+   history.open=true;
+   history.events.toggle();
+   await new Promise(resolve=>setImmediate(resolve));
+   const body=history.children.find(n=>n.className==='dial-movement').children[1];
+   const lines=body.children.slice(1).map(n=>n.children.length?n.children.map(c=>c.textContent):n.textContent);
+   history.open=false;
+   history.events.toggle();
+   return lines;
+  };
+  assert.deepEqual(await move(-.000794,[['Acyclical',-.001277574],['Oil',.00055882],['Cyclical',-.000074875]]),
+   [['Change','−0.0008 pp'],['Acyclical','−0.0013 pp'],['Oil','+0.0006 pp'],['Cyclical','−0.0001 pp']]);
+  assert.deepEqual(await move(.001539,[['Ten years',.000822752],['Five years',.000384376],['Forward',.000331024]]),
+   [['Change','+0.0015 pp'],['Ten years','+0.0008 pp'],['Five years','+0.0004 pp'],['Forward','+0.0003 pp']]);
+  assert.deepEqual(await move(.0012,[['A',.0016],['B',-.0012],['Other releases',.0008,'2026-12-15']]),
+   [['Change','+0.0012 pp'],['A','+0.0016 pp'],['B','−0.0012 pp'],['Other releases · Dec 15','+0.0008 pp']]);
+  // Decimal ties must not depend on binary subtraction or the direction of a move.
+  for(const sign of [1,-1]){
+   const value=(sign>0?'+':'−')+'0.15 pp';
+   assert.deepEqual(await move(sign*.145,[['Survey',sign*.145]]),[['Change',value],['Survey',value]]);
+  }
+  // Three individually suppressed changes together account for the entire movement.
+  assert.deepEqual(await move(.000001,[['A',.0000003],['B',.0000004],['C',.0000003]]),
+   [['Change','+0.000001 pp'],'A, B, C combined +0.000001 pp.']);
+  // Six-place publication rounding can leave a real difference. Never add it to a driver.
+  const tiny=await move(.000013,[['Continued claims',.0000070623],['Initial claims',.000005353]]);
+  assert.deepEqual(tiny.slice(0,3),[['Change','+0.000013 pp'],['Continued claims','+0.000007 pp'],['Initial claims','+0.000005 pp']]);
+  assert.match(tiny[3],/rounding.*\+0\.000001 pp/i);
+  const inconsistent=await move(.03,[['Survey',.01]]);
+  assert.match(inconsistent.at(-1),/unexplained|unattributed|not explained/i);
  }
  // A quick reversal can cover a nonadjacent update at the same level.
  {
@@ -541,6 +591,15 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
  assert.match(fine.attrs['aria-label'],/changes since Dec 25/);
  assert.deepEqual(fine.children.filter(n=>n.textContent?.endsWith(' pp')).map(n=>n.textContent),
    ['0.0000 pp','−0.0005 pp','−0.0010 pp']);
+ // Preserve monthly hundredths, with arithmetic for two individually sub-threshold drivers.
+ row.value=nowcasts.headline.monthly=.171688;
+ row.updates=[['2026-12-25T18:00:00Z',.177],['2026-12-26T18:00:00Z',.171688]];
+ row.movements=[{before:row.updates[0],after:row.updates[1],drivers:[['A',-.002875],['B',-.002437]]}];
+ await publishInflation();
+ assert.equal(explanation.children[1].children[1].textContent,'−0.01 pp');
+ assert.equal(explanation.children[2].children[1].textContent,'↓ <0.01 pp');
+ assert.equal(explanation.children[3].children[1].textContent,'↓ <0.01 pp');
+ assert.match(explanation.children[4].textContent,/−0\.003 pp −0\.002 pp = −0\.005 pp/);
  // A model change rebuilds both forward histories. Only later releases were published on those dates.
  const forward=[rows['headline/3'],rows['headline/12']];
  for (const r of forward) r.recalculatedThrough=r.updates.at(-1)[0];

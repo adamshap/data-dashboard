@@ -174,6 +174,14 @@ const converted=switchGrowthDraft(trip.annualized,false);
 assert.equal(converted.display,trip.quarterlyDisplay);
 assert.equal(converted.exact,convertGrowthDraft(trip.annualized,false));
 assert.equal(switchGrowthDraft(converted,true),trip.annualizedDisplay);
+// Four significant digits would turn these valid annualized rates into -100%.
+for (const original of ["-95","-99","-99.5"]) {
+  const annual=switchGrowthDraft(original,true);
+  assert.ok(+annual.display>-100);
+  assert.equal(+annual.display,+annual.exact);
+  assert.ok(Math.abs(+annual.display-100*((1+Number(original)/100)**4-1))<1e-12);
+  assert.equal(switchGrowthDraft(annual,false),original);
+}
 for (const text of ["3.00","0.00000000012345","-0.000001","3.5512345678912345","1.2e-12"]) {
   for (const annualized of [true,false]) {
     let original=text;

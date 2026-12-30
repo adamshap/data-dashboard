@@ -118,11 +118,14 @@ export function calculate(data,{horizon=12,targets=[],base=false}={}) {
   const perYear=change=>change*12/horizon;
   const annualRateChanges=rateChanges.map(perYear);
   const annualContributions=changes.map(perYear);
-  const shares=pct(endpoint)===pct(published.at(-1))?null:[...changes,-gap].map(x=>100*x/delta);
+  const sameEndpoint=pct(endpoint)===pct(published.at(-1));
+  const shares=sameEndpoint?null:[...changes,-gap].map(x=>100*x/delta);
+  // Equal endpoints can conceal a first-year swing from base effects.
+  const flat=sameEndpoint && line.slice(history.length,-1).every(rate=>pct(rate)===pct(endpoint));
   const mix=endpoint>2+1e-10?goal:benchmark;
   const mixLabel=(Number(endpoint.toFixed(2))>2?pct(endpoint):"2.0%")+" mix";
   return {...data,current,goal,path,line,mix,mixLabel,now:history.length-1,
-    delta,changes,adjustment:-gap,shares,annualRateChanges,annualContributions,annualAdjustment:perYear(-gap),
+    delta,changes,adjustment:-gap,shares,flat,annualRateChanges,annualContributions,annualAdjustment:perYear(-gap),
     end:month(data.date,horizon),horizon};
 }
 
@@ -417,8 +420,9 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     const {delta,changes,adjustment,shares,annualRateChanges,annualContributions,annualAdjustment}=model;
     const from=pct(model.line[model.now]),to=pct(model.line.at(-1));
     const unchanged=!shares;
-    const move=unchanged?"stays at "+to:(delta<0?"falls":"rises")+" from "+from+" to "+to;
-    get("result").textContent=name+" inflation "+move+" by "+stamp(model.end)+".";
+    const move=model.flat?"stays at "+to+" through ":unchanged?"returns to "+to+" by ":
+      (delta<0?"falls":"rises")+" from "+from+" to "+to+" by ";
+    get("result").textContent=name+" inflation "+move+stamp(model.end)+".";
     editorResult(model.line.at(-1));
     const missing=model.history.flatMap((r,i)=>r?[]:[stamp(month(date,i-model.now))]);
     get("caption").hidden=!missing.length;
@@ -426,7 +430,8 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     const label=name[0].toLowerCase()+name.slice(1);
     get("range-note").textContent=`Range for each category covers the middle third of rates in the ${count} months when ${label} inflation was 1.8%–2.2% (${model.period}).`;
     const endpoint=to==="2.00%"?"2%":to;
-    get("break-title").textContent=unchanged?"What keeps inflation at "+endpoint+"?":
+    get("break-title").textContent=model.flat?"What keeps inflation at "+endpoint+"?":
+      unchanged?"What brings inflation back to "+endpoint+"?":
       "What brings inflation "+(delta<0?"down":"up")+" to "+endpoint+"?";
     get("final-rate").textContent=stamp(model.end)+" Rate";
     get("mobile-share").textContent=get("share-title").textContent=unchanged?"Share":delta<0?"Share of decline":"Share of increase";

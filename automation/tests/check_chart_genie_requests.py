@@ -4447,6 +4447,113 @@ def check_flow_switch(page, spec):
             return "One-tap flow switch lost selections, repeated the legend or showed incorrect units"
 
 
+def check_yield_legend(page, spec):
+    fields=page.locator("#curve-dates input")
+
+    def click_legend(text):
+        position=page.evaluate("""text=>{
+            const l=treasuryCurveChart.legend;
+            const box=l.legendHitBoxes[l.legendItems.findIndex(item=>item.text===text)];
+            return {x:box.left+6,y:box.top+box.height/2};
+        }""",text)
+        page.locator("#treasury-curve-canvas").click(position=position)
+        # Chart.js dispatches canvas events on the next animation frame.
+        page.evaluate("() => new Promise(resolve=>requestAnimationFrame(()=>resolve()))")
+
+    def check_exports(expected):
+        return page.evaluate("""async expected=>{
+            const c=treasuryCurveChart, title=$("treasury-curve-title").textContent;
+            const visible=plot=>plot.data.datasets.filter((d,i)=>plot.isDatasetVisible(i));
+            const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+            const lines=visible(c);
+            if (!lines.length || !same(lines.map(d=>d.label),expected)) return "Wrong visible Treasury curves";
+            const rows=lines.flatMap(d=>d.data.map(p=>{
+                const parts=d.label.split(" ");
+                return [parts.length===1?title:parts[0],parts.at(-1),p.tenor,p.y];
+            }));
+            if (!rows.length || !same(yieldCurveCSVRows(c,title).slice(1),rows))
+                return "CSV differs from the visible Treasury dates, types or yields";
+            const styles=plot=>visible(plot).map(d=>[d.label,d.borderColor,d.borderDash ?? []]);
+            let printed;
+            const probe={id:"yieldExportCheck",afterDraw(plot){
+                if (!plot.canvas.isConnected) printed=styles(plot);
+            }};
+            Chart.register(probe);
+            try {
+                const png=await createChartPNG();
+                if (!png.size || !same(printed,styles(c))) return "Treasury PNG lost a line style or visibility";
+            } finally {Chart.unregister(probe);}
+        }""",expected)
+
+    if "hide" in spec:
+        latest,month,six=page.evaluate("treasuryCurveChart.curveDates")
+        click_chart_action(page,"#curve-labels")
+        if page.evaluate("treasuryCurveChart.legend.legendItems.map(item=>item.text)")!=[
+                spec["keep"],spec["remove"],spec["hide"]]:
+            return "Unexpected Treasury comparison legend"
+        click_legend(spec["hide"])
+        if issue:=check_exports([latest,month]):
+            return issue
+        page.locator("#curve-dates span button").nth(1).click()
+        page.wait_for_function("!$('curve-dates').inert && treasuryCurveChart.curveDates.length===2")
+        if issue:=check_exports([latest]):
+            return issue
+        click_legend(spec["keep"])
+        click_chart_action(page,"#curve-labels")
+        if issue:=check_exports([latest]):
+            return issue
+        page.locator("#curve-dates span button").first.click()
+        page.wait_for_function("!$('curve-dates').inert")
+        if fields.count()!=2:
+            return "Removing the only visible Treasury date should keep the comparison intact"
+        click_chart_action(page,"#curve-labels")
+        click_legend(spec["hide"])
+        return check_exports([latest,six])
+
+    dates=spec["dates"].copy()
+    for day in spec["add"]:
+        page.locator("#curve-add-date").click()
+        fields.last.fill(day)
+        page.wait_for_function("d=>!$('curve-dates').inert && treasuryCurveChart.curveDates.at(-1)===d",arg=day)
+        dates.append(day)
+    colors=page.evaluate("""dates=>{
+        const c=treasuryCurveChart, legend=c.legend;
+        const inputs=[...document.querySelectorAll("#curve-dates input")];
+        if (!legend.options.display || !legend.options.labels.usePointStyle) return [];
+        const swatch=document.createElement("span").style;
+        return dates.map((day,i)=>{
+            const input=inputs[i], color=getComputedStyle(input).borderLeftColor;
+            if (input.value!==day) return null;
+            for (const [k,type] of ["Nominal","Real"].entries()) {
+                const index=2*i+k, d=c.data.datasets[index], item=legend.legendItems[index];
+                swatch.color=d.borderColor;
+                // Solid lines may omit the dash array on either the line or its legend key.
+                const dash=d.borderDash ?? [], legendDash=item.lineDash ?? [];
+                if (color!==swatch.color || d.label!==type+" "+day || item.text!==d.label ||
+                    item.strokeStyle!==d.borderColor || item.pointStyle!=="line" ||
+                    item.lineWidth!==d.borderWidth || !!dash.length!==!!k ||
+                    legendDash.join()!==dash.join()) return null;
+            }
+            return color;
+        });
+    }""",dates)
+    if None in colors or len(set(colors))!=len(dates):
+        return "Each Treasury date needs its own picker color and matching solid nominal and dashed real lines"
+    hidden="Real "+dates[1]
+    click_legend(hidden)
+    page.locator("#curve-dates span button").first.click()
+    dates.pop(0)
+    page.wait_for_function("d=>!$('curve-dates').inert && treasuryCurveChart.curveDates[0]===d",arg=dates[0])
+    def labels():
+        return [kind+" "+day for day in dates for kind in ("Nominal","Real")]
+    if issue:=check_exports([name for name in labels() if name!=hidden]):
+        return issue
+    fields.first.fill(spec["replace"])
+    dates[0]=spec["replace"]
+    page.wait_for_function("d=>!$('curve-dates').inert && treasuryCurveChart.curveDates[0]===d",arg=dates[0])
+    return check_exports(labels())
+
+
 def check_yield_dates(page):
     dates=page.locator("#curve-dates")
     def plotted():
@@ -6655,6 +6762,123 @@ def check_taylor_edit(page, spec):
     expect(dialog).to_be_hidden()
 
 
+def check_calculator_transition(page, transition):
+    field = page.locator
+    if spec := transition.get("pathReturn"):
+        field("#cp-measure").select_option(spec["measure"])
+        field("#cp-settings summary").click()
+        for i, value in enumerate(spec["targets"]):
+            field(f"#cp-value-{i}").fill(value)
+        field("#cp-value-4").blur()
+        # Later releases have a different starting rate. Match it with the
+        # visible controls so the same comparison survives a data refresh.
+        matched = page.evaluate("""() => {
+            const chart = document.querySelector('#cp-chart');
+            const rate = () => chart.querySelector('#cp-target').textContent;
+            const start = chart.querySelector('g[data-index="5"]').ariaLabel.split(' · ')[1].split(' |')[0];
+            const value = s => parseFloat(s.replace('−','-'));
+            for (const input of document.querySelectorAll('#cp-sliders input[type=number]')) {
+                if (rate() === start) break;
+                let lo = Math.round(+input.min*100), hi = Math.round(+input.max*100);
+                while (lo <= hi) {
+                    const mid = Math.floor((lo+hi)/2);
+                    input.value = (mid/100).toFixed(2);
+                    input.dispatchEvent(new Event('change', {bubbles:true}));
+                    if (rate() === start) break;
+                    if (value(rate()) < value(start)) lo = mid+1;
+                    else hi = mid-1;
+                }
+            }
+            return rate() === start;
+        }""")
+        if not matched:
+            return "Unable to match the displayed current inflation rate"
+        target = field("#cp-target").text_content()
+        for enabled in (False, True, False):
+            field("#cp-base").set_checked(enabled)
+            bars = field("#cp-chart g[data-index]").evaluate_all(
+                "gs=>gs.slice(-13,-1).map(g=>g.ariaLabel.split(' · ')[1].split(' |')[0])")
+            if len(bars) != 12 or bars[-1] != target or any(x != target for x in bars) != enabled:
+                return f"Unexpected monthly inflation path for {target}: {bars}"
+            expected = spec["return" if enabled else "flat"]
+            heading = spec["breakdown"] if enabled else "What keeps inflation at"
+            if (expected + " " + target not in field("#cp-result").inner_text() or
+                    not field("#cp-break-title").inner_text().startswith(heading + " ") or
+                    field("#cp-share-title").text_content() != "Share"):
+                return f"Expected '{expected}' and '{heading}' for {bars}"
+        field("#cp-reset").click()
+        if field("#cp-target").text_content() != "2.00%":
+            return "Reset must restore the inflation target"
+        return
+
+    annual, first = field("#annual"), field("#ok-rows .ok-gdp input:not([readonly])").first
+    read = lambda: field("#ok-rows input:not(.ok-rate)").evaluate_all("xs=>xs.map(x=>x.value)")
+    if spec := transition.get("okunReentry"):
+        field("#yearly").click()
+        field("#g0").fill(spec["annual"])
+        field("#apply").click()
+        original = read()
+        if not first.input_value() or field("#ok-status").inner_text():
+            return "Expected a complete initial quarterly projection"
+        for action in spec["actions"]:
+            field("#ok-clear").click()
+            if first.input_value():
+                return "Clear forecasts left a GDP draft"
+            field("#yearly").click()
+            if field("#g0").input_value() != spec["annual"]:
+                return "Clearing quarters discarded the annual inputs"
+            field("#" + action).click()
+            if annual.is_visible() or read() != original or field("#ok-status").inner_text():
+                return f"{action} must rebuild the cleared quarterly projection from annual inputs"
+            field("#ok-clear").click()
+            first.fill(spec["manual"])
+            manual = read()
+            field("#yearly").click()
+            field("#" + action).click()
+            if annual.is_visible() or read() != manual:
+                return f"{action} overwrote a manual entry after Clear forecasts"
+            field("#back").click()
+            field("#back").click()
+            if read() != original:
+                return "Undo should restore the previous forecast after clearing and editing"
+        return
+
+    spec = transition["okunAnnualUnits"]
+    if annual.is_visible():
+        field("#quarterly").click()
+    paths = []
+    for unit in spec["units"]:
+        field("#ok-unit").select_option(unit)
+        before, closing = read(), field("#ok-horizon").input_value()
+        field("#yearly").click()
+        # With one unpublished quarter, -99% implies -100% at annualized
+        # four-decimal precision. Exercise the same bound in earlier quarters.
+        partial = int(field("#ok-start").input_value()) % 4 == 2
+        field("#g0").fill(spec["invalid"] if partial else "-99.999999")
+        field("#apply").click()
+        if (not field("#err").is_visible() or spec["error"] not in field("#err").inner_text()
+                or read() != before or field("#ok-horizon").input_value() != closing):
+            return f"{unit} must reject an unrepresentable annualized path without changing quarters"
+        field("#g0").fill(spec["valid"])
+        field("#apply").click()
+        if annual.is_visible() or field("#ok-status").inner_text():
+            return f"Valid annual forecast failed in {unit}"
+        if unit == "quarterly":
+            field("#ok-unit").select_option("annualized")
+        paths.append(read())
+        field("#ok-load-sep").click()
+    if paths[0] != paths[1]:
+        return f"The annual projection changed with the GDP display units: {paths}"
+    field("#ok-unit").select_option("quarterly")
+    first.fill("-99")
+    field("#ok-unit").select_option("annualized")
+    if abs(float(first.input_value()) - (-99.999999)) > 1e-10:
+        return "A valid quarterly edit must not display as -100% annualized"
+    field("#ok-unit").select_option("quarterly")
+    if first.input_value() != "-99":
+        return "Switching back must restore the original quarterly edit"
+
+
 def check_calculator_edits(page, scenario, import_case=None, growth_trip=None):
     field = page.locator
     if scenario == "overflow":
@@ -8137,9 +8361,22 @@ def check_pending_chart_change(page, change):
         "labor": ("labor-measure", "unemployment"),
         "inflation": ("contribution-index", "CPI"),
         "custom": ("basket-index", "cpi"),
+        "flows": ("flow-measure", "count"),
+        "trend": ("trend-category", "components"),
+        "waterfall": ("waterfall-measure", "cpi-headline"),
+        "breadth": ("band-index", "cpi"),
     }[change]
-    labor = change == "labor"
-    initial = page.input_value("#" + control)
+    labor = change in ("labor", "flows")
+    if change == "flows":
+        page.locator("#fd-history").click()
+    def set_measure(choice):
+        if change == "flows":
+            page.locator(f'#flow-measure input[value="{choice}"]').check()
+        else:
+            page.select_option("#" + control, choice)
+    field = page.locator("#flow-measure input:checked" if change == "flows" else "#" + control)
+    initial = field.input_value()
+    status = page.locator(".chart-commands .command-result")
     for action in ("fail", "complete", "switch"):
         previous = page.evaluate("[currentExportTitle(),chart.data.datasets.map(d=>d.label)]")
         page.evaluate("""({id, fail}) => {
@@ -8152,19 +8389,28 @@ def check_pending_chart_change(page, change):
                 finally { window.historyFinished = true; }
             };
             const original = DashboardData.ensure;
+            // Exercise the cold-history path even when another test has primed the cache.
+            const band = id==="band-index" && data.series.find(s=>s.id==="bands_cpi_weighted_0");
+            const loaded = band && band.historyLoaded;
+            if (band) band.historyLoaded=false;
             const gate = new Promise(resolve => window.releaseHistory = resolve);
             window.historyHeld = false;
             DashboardData.ensure = async (...args) => {
                 DashboardData.ensure = original;
+                if (band) band.historyLoaded=loaded;
                 window.historyHeld = true;
                 await gate;
                 if (fail) throw new Error("Simulated unavailable chart history");
                 return original(...args);
             };
-            window.resetHistory = () => { DashboardData.ensure = original; window.releaseHistory(); };
-        }""", {"id": "labor-outcomes" if labor else control, "fail": action=="fail"})
+            window.resetHistory = () => {
+                if (band && !window.historyHeld) band.historyLoaded=loaded;
+                DashboardData.ensure = original;
+                window.releaseHistory();
+            };
+        }""", {"id": "labor-outcomes" if change=="labor" else control, "fail": action=="fail"})
         try:
-            page.select_option("#" + control, value)
+            set_measure(value)
             page.wait_for_function("window.historyHeld", timeout=5000)
             for name in ("csv", "png", "share"):
                 if page.locator("#"+name).is_enabled():
@@ -8179,6 +8425,7 @@ def check_pending_chart_change(page, change):
                 if not page.evaluate("id => !$(id).hidden", "basket-control" if labor else "labor-outcomes"):
                     return "miss", "New chart did not open while previous data were pending", change
                 expected = page.evaluate("[currentExportTitle(),chart.data.datasets.map(d=>d.label)]")
+                caption = status.text_content()
                 expect(page.locator("#csv")).to_be_enabled(timeout=3000)
         finally:
             page.evaluate("window.resetHistory()")
@@ -8186,21 +8433,35 @@ def check_pending_chart_change(page, change):
                                arg=control,timeout=10000)
         actual = page.evaluate("[currentExportTitle(),chart.data.datasets.map(d=>d.label)]")
         if action=="switch":
-            if actual != expected:
+            if actual != expected or status.text_content() != caption:
                 return "miss", "A delayed request replaced a newer chart", change
+            with page.expect_download(timeout=10000) as saved:
+                click_chart_action(page, "#csv")
+            with saved.value.path().open(encoding="utf-8-sig", newline="") as stream:
+                rows = csv.reader(stream)
+                columns, reading = next(rows, []), next(rows, [])
+            stem, measure = (("pce-contributions-headline", "Headline PCE") if labor
+                             else ("labor-lfp-sex", "Participation"))
+            if (not saved.value.suggested_filename.startswith("chart-genie-"+stem+"-") or
+                    len(columns)<2 or measure not in columns[1] or len(reading)!=len(columns)):
+                return "miss", "CSV did not follow the new chart", [saved.value.suggested_filename, columns]
         elif action=="fail":
-            if actual != previous or page.input_value("#"+control) != initial:
+            if actual != previous or field.input_value() != initial:
                 return "miss", "Failed request did not restore the prior measure and export", [change, actual]
         else:
             title = page.evaluate("currentExportTitle()")
             label = page.evaluate("chart.data.datasets[0].label")
-            term = "Unemployment" if labor else "CPI"
-            if term not in label or term not in title:
+            term = {"labor":"Unemployment","flows":"People"}.get(change,"CPI")
+            if term not in title or field.input_value()!=value:
+                return "miss", "Loaded measure and export title disagree", [value, title]
+            if change in ("labor","inflation","custom") and term not in label:
                 return "miss", "Loaded measure and export title disagree", [label, title]
+            if change=="flows" and "Thousands of Persons" not in label:
+                return "miss", "Flow chart kept the old units", label
         for name in ("csv", "png", "share"):
             expect(page.locator("#"+name)).to_be_enabled(timeout=3000)
         if action=="complete":
-            page.select_option("#"+control, initial)
+            set_measure(initial)
             page.wait_for_function("id => !$(id).disabled && !pendingChartLoad()",arg=control,timeout=10000)
     return "correct", None, None
 
@@ -11357,6 +11618,9 @@ def run_case(page, case, url, *, live=False):
         if not problem and case.get(key):
             if issue:=check(page):
                 return "miss",issue,case["request"]
+    if not problem and case.get("checkYieldLegend"):
+        if issue := check_yield_legend(page, case["checkYieldLegend"]):
+            return "miss", issue, case["request"]
     if not problem and case.get("checkMarketExport"):
         if issue := check_market_export(page, case["checkMarketExport"]):
             return "miss", issue, case["request"]
@@ -11520,6 +11784,9 @@ def run_case(page, case, url, *, live=False):
     if not problem and (spec := case.get("checkTaylorEdit")):
         if issue := check_taylor_edit(page, spec):
             return "miss", issue, case["request"]
+    if not problem and (transition := case.get("calculatorTransition")):
+        if issue := check_calculator_transition(page, transition):
+            return "miss", issue, transition
     if not problem and case.get("checkCalculatorEdits"):
         if issue := check_calculator_edits(page, case["checkCalculatorEdits"], case.get("okunImport"), case.get("okunGrowthRoundTrip")):
             return "miss", issue, case["request"]

@@ -192,6 +192,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }, {saved,
   $("#ok-rows").addEventListener("input", () => (modified = true));
   $("#ok-rows").addEventListener("paste", () => (modified = true));
   $("#ok-load-sep").addEventListener("click", () => (modified = false));
+  $("#ok-clear").addEventListener("click", () => (modified = false));
   $("#quarterly").onclick = $("#apply").onclick = (event) => {
     if ($("#annual").hidden) return;
     const data = structuredClone(defaults);
@@ -212,7 +213,11 @@ export function setup(root, base, sep, { number, quarter, readQuarter }, {saved,
         }
         data[k === "g" ? "growth" : "unemployment"][i] = v;
       }
-    if (!pending) {
+    // Clear forecasts removes the projection, but leaves the annual values
+    // available for reuse. Never refill over a partial entry or a pasted path.
+    const hasForecast = Array.from(rowsEl.querySelectorAll("input:not(.ok-rate):not([readonly])"))
+      .some(input => input.value.trim());
+    if (!pending && (modified || hasForecast)) {
       // Viewing existing quarters must not change the chosen closing quarter.
       if (!modified && event.currentTarget.id === "apply") model.yearEnd();
       showAnnual(false);
