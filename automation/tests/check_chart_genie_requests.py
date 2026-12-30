@@ -669,7 +669,7 @@ def check_phone_tap(page, x, y, plot="chart"):
         return "Tapping a phone chart did not show the reading"
 
 
-def check_bar_width(page):
+def check_bar_width(page, *, read_only=False):
     bars = """() => chart.getSortedVisibleDatasetMetas().filter(m=>m.type==='bar').map(m=>{
         const b=m.data.filter((p,i)=>{
             const v=chart.data.datasets[m.index].data[i];
@@ -684,7 +684,7 @@ def check_bar_width(page):
     point = original[0]
     box = canvas.bounding_box()
     x, y = box["x"] + point["x"], box["y"] + point["y"]
-    if page.viewport_size["width"] <= 640:
+    if read_only or page.viewport_size["width"] <= 640:
         if problem:=check_phone_tap(page,x,y):
             return problem
         if page.evaluate(bars)!=original or page.locator("#chart-style-hint").is_visible():
@@ -8796,6 +8796,23 @@ def check_pending_chart_change(page, change):
 
 
 def run_case(page, case, url, *, live=False):
+    if not case.get("appleDevice"):
+        return run_chart_case(page, case, url, live=live)
+    # Set device properties before the first chart registers its gestures.
+    # A separate page prevents the emulation from affecting other cases.
+    with page.context.new_page() as apple:
+        apple.add_init_script("""{
+            const phone = innerWidth <= 640;
+            Object.defineProperties(navigator, {
+                userAgent: {value: phone ? "Mozilla/5.0 (iPhone) Mobile Safari" : "Mozilla/5.0 (Macintosh) Safari"},
+                platform: {value: phone ? "iPhone" : "MacIntel"},
+                maxTouchPoints: {value: 5}
+            });
+        }""")
+        return run_chart_case(apple, case, url, live=live)
+
+
+def run_chart_case(page, case, url, *, live=False):
     # Pages redirects to the custom domain. Reset the chart on its actual
     # origin, including when the last case left only a derived series.
     if urlsplit(page.url).path.endswith("/chart-genie.html"):
@@ -10289,7 +10306,7 @@ def run_case(page, case, url, *, live=False):
         if issue := check_contribution_hover(page, names, "q/q ann." if "Real GDP" in names else "y/y"):
             return issue
     if case.get("checkBarWidth"):
-        if problem := check_bar_width(page):
+        if problem := check_bar_width(page, read_only=case.get("appleDevice")):
             return "miss", problem, case["request"]
     if plot := case.get("checkPlotTap"):
         canvas=page.locator("#treasury-curve-canvas" if plot=="path" else "#chart")
@@ -10300,9 +10317,13 @@ def run_case(page, case, url, *, live=False):
             const box=c.canvas.getBoundingClientRect();
             return [box.left+dot.x+(p==="path"?3:0),box.top+dot.y];
         }""",plot)
-        if page.viewport_size["width"]<=640:
+        if case.get("appleDevice") or page.viewport_size["width"]<=640:
             if issue:=check_phone_tap(page,x,y,plot):
                 return "miss",issue,plot
+            if case.get("appleDevice") and plot=="line":
+                page.locator("#legend .series-options").first.click()
+                expect(page.locator("#series-editor")).to_be_visible()
+                page.locator("#series-editor .series-done").click()
         else:
             page.mouse.click(x,y)
             page.locator(".chart-style-menu[open]").wait_for(timeout=4000)
@@ -12781,6 +12802,16 @@ def run_case(page, case, url, *, live=False):
         names = page.evaluate("seriesLabelInteractions.get(chart).boxes.map(b=>b.text)")
         if sorted(names) != sorted(case["checkLabelNames"]):
             return "miss", "Expected compact series labels", names
+    if not problem and case.get("checkReadOnlyLabel"):
+        page.locator("#chart").scroll_into_view_if_needed()
+        x,y = page.evaluate("""() => {
+            const b=seriesLabelInteractions.get(chart).boxes.at(-1), rect=chart.canvas.getBoundingClientRect();
+            return [rect.left+(b.x+b.right)/2,rect.top+(b.y+b.bottom)/2];
+        }""")
+        page.mouse.click(x,y)
+        page.evaluate("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())))")
+        if page.locator("dialog[open], #chart-style-hint:visible").count():
+            return "miss", "An Apple device offered an editor on the chart label", case["request"]
     if not problem and case.get("checkDirectLabelEdit"):
         touch = page.viewport_size["width"] <= 640
         def gesture(x, y, end=None):
@@ -13076,8 +13107,8 @@ def run_case(page, case, url, *, live=False):
         field = editor.get_by_role("textbox", name="Label this dot")
         page.get_by_role("button", name="Edit dots", exact=True).click()
         editor.wait_for()
-        phone=page.viewport_size["width"]<=640
-        if field.is_visible() or editor.get_by_text("Click a dot on the chart to label it.").is_visible()==phone:
+        read_only=case.get("appleDevice") or page.viewport_size["width"]<=640
+        if field.is_visible() or editor.get_by_text("Click a dot on the chart to label it.").is_visible()==read_only:
             return "miss", "scatter point editor", "The series editor did not distinguish a single point label."
         editor.get_by_role("button", name="Cancel").click()
         page.locator("#chart").scroll_into_view_if_needed()
@@ -13088,7 +13119,7 @@ def run_case(page, case, url, *, live=False):
                 point.x>left+20 && point.x<right-20 && point.y>top+20 && point.y<bottom-20);
             return [bounds.left+dot.x, bounds.top+dot.y];
         }""")
-        if phone:
+        if read_only:
             if issue:=check_phone_tap(page,x,y):
                 return "miss",issue,"scatter"
         else:
