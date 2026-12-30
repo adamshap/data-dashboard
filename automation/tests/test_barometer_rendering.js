@@ -339,6 +339,17 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   assert.equal(reading.textContent,kind==='employment'?'+64k':'4.1%');
   assert.equal(urls.length,3);
   assert.ok(urls.every(url=>url.includes('?v=v2&revision=third')));
+  // Forecast history can change while the heat map stays on v2.
+  const revisions=[];
+  events['forecast-revisions']=event=>revisions.push(event.detail[dial.id]);
+  let finishOlder;
+  overview.readDashboardManifest=()=>new Promise(resolve=>{finishOlder=resolve;});
+  const older=overview.loadOverview();
+  overview.readDashboardManifest=async()=>({version,forecast_revisions:{[dial.id]:'fourth'}});
+  await overview.loadOverview();
+  finishOlder(next);
+  await older;
+  assert.deepEqual(revisions,['fourth'],kind+' ignores a superseded forecast poll');
  }
  const initialFetch=ctx.fetch, requests=[];
  ctx.fetch=async url=>{

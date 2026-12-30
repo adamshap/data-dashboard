@@ -61,12 +61,16 @@
     return values;
   }
   function hydrate(series,packed,length) {
-    if (packed.id!==series.id || Object.keys(series.rates).join()!==Object.keys(packed.rates).join()) throw Error("Series history mismatch");
+    const historyRateKeys=Object.keys(packed.rates).join();
+    if (packed.id!==series.id || (series.historyRateKeys ?? Object.keys(series.rates).join())!==historyRateKeys) throw Error("Series history mismatch");
     const result={rates:Object.fromEntries(Object.entries(packed.rates).map(([k,v])=>[k,expand(v,length)]))};
     if (packed.levels) result.levels=expand(packed.levels,length);
     if (packed.quarterly) result.quarterly={...packed.quarterly,levels:expand(packed.quarterly.levels,length),rates:Object.fromEntries(Object.entries(packed.quarterly.rates).map(([k,v])=>[k,expand(v,length)]))};
     if (packed.stock_closes) result.stock_closes=packed.stock_closes;
-    Object.assign(series,result,{historyLoaded:true});
+    if (series.historyLoaded && series.loadedHistoryURL!==series.history_url) {
+      for (const key of ["levels","quarterly","stock_closes"]) if (!(key in result)) delete series[key];
+    }
+    Object.assign(series,result,{historyLoaded:true,loadedHistoryURL:series.history_url,historyRateKeys});
     delete series.history;
   }
   function addCpiDetailRates(series,dates) {
@@ -136,16 +140,22 @@
     const priceLinks=[...wanted].filter(s=>s.measure_type!=="cpi_detail" && !s.levels?.some(Number.isFinite))
       .flatMap(series=>{const index=indexes.get(series.code?.match(/^CUSR\w+/)?.[0]);return index ? [{series,index}] : [];});
     for (const {index} of priceLinks) wanted.add(index);
-    const members=[...wanted].filter(s=>s.history_url && !s.historyLoaded);
-    const extra=[...wanted].filter(s=>s.prefixURL && !s.prefixLoaded);
-    const histories=await Promise.all([...members.map(s=>read(s.history_url)),...extra.map(s=>read(s.prefixURL))]);
+    const needsHistory=s=>s.history_url && (!s.historyLoaded || s.loadedHistoryURL!==s.history_url);
+    const members=[...wanted].filter(needsHistory);
+    const urls=members.map(s=>s.history_url);
+    const extra=[...wanted].filter(s=>s.prefixURL && (!s.prefixLoaded || needsHistory(s)));
+    const histories=await Promise.all([...urls.map(read),...extra.map(s=>read(s.prefixURL))]);
+    // A release can change the requested history while the download is in flight.
     members.forEach((s,i)=>{
-      if (s.historyLoaded) return;
+      if (s.history_url!==urls[i] || !needsHistory(s)) return;
       const dates=s.historyDates || snapshot.dates;
       hydrate(s,histories[i],dates.length);
+      if (s.prefixURL) s.prefixLoaded=false;
       alignHistory(s,datePositions(dates,snapshot.dates),snapshot.dates.length);
     });
-    extra.forEach((s,i)=>extend(s,histories[members.length+i],snapshot.dates));
+    extra.forEach((s,i)=>{
+      if (!needsHistory(s)) extend(s,histories[members.length+i],snapshot.dates);
+    });
     for (const series of wanted) addCpiDetailRates(series,snapshot.dates);
     for (const {series,index} of priceLinks) series.normalizationLevels=index.levels;
   }
