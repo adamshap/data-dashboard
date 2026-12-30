@@ -102,6 +102,19 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader
  assert.deepEqual([...joined.series.at(-1).levels],[null,null,1,2,3,4]);
  assert.equal(first.series[0].rates.year.length,4,'Combining calendars preserves the native snapshot');
  assert.equal(foreign.series[0].rates.year.length,0,'Hydration does not mutate the cached foreign catalog');
+ // A rejected prefix must not leave stale levels that win over a corrected retry.
+ const ids=['real_gdp','nominal_gdp'];
+ const gdp={dates:['1958-09','1958-10','1958-11','1958-12'],series:ids.map(id=>({
+  id,prefixURL:id+'.json',levels:[null,null,null,0],rates:{year:Array(4).fill(null)}
+ }))};
+ const prefix=(id,value,start='1958-09')=>({id,columns:{levels:['1958-09',3,[value,99]],year:[start,3,[2]]}});
+ files['real_gdp.json']=prefix('real_gdp',10);
+ files['nominal_gdp.json']=prefix('nominal_gdp',20,'1958-06');
+ await assert.rejects(loader.ensure(gdp,ids),/Unaligned history extension/);
+ files['nominal_gdp.json']=prefix('nominal_gdp',21);
+ await loader.ensure(gdp,ids);
+ assert.deepEqual(gdp.series.map(s=>s.levels),[[10,null,null,0],[21,null,null,0]],'Retry uses only validated GDP histories and preserves published zeroes');
+ assert.equal(calls.filter(c=>c.url==='real_gdp.json').length,1,'Retry reuses the successful sibling history');
  const dynamic={dates:['a','b','c','d'],series:[series('extra')]};
  await loader.ensure(dynamic,['extra']);
  dynamic.series.push(series('extra'),series('borrowed'));

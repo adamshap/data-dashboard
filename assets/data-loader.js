@@ -89,7 +89,8 @@
   function extend(series,chunk,dates) {
     if (series.prefixLoaded) return;
     if (chunk.id!==series.id) throw Error("Mismatched history extension");
-    const prior=[];
+    // Validate the entire prefix before a failed column can poison a retry.
+    const prior=[],updates=[];
     for (const [column,[start,stride,values]] of Object.entries(chunk.columns)) {
       const quarterly=column.startsWith("q.");
       const row=quarterly ? series.quarterly : series;
@@ -102,11 +103,12 @@
         const t=index+i*stride;
         if (v===null || dest[t]!=null) continue;
         if (!Number.isFinite(v)) throw Error("Invalid historical value");
-        dest[t]=v;
+        updates.push([dest,t,v]);
         if (series.id==="SP500" && key==="reported" && dates[t]<series.stock_closes[0][0].slice(0,7))
           prior.push([dates[t],v]);
       }
     }
+    for (const [dest,t,v] of updates) dest[t]=v;
     if (prior.length) series.stock_closes=prior.concat(series.stock_closes);
     series.prefixLoaded=true;
   }
