@@ -1363,7 +1363,9 @@ function assignAnalysisUnits(series,overlays) {
       d.axisUnitLabel=axisUnits.get(d.yAxisID);
       continue;
     }
-    const measured=pngAnalysisUnits(line,d).unit;
+    const outcome=line.kind==="residualized" && !line.seriesInput && !line.gapInput &&
+      line.sourceRates?.[0] && data.series.find(s=>s.id===line.ids[0]);
+    const measured=outcome ? seriesUnitAtRate(outcome,line.sourceRates[0]) : pngAnalysisUnits(line,d).unit;
     const units={"%":"Percent",pp:"Percentage points","std. dev.":"Standard deviations"};
     const label=units[measured] || measured || d.unit;
     d.axisUnitLabel=label;

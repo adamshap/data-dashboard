@@ -89,3 +89,21 @@ for (const request of ["show CPI", "show reserve balances", "show residential in
   assert.equal(residualizationRequest(request), null, request);
 }
 console.log("Passed 30,000 distinct residualization requests and shortcut and routing checks.");
+
+// A reported payroll count and its recentered residual share one scale.
+const payroll = {id:"payems_change",measure_type:"labor_level",unit:"thousands",level_unit:"Thousands of persons"};
+const line = {kind:"residualized",ids:[payroll.id,"unrate"],sourceRates:["reported","reported"],sourceUnit:payroll.unit};
+const helpers = (start,end) => app.slice(app.indexOf("function "+start+"("),app.indexOf("function "+end+"("));
+const {assignAnalysisUnits,monthlyAnalysis,endpointText} = vm.runInNewContext(
+  helpers("seriesUnitAtRate","chartUnitAxes")+helpers("pngHorizon","pngDatasetUnits")+
+  helpers("assignAnalysisUnits","chartGridlineWidth")+helpers("preservesRate","chartAnalysisDatasets")+
+  helpers("endpointText","readingOptions")+"\n({assignAnalysisUnits,monthlyAnalysis,endpointText})",
+  {data:{series:[payroll]},chartAnalysis:[line],plottedUnit:s=>s.level_unit,
+    isBasketLine:()=>false,isBreadthRate:()=>false,selectedSeriesRate:(_,rate)=>rate});
+const overlay = {analysisIndex:0,yAxisID:"y",unit:payroll.unit};
+assignAnalysisUnits([{seriesId:payroll.id,yAxisID:"y"}],[overlay]);
+assert.equal(overlay.yAxisID,"y");
+assert.equal(overlay.axisUnitLabel,payroll.level_unit);
+const monthlyGrowth = monthlyAnalysis({...line,ids:["cpi","unrate"],sourceRates:["monthly","reported"]},
+  [{id:"cpi"},{id:"unrate"}],"series");
+assert.equal(endpointText({unit:"percent",monthlyGrowth},0.237),"0.24%");
