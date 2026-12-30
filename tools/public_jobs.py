@@ -176,6 +176,7 @@ def _fred_batch(codes):
 def _bls_history(ids, first, last):
     """Fetch official histories together in keyless, ten-calendar-year windows."""
     data = {sid: {} for sid in ids}
+    invalid = set()
     for year in range(first, last + 1, 10):
         body = dict(seriesid=ids, startyear=str(year), endyear=str(min(year + 9, last)))
         request = Request('https://api.bls.gov/publicAPI/v2/timeseries/data/',
@@ -185,16 +186,25 @@ def _bls_history(ids, first, last):
             raise ValueError('BLS payroll request failed')
         for item in response['Results']['series']:
             points = data[item['seriesID']]
-            for row in item['data']:
-                if row['period'] == 'M13':
-                    continue
-                day = _month(row['year'], row['period'])
-                # Keep duplicate months invalid for per-series validation, even across windows.
-                points[day] = None if day in points else row.get('value')
+            try:
+                for row in item['data']:
+                    if row['period'] == 'M13':
+                        continue
+                    day = _month(row['year'], row['period'])
+                    if day in points:
+                        raise ValueError('Duplicate CES month')
+                    points[day] = row['value']
+            except (KeyError, TypeError, ValueError):
+                # Reject this series across all windows without losing other corrections.
+                invalid.add(item['seriesID'])
+    for sid in invalid:
+        del data[sid]
     return data
 
 
 def _validate(raw, start, end):
+    if any(isinstance(value, bool) for value in raw.values()):
+        raise ValueError('Invalid CES observation')
     points = {day: float(v) for day, v in raw.items()}
     if not points or min(points) > start or max(points) < end:
         raise ValueError(f'Incomplete CES coverage, expected at least {start} through {end}')

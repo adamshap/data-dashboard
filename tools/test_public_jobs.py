@@ -134,7 +134,20 @@ class StatePayrollTests(unittest.TestCase):
         self.assertEqual(row[6], {'2025-01-01': 4.7, '2025-02-01': 4.8})
         self.assertEqual(row[7], 'https://data.bls.gov/timeseries/' + SC_MINING)
 
+    def test_bls_boolean_is_not_a_payroll_value(self):
+        for value in (True, False):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                jobs._validate({'2025-02-01': value}, '2025-02-01', '2025-02-01')
+
     def test_duplicate_bls_month_rejects_only_affected_series(self):
+        self.check_bad_bls_month(dict(year='2025', period='M02', value='14101'))
+
+    def test_invalid_bls_month_rejects_only_affected_series(self):
+        for fields in (dict(period='M14'), dict(period=None), {}):
+            with self.subTest(fields=fields):
+                self.check_bad_bls_month(dict(year='2025', value='14101', **fields))
+
+    def check_bad_bls_month(self, bad_row):
         def fetch(request, timeout):
             if isinstance(request, str):
                 return index(TX, CONS)
@@ -144,7 +157,7 @@ class StatePayrollTests(unittest.TestCase):
                 return dict(year='2025', period=period, value=value)
 
             series = [
-                {'seriesID': TX, 'data': [point('M02', '14100'), point('M02', '14101'), point('M01', '14000')]},
+                {'seriesID': TX, 'data': [point('M02', '14100'), bad_row, point('M01', '14000')]},
                 {'seriesID': CONS, 'data': [point('M02', '902'), point('M01', '901')]},
             ]
             return json.dumps({'status': 'REQUEST_SUCCEEDED', 'Results': {'series': series}}).encode()
