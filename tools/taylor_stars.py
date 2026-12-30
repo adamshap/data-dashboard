@@ -85,14 +85,17 @@ def _last(rows, column):
             elif isinstance(day, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", day.strip()):
                 day = date.fromisoformat(day.strip())
             if isinstance(day, date):
-                yield day, row
+                yield _quarter(day), row
+            elif (isinstance(day, str) and row[column] not in (None, "")
+                  and re.fullmatch(r"\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}", day.strip())):
+                raise ValueError(f"Ambiguous neutral rate date {day!r}")
 
     observations = list(dated_rows())
     day = max(d for d, _ in observations)
     values = {_value(row[column]) for d, row in observations if d == day}
     if len(values) != 1:
         raise ValueError(f"Conflicting neutral rates for {day}")
-    return {"date": _quarter(day).isoformat(), "value": values.pop()}
+    return {"date": day.isoformat(), "value": values.pop()}
 
 
 def _ny(blob, hlw):

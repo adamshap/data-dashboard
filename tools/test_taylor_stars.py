@@ -85,6 +85,20 @@ class TestStars(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Conflicting neutral rates"):
                 stars.lm({stars.LM_XLSX: f}.__getitem__)
 
+    def test_lm_ambiguous_date(self):
+        f = workbook("LM_RealRate", [
+            ["Date", "Median"], [date(2026, 1, 1), 1.87], ["04/01/2026", 1.98],
+        ])
+        with self.assertRaisesRegex(ValueError, "Ambiguous neutral rate date"):
+            stars.lm({stars.LM_XLSX: f}.__getitem__)
+
+    def test_lm_conflicting_quarter(self):
+        f = workbook("LM_RealRate", [
+            ["Date", "Median"], [date(2026, 1, 1), 1.87], ["2026-03-31", 1.98],
+        ])
+        with self.assertRaisesRegex(ValueError, "Conflicting neutral rates"):
+            stars.lm({stars.LM_XLSX: f}.__getitem__)
+
     def test_named_zaman_scalar_and_precise_vintage(self):
         f = workbook("Parameters", [
             ["r*, median implied long-run value from SEP (%)", 1.25],

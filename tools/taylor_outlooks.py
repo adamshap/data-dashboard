@@ -99,13 +99,21 @@ def meetings(fetch):
         block = set()
         for month in panel.xpath(".//*[contains(@class,'fomc-meeting__month')]"):
             row = month.getparent()
-            name = month.text_content().strip().split("/")[-1].strip().rstrip(".")
+            months = month.text_content().split("/")
             raw = row.xpath("string(.//*[contains(@class,'fomc-meeting__date')])").strip()
-            if re.search(r"unscheduled|conference call|notation vote|cancelled", row.text_content(), re.I):
+            if re.search(r"unscheduled|conference call|notation vote|cancell?ed", row.text_content(), re.I):
                 continue
-            days = re.findall(r"\d{1,2}", raw)
-            m = datetime.strptime(name[:3], "%b").month
-            end = datetime(year, m, int(days[-1])).date().isoformat()
+            days = re.fullmatch(r"(\d{1,2})(?:\s*[-–—]\s*(\d{1,2}))?[^\d\-–—]*", raw)
+            if not days:
+                raise ValueError(f"Invalid FOMC meeting date: {raw}")
+            m = datetime.strptime(months[-1].strip()[:3], "%b").month
+            end = datetime(year, m, int(days[2] or days[1])).date()
+            if days[2]:
+                first = months[0].strip()
+                start = datetime(year, datetime.strptime(first[:3], "%b").month, int(days[1])).date()
+                if start >= end:
+                    raise ValueError(f"Invalid FOMC meeting range: {raw}")
+            end = end.isoformat()
             if re.search(r"strategy meeting|strategy discussion|no policy decision", row.text_content(), re.I):
                 strategy.add(end)
             else:

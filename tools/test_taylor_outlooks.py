@@ -39,6 +39,11 @@ class SEPTests(unittest.TestCase):
         self.assertEqual(schedule['decisions'], ['2027-02-01', '2027-03-17', '2027-06-09',
                                                  '2027-09-15', '2027-11-17', '2028-01-26'])
         self.assertEqual(schedule['strategy'], ['2027-10-27'])
+        canceled = t.meetings(lambda _: raw.replace('8-9', '8-9 (Canceled)').encode())
+        self.assertNotIn('2027-06-09', canceled['decisions'])
+        for invalid in ('8-', '8-7', '8-9 (updated 12/04/2026)'):
+            with self.subTest(day=invalid), self.assertRaises(ValueError):
+                t.meetings(lambda _: raw.replace('8-9', invalid).encode())
         with self.assertRaises(ValueError):
             t.meetings(lambda _: b'<html></html>')
 
