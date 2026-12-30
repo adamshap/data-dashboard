@@ -31,10 +31,14 @@ for (const [fine, hover] of [[false,false],[true,false],[false,true],[true,true]
   vm.runInContext("chartMouseSeen=true",screen);
   assert.equal(device(932,"Mozilla/5.0 (iPhone) Mobile Safari"),false,"Landscape phones ignore compatibility mouse events");
   assert.equal(device(912,"Mozilla/5.0 (Linux; Android 15)"),false);
+  assert.equal(device(1024,"Mozilla/5.0 (iPad) Mobile Safari"),false,"A mouse event must not enable iPad editing");
+  assert.equal(device(1366,"Mozilla/5.0 (Macintosh) Safari","MacIntel"),false,"iPadOS desktop mode");
+  assert.equal(device(1024,"Mozilla/5.0 (Macintosh) Safari","",5),false,"Desktop UA with a hidden platform");
+  assert.equal(device(1366,"Mozilla/5.0 (Macintosh) Safari","MacIntel",0),true,"Mac mouse editing");
   screen.matchMedia=()=>({matches:false});
   vm.runInContext("chartMouseSeen=false",screen);
-  assert.equal(device(768,"Mozilla/5.0 (iPad) Mobile Safari"),true);
-  assert.equal(device(512,"Mozilla/5.0 (Macintosh) Mobile Safari","MacIntel"),true,"iPadOS desktop mode in split view");
+  assert.equal(device(768,"Mozilla/5.0 (iPad) Mobile Safari"),false);
+  assert.equal(device(512,"Mozilla/5.0 (Macintosh) Mobile Safari","MacIntel"),false,"iPadOS split view");
 }
 vm.runInContext(slice("function seriesAtChartClick(", "function draw("), ctx);
 {

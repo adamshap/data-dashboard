@@ -712,12 +712,16 @@ function seriesColor(s, index, contribution=false, defaultsOnly=false) {
 }
 const chartStylePointerQuery = "(any-pointer: fine) and (any-hover: hover)";
 let chartMouseSeen=false;
-function desktopChartStyling() {
-  // A phone tap can also fire a compatibility mouse click. Check the device
-  // before the pointer, including iPadOS Safari requesting a desktop site.
+function isAppleTouchDevice() {
+  // iPadOS can present a desktop Safari user agent, even in split view.
   const nav=globalThis.navigator;
-  if (/\biPad\b/i.test(nav?.userAgent) || (nav?.platform==="MacIntel" && nav.maxTouchPoints>1)) return true;
-  if (nav?.userAgentData?.mobile || /iPhone|iPod|Android|Mobi/i.test(nav?.userAgent) ||
+  return /iPhone|iPad|iPod/i.test(nav?.userAgent) ||
+    (nav?.maxTouchPoints>0 && (nav.platform==="MacIntel" || /Macintosh/i.test(nav.userAgent)));
+}
+function desktopChartStyling() {
+  // A tap can also dispatch a compatibility mouse click.
+  const nav=globalThis.navigator;
+  if (isAppleTouchDevice() || nav?.userAgentData?.mobile || /Android|Mobi/i.test(nav?.userAgent) ||
       globalThis.innerWidth<=640) return false;
   return chartMouseSeen || typeof matchMedia === "function" && matchMedia(chartStylePointerQuery).matches;
 }
@@ -4239,10 +4243,14 @@ function updateScatterLabel(index,date,text) {
 }
 function labelScatterPoint(command) {
   if (!displayedScatter) return {error:"Open a scatter plot to label a point.",keepChart:true};
-  if (command.pick) return {message:"Click the dot, enter its point label, and choose Apply.",keepChart:true};
+  const readOnly=isAppleTouchDevice();
+  if (command.pick) return {message:readOnly ? "Use a date or position, like “label the latest point”." :
+    "Click the dot, enter its point label, and choose Apply.",keepChart:true};
   const points=ScatterLabels.matches(displayedScatter.plots,command.point);
-  if (!points.length) return {error:"No visible dot matches. Try its plotted date or click the dot.",keepChart:true};
-  if (points.length>1) return {error:"Several dots match. Click the one you want and enter its point label.",keepChart:true};
+  if (!points.length) return {error:readOnly ? "No visible dot matches. Try its plotted date." :
+    "No visible dot matches. Try its plotted date or click the dot.",keepChart:true};
+  if (points.length>1) return {error:readOnly ? "Several dots match. Try a more specific date or position." :
+    "Several dots match. Click the one you want and enter its point label.",keepChart:true};
   const {index,date}=points[0];
   const label=command.remove ? "" : command.label || date;
   if (label.length>100) return {error:"Use up to 100 characters for a point label.",keepChart:true};
@@ -4714,8 +4722,10 @@ function seriesLabelHit(boxes,x,y,touch=false) {
 
 function enableSeriesLabelDragging(instance) {
   const {canvas}=instance, events=new AbortController();
-  const state={events,boxes:[],drag:null,suppressClick:false};
+  const state={events,boxes:[],drag:null,suppressClick:false,readOnly:isAppleTouchDevice()};
   seriesLabelInteractions.set(instance,state);
+  // Keep label positions for rendering, but let touches reach the tooltip.
+  if (state.readOnly) return;
   const listen=(name,listener)=>canvas.addEventListener(name,listener,{signal:events.signal});
   const point=event=>{
     const bounds=canvas.getBoundingClientRect();
@@ -4910,7 +4920,7 @@ const directSeriesLabelsPlugin={
   },
   beforeEvent(instance,{event}) {
     const state=seriesLabelInteractions.get(instance);
-    if (state && (state.drag || (event.type==="click" && state.suppressClick) ||
+    if (state && !state.readOnly && (state.drag || (event.type==="click" && state.suppressClick) ||
         seriesLabelHit(state.boxes,event.x,event.y))) return false;
   },
   afterDatasetsDraw(instance,_,options) {
@@ -6057,7 +6067,7 @@ function draw() {
   const styleHint=$("chart-style-hint");
   $("legend").hidden=directLabels;
   styleHint.textContent=directLabels && chartGenie ? "Tap or click a label to edit it. Drag to move it." : "Click a series to change its style.";
-  styleHint.hidden = (chartGenie ? !directLabels : directLabels || !desktopChartStyling()) || !hasDatasets;
+  styleHint.hidden = !hasDatasets || (chartGenie ? !directLabels || isAppleTouchDevice() : directLabels || !desktopChartStyling());
   const empty=$("empty-chart");
   empty.hidden=!chartGenie ? hasDatasets : hasData;
   if (chartGenie && !hasData) {
@@ -9297,7 +9307,7 @@ function initChartStyleMenu() {
   };
   // Some hybrid devices report touch-only media capabilities even while a mouse is in use.
   const detectMouse=event=>{
-    if (event.pointerType!=="mouse") return;
+    if (event.pointerType!=="mouse" || isAppleTouchDevice()) return;
     const wasEnabled=desktopChartStyling();
     chartMouseSeen=true;
     document.removeEventListener("pointermove",detectMouse,true);
