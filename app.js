@@ -8000,6 +8000,11 @@ for (const event of ["click","focusin"]) document.addEventListener(event, ({targ
 });
 $("series-picker")?.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    // An immediate Enter can coalesce the close and reopen into one toggle.
+    if (chartGenie) {
+      $("series-search").value = "";
+      pickerVersion=null;
+    }
     $("series-picker").removeAttribute("open");
     $("series-picker").querySelector("summary").focus();
   }

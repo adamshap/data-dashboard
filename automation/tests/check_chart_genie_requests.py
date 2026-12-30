@@ -12287,6 +12287,18 @@ def run_chart_case(page, case, url, *, live=False):
         page.locator("#series-empty").wait_for()
         search.fill(picker["search"])
         target=page.locator(f'#series-menu input[value="{picker["id"]}"]')
+        if picker.get("escapeReopen"):
+            target.wait_for(state="attached")
+            # Reopen before the browser delivers the deferred details toggle.
+            search.evaluate("""input=>{
+                input.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+                document.activeElement.click();
+            }""")
+            page.locator('#series-menu input[value="headline"]').wait_for(state="attached")
+            if search.input_value():
+                return "miss","Escape left a stale series search",search.input_value()
+            page.keyboard.press("Escape")
+            return "correct", "", None
         target.check()
         page.wait_for_function("id=>selected.includes(id) && !pendingSelection",arg=picker["id"])
         page.locator("#series-done").click()
