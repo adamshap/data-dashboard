@@ -8402,6 +8402,7 @@ function pngDataset(dataset) {
   }
   if (!compact && suffix && !parts.includes(suffix)) parts.push(suffix);
   return {...dataset,label:dataset.shareLabel || (dataset.laborLabel && dataset.directLabel) || dataset.basketLabel || (compact ? compact.label+" · "+compact.base+" = 100" : parts.join(" · ")),
+    labelInk:dataset.labelInk || dataset.sfTextColor || (typeof SFFedFormat!=="undefined" ? SFFedFormat.labelColor(dataset.borderColor) : undefined),
     pngRebase:compact,pngUnit:unit,data:[...dataset.data],
     pointRadius:Array.isArray(dataset.pointRadius) ? dataset.pointRadius.map(radius=>radius*2) : dataset.pointRadius,
     borderWidth:dataset.borderWidth*1.75,borderDash:dataset.borderDash?.map(value=>value*1.75) || []};

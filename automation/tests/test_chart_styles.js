@@ -177,6 +177,9 @@ ctx.chartAnalysis.push(
   {kind:"normalizedIndex",base:"2026-02",ids:["pce_detail_real_115"],sourceUnit:"normalized_index"},
   {kind:"normalizedIndex",base:"2026-02",ids:["pce_detail_price_115"],sourceUnit:"normalized_index"}
 );
+const orange=ctx.pngDataset({label:"PCE",unit:"percent",data:[1,2],borderColor:"#b56f4d",borderWidth:2});
+assert.equal(orange.borderColor,"#b56f4d");
+assert.equal(orange.labelInk,vm.runInContext('SFFedFormat.labelColor("#b56f4d")',ctx),"Orange direct PNG label");
 const normalized=ctx.chartAnalysis.slice(4).map((entry,i)=>ctx.pngDataset({
   label:"Gasoline and other motor fuel "+(i===0 ? "spending (real PCE)" : "prices (PCE)")+" · 100 in Feb 2026",
   isAnalysis:true,analysisIndex:i+4,data:[100,105],borderWidth:2,borderColor:palette[i],
