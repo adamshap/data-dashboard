@@ -247,6 +247,15 @@ def check_phone_charts(page):
             share: {configurable: true, value: async ({files}) => { window.sharedPNG = files[0]; }},
             canShare: {configurable: true, value: () => { throw new Error('Share blocked'); }},
         });
+        const oldURL = chartImage.src;
+        const revoke = URL.revokeObjectURL;
+        URL.revokeObjectURL = function(url) {
+            if (url === oldURL) {
+                window.releasedPreview = {url, attached: [chartImage.src, saveChart.href].includes(url)};
+                URL.revokeObjectURL = revoke;
+            }
+            return revoke.call(URL, url);
+        };
         chartPreview.close();
         document.querySelector('.share-chart').click();
         return chartActions.hidden && !chartImage.hasAttribute('src') && !saveChart.hasAttribute('href');
@@ -255,6 +264,8 @@ def check_phone_charts(page):
     expect(save).to_be_visible()
     expect(preview.locator("#send-chart")).to_be_hidden()
     expect(save).to_have_attribute("download", re.compile(r"^EconHeatmap-cpi-.*-5y-.*Headline-CPI-.*[.]png$"))
+    page.wait_for_function("!!window.releasedPreview")
+    assert page.evaluate("!releasedPreview.attached && releasedPreview.url !== saveChart.href")
     with page.expect_download() as event:
         save.click()
     assert event.value.suggested_filename == save.get_attribute("download")

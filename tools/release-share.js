@@ -213,11 +213,13 @@ chartPreview.onclick = event => {
 };
 function clearChartFile() {
   chartFile = null;
-  if (chartImage.src) URL.revokeObjectURL(chartImage.src);
+  const url = chartImage.getAttribute("src");
   chartImage.removeAttribute("src");
   saveChart.removeAttribute("href");
   saveChart.removeAttribute("download");
   chartActions.hidden = true;
+  // Let WebKit finish pending reads after a rapid close or download.
+  if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 chartPreview.onclose = () => {
   if (chartPreview.open) return;
