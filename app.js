@@ -2288,8 +2288,16 @@ function applySelection(next,{preserveDateRange=false,newChart=false,standalone=
     // across a subset edit, including removals by command or the series picker.
     if (next.length<selected.length && next.every(id=>selected.includes(id))) {
       // A different unit can inherit the vacated right axis on the next draw.
-      if (chartText.right) {
-        const right=(chart?.data.datasets || []).filter(d=>d.yAxisID==="right");
+      if (chartText.y || chartText.right) {
+        const datasets=chart?.data.datasets || [];
+        const right=datasets.filter(d=>d.yAxisID==="right");
+        // A lone automatically placed series and its fitted trend move to the left.
+        if (next.length===1 && !chartAxes[next[0]] && right.some(d=>!d.isAnalysis && d.seriesId===next[0]) &&
+            datasets.every(d=>!d.isAnalysis || (d.seriesId===next[0] && !chartAnalysis[d.analysisIndex]?.axis))) {
+          if (chartText.right) chartText.y=chartText.right;
+          else delete chartText.y;
+          delete chartText.right;
+        }
         if (right.length && right.every(d=>selected.includes(d.seriesId) && !next.includes(d.seriesId)))
           delete chartText.right;
       }
