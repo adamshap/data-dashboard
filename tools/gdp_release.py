@@ -148,7 +148,7 @@ def cells(content, period, day, section):
             for row in rows:
                 key = row[2]
                 if key in codes.split():
-                    values[key] = [v if isinstance(v, (int, float)) else None for v in row[start:end]]
+                    values[key] = [v if type(v) in (int, float) else None for v in row[start:end]]
         return values
     finally:
         book.close()
@@ -172,7 +172,7 @@ def validate(packet):
         # BEA publishes GDI with the second estimate, except Q4 (third).
         pending_gdi = stage == 1 or (period.endswith("Q4") and stage == 2)
         required = seq[:-1] if pending_gdi and key == "A261RL" and seq[-1:] == [None] else seq
-        if len(seq) != size or any(v is None or not isfinite(v) for v in required):
+        if len(seq) != size or any(type(v) not in (int, float) or not isfinite(v) for v in required):
             raise ValueError(f"Incomplete GDP series {key} in {period}")
     for i, growth in enumerate(rows["A191RL"]):
         total = sum(rows[k][i] for k in TABLES["T10102-Q"].split())

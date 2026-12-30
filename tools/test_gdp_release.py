@@ -254,6 +254,13 @@ class Releases(unittest.TestCase):
                 self.assertEqual(series["A191RL"]["q"], packet(i)["values"]["A191RL"][-20:])
                 self.assertIn("DPCERL", series)
 
+    def test_boolean_is_not_a_gdp_reading(self):
+        for stage, code in ((1, "A008RL"), (3, "A261RL")):
+            item = packet(stage)
+            item["values"][code][-1] = False
+            with self.assertRaisesRegex(ValueError, code):
+                gdp.validate(item)
+
     def test_gdi_required_only_when_due(self):
         for stage in (2, 3):
             item = packet(stage)
