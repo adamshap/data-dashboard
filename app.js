@@ -1741,6 +1741,7 @@ function seriesSourceWebsite(series,snapshot,rate="year") {
       return "https://fred.stlouisfed.org/series/"+codes[unadjusted ? 1 : 0];
     }
   }
+  if (series.measure_type==="published_finance" && /^https:\/\/[^/\s]+/.test(series.source_url)) return series.source_url;
   const definitionURL=series.definition?.match(/https:\/\/[^\s<>]+/)?.[0].replace(/[.,;]+$/, "");
   const url=series.source_url || definitionURL || snapshot.series_releases?.[series.id]?.url ||
     snapshot.source_releases?.[key]?.url || snapshot.sources?.[key];

@@ -1230,6 +1230,7 @@
   {"group":"Public history","request":"5 year treasury since 1871","result":{"series":["treasury_5y"],"start":"1953-04","firstPoint":"1953-04"}},
   {"group":"Public history","request":"6 month treasury since 1871","result":{"series":["treasury_6m"],"start":"1958-12","firstPoint":"1958-12"}},
   {"group":"Public history","request":"V/U since 1871","result":{"series":["vacancy_unemployment"],"start":"1951-01","firstPoint":"1951-01"}},
+  {"group":"Atlanta Fed source links","setup":["Wu Xia shadow federal funds rate","add sticky CPI"],"verifySteps":[{"series":["wu_xia_shadow"],"borrowedLinks":["https://www.atlantafed.org/research-and-data/data/wu-xia-shadow-federal-funds-rate"]},{"series":["wu_xia_shadow","sticky_cpi"],"borrowedLinks":["https://www.atlantafed.org/research-and-data/data/wu-xia-shadow-federal-funds-rate"]}],"request":"remove sticky CPI","result":{"series":["wu_xia_shadow"],"borrowedLinks":["https://www.atlantafed.org/research-and-data/data/wu-xia-shadow-federal-funds-rate"]}},
   {"group":"Public series","request":"Alabama unemployment rate","result":{"series":["laus_al"]}},
   {"group":"Public series","request":"Alaska unemployment rate","result":{"series":["laus_ak"]}},
   {"group":"Public series","request":"Arizona unemployment rate","result":{"series":["laus_az"]}},

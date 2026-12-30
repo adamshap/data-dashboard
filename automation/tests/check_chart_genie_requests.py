@@ -182,6 +182,7 @@ SNAPSHOT = """async text => {
             ? briefingView.command.family : null,
         trendDate: briefingView?.model.date,
         trendBenchmark: briefingView?.model.labels?.at(-1),
+        borrowedLinks: [...document.querySelectorAll("#borrowed-sources a")].map(a=>a.href),
         outlookSource: briefingView?.model.sourceKey,
         outlookTerms: briefingView?.model.terms,
         spfOutlook: (() => {
@@ -341,6 +342,7 @@ def check_result(result, expected):
         "trendFamily": result.get("trendFamily") == expected.get("trendFamily"),
         "trendDate": result.get("trendDate") == expected.get("trendDate"),
         "trendBenchmark": result.get("trendBenchmark") == expected.get("trendBenchmark"),
+        "borrowedLinks": result.get("borrowedLinks") == expected.get("borrowedLinks"),
         "outlookSource": result.get("outlookSource") == expected.get("outlookSource"),
         "outlookTerms": result.get("outlookTerms") == expected.get("outlookTerms"),
         "selected": sorted(result["selected"]) == sorted(expected.get("selected", [])),
