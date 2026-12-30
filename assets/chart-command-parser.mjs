@@ -459,10 +459,10 @@ var require_chart_commands = __commonJS({
         [/\bexcluding\b/i, ["ex", "without"]]
       ];
       function indicatorNameVariants(name) {
-        const clean2 = name.replace(/\s*\((?:SA|NSA|CPI-adjusted|NAICS[^)]*)\)/gi, "").trim();
-        const choices = /* @__PURE__ */ new Set([clean2]);
+        const clean3 = name.replace(/\s*\((?:SA|NSA|CPI-adjusted|NAICS[^)]*)\)/gi, "").trim();
+        const choices = /* @__PURE__ */ new Set([clean3]);
         for (const [pattern, replacements] of indicatorTerms) {
-          if (pattern.test(clean2)) for (const replacement of replacements) choices.add(clean2.replace(pattern, replacement));
+          if (pattern.test(clean3)) for (const replacement of replacements) choices.add(clean3.replace(pattern, replacement));
         }
         return [...choices].filter((choice) => choice && choice !== name);
       }
@@ -491,7 +491,7 @@ var require_chart_commands = __commonJS({
         const forward = wording.match(/^(?:break down |split )?(.+?) (?:(?:broken down|breakdown|split|grouped|disaggregated) )?(?:by|across) (.+)$/);
         if (!reverse && !forward) return key;
         const [, subject, part] = reverse ? [null, reverse[2], reverse[1]] : forward;
-        const dimension = indicatorDimensions.find(([, aliases2]) => aliases2.test(part))?.[0];
+        const dimension = indicatorDimensions.find(([, aliases3]) => aliases3.test(part))?.[0];
         return dimension ? subject.replace(/^the /, "") + " by " + dimension : key;
       }
       const chartBreakdownSubject = "(?:(?:(?:this|that|these|those|the|my|our|current|existing|plotted|selected|displayed|same) )*(?:charts?|plots?|graphs?|series|data|indicators?|measures?|numbers)|it|this|that|them|these|those)";
@@ -614,7 +614,7 @@ var require_chart_commands = __commonJS({
       }
       function createSeriesLookup(entries, groups, defaults) {
         const exact = /* @__PURE__ */ new Map(), deletionIndex = /* @__PURE__ */ new Map(), catalog2 = /* @__PURE__ */ new Map(), reorderedIndex = /* @__PURE__ */ new Map();
-        const add = (map, key, id) => {
+        const add2 = (map, key, id) => {
           if (!key) return;
           if (!map.has(key)) map.set(key, /* @__PURE__ */ new Set());
           map.get(key).add(id);
@@ -623,14 +623,14 @@ var require_chart_commands = __commonJS({
         const numbers = (word) => word.match(/\d+/g)?.join(" ") || "";
         for (const { item, keys } of entries) {
           catalog2.set(item.id, item);
-          for (const key of keys) add(exact, key, item.id);
+          for (const key of keys) add2(exact, key, item.id);
         }
         for (const [key, id] of defaults) if (catalog2.has(id)) exact.set(key, /* @__PURE__ */ new Set([id]));
         const names2 = /* @__PURE__ */ new Set([...exact.keys(), ...groups.keys()]);
         const wordOrder = (key) => key.split(" ").sort().join(" ");
-        for (const key of names2) if (key.includes(" ")) add(reorderedIndex, wordOrder(key), key);
+        for (const key of names2) if (key.includes(" ")) add2(reorderedIndex, wordOrder(key), key);
         for (const key of names2) if (key.length >= 3) {
-          for (const signature of signatures(key)) add(deletionIndex, signature, key);
+          for (const signature of signatures(key)) add2(deletionIndex, signature, key);
         }
         const groupFor = (key) => catalog2.has(defaults.get(key)) ? void 0 : groups.get(key);
         const idsFor = (key) => groupFor(key) || exact.get(key) || [];
@@ -1049,9 +1049,9 @@ var require_chart_commands = __commonJS({
       }
       const dateRangePattern = /^([^;]+?) (?:and|to|through|thru|until|up to) (.+)$/i;
       function shadePeriod(text) {
-        const clean2 = text.trim().replace(/\b(?:the )?(?:year|start of|end of) (?=\d{4}\b)/gi, "");
-        const range = clean2.match(dateRangePattern) || clean2.match(new RegExp("^" + rangeDate + "\\s*[\u2013\u2014-]\\s*" + rangeDate + "$", "i"));
-        const endpoints = (range ? range.slice(1) : [clean2, clean2]).map(dateOnlyEndpoint);
+        const clean3 = text.trim().replace(/\b(?:the )?(?:year|start of|end of) (?=\d{4}\b)/gi, "");
+        const range = clean3.match(dateRangePattern) || clean3.match(new RegExp("^" + rangeDate + "\\s*[\u2013\u2014-]\\s*" + rangeDate + "$", "i"));
+        const endpoints = (range ? range.slice(1) : [clean3, clean3]).map(dateOnlyEndpoint);
         return endpoints.every(Boolean) ? bounds(endpoints) : null;
       }
       const shadeColors = {
@@ -1646,9 +1646,9 @@ var require_chart_commands = __commonJS({
             return dateInputSuggestions(lead2, partial2, label);
           }
           if (window.length >= 3 || /^up$/i.test(window)) {
-            const aliases2 = [...dateOnlyEdges, ...Object.keys(rangeOpeners)].filter((phrase) => phrase.startsWith(window.toLowerCase()));
-            if (aliases2.length) return aliases2.map((phrase) => ({
-              label: aliases2.length > 1 ? phrase : phrase === "since" || Object.hasOwn(rangeOpeners, phrase) ? "Start date" : "End date",
+            const aliases3 = [...dateOnlyEdges, ...Object.keys(rangeOpeners)].filter((phrase) => phrase.startsWith(window.toLowerCase()));
+            if (aliases3.length) return aliases3.map((phrase) => ({
+              label: aliases3.length > 1 ? phrase : phrase === "since" || Object.hasOwn(rangeOpeners, phrase) ? "Start date" : "End date",
               value: prefix2 + phrase + " DATE"
             }));
           }
@@ -2477,7 +2477,7 @@ var require_chart_commands = __commonJS({
         ["overall"],
         ["all civilian", "civilian workers"]
       ];
-      const industryNames = new Map(industryAliases.flatMap(([canonical, ...aliases2]) => [canonical, ...aliases2].map((alias) => [alias, canonical])));
+      const industryNames = new Map(industryAliases.flatMap(([canonical, ...aliases3]) => [canonical, ...aliases3].map((alias) => [alias, canonical])));
       const industrySearchNames = new Map(industryAliases.map((names2) => [names2[0], names2]));
       const industryJoin = /\s*,\s*(?:and\s+)?|\s*&\s*|\s+(?:and|versus|vs?\.?|against|alongside|compared (?:with|to))\s+/gi;
       function industryKey(value) {
@@ -2486,11 +2486,11 @@ var require_chart_commands = __commonJS({
         return industryNames.get(key) || industryNames.get(short) || short;
       }
       function laborIndustryCatalog(items) {
-        const sectors = /* @__PURE__ */ new Map();
-        function add(s, sector, measure, provider) {
+        const sectors2 = /* @__PURE__ */ new Map();
+        function add2(s, sector, measure, provider) {
           const key = industryKey(sector);
-          if (!sectors.has(key)) sectors.set(key, []);
-          sectors.get(key).push({ id: s.id, sector, measure, provider });
+          if (!sectors2.has(key)) sectors2.set(key, []);
+          sectors2.get(key).push({ id: s.id, sector, measure, provider });
         }
         for (const s of items) {
           const hourly = s.name.match(/^Average Hourly Earnings of All Employees, (.+)$/i);
@@ -2501,16 +2501,16 @@ var require_chart_commands = __commonJS({
           const atlanta = s.id.startsWith("wgt_industry_") && s.name.match(/^Wage Growth Tracker: (.+)$/i);
           const adp = s.id.startsWith("adp_sector_") && s.name.match(/^ADP Pay Insights: (.+) \((base|gross) pay\)$/i);
           const indeed = s.id.startsWith("indeed_") && s.name.match(/^Indeed Wage Tracker: (.+) \(monthly\)$/i);
-          if (hourly) add(s, hourly[1], "hourly", "bls");
-          if (weekly) add(s, weekly[1], "weekly", "bls");
-          if (real) add(s, real[2], "real " + real[1].toLowerCase(), "bls");
-          if (jobs && s.id.endsWith("_change")) add(s, jobs[1], "employment", "bls");
-          if (eci) add(s, eci[1].replace(/^Private industry workers in /i, "").replace(/: All Workers$/i, "").replace(/^Private Industry Workers$/i, "Total private").replace(/^All Civilian workers in All industries and occupations$/i, "All civilian"), "wages", "eci");
-          if (atlanta) add(s, atlanta[1], "wages", "atlanta");
-          if (adp) add(s, adp[1], adp[2].toLowerCase(), "adp");
-          if (indeed) add(s, indeed[1], "wages", "indeed");
+          if (hourly) add2(s, hourly[1], "hourly", "bls");
+          if (weekly) add2(s, weekly[1], "weekly", "bls");
+          if (real) add2(s, real[2], "real " + real[1].toLowerCase(), "bls");
+          if (jobs && s.id.endsWith("_change")) add2(s, jobs[1], "employment", "bls");
+          if (eci) add2(s, eci[1].replace(/^Private industry workers in /i, "").replace(/: All Workers$/i, "").replace(/^Private Industry Workers$/i, "Total private").replace(/^All Civilian workers in All industries and occupations$/i, "All civilian"), "wages", "eci");
+          if (atlanta) add2(s, atlanta[1], "wages", "atlanta");
+          if (adp) add2(s, adp[1], adp[2].toLowerCase(), "adp");
+          if (indeed) add2(s, indeed[1], "wages", "indeed");
         }
-        return sectors;
+        return sectors2;
       }
       const industryWageWords = "(?:average hourly earnings|average weekly earnings|hourly (?:wages?|earnings|pay)|weekly (?:wages?|earnings|pay)|(?:wages?|pay|earnings|salar(?:y|ies)) (?:growth|levels?)|wages and salaries|wage growth tracker|wages?|earnings|pay|salar(?:y|ies))";
       const industryJobWords = "(?:nonfarm payrolls|payroll jobs|payroll employment|employment growth|employment levels?|job growth|job gains?|job loss(?:es)?|job changes?|jobs added|jobs lost|jobs created|employment|payrolls?|jobs|headcount)";
@@ -2662,7 +2662,7 @@ var require_chart_commands = __commonJS({
           demographicGroups.push([sex + " with " + key, sex[0].toUpperCase() + sex.slice(1) + " \xB7 " + label, []]);
         }
       }
-      const demographicNames = new Map(demographicGroups.flatMap(([key, , aliases2]) => [key, ...aliases2].map((name) => [canonicalDemographicName(name), key])));
+      const demographicNames = new Map(demographicGroups.flatMap(([key, , aliases3]) => [key, ...aliases3].map((name) => [canonicalDemographicName(name), key])));
       const demographicSex = "women|woman|men|man|females?|males?";
       const sexFirst = new RegExp("^(" + demographicSex + ")(?: (?:who (?:have|hold|earned)|with|having|aged|ages?))? (.+)$");
       const sexLast = new RegExp("^(.+?)(?: (?:among|of|for))? (" + demographicSex + ")(?: (?:workers|adults))?$");
@@ -2693,7 +2693,7 @@ var require_chart_commands = __commonJS({
         ["new home sales", "new_home_sales", ["new homes sold", "new house sales"]],
         ["real residential investment", "real_residential", ["residential investment", "residential fixed investment", "housing investment"]]
       ];
-      const housingNames = new Map(housingSeries.flatMap(([name, , aliases2]) => [name, ...aliases2].map((alias) => [alias, name])));
+      const housingNames = new Map(housingSeries.flatMap(([name, , aliases3]) => [name, ...aliases3].map((alias) => [alias, name])));
       const housingSeriesKey = (text) => housingNames.get(text.trim().toLowerCase().replace(/^the /, ""));
       function housingLevelsRequest(text, period, months2) {
         const comparisonLead = text.match(/^compare +/i)?.[0];
@@ -2771,8 +2771,8 @@ var require_chart_commands = __commonJS({
         return { prefix: matching[0], sector: probe.slice(matching[0].length), ...demographicMeasureList(matching[1]) };
       }
       function demographicList(text) {
-        const single = demographicKey(text);
-        if (single) return [single];
+        const single2 = demographicKey(text);
+        if (single2) return [single2];
         for (const join of [...text.matchAll(demographicGroupJoin)].reverse()) {
           const first = demographicKey(text.slice(0, join.index));
           if (!first) continue;
@@ -2782,12 +2782,12 @@ var require_chart_commands = __commonJS({
         return [];
       }
       function demographicRequest(text, period, months2) {
-        const clean2 = text.trim().replace(/[.!?]+$/, "").replace(/ (?:currently|recently|lately|today|right now|these days|please|doing|looking)$/i, "");
-        const request = clean2.replace(new RegExp("^" + politeLead, "i"), "");
-        if (earningsDistribution.test(clean2) || wageDistributionPlotLead.test(request) && wageQuestionTopic(topicQuestionText(request)) === "weekly earnings distribution")
+        const clean3 = text.trim().replace(/[.!?]+$/, "").replace(/ (?:currently|recently|lately|today|right now|these days|please|doing|looking)$/i, "");
+        const request = clean3.replace(new RegExp("^" + politeLead, "i"), "");
+        if (earningsDistribution.test(clean3) || wageDistributionPlotLead.test(request) && wageQuestionTopic(topicQuestionText(request)) === "weekly earnings distribution")
           return { action: "demographics", measure: "weekly earnings", groups: ["10th percentile", "25th percentile", "median", "75th percentile", "90th percentile"], period, months: months2 };
         const additive = request.match(additiveRequest);
-        const subject = additive ? request.slice(additive[0].length).trimStart() : clean2;
+        const subject = additive ? request.slice(additive[0].length).trimStart() : clean3;
         const plain = plainDemographicRequest(additive ? subject : request);
         if (plain?.clarifyWorkStatus || plain?.clarifyUnemploymentDenominator)
           return {
@@ -2808,17 +2808,17 @@ var require_chart_commands = __commonJS({
         }
         if (!operand) {
           const reverse = subject.match(demographicTrend) || subject.match(demographicReverse);
-          const share = clean2.match(/^what (?:percent(?:age)?|share|fraction) of (.+?) (?:are|is|were|was) (working|employed|in the (?:labor|labour) force)$/i);
-          const count = clean2.match(/^(?:how many|(?:what is|what's) the number of) (.+?) (?:are|is|were|was) (?:currently )?(employed|unemployed|working|jobless)$/i);
-          const growth = clean2.match(/^how fast (?:are|were) wages (?:rising|growing|increasing) (?:for|among|in) (.+)$/i);
+          const share = clean3.match(/^what (?:percent(?:age)?|share|fraction) of (.+?) (?:are|is|were|was) (working|employed|in the (?:labor|labour) force)$/i);
+          const count = clean3.match(/^(?:how many|(?:what is|what's) the number of) (.+?) (?:are|is|were|was) (?:currently )?(employed|unemployed|working|jobless)$/i);
+          const growth = clean3.match(/^how fast (?:are|were) wages (?:rising|growing|increasing) (?:for|among|in) (.+)$/i);
           if (reverse) operand = { sector: reverse[1], ...demographicMeasureList(reverse[2]) };
           else if (share) operand = { sector: share[1], measure: /force/i.test(share[2]) ? "participation" : "employment", ratioOnly: true };
           else if (count) operand = { sector: count[1], measure: /unemployed|jobless/i.test(count[2]) ? "unemployment" : "employment", countOnly: true };
           else if (growth) operand = { sector: growth[1], measure: "wages" };
         }
         if (!operand) {
-          for (const join of clean2.matchAll(demographicGroupJoin)) {
-            const left = clean2.slice(0, join.index).match(demographicReverse), right = clean2.slice(join.index + join[0].length);
+          for (const join of clean3.matchAll(demographicGroupJoin)) {
+            const left = clean3.slice(0, join.index).match(demographicReverse), right = clean3.slice(join.index + join[0].length);
             if (left && demographicKey(left[1]) && demographicKey(right)) {
               operand = { sector: left[1] + join[0] + right, ...demographicMeasureList(left[2]) };
               break;
@@ -2950,17 +2950,17 @@ var require_chart_commands = __commonJS({
         return { series: "[" + id + "]", rate: nominal && id !== "nominal_inventory_investment" ? "level" : void 0 };
       }
       function plainActivityQuestion(text) {
-        const clean2 = text.replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:tell|show) (?:me|us))?|tell me|show me|quick question|just wondering|id like to know|i would like to know|i was wondering|i want to know) )+/, "").replace(/^(?:if|whether) /, "").replace(/^whats /, "what is ").replace(/^hows /, "how is ").replace(/^(?:is there|do you have|are there) (?:any )?(?:data|numbers|figures) (?:on|for|about) (?=what |how )/, "").replace(new RegExp("^what (" + consumerActor + "|" + businessActor + ") (buy|purchase|produce|make|invest in)$"), "what do $1 $2").replace(/(?:(?: and)? (?:can|could|would|will) (?:you|we) (?:show|plot|graph|chart)(?: (?:it|this|that|a chart))?| please| thanks| thank you| if possible)+$/, "").replace(/ (?:right now|as of (?:now|today)|at (?:the moment|present|this point)|these days|lately|recently|today|currently|now|this month|this quarter|over time|historically|over the past (?:few|several) months|in the latest (?:figures|data|numbers)|based on the latest (?:figures|data|numbers))$/, "");
-        if (/\b(?:relative to|versus|against|detrend|filter|compare|normalize|by industry)\b/.test(clean2)) return null;
-        const simple = simpleActivitySpending(clean2);
+        const clean3 = text.replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:tell|show) (?:me|us))?|tell me|show me|quick question|just wondering|id like to know|i would like to know|i was wondering|i want to know) )+/, "").replace(/^(?:if|whether) /, "").replace(/^whats /, "what is ").replace(/^hows /, "how is ").replace(/^(?:is there|do you have|are there) (?:any )?(?:data|numbers|figures) (?:on|for|about) (?=what |how )/, "").replace(new RegExp("^what (" + consumerActor + "|" + businessActor + ") (buy|purchase|produce|make|invest in)$"), "what do $1 $2").replace(/(?:(?: and)? (?:can|could|would|will) (?:you|we) (?:show|plot|graph|chart)(?: (?:it|this|that|a chart))?| please| thanks| thank you| if possible)+$/, "").replace(/ (?:right now|as of (?:now|today)|at (?:the moment|present|this point)|these days|lately|recently|today|currently|now|this month|this quarter|over time|historically|over the past (?:few|several) months|in the latest (?:figures|data|numbers)|based on the latest (?:figures|data|numbers))$/, "");
+        if (/\b(?:relative to|versus|against|detrend|filter|compare|normalize|by industry)\b/.test(clean3)) return null;
+        const simple = simpleActivitySpending(clean3);
         if (simple) return simple;
-        const rule = activityQuestionRules.find(([pattern]) => pattern.test(clean2));
+        const rule = activityQuestionRules.find(([pattern]) => pattern.test(clean3));
         if (rule) {
-          const id2 = rule[1] === "[industrial_production]" && /\b(?:manufacturers?|factories)\b/.test(clean2) ? "[manufacturing_production]" : rule[1];
+          const id2 = rule[1] === "[industrial_production]" && /\b(?:manufacturers?|factories)\b/.test(clean3) ? "[manufacturing_production]" : rule[1];
           return { series: id2, rate: rule[2] };
         }
-        const consumer = clean2.match(consumerSpendingQuestion);
-        const match = consumer || clean2.match(businessSpendingQuestion);
+        const consumer = clean3.match(consumerSpendingQuestion);
+        const match = consumer || clean3.match(businessSpendingQuestion);
         if (!match) return null;
         const operation = consumer ? consumerPurchaseTypes : businessInvestmentTypes;
         const category = match[7]?.replace(/^(?:the |their |real |inflation adjusted )+/, "").replace(/(?: goods and services| spending)$/, "");
@@ -2986,17 +2986,17 @@ var require_chart_commands = __commonJS({
       }
       function catalogQuestion(text, period, months2) {
         if (/\[[\w-]+\]/.test(text)) return null;
-        const clean2 = text.replace(/[.!?]+$/, "").replace(/[’‘]/g, "'").replace(new RegExp("^" + politeLead, "i"), "").replace(/ (?:right now|currently|recently|lately|today|these days|over time|historically|please)$/i, "");
+        const clean3 = text.replace(/[.!?]+$/, "").replace(/[’‘]/g, "'").replace(new RegExp("^" + politeLead, "i"), "").replace(/ (?:right now|currently|recently|lately|today|these days|over time|historically|please)$/i, "");
         if (/\b(?:housing|real estate|property market|homebuild(?:ers|ing)|home building|house building|residential construction|home sales market|market for homes|builders|developers|contractors|wages?|earnings?|pay|salar(?:y|ies))\b/i.test(text)) {
           const topic = indicatorTopicKey(topicQuestionText(text));
           if (["housing market", "main wage indicators", "weekly earnings distribution"].includes(topic))
             return { action: "catalogQuestion", series: topic, period, months: months2 };
         }
-        const activity = activityCatalogQuestion(clean2, period, months2);
+        const activity = activityCatalogQuestion(clean3, period, months2);
         if (activity) return activity;
-        const id = laborPlainQuestions.find(([pattern]) => pattern.test(clean2))?.[1];
+        const id = laborPlainQuestions.find(([pattern]) => pattern.test(clean3))?.[1];
         if (id) return { action: "catalogQuestion", series: "[" + id + "]", period, months: months2 };
-        const request = clean2.match(/^(?:what(?:'s| is) (?:happening|going on) with|what about|can i see|could i see|could i look at|may i see|can i get a chart of|i'd like a chart of|i would like to see the history of|give me an update on|give me a chart of|show me the history of|show me the trend in|show me how|show the historical series for|plot the data for|graph the history of|display the time series for|let me look at|help me look up|take a look at|pull up the history of|bring up the trend for|tell me about|walk me through|do you (?:have|track|cover)(?: (?:any )?data (?:on|for|about))?|is there (?:any )?data (?:on|for|about)|what(?:'s| is) the latest (?:reading|number) (?:on|for)|how (?:high|low) is) (.+)$/i) || clean2.match(/^(?:how (?:(?:has|have|did) (.+?) (?:changed?|moved?|evolved?|been changing)|(?:is|are|was|were) (.+?) (?:doing|looking|trending))|what (?:does|do) (.+?) look like)$/i);
+        const request = clean3.match(/^(?:what(?:'s| is) (?:happening|going on) with|what about|can i see|could i see|could i look at|may i see|can i get a chart of|i'd like a chart of|i would like to see the history of|give me an update on|give me a chart of|show me the history of|show me the trend in|show me how|show the historical series for|plot the data for|graph the history of|display the time series for|let me look at|help me look up|take a look at|pull up the history of|bring up the trend for|tell me about|walk me through|do you (?:have|track|cover)(?: (?:any )?data (?:on|for|about))?|is there (?:any )?data (?:on|for|about)|what(?:'s| is) the latest (?:reading|number) (?:on|for)|how (?:high|low) is) (.+)$/i) || clean3.match(/^(?:how (?:(?:has|have|did) (.+?) (?:changed?|moved?|evolved?|been changing)|(?:is|are|was|were) (.+?) (?:doing|looking|trending))|what (?:does|do) (.+?) look like)$/i);
         const series = request?.slice(1).find(Boolean);
         return series && !/\b(?:detrend|filter|relative to|minus|against its|by (?:age|race|education|industry|gender|sex))\b/i.test(series) ? { action: "catalogQuestion", series, period, months: months2 } : null;
       }
@@ -3447,10 +3447,10 @@ var require_chart_commands = __commonJS({
           const rebase = /^rebase\b/i.test(text);
           const isBaseDate = rebase && /\b(?:in|at|on) (?:\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4})$/i.test(text);
           const ageBand = /\b(?:ages?|aged) \d{2}\s*[–—-]\s*\d{2}$/i.test(text) || /\b(?:unemployment|jobless|participation|epop|employment|wage|pay|tracker)\b.*\b(?:16\s*[–—-]\s*(?:19|24)|25\s*[–—-]\s*54)$/i.test(text);
-          const single = !period && !isBaseDate && text.match(singleWindow);
+          const single2 = !period && !isBaseDate && text.match(singleWindow);
           const since = !period && (text.match(namedSeriesOnwards) || text.match(sinceWindow));
           const through = !period && text.match(throughWindow);
-          const dates = !period && (text.match(window) || !isBaseDate && !ageBand && !since && !through && !single && text.match(shortWindow));
+          const dates = !period && (text.match(window) || !isBaseDate && !ageBand && !since && !through && !single2 && text.match(shortWindow));
           const hpLambda = lambda === void 0 && text.match(smoothing);
           if (dates) {
             period = dates.slice(1).map((date) => dateOnlyEndpoint(date) || date);
@@ -3461,9 +3461,9 @@ var require_chart_commands = __commonJS({
           } else if (through) {
             period = [null, dateOnlyEndpoint(through[1]) || through[1]];
             text = text.slice(0, through.index);
-          } else if (single) {
-            period = [single[1], single[1]];
-            text = text.slice(0, single.index);
+          } else if (single2) {
+            period = [single2[1], single2[1]];
+            text = text.slice(0, single2.index);
           } else if (hpLambda) {
             lambda = Number(hpLambda[1]);
             text = text.slice(0, hpLambda.index);
@@ -4660,21 +4660,21 @@ var require_chart_commands = __commonJS({
       }
       function pceCategoryLookup(rows2) {
         const exact = /* @__PURE__ */ new Map(), alias = /* @__PURE__ */ new Map(), byLine = new Map(rows2.map((row) => [row.detail_line, row]));
-        const add = (dict, key, row) => {
+        const add2 = (dict, key, row) => {
           if (!dict.has(key)) dict.set(key, []);
           if (!dict.get(key).includes(row)) dict.get(key).push(row);
         };
         for (const row of rows2) {
           const label = pceCategoryKey(row.detail_label);
-          add(exact, label, row);
-          if (label.startsWith("less ")) add(alias, label.slice(5), row);
+          add2(exact, label, row);
+          if (label.startsWith("less ")) add2(alias, label.slice(5), row);
           const parent = byLine.get(row.detail_ancestors.at(-1));
           if (parent) {
             const parentLabel = pceCategoryKey(parent.detail_label);
-            add(exact, parentLabel + " " + label, row);
-            add(exact, label + " under " + parentLabel, row);
+            add2(exact, parentLabel + " " + label, row);
+            add2(exact, label + " under " + parentLabel, row);
           }
-          for (const name of row.aliases || []) add(alias, pceCategoryKey(name), row);
+          for (const name of row.aliases || []) add2(alias, pceCategoryKey(name), row);
         }
         for (const [name, line] of Object.entries(pceNames)) {
           if (byLine.has(line) && !exact.has(name)) exact.set(name, [byLine.get(line)]);
@@ -5806,10 +5806,10 @@ var require_briefing_requests = __commonJS({
   "briefing-requests.cjs"(exports, module) {
     "use strict";
     var series = require_briefing_series();
-    var aliases2 = new Map(Object.entries(series).flatMap(([id, names2]) => [...names2, "[" + id + "]"].map((name) => [name, id])));
+    var aliases3 = new Map(Object.entries(series).flatMap(([id, names2]) => [...names2, "[" + id + "]"].map((name) => [name, id])));
     for (const { id, labels } of require_catalog()) {
       if (!/^ismi(?:_|$)/.test(id)) continue;
-      for (const name of [...labels, "[" + id + "]"]) aliases2.set(name.toLowerCase(), id);
+      for (const name of [...labels, "[" + id + "]"]) aliases3.set(name.toLowerCase(), id);
     }
     var staffNames = require_staff_shorthand();
     var laborInflation = require_labor_inflation_shorthand();
@@ -5818,14 +5818,14 @@ var require_briefing_requests = __commonJS({
     for (const [id, names2] of [...Object.entries(staffNames), ...Object.entries(laborInflation)]) {
       for (const name of names2) {
         const key = name.toLowerCase();
-        if (aliases2.has(key) && aliases2.get(key) !== id) throw new Error("Conflicting alias " + name);
-        aliases2.set(key, id);
+        if (aliases3.has(key) && aliases3.get(key) !== id) throw new Error("Conflicting alias " + name);
+        aliases3.set(key, id);
         staffAliases.set(key, id);
       }
     }
-    for (const [alias, id] of staffSpellings(laborInflation, aliases2)) {
+    for (const [alias, id] of staffSpellings(laborInflation, aliases3)) {
       if (id) {
-        aliases2.set(alias, id);
+        aliases3.set(alias, id);
         staffAliases.set(alias, id);
       }
     }
@@ -5846,11 +5846,11 @@ var require_briefing_requests = __commonJS({
     var quickTail = / (?:on one chart|on one plot|on one panel|on one graph|together|side by side|as lines|as a chart|as a graph|as a time series|for comparison|in one chart|in one panel|in one plot|same chart|same panel|please|pls)$/i;
     var join = /\s+(?:vs\.?|v\.?|versus|and|against|alongside|with|compared (?:to|with)|next to|side by side with|along with|plus|beside|to|&)\s+|\s*,\s*(?:and\s+)?/gi;
     function operands(text, remaining = 5) {
-      const id = aliases2.get(text.replace(/^the /, ""));
+      const id = aliases3.get(text.replace(/^the /, ""));
       if (id) return [id];
       if (remaining <= 1) return null;
       for (const match of text.matchAll(join)) {
-        const head = aliases2.get(text.slice(0, match.index).replace(/^the /, ""));
+        const head = aliases3.get(text.slice(0, match.index).replace(/^the /, ""));
         if (!head) continue;
         const tail2 = operands(text.slice(match.index + match[0].length), remaining - 1);
         if (tail2) return [head, ...tail2];
@@ -5869,7 +5869,7 @@ var require_briefing_requests = __commonJS({
         if (!basket) return null;
         parts[short] += " " + basket[1];
       } else if (!subject.startsWith("ismi for ") && !(prefix2.test(subject) && parts.length >= 3 && subject.includes(",")) && !parts.every((part) => /^(?:cpi|pce)$/.test(part))) return null;
-      const ids = parts.map((part) => aliases2.get("ismi " + part));
+      const ids = parts.map((part) => aliases3.get("ismi " + part));
       return ids.every(Boolean) && new Set(ids).size === ids.length ? ids : null;
     }
     var addPatterns = [
@@ -5940,7 +5940,7 @@ var require_briefing_requests = __commonJS({
         for (const pattern of patterns) {
           const match = pattern.exec(body);
           if (!match) continue;
-          const id = aliases2.get(match[1]);
+          const id = aliases3.get(match[1]);
           if (!id) continue;
           const explicitRate = annual.has(id) && !["core pce", "headline pce", "headline cpi"].includes(match[1]);
           return { action, series: "[" + id + "]", ...explicitRate ? { rate: "year" } : {}, ...period ? { period } : {} };
@@ -5953,8 +5953,8 @@ var require_briefing_requests = __commonJS({
       let list = body.replace(comparisonIntro, "").replace(quickLead, "").replace(quickTail, "").replace(/^time series:\s*|^the historical path of /, "").replace(/(?:, same chart| in one panel| over time| for comparison)$/, "");
       if (list.startsWith("put ") || list.startsWith("pull up ")) list = list.replace(/^(?:put|pull up) /, "");
       const movement = /^which (?:has |had )?(?:moved|changed) more,? (.+) or (.+)$/.exec(body);
-      if (movement && aliases2.has(movement[1]) && aliases2.has(movement[2])) {
-        const a = aliases2.get(movement[1]), b = aliases2.get(movement[2]);
+      if (movement && aliases3.has(movement[1]) && aliases3.has(movement[2])) {
+        const a = aliases3.get(movement[1]), b = aliases3.get(movement[2]);
         if (a !== b) return { action: "compare", series: "[" + a + "]", other: "[" + b + "]", compareMovement: true, ...period ? { period } : {} };
       }
       const subjects = body.match(/^what do (.+) look like side by side$|^how different were (.+) over this period$|^did (.+) tell the same story$|^were (.+) moving together$/);
@@ -5970,8 +5970,8 @@ var require_briefing_requests = __commonJS({
       let ids = ismi && sharedIsmi(list) || operands(list.replace(/,$/, ""));
       if (!ids) for (const phrase of comparisonPhrases) {
         const m = phrase.exec(body);
-        if (m && aliases2.has(m[1]) && aliases2.has(m[2])) {
-          ids = [aliases2.get(m[1]), aliases2.get(m[2])];
+        if (m && aliases3.has(m[1]) && aliases3.has(m[2])) {
+          ids = [aliases3.get(m[1]), aliases3.get(m[2])];
           break;
         }
       }
@@ -8123,8 +8123,8 @@ var require_labor_flows = __commonJS({
     var connector = /\s*[&,/]\s*|\s+\+\s+| +(?:on the same chart as|side by side with|compared (?:with|to|against)|versus|v(?:s)?\.?|against|alongside|next to|with|and|plus) +/gi;
     function flowCode(text) {
       text = text.replace(/^(?:from +)?\(([^()]+)\)$/, "$1");
-      const terms = text.match(transition);
-      if (terms) return codes[status.get(terms[1].toLowerCase()) + status.get(terms[2].toLowerCase())];
+      const terms2 = text.match(transition);
+      if (terms2) return codes[status.get(terms2[1].toLowerCase()) + status.get(terms2[2].toLowerCase())];
       const compact = text.match(/^([EUN])[ .]*([EUN])$/i);
       return compact ? codes[(compact[1] + compact[2]).toUpperCase()] : null;
     }
@@ -8165,13 +8165,13 @@ var require_labor_flows = __commonJS({
       }
       const window = bounded || open || lookback;
       if (window) text = text.slice(0, window.index);
-      const add = lead && /^(?:add|include|overlay|also)/i.test(lead[1]);
+      const add2 = lead && /^(?:add|include|overlay|also)/i.test(lead[1]);
       const series = flowOperand(text);
       if (series) {
         if (!lead && /^[a-z]{2}$/.test(text)) return null;
-        return { action: add ? "select" : "range", series: "[" + series + "]", ...time };
+        return { action: add2 ? "select" : "range", series: "[" + series + "]", ...time };
       }
-      if (add) return null;
+      if (add2) return null;
       const comparisonRates = /\b(?:rates|probabilities)\b/i.test(text.match(rateLead)?.[0] || "") || /\b(?:rates|probabilities)$/i.test(text);
       const operands = text.split(connector);
       const ids = operands.map((operand2) => flowOperand(operand2, comparisonRates));
@@ -8526,7 +8526,7 @@ var require_inflation_exclusions = __commonJS({
     var grammar3 = require_chart_commands();
     var catalog2 = require_catalog();
     var everyday = require_exclusion_category_names();
-    var aliases2 = [
+    var aliases3 = [
       [6, "seta01", "new car|new cars|new auto|new autos|brand new car|brand new cars|new automobile|new automobiles|brand new automobile|brand new automobiles|new passenger car|new passenger cars"],
       [5, "seta01", "new vehicle|new vehicles|new motor vehicle|new motor vehicles|new cars and trucks"],
       [13, "seta02", "used car|used cars|second hand car|second hand cars|used auto|used autos"],
@@ -8565,30 +8565,30 @@ var require_inflation_exclusions = __commonJS({
     ];
     var names2 = { pceBasket: /* @__PURE__ */ new Map(), cpiBasket: /* @__PURE__ */ new Map() };
     var key = (text) => text.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/['’]/g, "").replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim().replace(/^(?:the )?(?:prices? (?:of|for)|costs? (?:of|for|associated with)|spending on|what (?:households|people|consumers) (?:spend on|pay for)|(?:what|how much) it costs to (?:buy|rent)) +/, "").replace(/^(?:the|a|an|any) /, "").replace(/ (?:inflation|price index|prices|price|costs|cost|spending)$/, "");
-    for (const [line, item, terms] of aliases2) {
-      for (const term of terms.split("|").filter(Boolean)) {
+    for (const [line, item, terms2] of aliases3) {
+      for (const term of terms2.split("|").filter(Boolean)) {
         if (line) names2.pceBasket.set(key(term), line);
         if (item) names2.cpiBasket.set(key(term), "cpi_detail_" + item);
       }
     }
-    for (const [terms, line] of [
+    for (const [terms2, line] of [
       ["groceries|grocery prices|food at home", 73],
       ["prescription medicine|prescription drugs|prescriptions", 123],
       ["car insurance|auto insurance|vehicle insurance", 279]
     ]) {
-      for (const term of terms.split("|")) names2.pceBasket.set(key(term), line);
+      for (const term of terms2.split("|")) names2.pceBasket.set(key(term), line);
     }
-    for (const [terms, item] of [
+    for (const [terms2, item] of [
       ["groceries|grocery prices|food at home", "saf11"],
       ["car insurance|auto insurance|vehicle insurance", "sete"],
       ["new cars only|new car only|passenger cars only|new passenger cars only", "ss45011"]
     ]) {
-      for (const term of terms.split("|")) names2.cpiBasket.set(key(term), "cpi_detail_" + item);
+      for (const term of terms2.split("|")) names2.cpiBasket.set(key(term), "cpi_detail_" + item);
     }
-    for (const [line, terms] of Object.entries(everyday.pce))
-      for (const term of terms.split("|")) names2.pceBasket.set(key(term), Number(line));
-    for (const [item, terms] of Object.entries(everyday.cpi))
-      for (const term of terms.split("|")) names2.cpiBasket.set(key(term), "cpi_detail_" + item);
+    for (const [line, terms2] of Object.entries(everyday.pce))
+      for (const term of terms2.split("|")) names2.pceBasket.set(key(term), Number(line));
+    for (const [item, terms2] of Object.entries(everyday.cpi))
+      for (const term of terms2.split("|")) names2.cpiBasket.set(key(term), "cpi_detail_" + item);
     var commonTerms = [
       [/\bapparel\b/g, "clothing"],
       [/\bcommodities\b/g, "goods"],
@@ -8724,12 +8724,12 @@ var require_inflation_exclusions = __commonJS({
       return { ...command, categoryGroups: [{ text: "food and energy", ids: ["cpi_detail_sa0l1e"] }, ...groups] };
     }
     function parseExclusion(text) {
-      const clean2 = text.trim().replace(/\s+/g, " ").replace(/[?.!]+$/, "").replace(/^(?:please )?keep (?:that|it|(?:the |my )?(?:first|original|current) (?:line|series|chart)) (?:and |but )?(add|overlay) /i, "$1 ").replace(/^(?:please )?replace (?:the |my |this )?(?:chart|line|series) with /i, "show ").replace(/^instead[,]? (show|plot|chart|graph) /i, "$1 ").replace(/^((?:add|overlay) .+?) (?:as (?:a |the )?(?:second|another|new|additional) (?:line|series)|alongside (?:the |my )?(?:first|original|current) (?:line|series))$/i, "$1").replace(/^((?:plot|show|graph|chart) .+) instead$/i, "$1");
-      const front = removeFirst.exec(clean2);
-      const withOut = front ? null : withRemoved.exec(clean2);
-      const infix = front || withOut ? null : inline.exec(clean2);
+      const clean3 = text.trim().replace(/\s+/g, " ").replace(/[?.!]+$/, "").replace(/^(?:please )?keep (?:that|it|(?:the |my )?(?:first|original|current) (?:line|series|chart)) (?:and |but )?(add|overlay) /i, "$1 ").replace(/^(?:please )?replace (?:the |my |this )?(?:chart|line|series) with /i, "show ").replace(/^instead[,]? (show|plot|chart|graph) /i, "$1 ").replace(/^((?:add|overlay) .+?) (?:as (?:a |the )?(?:second|another|new|additional) (?:line|series)|alongside (?:the |my )?(?:first|original|current) (?:line|series))$/i, "$1").replace(/^((?:plot|show|graph|chart) .+) instead$/i, "$1");
+      const front = removeFirst.exec(clean3);
+      const withOut = front ? null : withRemoved.exec(clean3);
+      const infix = front || withOut ? null : inline.exec(clean3);
       if (!front && !withOut && !infix) return null;
-      const prefix2 = front ? "show " + front[2] : withOut ? withOut[1] + withOut[2] : clean2.slice(0, infix.indices[2][0]).trimEnd().replace(/ +and$/i, "");
+      const prefix2 = front ? "show " + front[2] : withOut ? withOut[1] + withOut[2] : clean3.slice(0, infix.indices[2][0]).trimEnd().replace(/ +and$/i, "");
       const raw = front ? front[1] : withOut ? withOut[3] : infix[3];
       const split = raw.search(dateTail);
       const category = (split < 0 ? raw : raw.slice(0, split)).replace(/ +(?:please|thanks)$/i, "");
@@ -9085,21 +9085,21 @@ var require_financial_interpret = __commonJS({
       if (broad && catalogIds.has(broad)) return broad;
       const joltsRate = joltsRates.get(broadName.replace(/^jolts /, ""));
       if (joltsRate && catalogIds.has(joltsRate)) return joltsRate;
-      const single = seriesNames.lookup(label);
-      if (single?.action === "catalogSeriesChoice") return single;
-      if (single?.action === "range") return single.series.slice(1, -1);
-      if (single?.action === "stockIndex") return single.indexes[0];
+      const single2 = seriesNames.lookup(label);
+      if (single2?.action === "catalogSeriesChoice") return single2;
+      if (single2?.action === "range") return single2.series.slice(1, -1);
+      if (single2?.action === "stockIndex") return single2.indexes[0];
       const name = comparisonKey(label).replace(/ (?:stock )?(?:index|composite index)$/, "");
       const index2 = stockIndexOperands.find(([, pattern]) => name.match(pattern)?.[0] === name);
       return index2?.[0] || comparisonId(label);
     }
-    function singleSeriesRequest(label, add, type) {
+    function singleSeriesRequest(label, add2, type) {
       const operand = comparisonOperandId(label);
       if (!operand) return null;
       const style = type ? { type: type.toLowerCase() } : {};
-      if (typeof operand !== "string") return { ...operand, ...style, ...add ? { addToChart: true } : {} };
-      if (stockIndexOperands.some(([id]) => id === operand)) return { action: "stockIndex", indexes: [operand], ...add ? { add: true } : {} };
-      return { action: add ? "select" : "range", series: "[" + operand + "]", ...style };
+      if (typeof operand !== "string") return { ...operand, ...style, ...add2 ? { addToChart: true } : {} };
+      if (stockIndexOperands.some(([id]) => id === operand)) return { action: "stockIndex", indexes: [operand], ...add2 ? { add: true } : {} };
+      return { action: add2 ? "select" : "range", series: "[" + operand + "]", ...style };
     }
     var additiveAliases = /* @__PURE__ */ new Set([
       "core pce inflation",
@@ -9224,8 +9224,8 @@ var require_financial_interpret = __commonJS({
           }
         }
       }
-      const add = input.match(/^(?:add|ad|tack on|plus|and) (.+)$/i) || input.match(/^throw (.+?) on$/i) || input.match(/^(.+?) too$/i);
-      const id = add && knownFollowupNames.get(comparisonKey(add[1]));
+      const add2 = input.match(/^(?:add|ad|tack on|plus|and) (.+)$/i) || input.match(/^throw (.+?) on$/i) || input.match(/^(.+?) too$/i);
+      const id = add2 && knownFollowupNames.get(comparisonKey(add2[1]));
       return id && catalogIds.has(id) ? { action: "select", series: "[" + id + "]" } : null;
     }
     function plainComparison(text) {
@@ -9353,7 +9353,7 @@ var require_financial_interpret = __commonJS({
     }
     var sharedSubjects = /* @__PURE__ */ new Map();
     function sharedSubject(qualifiers2, entries, rate) {
-      const names3 = new Map(entries.flatMap(([id, aliases2]) => aliases2.map((alias) => [alias, id])));
+      const names3 = new Map(entries.flatMap(([id, aliases3]) => aliases3.map((alias) => [alias, id])));
       for (const qualifier of qualifiers2) for (const [alias, id] of names3) {
         sharedSubjects.set(alias + " " + qualifier, { qualifier, names: names3, id, rate });
       }
@@ -9377,9 +9377,9 @@ var require_financial_interpret = __commonJS({
     function vehiclePriceRequest(text) {
       if (!vehiclePriceNoun.test(text)) return null;
       let body = text.trim().replace(/[?.!]+$/, "");
-      const add = /^(?:(?:please|pls) +)?(?:add|include|overlay) +/i;
-      const adding = add.test(body);
-      body = body.replace(adding ? add : simplePlotLead, "").replace(/^the +/i, "");
+      const add2 = /^(?:(?:please|pls) +)?(?:add|include|overlay) +/i;
+      const adding = add2.test(body);
+      body = body.replace(adding ? add2 : simplePlotLead, "").replace(/^the +/i, "");
       const dates = scatterDateTail.exec(body);
       const time = dates ? comparisonWindow(dates[1]) : {};
       if (Object.keys(time).length) body = body.slice(0, dates.index);
@@ -9459,8 +9459,8 @@ var require_financial_interpret = __commonJS({
       if (detail?.groups?.length > 1 || detail?.addToChart) return detail;
       if (!comparing) return null;
       const industry = grammar3.industryRequest(body, time.period, time.months);
-      const sectors = industry?.sector.split(grammar3.industryJoin).map(grammar3.industryKey);
-      return sectors?.length > 1 && sectors.every((sector) => grammar3.industrySearchNames.has(sector)) ? { ...industry, sectors } : null;
+      const sectors2 = industry?.sector.split(grammar3.industryJoin).map(grammar3.industryKey);
+      return sectors2?.length > 1 && sectors2.every((sector) => grammar3.industrySearchNames.has(sector)) ? { ...industry, sectors: sectors2 } : null;
     }
     function scatterOperand(label) {
       if (!scatterOperands.has(label)) {
@@ -9660,8 +9660,8 @@ var require_financial_interpret = __commonJS({
       if (position) return "remove " + (position[1] || position[2]) + " line";
       const keep = q.match(/^keep everything except (.+)$/i);
       if (keep) return "remove " + keep[1];
-      const add = q.match(/^(?:also show (.+)|(?:can you |could you )?add (.+?) (?:to (?:that|this)(?: chart)?|so I have some context)|put (.+?) on the same chart)$/i);
-      if (add) return "add " + add.slice(1).find(Boolean);
+      const add2 = q.match(/^(?:also show (.+)|(?:can you |could you )?add (.+?) (?:to (?:that|this)(?: chart)?|so I have some context)|put (.+?) on the same chart)$/i);
+      if (add2) return "add " + add2.slice(1).find(Boolean);
       return q;
     }
     var gdpMeasure = "(?:(?:u\\.?s\\.?|american|real|nominal|current[- ]dollar) )*(?:gdp\\b|gross domestic product\\b)(?![ -]?(?:now|forecasts?|projections?|tracker|updates?|deflator|price index)\\b)";
@@ -9693,7 +9693,7 @@ var require_financial_interpret = __commonJS({
       const opener = /^(?:(?:please|pls|plz|just|(?:can|could|would) (?:you|we|i|u)) )*(?:(?:(?:show|shwo|plot|graph|chart|display|see|pull up)(?: me)?|let me see|i want to see|i'd like to see|what(?:'s| is| are)(?: happening with| the trend in)?|how (?:is|are)|how big is|is|has|track|give me|add|include|overlay) (?:(?:the )?(?:trend|history|data|series|chart) (?:in|on|of|for) )?)?/i;
       body = body.replace(/^what are we importing (?:for|to support) /i, "imports for ");
       const lead = body.match(opener)[0];
-      const add = /\b(?:add|include|overlay)\b/i.test(lead);
+      const add2 = /\b(?:add|include|overlay)\b/i.test(lead);
       body = body.slice(lead.length).replace(/^(?:the|our) /i, "").replace(/(?: (?:lately|doing|looking|improving|widening|narrowing|shrinking|changed|over time|on the same chart|to the chart|to this chart|too|as well|data|chart|in billions(?: of dollars)?))+$/i, "").replace(/^how much (?:are we|is the u\.?s\.?) importing (?:for|to support) /i, "imports for ");
       const style = body.match(/ as (?:a |an )?(line|bar)s?(?: chart)?$/i);
       if (style) body = body.slice(0, style.index);
@@ -9714,13 +9714,13 @@ var require_financial_interpret = __commonJS({
       }
       if (!id) return null;
       const series = "[" + id + "]";
-      if (!add && /^trade_balance_ex_gold/.test(id)) return { action: "compare", series: "[bopgstb]", other: series, ...time };
+      if (!add2 && /^trade_balance_ex_gold/.test(id)) return { action: "compare", series: "[bopgstb]", other: series, ...time };
       return {
-        action: add ? "select" : "range",
+        action: add2 ? "select" : "range",
         series,
         ...time,
         ...style ? { type: style[1].toLowerCase() } : {},
-        ...!add && id === "bopgstb" && !headlineOnly && !/\bbopgstb\b/i.test(body) ? { tradeGoldPrompt: true } : {}
+        ...!add2 && id === "bopgstb" && !headlineOnly && !/\bbopgstb\b/i.test(body) ? { tradeGoldPrompt: true } : {}
       };
     }
     var priceBasisWord = "(nominal|real|current[- ]dollar|inflation[- ]adjusted)";
@@ -9754,13 +9754,13 @@ var require_financial_interpret = __commonJS({
         }
       }
       const query = grammar3.seriesQuery(body);
-      const terms = query.name.match(priceBasisPair);
-      const after = !terms && query.name.match(priceBasisAfter);
-      if (!terms && !after) return null;
-      const first = terms?.[1] || after[2], second = terms?.[3] || after[3];
+      const terms2 = query.name.match(priceBasisPair);
+      const after = !terms2 && query.name.match(priceBasisAfter);
+      if (!terms2 && !after) return null;
+      const first = terms2?.[1] || after[2], second = terms2?.[3] || after[3];
       const nominal = (word) => /^(?:nominal|current[- ]dollar)$/i.test(word);
       if (nominal(first) === nominal(second)) return null;
-      const left = terms?.[2], right = terms?.[4];
+      const left = terms2?.[2], right = terms2?.[4];
       const name = (value) => value?.replace(/^the /i, "").replace(/ (?:growth(?: rates?)?|levels?)$/i, "").trim();
       if (left && right && key(name(left)) !== key(name(right))) return null;
       const subject = name(left || right || after?.[1]);
@@ -9832,8 +9832,8 @@ var require_financial_interpret = __commonJS({
       const atomic = text.replace(simplePlotLead, "").replace(/[?.!]+$/, "");
       const atomicId = exactChartOperand(atomic);
       if (atomicId && (atomicId === "ppi_core" || !/\b(?:less|ex|excluding|without)\b/i.test(atomic)) && (simplePlotLead.test(text) || atomic === text.trim())) {
-        const single = singleSeriesRequest("[" + atomicId + "]", false);
-        if (single) return single;
+        const single2 = singleSeriesRequest("[" + atomicId + "]", false);
+        if (single2) return single2;
       }
       if (allowComparison && /\b(?:imports?|improts|impots|importts|trade)\b/i.test(text)) {
         const comparison2 = plainComparison(text);
@@ -9911,12 +9911,12 @@ var require_financial_interpret = __commonJS({
         const name = comparisonKey(label);
         const id = exactChartOperand(label);
         const published = additiveAliases.has(name) || joltsRates.has(name.replace(/^jolts /, "")) || exactChartOperand(label);
-        const single = published && singleSeriesRequest(
+        const single2 = published && singleSeriesRequest(
           id ? "[" + id + "]" : label,
           true,
           style?.[1] || (addSingle[1].toLowerCase() === "overlay" ? "line" : void 0)
         );
-        if (single) return single;
+        if (single2) return single2;
       }
       const only = text.match(/^(?:just )?keep (?:the )?(.+) line$/i);
       if (only) return { action: "keepPlotted", series: surveyOperand(only[1]) };
@@ -9990,9 +9990,9 @@ var require_financial_interpret = __commonJS({
       }
       const remove = text.match(/^remove (.+)$/i);
       if (remove && resolve(remove[1])) return { action: "deselect", series: "[" + resolve(remove[1]) + "]" };
-      const add = text.trim().match(/^(?:please\s+)?(add|overlay)\s+(.+)$/i);
-      if (add) {
-        const subject = add[2].replace(/\s+(?:on|to|onto)\s+(?:this|my|the|the current)\s+(?:chart|plot|graph)$/i, "");
+      const add2 = text.trim().match(/^(?:please\s+)?(add|overlay)\s+(.+)$/i);
+      if (add2) {
+        const subject = add2[2].replace(/\s+(?:on|to|onto)\s+(?:this|my|the|the current)\s+(?:chart|plot|graph)$/i, "");
         const style = subject.match(/\s+as (?:a |an )?(line|bar)s?(?: chart)?$/i);
         const label = style ? subject.slice(0, style.index) : subject;
         if (exact.has(key(label)) && !resolve(label))
@@ -10003,12 +10003,12 @@ var require_financial_interpret = __commonJS({
           if (operand?.action === "catalogSeriesChoice") return { ...operand, addToChart: true, ...style ? { type: style[1].toLowerCase() } : {} };
         }
         const ids = resolveList(label, /\s+(?:and|plus)\s+|,\s*/gi);
-        if (ids.length && (ids.some((id) => financialIds.has(id)) || subject !== add[2] || !style))
+        if (ids.length && (ids.some((id) => financialIds.has(id)) || subject !== add2[2] || !style))
           return {
             action: "select",
             series: ids.map((id) => "[" + id + "]").join(" and "),
             ...ids.length > 1 ? { broadTopics: ids } : {},
-            ...style || add[1].toLowerCase() === "overlay" ? { type: style?.[1].toLowerCase() || "line" } : {}
+            ...style || add2[1].toLowerCase() === "overlay" ? { type: style?.[1].toLowerCase() || "line" } : {}
           };
       }
       const comparison = text.trim().match(/^(?:plot|compare|show|chart|graph)\s+(.+)$/i);
@@ -10320,10 +10320,10 @@ function complete(text, context = {}) {
   const typed = text.slice(prefix2.length).trimStart();
   if (!typed.trim()) return { suffix: "", choices: [], prefix: prefix2 };
   const viewLead = import_chart_commands.default.viewOperand(typed);
-  const separate = (choice) => viewLead && !viewLead.operand && !/\s$/.test(viewLead.lead) && choice.startsWith(viewLead.lead) && /[a-z]/i.test(choice[viewLead.lead.length] || "") ? viewLead.lead + " " + choice.slice(viewLead.lead.length) : choice;
-  const averageChoices = new Set(import_chart_commands.default.selectedAverageSuggestions(typed).map(separate));
+  const separate2 = (choice) => viewLead && !viewLead.operand && !/\s$/.test(viewLead.lead) && choice.startsWith(viewLead.lead) && /[a-z]/i.test(choice[viewLead.lead.length] || "") ? viewLead.lead + " " + choice.slice(viewLead.lead.length) : choice;
+  const averageChoices = new Set(import_chart_commands.default.selectedAverageSuggestions(typed).map(separate2));
   const unfinishedMonth = (choice) => /\b(?:normalize|normalise|rebase)\b.*\b(?:January|February|March|April|May|June|July|August|September|October|November|December) $/i.test(choice) ? choice + "YEAR" : choice;
-  const available = (choices2) => choices2.map(separate).map(unfinishedMonth).filter((choice) => {
+  const available = (choices2) => choices2.map(separate2).map(unfinishedMonth).filter((choice) => {
     const addition = choice.match(/^(?:add|include|overlay) (?:the )?(.+)$/i);
     if (context.canAddSeries === false && addition && index.has(lower(addition[1].trim()))) return false;
     if (Array.isArray(context.shades) && /shad(?:e|ing)/i.test(choice)) {
@@ -10405,12 +10405,383 @@ function complete(text, context = {}) {
   return { suffix: import_chart_commands.default.inlineSuffix(typed, choices), choices: choices.slice(0, 8), prefix: prefix2 };
 }
 
+// expanded-series.mjs
+var areas = {
+  "northeast": "0100",
+  "new_england": "0110",
+  "middle_atlantic": "0120",
+  "boston": "S11A",
+  "new_york": "S12A",
+  "philadelphia": "S12B",
+  "northeast_size_class_a": "S100",
+  "northeast_size_class_bc": "N100",
+  "midwest": "0200",
+  "east_north_central": "0230",
+  "west_north_central": "0240",
+  "chicago": "S23A",
+  "detroit": "S23B",
+  "minneapolis": "S24A",
+  "st_louis": "S24B",
+  "midwest_size_class_a": "S200",
+  "midwest_size_class_bc": "N200",
+  "south": "0300",
+  "south_atlantic": "0350",
+  "east_south_central": "0360",
+  "west_south_central": "0370",
+  "washington_dc": "S35A",
+  "miami": "S35B",
+  "atlanta": "S35C",
+  "tampa": "S35D",
+  "baltimore": "S35E",
+  "dallas": "S37A",
+  "houston": "S37B",
+  "south_size_class_a": "S300",
+  "south_size_class_bc": "N300",
+  "west": "0400",
+  "mountain": "0480",
+  "pacific": "0490",
+  "phoenix": "S48A",
+  "denver": "S48B",
+  "los_angeles": "S49A",
+  "san_francisco": "S49B",
+  "riverside": "S49C",
+  "seattle": "S49D",
+  "san_diego": "S49E",
+  "urban_hawaii": "S49F",
+  "urban_alaska": "S49G",
+  "west_size_class_a": "S400",
+  "west_size_class_bc": "N400",
+  "pittsburgh": "A104",
+  "midwest_size_class_d": "D200",
+  "cleveland": "A210",
+  "milwaukee": "A212",
+  "cincinnati": "A213",
+  "kansas_city": "A214",
+  "south_size_class_d": "D300",
+  "washington_baltimore": "A311",
+  "los_angeles_riverside_orange_county": "A421",
+  "portland_salem": "A425"
+};
+var products = `eia_commercial_crude_imports|WCEIMUS2|U.S. commercial crude oil imports|commercial crude imports|commercial crude oil imports|crude imports ex SPR
+eia_crude_days_supply|W_EPC0_VSD_NUS_DAYS|U.S. crude oil days of supply|crude days of supply|crude oil days of supply
+eia_crude_exports|WCREXUS2|U.S. crude oil exports|crude exports|crude oil exports|US crude exports
+eia_crude_imports|WCRIMUS2|U.S. crude oil imports|crude imports|crude oil imports|US crude imports
+eia_crude_net_imports|WCRNTUS2|U.S. net crude oil imports|net crude imports|net crude oil imports|crude oil net imports
+eia_crude_production|WCRFPUS2|U.S. crude oil production|crude production|crude oil production|US oil production|US crude production|domestic crude production|EIA crude production|EIA oil production
+eia_crude_stocks|WCESTUS1|U.S. commercial crude oil inventories excluding SPR|crude inventories|crude oil inventories|crude stocks|crude oil stocks|commercial crude inventories|commercial crude oil inventories|commercial crude oil stocks|crude stocks ex SPR|crude oil inventories ex SPR|commercial crude inventories ex SPR|EIA crude inventories|EIA crude stocks|US crude oil inventories
+eia_cushing_stocks|W_EPC0_SAX_YCUOK_MBBL|Cushing, Oklahoma crude oil stocks|Cushing stocks|Cushing inventories|Cushing crude stocks|Cushing crude inventories
+eia_distillate_days_supply|W_EPD0_VSD_NUS_DAYS|U.S. distillate days of supply|distillate days of supply|days of distillate supply
+eia_distillate_exports|WDIEXUS2|U.S. distillate exports|distillate exports|distillate fuel oil exports
+eia_distillate_imports|WDIIMUS2|U.S. distillate imports|distillate imports|distillate fuel oil imports
+eia_distillate_production|WDIRPUS2|U.S. distillate production|distillate production|distillate fuel oil production
+eia_distillate_stocks|WDISTUS1|U.S. distillate fuel oil stocks|distillate stocks|distillate inventories|distillates stocks|distillate fuel oil inventories|EIA distillate stocks|EIA distillate inventories
+eia_distillate_supplied|WDIUPUS2|U.S. distillate fuel oil supplied|distillate supplied|distillate product supplied|distillate demand
+eia_gasoline_days_supply|W_EPM0_VSD_NUS_DAYS|U.S. gasoline days of supply|gasoline days of supply|days of gasoline supply
+eia_gasoline_exports|W_EPM0F_EEX_NUS-Z00_MBBLD|U.S. gasoline exports|gasoline exports|motor gasoline exports
+eia_gasoline_imports|WGTIMUS2|U.S. gasoline imports|gasoline imports|motor gasoline imports
+eia_gasoline_production|WGFRPUS2|U.S. gasoline production|gasoline production|motor gasoline production
+eia_gasoline_stocks|WGTSTUS1|U.S. total motor gasoline stocks|gasoline stocks|gasoline inventories|motor gasoline inventories|US gasoline stocks|EIA gasoline stocks|EIA gasoline inventories
+eia_gasoline_supplied|WGFUPUS2|U.S. finished motor gasoline supplied|gasoline supplied|gasoline product supplied|gasoline demand|US gasoline demand
+eia_jet_fuel_stocks|WKJSTUS1|U.S. jet fuel stocks|jet fuel stocks|jet fuel inventories
+eia_jet_fuel_supplied|WKJUPUS2|U.S. jet fuel supplied|jet fuel supplied|jet fuel demand
+eia_petroleum_exports|WTTEXUS2|U.S. total petroleum exports|petroleum exports|total petroleum exports
+eia_petroleum_imports|WTTIMUS2|U.S. total petroleum imports|petroleum imports|total petroleum imports
+eia_petroleum_net_imports|WTTNTUS2|U.S. net petroleum imports|net petroleum imports|petroleum net imports
+eia_petroleum_stocks|WTESTUS1|U.S. commercial petroleum inventories|commercial petroleum stocks|total commercial petroleum inventories|petroleum stocks ex SPR
+eia_product_exports|WRPEXUS2|U.S. petroleum product exports|petroleum product exports|exports of petroleum products
+eia_product_imports|WRPIMUS2|U.S. petroleum product imports|petroleum product imports|imports of petroleum products
+eia_product_net_imports|WRPNTUS2|U.S. net petroleum product imports|net petroleum product imports|net imports of petroleum products
+eia_products_supplied|WRPUPUS2|U.S. total petroleum products supplied|total products supplied|petroleum products supplied|US petroleum demand
+eia_refinery_capacity|WOCLEUS2|U.S. operable refinery capacity|refinery capacity|operable refining capacity
+eia_refinery_crude_inputs|WCRRIUS2|U.S. refinery crude oil inputs|crude runs|refinery crude runs|crude oil refinery inputs
+eia_refinery_gross_inputs|WGIRIUS2|U.S. gross refinery inputs|gross refinery inputs|refinery gross inputs
+eia_refinery_utilization|WPULEUS3|U.S. refinery utilization|refinery utilization|refinery utilization rate|refinery capacity utilization|refinery operating rate|EIA refinery utilization
+eia_spr_stocks|WCSSTUS1|U.S. Strategic Petroleum Reserve stocks|SPR|SPR stocks|SPR inventories|Strategic Petroleum Reserve|SPR crude oil stocks
+eia_total_crude_stocks|WCRSTUS1|U.S. crude oil stocks including SPR|total crude oil stocks|crude inventories including SPR|crude stocks incl SPR
+bank_deposits|DPSACBW027SBOG|Deposits All commercial banks|bank deposits|deposits at All commercial banks
+bank_deposits_domestic|DPSDCBW027SBOG|Deposits Domestically chartered commercial banks|domestic bank deposits|deposits at Domestically chartered commercial banks
+bank_deposits_large|DPSLCBW027SBOG|Deposits Large domestically chartered banks|large bank deposits|deposits at Large domestically chartered banks
+bank_deposits_small|DPSSCBW027SBOG|Deposits Small domestically chartered banks|small bank deposits|deposits at Small domestically chartered banks
+retail_autos|MARTS-44100|Retail sales Motor vehicle and parts dealers|sales at auto and parts dealers|retail sales Motor vehicle and parts dealers
+retail_building|MARTS-44400|Retail sales Building materials and garden supplies|building supply store sales|retail sales Building materials and garden supplies
+retail_clothing|MARTS-44800|Retail sales Clothing and accessories|clothing store sales|retail sales Clothing and accessories
+retail_control|MARTS-control|Retail sales Control group|control group retail sales|retail sales Control group
+retail_dealers|MARTS-441X0|Retail sales Motor vehicle dealers|sales at auto dealers|retail sales Motor vehicle dealers
+retail_department|MARTS-45220|Retail sales Department stores|department store sales|retail sales Department stores
+retail_electronics|MARTS-44300|Retail sales Electronics and appliances|electronics store sales|retail sales Electronics and appliances
+retail_ex_auto|MARTS-44Y72|Retail sales Excluding autos|retail sales ex autos|retail sales Excluding autos
+retail_ex_auto_gas|MARTS-44W72|Retail sales Excluding autos and gas|retail sales ex autos and gasoline|retail sales Excluding autos and gas
+retail_ex_gas|MARTS-44Z72|Retail sales Excluding gasoline|retail sales less gas|retail sales Excluding gasoline
+retail_food|MARTS-44500|Retail sales Food and beverage stores|food and beverage store sales|retail sales Food and beverage stores
+retail_furniture|MARTS-44200|Retail sales Furniture and home furnishings|furniture store sales|retail sales Furniture and home furnishings
+retail_gas|MARTS-44700|Retail sales Gasoline stations|gas station sales|retail sales Gasoline stations
+retail_general|MARTS-45200|Retail sales General merchandise|general merchandise store sales|retail sales General merchandise
+retail_grocery|MARTS-44510|Retail sales Grocery stores|grocery store sales|retail sales Grocery stores
+retail_health|MARTS-44600|Retail sales Health and personal care|health and personal care store sales|retail sales Health and personal care
+retail_misc|MARTS-45300|Retail sales Miscellaneous stores|miscellaneous retail sales|retail sales Miscellaneous stores
+retail_nonstore|MARTS-45400|Retail sales Nonstore retailers|nonstore retail sales|retail sales Nonstore retailers
+retail_restaurants|MARTS-72200|Retail sales Food services and drinking places|restaurant sales|retail sales Food services and drinking places
+retail_sports|MARTS-45100|Retail sales Sporting goods, hobbies, music and books|sporting goods store sales|retail sales Sporting goods, hobbies, music and books
+retail_stores|MARTS-44000|Retail sales Excluding food services|retail trade sales|retail sales Excluding food services
+retail_stores_ex_auto|MARTS-4400A|Retail sales Retail trade excluding autos|retail trade ex motor vehicles|retail sales Retail trade excluding autos`;
+var payrolls = `00000000||nonfarm|||NA|
+05000000|private|total private|private|||
+06000000|goods_producing|goods-producing|goods|||
+07000000|service_providing|service-providing|services|||
+08000000|private_services|private service-providing|private services|||
+10000000|mining_logging|mining and logging|mining|de,dc,fl,hi|NRMN|al,ct,ga,il,in,la,md,ms,mo,ne,nh,nj,nc,ri,sc,tn,vt
+15000000|mining_logging_construction|mining, logging and construction||||
+20000000|construction|construction||de,dc,hi|CONS|md,ne,tn
+30000000|manufacturing|manufacturing|factory||MFG|al,dc
+31000000|durable_goods|durable goods manufacturing|durable goods|dc||
+32000000|nondurable_goods|nondurable goods manufacturing|nondurable goods|az,dc||
+40000000|trade_transportation_utilities|trade, transportation and utilities|TTU||TRAD|dc
+41000000|wholesale_trade|wholesale trade|wholesale|||
+42000000|retail_trade|retail trade|retail|||
+43000000|transportation_warehousing_utilities|transportation, warehousing and utilities|transportation and utilities|||
+50000000|information|information|||INFO|ca,de,hi,nv,nm,ok,or,ri,vt,wv
+55000000|financial_activities|financial activities|financial sector||FIRE|dc,hi,ms,wy
+55520000|finance_insurance|finance and insurance||la,mo,nm,sd,wy||
+55530000|real_estate|real estate and rental and leasing|real estate|nm,ri,sd||
+60000000|professional_business_services|professional and business services|business services||PBSV|
+60540000|professional_scientific_technical|professional, scientific and technical services|professional services|mt,nm,sd||
+60550000|management|management of companies and enterprises|management|dc,mt,nm,sd,vt,wy||
+60560000|administrative_support|administrative and support and waste management and remediation services|administrative and support services|mt,nm,sd,vt||
+65000000|education_health|private education and health services|education and health services||EDUH|dc,ms,tn,wy
+65610000|private_education|private educational services|private education|||
+65620000|health_care_social_assistance|health care and social assistance|healthcare|||
+70000000|leisure_hospitality|leisure and hospitality|||LEIH|
+70710000|arts_entertainment_recreation|arts, entertainment and recreation||nm,sd||
+70720000|accommodation_food_services|accommodation and food services||nm,sd||
+80000000|other_services|other services|||SRVO|
+90000000|government|government|public sector||GOVT|
+90910000|federal_government|federal government|federal|||
+90920000|state_government|state government||dc||
+90930000|local_government|local government||dc||`;
+var stateCodes = `01al 02ak 04az 05ar 06ca 08co 09ct 10de 11dc 12fl 13ga 15hi 16id 17il 18in 19ia 20ks 21ky 22la 23me 24md 25ma 26mi 27mn 28ms 29mo 30mt 31ne 32nv 33nh 34nj 35nm 36ny 37nc 38nd 39oh 40ok 41or 42pa 44ri 45sc 46sd 47tn 48tx 49ut 50vt 51va 53wa 54wv 55wi 56wy`;
+
+// expanded-intents.mjs
+var clean = (s) => s.toLowerCase().replace(/[’']s\b/g, "").replace(/[’'.]/g, "").replace(/&/g, " and ").replace(/[,·‐‑–—-]/g, " ").replace(/\s+/g, " ").trim();
+var terms = /* @__PURE__ */ new Map();
+var local = /* @__PURE__ */ new Map();
+var sectors = /* @__PURE__ */ new Map();
+var stateMeasures = /* @__PURE__ */ new Map();
+function add(map, id, words) {
+  for (const word of words) if (word) map.set(clean(word), id);
+}
+function aliases2(id, ...words) {
+  add(terms, id, [id, ...words]);
+}
+for (const row of products.split("\n")) {
+  const [id, ...labels] = row.split("|");
+  aliases2(id, ...labels);
+}
+aliases2(
+  "retail_control",
+  "retail control",
+  "control retail sales",
+  "control group sales",
+  "retail control group",
+  "retail sales control",
+  "control group for retail sales",
+  "control group of retail sales",
+  "retail sales excluding autos gas building materials and food services"
+);
+aliases2("retail_nonstore", "non store retail sales", "nonstore sales", "sales at nonstore retailers");
+aliases2("retail_grocery", "grocery sales", "sales at grocery stores");
+aliases2("retail_restaurants", "food service sales", "food services sales", "sales at restaurants and bars");
+aliases2("eia_crude_stocks", "oil inventories", "oil stocks excluding spr", "crude oil stocks ex spr", "commercial crude oil stocks", "inventories of crude oil");
+aliases2("eia_gasoline_stocks", "inventories of gasoline", "gasoline inventory");
+aliases2("eia_crude_production", "oil production", "domestic oil production", "production of crude oil", "crude output", "crude oil output");
+aliases2("eia_refinery_utilization", "refinery capacity utilization", "refinery utilization rate", "refinery operating rate");
+for (const [size, adj] of [["", ""], ["domestic", "domestic "], ["small", "small "], ["large", "large "]]) {
+  const id = "bank_deposits" + (size ? "_" + size : "");
+  for (const noun of ["banks", "commercial banks", "domestically chartered commercial banks"]) {
+    if (noun.startsWith("domestically") && (!size || size === "domestic")) continue;
+    for (const prep of ["at", "of", "in", "held at"]) aliases2(id, "deposits " + prep + " " + adj + noun);
+    aliases2(id, adj + noun.slice(0, -1) + " deposits", adj + noun + " deposits");
+  }
+}
+var loans = {
+  credit_card: ["credit card", "credit cards", "card debt"],
+  student_loan: ["student loan", "student loans", "student debt"],
+  auto: ["auto", "auto loan", "auto loans", "car loan", "car loans", "vehicle loan"],
+  mortgage: ["mortgage", "mortgages", "home mortgage"],
+  heloc: ["heloc", "helocs", "home equity line of credit", "home equity lines of credit"],
+  other: ["other household debt"],
+  total: ["total household", "household", "all loans", "household debt", "total debt"]
+};
+for (const [kind, nouns2] of Object.entries(loans)) {
+  const id = "hhdebt_" + kind;
+  for (const noun of nouns2) {
+    for (const tail2 of ["balances", "balance", "debt", "debt outstanding", "loan balances", "outstanding balances"])
+      aliases2(id, noun + " " + tail2, tail2 + " on " + noun, tail2 + " for " + noun);
+    for (const tail2 of [
+      "delinquency",
+      "delinquencies",
+      "delinquency rate",
+      "delinquency rates",
+      "serious delinquencies",
+      "serious delinquency rate",
+      "90+ days delinquent",
+      "90 day delinquency rate",
+      "90+ day delinquency rate",
+      "share 90+ days delinquent"
+    ])
+      aliases2(id + "_delinquency", noun + " " + tail2, tail2 + " on " + noun, tail2 + " for " + noun, tail2 + " of " + noun);
+    for (const [suffix2, severity] of [["30", "early"], ["90", "serious"]])
+      for (const movement of ["flow into", "flows into", "transition to", "transitions to", "transition into", "transitions into", "transition rate into"])
+        for (const label of [severity + " delinquency", suffix2 + "+ day delinquency"]) {
+          const phrase = movement + " " + label;
+          aliases2(id + "_transition_" + suffix2, noun + " " + phrase, phrase + " for " + noun, phrase + " on " + noun);
+        }
+  }
+}
+aliases2("hhdebt_total", "household debt", "total household debt", "household debt balances", "household debt outstanding");
+aliases2(
+  "hhdebt_total_delinquency_30",
+  "household debt delinquency rate",
+  "household debt in any stage of delinquency",
+  "aggregate delinquency rate",
+  "share of household debt delinquent",
+  "aggregate household delinquency rate",
+  "household debt 30+ days delinquent",
+  "share of household debt in delinquency"
+);
+var otherAreas = {
+  middle_atlantic: ["mid atlantic"],
+  new_york: ["new york city", "nyc"],
+  philadelphia: ["philly"],
+  minneapolis: ["minneapolis st paul", "twin cities"],
+  washington_dc: ["dc", "washington d c"],
+  tampa: ["tampa bay"],
+  dallas: ["dfw", "dallas fort worth"],
+  los_angeles: ["la", "los angeles long beach anaheim"],
+  san_francisco: ["sf", "bay area", "san francisco bay area", "san francisco oakland hayward"],
+  riverside: ["inland empire"],
+  portland_salem: ["portland"]
+};
+var halfAreas = new Set("S24A S24B S35C S35D S48A S48B S49D S49E S49F S49G A104 A212 A213 A214 A425".split(" "));
+for (const [place, code] of Object.entries(areas)) {
+  add(local, place, [place.replaceAll("_", " "), ...otherAreas[place] || []]);
+  for (const [item, suffix2] of Object.entries({ sa0: "", sa0l1e: "_core", sah1: "_shelter", seha: "_rent", sehc: "_oer" })) {
+    aliases2("local_cpi_" + place + suffix2, "cuur" + code + item);
+    if (place === "tampa") aliases2("local_cpi_" + place + suffix2 + "_annual", "cuus" + code + item + " s03");
+    if (halfAreas.has(code)) aliases2("local_cpi_" + place + suffix2 + "_semiannual", "cuus" + code + item);
+  }
+}
+var cpiMeasures = /* @__PURE__ */ new Map();
+add(cpiMeasures, "", ["cpi", "headline cpi", "all items cpi", "cpi all items", "consumer price index", "cpi index", "overall cpi"]);
+add(cpiMeasures, "_core", ["cpi core", "core cpi", "core consumer price index", "cpi less food and energy", "cpi excluding food and energy"]);
+add(cpiMeasures, "_shelter", ["cpi shelter", "shelter cpi", "shelter index"]);
+add(cpiMeasures, "_rent", ["rent cpi", "cpi rent", "cpi rent of primary residence", "rent of primary residence cpi"]);
+add(cpiMeasures, "_oer", ["oer", "owners equivalent rent", "cpi oer", "oer cpi", "owners equivalent rent cpi"]);
+add(stateMeasures, "state_rgdp", ["real gdp", "real gross domestic product", "real state gdp", "real gross state product", "real gsp", "inflation adjusted gdp", "rgdp"]);
+add(stateMeasures, "state_gdp", ["nominal gdp", "gdp", "state gdp", "gross domestic product", "gross state product", "current dollar gdp", "gsp", "gdp in current dollars"]);
+add(stateMeasures, "state_income", ["personal income", "state personal income", "total personal income", "aggregate personal income"]);
+add(stateMeasures, "state_pcpi", ["personal income per capita", "per capita personal income", "per capita income", "pcpi", "income per capita", "personal income per person"]);
+for (const [kind, words] of [["initial", ["initial", "new", "first time"]], ["continued", ["continuing", "continued", "ongoing"]]])
+  for (const word of words) for (const term of ["claims", "jobless claims", "ui claims", "unemployment claims", "unemployment insurance claims"])
+    add(stateMeasures, "claims_" + kind, [word + " " + term]);
+add(stateMeasures, "claims_continued", ["insured unemployment", "continuing benefit claims"]);
+var byFips = new Map(stateCodes.split(" ").map((v) => [v.slice(0, 2), v.slice(2)]));
+var sectorCodes = /* @__PURE__ */ new Map();
+for (const line of payrolls.split("\n")) {
+  const [code, suffix2, label, alias, absent, fred, exceptions] = line.split("|");
+  const sector = { suffix: suffix2, missing: new Set(absent.split(",")) };
+  sectorCodes.set(code, sector);
+  add(sectors, sector, [suffix2.replaceAll("_", " "), label, alias]);
+  if (fred) {
+    for (const abbr of byFips.values())
+      if (!sector.missing.has(abbr) && !exceptions.split(",").includes(abbr))
+        aliases2(payrollId(abbr, sector), abbr + fred);
+  }
+}
+function payrollId(abbr, sector) {
+  if (!sector || sector.missing.has(abbr)) return;
+  return "state_payroll_" + abbr + (sector.suffix ? "_" + sector.suffix : "");
+}
+function stateSeries(abbr, measure) {
+  const key = stateMeasures.get(measure);
+  if (key) return key + "_" + abbr;
+  const tail2 = measure.replace(/^total (?:nonfarm|non farm) /, "nonfarm ").replace(/\bnon farm\b/g, "nonfarm");
+  if (/^(?:(?:total )?(?:nonfarm )?(?:payroll employment|payrolls?|jobs)|nfp|nonfarm employment)$/.test(tail2)) return "state_payroll_" + abbr;
+  const industry = tail2.replace(/ (?:payroll employment|payrolls?|jobs|employment)$/, "").replace(/^(?:payrolls?|jobs|employment) (?:in |for )?/, "");
+  if (industry !== tail2) return payrollId(abbr, sectors.get(industry));
+}
+function separate(text, places, callback) {
+  const tokens = text.replace(/\b(in|of|for) the /g, "$1 ").split(" ");
+  for (let n = Math.min(6, tokens.length - 1); n > 0; n--) {
+    const first = tokens.slice(0, n).join(" "), last = tokens.slice(-n).join(" ");
+    for (const [place, measure] of [[first, tokens.slice(n).join(" ").replace(/^s /, "")], [last, tokens.slice(0, -n).join(" ").replace(/ (?:in|for|of|from)$/, "")]]) {
+      const region = places.get(place);
+      if (region) {
+        const result = callback(region, measure);
+        if (result) return result;
+      }
+    }
+  }
+}
+function locationCpi(q) {
+  const year = /\b(?:inflation|yoy|y\/y|year over year|12 month (?:change|growth))\b/.test(q);
+  const freq = /\bsemiannual\b/.test(q) ? "_semiannual" : /\bannual average\b/.test(q) ? "_annual" : "";
+  const subject = clean(q.replace(/\b(?:semiannual|annual average|yoy|y\/y|year over year|12 month (?:change|growth))\b/g, "").replace(/\bcpi u\b/g, "cpi").replace(/\bcpi inflation\b/g, "cpi").replace(/\binflation(?: rate)?\b/g, "cpi").replace(/\b(?:regional|local|metro area|metro)\b/g, ""));
+  return separate(subject, local, (area, measure) => {
+    const suffix2 = cpiMeasures.get(measure);
+    if (suffix2 === void 0 || freq === "_semiannual" && !halfAreas.has(areas[area]) || freq === "_annual" && area !== "tampa") return;
+    return { id: "local_cpi_" + area + suffix2 + freq, rate: year ? "year" : "level" };
+  });
+}
+function single(text, regions2, original) {
+  const raw = clean(text.replace(/\s+\((?:discontinued|bimonthly|90\+ days|30\+ days)\)/gi, "").replace(/\((semiannual|annual) average\)/i, "$1 average"));
+  const regionalCode = raw.match(/^([a-z]{2})(rqgsp|nqgsp|otot)$/);
+  if (regionalCode && regions2.has(regionalCode[1]))
+    return { id: "state_" + { rqgsp: "rgdp", nqgsp: "gdp", otot: "income" }[regionalCode[2]] + "_" + regionalCode[1] };
+  const q = raw.replace(/^(?:(?:us|united states|national|weekly|monthly|quarterly|historical|total us|eia|bls|bea|census|ny fed|new york fed|fed h8|h8|dol|the|history of|time series of|a chart of|give me|pull up|let me see) )+/, "").replace(/ (?:history|over time|historical data|time series|data|in the us)$/, "").replace(/\b(30|90)\+ day delinquency transition rate$/, (_, n) => "transition into " + (n === "30" ? "early" : "serious") + " delinquency").replace(/semiannual average/g, "semiannual");
+  if (/^weekly /.test(raw) && !/(?:claims|insured unemployment|deposits|^eia |oil|refiner|petroleum|gasoline|distillate|crude|spr|jet fuel)/.test(q)) return;
+  const id = terms.get(raw) || terms.get(q);
+  if (id) return { id };
+  const sales = q.replace(/\b(?:excluding|without|less|exclude|excluding both)\b/, "ex").replace(/\b(?:motor vehicles|cars|auto)\b/g, "autos").replace(/\bgasoline\b/g, "gas").replace(/\s+(?:and|plus|\+|\/)\s+|\//g, " ");
+  const exclusions2 = sales.match(/^retail sales ex (autos gas|gas autos|autos|gas)$/);
+  if (exclusions2) return { id: "retail_ex_" + (exclusions2[1] === "gas" ? "gas" : exclusions2[1] === "autos" ? "auto" : "auto_gas") };
+  const claim = q.match(/^([a-z]{2})(i|c)claims$/);
+  if (claim && regions2.has(claim[1])) return { id: "claims_" + (claim[2] === "i" ? "initial_" : "continued_") + claim[1] };
+  const sms = q.match(/^sms(\d\d)00000(\d{8})01$/);
+  if (sms && byFips.has(sms[1])) {
+    const id2 = payrollId(byFips.get(sms[1]), sectorCodes.get(sms[2]));
+    if (id2) return { id: id2 };
+  }
+  const regional = q.match(/^sq(gdp|inc)1 ([13]) ([a-z]{2})$/);
+  if (regional && regions2.has(regional[3])) return { id: "state_" + { gdp1: "rgdp", gdp3: "gdp", inc1: "income", inc3: "pcpi" }[regional[1] + regional[2]] + "_" + regional[3] };
+  if (/\b(?:cpi|consumer price|inflation|oer|equivalent rent|shelter index)\b/.test(q)) return locationCpi(q);
+  if (!/\b(?:claims|unemployment|payrolls?|employment|jobs|nfp|gdp|rgdp|income|pcpi|product|gsp)\b/.test(q)) return;
+  if (/ (?:in|or)$/.test(q) && !/\b(?:IN|OR)\b/.test(original)) return;
+  const subject = q.replace(/\b(?:the )?state of /, "").replace(/\bwashington d c\b/, "washington dc");
+  const key = separate(subject, regions2, (region, measure) => stateSeries(region.slice(5), measure));
+  if (key) return { id: key };
+}
+function expandedIntent(text, regions2, original) {
+  const match = single(text, regions2, original);
+  if (match) return match;
+  const parts = text.split(/\s+(?:versus|vs\.?|and|with)\s+/);
+  if (parts.length !== 2) return;
+  const [a, b] = parts.map((part) => single(part, regions2, original));
+  if (a && b && a.id !== b.id && a.rate === b.rate && !a.rate) return { ids: [a.id, b.id] };
+  const [left, right] = parts.map(clean);
+  const one = regions2.get(left), two = regions2.get(right);
+  const measure = one && separate(right, regions2, (_, m) => m) || two && separate(left, regions2, (_, m) => m);
+  if (measure) {
+    const ids = [a?.id || one && stateSeries(one.slice(5), measure), b?.id || two && stateSeries(two.slice(5), measure)];
+    if (ids.every(Boolean) && ids[0] !== ids[1]) return { ids };
+  }
+}
+
 // coverage-intents.mjs
 var names = /* @__PURE__ */ new Map();
 var regions = /* @__PURE__ */ new Map();
-var clean = (s) => s.toLowerCase().replace(/[’']/g, "").replace(/[‐‑–—,-]/g, " ").replace(/\s+/g, " ").trim();
-function register(id, terms) {
-  for (const term of terms) names.set(clean(term), id);
+var clean2 = (s) => s.toLowerCase().replace(/[’']/g, "").replace(/[‐‑–—,-]/g, " ").replace(/\s+/g, " ").trim();
+function register(id, terms2) {
+  for (const term of terms2) names.set(clean2(term), id);
 }
 var previous = /* @__PURE__ */ new Set();
 for (const row of `light_vehicle_sales|light vehicle sales|total light vehicle sales|ALTSALES
@@ -10529,13 +10900,13 @@ current_account|current account balance|current account
 federal_deficit|monthly federal deficit|federal budget deficit
 consumer_sentiment|Michigan consumer sentiment|consumer sentiment
 dprime|bank prime loan rate|prime rate`.split("\n")) {
-  const [id, ...terms] = row.split("|");
+  const [id, ...terms2] = row.split("|");
   if (previous.size || id === "tfp") previous.add(id);
-  register(id, [id, ...terms]);
+  register(id, [id, ...terms2]);
 }
 for (const [abbr, state] of Object.entries({ "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California", "CO": "Colorado", "CT": "Connecticut", "DE": "Delaware", "DC": "District of Columbia", "FL": "Florida", "GA": "Georgia", "HI": "Hawaii", "ID": "Idaho", "IL": "Illinois", "IN": "Indiana", "IA": "Iowa", "KS": "Kansas", "KY": "Kentucky", "LA": "Louisiana", "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts", "MI": "Michigan", "MN": "Minnesota", "MS": "Mississippi", "MO": "Missouri", "MT": "Montana", "NE": "Nebraska", "NV": "Nevada", "NH": "New Hampshire", "NJ": "New Jersey", "NM": "New Mexico", "NY": "New York", "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma", "OR": "Oregon", "PA": "Pennsylvania", "RI": "Rhode Island", "SC": "South Carolina", "SD": "South Dakota", "TN": "Tennessee", "TX": "Texas", "UT": "Utah", "VT": "Vermont", "VA": "Virginia", "WA": "Washington", "WV": "West Virginia", "WI": "Wisconsin", "WY": "Wyoming" })) {
   const id = "laus_" + abbr.toLowerCase();
-  for (const region of [clean(state), abbr.toLowerCase()]) regions.set(region, id);
+  for (const region of [clean2(state), abbr.toLowerCase()]) regions.set(region, id);
   register(id, [abbr + "UR"]);
 }
 regions.set("washington dc", "laus_dc");
@@ -10544,7 +10915,7 @@ for (const [item, code] of Object.entries({ "eggs": "apu0000708111", "ground bee
   register(code, ["average price of " + item, "price of " + item, item + " price", item + " prices", item + " average price", "BLS average price of " + item, code]);
 for (const [code, title] of Object.entries({ "100000": "Total private", "110099": "Mining and logging", "230000": "Construction", "300000": "Manufacturing", "320000": "Durable goods manufacturing", "340000": "Nondurable goods manufacturing", "400000": "Trade, transportation, and utilities", "420000": "Wholesale trade", "440000": "Retail trade", "480099": "Transportation, warehousing, and utilities", "510000": "Information", "510099": "Financial activities", "520000": "Finance and insurance", "530000": "Real estate and rental and leasing", "540099": "Professional and business services", "600000": "Private education and health services", "610000": "Private educational services", "620000": "Health care and social assistance", "700000": "Leisure and hospitality", "710000": "Arts, entertainment, and recreation", "720000": "Accommodation and food services", "810000": "Other services", "900000": "Government", "910000": "Federal", "920000": "State and local", "923000": "State and local government education", "929000": "State and local government, excluding education" })) {
   const group = code.endsWith("99") ? code : code.slice(0, 4);
-  const terms = [title, ...{
+  const terms2 = [title, ...{
     "620000": ["health care", "healthcare"],
     "540099": ["professional services"],
     "440000": ["retail"],
@@ -10552,9 +10923,18 @@ for (const [code, title] of Object.entries({ "100000": "Total private", "110099"
     "910000": ["federal government"],
     "920000": ["state and local government"]
   }[code] || []];
+  for (const [suffix2, words] of [
+    ["hil", ["hires", "hiring", "new hires"]],
+    ["ldl", ["layoffs", "layoffs and discharges"]],
+    ["hir", ["hires rate", "hiring rate", "hire rate"]],
+    ["ldr", ["layoffs rate", "layoff rate", "layoffs and discharges rate"]]
+  ]) {
+    const id = "jts" + group + suffix2;
+    register(id, [id, "jts" + code + "000000000" + suffix2, ...terms2.flatMap((t) => words.flatMap((w) => [t + " " + w, w + " in " + t, w + " for " + t, w + " " + t]))]);
+  }
   for (const [suffix2, what] of [["jol", "job openings"], ["qul", "quits"]]) {
     const id = "jts" + group + suffix2;
-    register(id, [id, ...terms.flatMap((t) => [t + " " + what, what + " in " + t, what + " " + t, "JOLTS " + t + " " + what])]);
+    register(id, [id, ...terms2.flatMap((t) => [t + " " + what, what + " in " + t, what + " " + t, "JOLTS " + t + " " + what])]);
   }
 }
 var denied = ["Case-Shiller requires redistribution permission. Try FHFA house prices.", "ICE BofA spreads require redistribution permission. Try the Fed\u2019s excess bond premium.", "ICE BofA spreads require redistribution permission. Try the Fed\u2019s excess bond premium.", "The Dow Jones Industrial Average requires redistribution permission. Try the S&P 500.", "The Conference Board Leading Economic Index requires redistribution permission. Try the Weekly Economic Index.", "The Conference Board Consumer Confidence Index requires redistribution permission. Try Michigan consumer sentiment."];
@@ -10579,6 +10959,12 @@ function coverageIntent(q, original = q) {
   const term = (date ? q.slice(0, date.index) : q).replace(/^compare /, "").replace(/\s+/g, " ").trim();
   const plot = (id2) => ({ action: "guidedChart", operation: "plot", id: id2, ...span });
   const many = (ids) => ({ action: "guidedChart", operation: "coverageComparison", ids, ...span });
+  const exact = names.get(clean2(term));
+  if (exact && !previous.has(exact)) return plot(exact);
+  const extra = expandedIntent(term, regions, original);
+  if (extra) return extra.ids ? many(extra.ids) : { ...plot(extra.id), ...extra };
+  const industry = names.get(clean2(term.replace(/·/g, " ")).replace(/^(?:bls )?jolts? /, ""));
+  if (/^jts\d+(?:hi|ld)[lr]$/.test(industry)) return plot(industry);
   const states = () => ({ action: "guidedChart", operation: "states" });
   if (/^(?:state (?:level )?unemployment rates?|unemployment(?: rates?)? (?:by state|(?:in|for) all states))$/.test(term))
     return states();
@@ -10596,7 +10982,7 @@ function coverageIntent(q, original = q) {
   if (/^coffee prices?$/.test(term)) return;
   if (/^(?:make a chart showing )?retail sales and industrial production$/.test(term))
     return many(["real_retail", "industrial_production"]);
-  const id = names.get(clean(term));
+  const id = names.get(clean2(term));
   if (id && (date || !previous.has(id) || id === "tfp" || id === "tfp_util")) return plot(id);
 }
 
@@ -10913,7 +11299,7 @@ function discover(text) {
   let s = text.toLowerCase().replace(/\bu\.s\.?/g, "us").replace(/['\u2019]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
   if (!s || /\d/.test(s)) return null;
   s = s.split(" ").map((w) => fixes.get(w) || w).join(" ").replace(filler, "");
-  const add = /(?:\b(?:can|could|may) (?:i|we|you)|\bto) (?:add|overlay)\b/.test(s);
+  const add2 = /(?:\b(?:can|could|may) (?:i|we|you)|\bto) (?:add|overlay)\b/.test(s);
   s = s.replace(/^(?:(?:can|could|would) you )?show (?:me )?(?=what |which )/, "").replace(/^(?:can|could|would) you show (?:me )?(?:the )?available /, "list available ").replace(/^(what|which) are (?=(?:the |my |your )?(?:options|different)\b|the .+ (?:indicators|measures|series|charts|options)$)/, "$1 ").replace(/^(what|which) you have /, "$1 do you have ").replace(/\bdata series\b/g, "series").replace(/\bin terms of\b/, "on").replace(/\b(do (?:you|we) have) data (?:on|for)$/, "$1").replace(/ (is|are) in (?:your|the) database$/, " $1 available").replace(/ (add|overlay) (?:to |on )?(?:the |my |this )?(?:chart|plot|graph)$/, " $1");
   const untrimmed = s;
   for (let i = 0; i < 3 && !ending.test(s); ++i) {
@@ -10941,8 +11327,8 @@ function discover(text) {
     discovery: true,
     candidates,
     choiceLabels: labels,
-    addToChart: add,
-    reason: "Which " + title + " measure would you like to " + (add ? "add" : "chart") + "?"
+    addToChart: add2,
+    reason: "Which " + title + " measure would you like to " + (add2 ? "add" : "chart") + "?"
   };
 }
 
@@ -11290,10 +11676,10 @@ var seriesFirstGrowth = new RegExp("^(.+?)\\s+(?:(?:at|to|using)\\s+(?:(?:an?|th
 var annualGrowth = new RegExp("^" + annualGrowthWording + "$", "i");
 var trailingAnnualGrowth = new RegExp(annualGrowthTail + "$", "i");
 function customGrowthRequest(text) {
-  const clean2 = text.trim().replace(/\s+/g, " ").replace(/[?!]+$/, "").replace(/[.]$/, "").replace(/,? (?:please|pls|plz|instead)$/i, "").replace(/^(?:(?:please|pls|plz|(?:can|could|would) (?:you|u)) )+/i, "");
-  if (/^(?:(?:do|show|plot|make) )?the same\b/i.test(clean2)) return null;
-  const verb = clean2.match(/^(add|include|overlay|show|plot|graph|chart|display|give|take|apply|use|calculate|compute|make|change|switch|convert|set)(?: (?:me|it|this|(?:the )?growth(?: rate)?))?(?: to)? /i);
-  const body = clean2.slice(verb?.[0].length || 0).replace(/^(?:the|an?) /i, "");
+  const clean3 = text.trim().replace(/\s+/g, " ").replace(/[?!]+$/, "").replace(/[.]$/, "").replace(/,? (?:please|pls|plz|instead)$/i, "").replace(/^(?:(?:please|pls|plz|(?:can|could|would) (?:you|u)) )+/i, "");
+  if (/^(?:(?:do|show|plot|make) )?the same\b/i.test(clean3)) return null;
+  const verb = clean3.match(/^(add|include|overlay|show|plot|graph|chart|display|give|take|apply|use|calculate|compute|make|change|switch|convert|set)(?: (?:me|it|this|(?:the )?growth(?: rate)?))?(?: to)? /i);
+  const body = clean3.slice(verb?.[0].length || 0).replace(/^(?:the|an?) /i, "");
   const forward = body.match(windowFirstGrowth), reverse = !forward && body.match(measureFirstGrowth);
   const suffix2 = !forward && !reverse && body.match(seriesFirstGrowth);
   if (!forward && !reverse && !suffix2) return null;

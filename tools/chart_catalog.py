@@ -186,12 +186,13 @@ def coverage_issues(catalog, output, today, bea='', jolts=''):
     """Check observations as well as HTTP outcomes. Allow slower release schedules."""
     issues = []
     month = idx(today.isoformat())
+    archives = json.loads(Path(__file__).with_name('series_history.json').read_bytes())
     family = ('a229rx0','total_population','population_growth')
     bea = max([bea] + [catalog[key]['through'] for key in family if key in catalog])
     jolts = max([jolts] + [s['through'] for s in catalog.values() if s.get('source') == 'BLS · JOLTS'])
     for key, row in catalog.items():
         through = row['through']
-        if (key, through) in {('wu_xia_shadow','2022-02'), ('drtscrel','2013-09')}:
+        if archives.get(key) == through:
             continue
         frequency = row['frequency']
         limit = {'Monthly':3, 'Quarterly':7, 'Annual':24, 'Semiannual':7, 'Weekly':1}[frequency]
@@ -206,7 +207,13 @@ def coverage_issues(catalog, output, today, bea='', jolts=''):
             issues.append(f'{key} through {through}, expected {expected or "a more recent release"}')
         elif frequency == 'Weekly':
             last = json.loads((output/(key+'.json')).read_bytes())['stock_closes'][-1][0]
-            if date.fromisoformat(last) < today-timedelta(days=15):
+            # State continued claims describe the week *before* the filing week.
+            allowance = 21 if key.startswith('claims_continued_') else 15
+            # The Dec 23, 2026 ETA release gives MS placeholders, not estimates.
+            # Permit that one missing report only until the next release is due.
+            if (key,last) in {('claims_initial_ms','2026-12-12'),('claims_continued_ms','2026-12-05')} and today <= date(2026,12,31):
+                continue
+            if date.fromisoformat(last) < today-timedelta(days=allowance):
                 issues.append(f'{key} last weekly observation {last}')
     return issues
 
@@ -461,25 +468,7 @@ def bis_prices(read):
     return pts
 
 
-def build(cache):
-    sys.path.insert(0,str(ROOT/"automation"))
-    previous=json.loads((OUT/'manifest.json').read_bytes()) if (OUT/'manifest.json').exists() else {}
-    catalog={s['id']:s for s in previous.get('series',[])}
-    issues=[]
-    moved={}
-    bea = jolts_month = ''
-    households = {}
-    if not cache:
-        correct_annual_dates(catalog, OUT)
-        bea, jolts_month = publication_months(ROOT)
-        try:
-            households = bea_households(fetch(BEA_URL))
-            if max(households['POPTHM'])[:7] < bea:
-                raise ValueError('BEA table behind published release')
-            bea = max(households['POPTHM'])[:7]
-        except Exception as exc:
-            households = {}
-            print(f'::warning::BEA table 2.6 unavailable ({type(exc).__name__}), checking FRED')
+def series_writer(catalog, cache, moved):
     def add(key,name,code,source,unit,horizon,frequency,definition,aliases,points,url=None,group='Economic data'):
         if not points or not all(math.isfinite(n) for n in points.values()): raise ValueError(key)
         observations={observation_month(t,frequency):v for t,v in sorted(points.items())}
@@ -509,11 +498,47 @@ def build(cache):
                 prior = previous_payload['stock_closes']
                 if not {t for t,_ in prior} <= points.keys():
                     raise ValueError('Lost weekly observations')
+        if frequency == 'Weekly':
+            if any(date.fromisoformat(day).isoformat() != day for day in points):
+                raise ValueError('Invalid weekly observation date')
         path.write_bytes(raw)
         catalog[key]=dict(id=key,name=name,provider_name=name,group=group,family=group,source=source,
             source_url=url or 'https://fred.stlouisfed.org/series/'+code,unit=unit,horizon=horizon,
             definition=definition,code=code,frequency=frequency,chart_only=True,measure_type='published_finance',
             aliases=aliases,through=through,rates={'reported':[]},history_url=f'assets/coverage/{key}.json?v={digest(raw)}')
+    return add
+
+
+def write_manifest(catalog):
+    extensions=json.loads((OUT/'prefixes.json').read_bytes())
+    latest=max(idx(s['through']) for s in catalog.values())
+    obj=dict(extensions=extensions,series=list(catalog.values()),dates=[label(i) for i in range(FIRST,latest+1)])
+    obj['version']=digest(encode(obj))
+    (OUT/'manifest.json').write_bytes(encode(obj))
+    print(len(catalog),'series and',len(extensions),'history extensions')
+    if 'GENIE_ASSETS' in os.environ: (OUT.parent/'finished').touch()
+
+
+def build(cache):
+    sys.path.insert(0,str(ROOT/"automation"))
+    previous=json.loads((OUT/'manifest.json').read_bytes()) if (OUT/'manifest.json').exists() else {}
+    catalog={s['id']:s for s in previous.get('series',[])}
+    issues=[]
+    moved={}
+    bea = jolts_month = ''
+    households = {}
+    if not cache:
+        correct_annual_dates(catalog, OUT)
+        bea, jolts_month = publication_months(ROOT)
+        try:
+            households = bea_households(fetch(BEA_URL))
+            if max(households['POPTHM'])[:7] < bea:
+                raise ValueError('BEA table behind published release')
+            bea = max(households['POPTHM'])[:7]
+        except Exception as exc:
+            households = {}
+            print(f'::warning::BEA table 2.6 unavailable ({type(exc).__name__}), checking FRED')
+    add=series_writer(catalog,cache,moved)
     def run(key,fn):
         try: fn()
         except Exception as exc:
@@ -760,13 +785,7 @@ def build(cache):
     check_histories(catalog, OUT)
     if not cache:
         issues.extend(coverage_issues(catalog,OUT,date.today(),bea,jolts_month))
-    extensions=json.loads((OUT/'prefixes.json').read_bytes())
-    latest=max(idx(s['through']) for s in catalog.values())
-    obj=dict(extensions=extensions,series=list(catalog.values()),dates=[label(i) for i in range(FIRST,latest+1)])
-    obj['version']=digest(encode(obj))
-    (OUT/'manifest.json').write_bytes(encode(obj))
-    print(len(catalog),'series and',len(extensions),'history extensions')
-    if 'GENIE_ASSETS' in os.environ: (OUT.parent/'finished').touch()
+    write_manifest(catalog)
     if issues: raise SystemExit('Sources not refreshed: '+', '.join(issues))
 
 if __name__=='__main__':

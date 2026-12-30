@@ -24,7 +24,7 @@ jobs:
       cancel-in-progress: false
     env:
       FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     outputs:
       changed: ${{ steps.commit.outputs.changed }}
     steps:
@@ -40,6 +40,7 @@ jobs:
           python-version: '3.13'
       - run: pip install openpyxl==3.1.5 xlrd==2.0.2
       - run: python tools/test_implied_path.py
+      - run: python -m unittest discover -s tools -p 'test_public_*.py'
       - name: Refresh Treasury path, adjusted bills and effective fed funds together
         id: path
         continue-on-error: true
@@ -52,14 +53,27 @@ jobs:
           mkdir -p "$RUNNER_TEMP/series/assets"
           cp -r assets/coverage "$RUNNER_TEMP/series/assets/"
           GENIE_ASSETS="$RUNNER_TEMP/series/assets" python -u tools/chart_catalog.py --refresh
-      - name: Save changed source data
-        id: commit
+      - name: Adopt verified catalog
         run: |
           if test -f "$RUNNER_TEMP/series/assets/finished"; then
             cp -r "$RUNNER_TEMP/series/assets/coverage" assets/
             if test -f "$RUNNER_TEMP/series/assets/sep-dots.json"; then
               cp "$RUNNER_TEMP/series/assets/sep-dots.json" assets/
             fi
+          fi
+      - name: Refresh state, local and national public data
+        id: groups
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          mkdir -p "$RUNNER_TEMP/groups/assets"
+          cp -r assets/coverage "$RUNNER_TEMP/groups/assets/"
+          GENIE_ASSETS="$RUNNER_TEMP/groups/assets" python -u tools/update_public_groups.py
+      - name: Save changed source data
+        id: commit
+        run: |
+          if test -f "$RUNNER_TEMP/groups/assets/finished"; then
+            cp -r "$RUNNER_TEMP/groups/assets/coverage" assets/
           fi
           git add assets/coverage assets/sep-dots.json assets/implied-path.json
           if git diff --cached --quiet; then
@@ -72,7 +86,7 @@ jobs:
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Check refresh status
-        if: steps.path.outcome != 'success' || steps.catalog.outcome != 'success'
+        if: steps.path.outcome != 'success' || steps.catalog.outcome != 'success' || steps.groups.outcome != 'success'
         run: exit 1
   deploy:
     needs: update

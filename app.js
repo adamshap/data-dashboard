@@ -1252,6 +1252,8 @@ function displayValue(s, value, rate) {
       case "years": return v+" yr";
       case "months": return v+" mo";
       case "days": return count+(count==="1"?" day":" days");
+      case "thousand_barrels": return count+"k bbl";
+      case "thousand_barrels_per_day": return count+"k bbl/day";
       case "million_miles": return v+" mn mi";
     }
   }
@@ -3075,7 +3077,8 @@ function chartDataset(s,dates,rate,chartType,j) {
   const scope=contributionScope(s);
   const stacked=type==="bar" && scope && canStackContributions();
   const color=seriesColor(s,j,Boolean(scope && !s.timing_scope && s.measure_type!=="inflation_band"));
-  const spanGaps = s.frequency === "Quarterly" || s.frequency === "Annual" || s.frequency==="Semiannual" || !!s.stock_closes || s.observation_schedule === "beige_book";
+  const spanGaps = s.frequency === "Quarterly" || s.frequency === "Annual" || s.frequency==="Semiannual" ||
+    s.id?.startsWith("local_cpi_") || !!s.stock_closes || s.observation_schedule === "beige_book";
   const pointRadius = type==="line" ? linePointRadii(visibleValues, spanGaps) : 0;
   // A monthly series can be plotted as quarterly averages after a comparison edit.
   // Keep hover text and exports on the same basis as these observations.
@@ -20804,6 +20807,13 @@ function hiddenSeriesEdit(command,input) {
     "Choose "+($("briefing-exit")?.textContent || "Back to time series")+" first.";
   return {error:"That edit needs a time series. "+next,keepChart:true,noSuggestions:true};
 }
+// A fully resolved plot reads the catalog by ID. It does not need the
+// full-text search indexes, which can continue warming in the background.
+function directPublicPlot(command) {
+  if (command?.action!=="guidedChart" || !data?.series) return false;
+  const ids=command.operation==="plot" ? [command.id] : command.operation==="coverageComparison" ? command.ids : null;
+  return ids?.length && ids.every(id=>data.series.some(s=>s.id===id && s.refresh_group));
+}
 async function dispatchChartRequest(input,prepared) {
   if (chartGenie && data && typeof input==="string" && input && !prepared?.analysis && !prepared?.addToChart) {
     const plan=economicChartRequest(input) || (/spf|professional forecasters|05yf05|5yr/i.test(input) && spfHistoryRequest(input));
@@ -20824,7 +20834,7 @@ async function dispatchChartRequest(input,prepared) {
       await initialReleaseCheck;
       if (!data) return {error:"Chart data is temporarily unavailable. Please try again.",keepChart:true};
     }
-    await prepareChartRequests();
+    if (!directPublicPlot(prepared)) await prepareChartRequests();
     // A named oil curve replaces the current view. Resolve its month before
     // a rate path can consume the date or a hidden-series guard can block it.
     if (typeof input==="string" && /\b(?:brent|wti|oil|crude) (?:futures?|forward|yield curve)\b/i.test(input)) {
@@ -23648,7 +23658,7 @@ function initChartCommands() {
       return submitCommands([submitted],new Map(),new Map([[submitted,{action:history+"Chart"}]]));
     }
     input.readOnly=true;
-    let calculator;
+    let calculator,preparsed;
     try {
       await prepareCatalogs();
       if (data) {
@@ -23657,7 +23667,11 @@ function initChartCommands() {
           result.textContent="Unable to load the calculator. Please refresh and try again.";
           return;
         }
-        if (!calculator) await prepareChartRequests();
+        if (!calculator) {
+          if (commandCatalogSource!==data.series || qualifiedNameSource!==data.series)
+            preparsed=await parserCall("commands",requestWording(submitted)).catch(()=>null);
+          if (preparsed?.length!==1 || !directPublicPlot(preparsed[0].command)) await prepareChartRequests();
+        }
       }
     }
     finally {input.readOnly=false;}
@@ -23694,7 +23708,7 @@ function initChartCommands() {
     try {
       if (localCommand) interpretation={commands:[{text:submitted,command:localCommand}]};
       else {
-        interpretation={commands:await parserCall("commands",normalized)};
+        interpretation={commands:preparsed || await parserCall("commands",normalized)};
       }
     } catch (error) {
       console.error("Chart Genie parser failed",error);
