@@ -1,6 +1,7 @@
 [
   {"group":"Flat paired observations","setup":["scatter unemployment against CPI from 2004-04 through 2004-06"],"request":"add a polynomial regression line of order 2","checkScatterCaption":"3 paired monthly observations","result":{"scatterX":"cpi","regressionDegree":2,"start":"2004-04","end":"2004-06"}},
   {"group":"Flat paired observations","setup":["plot unemployment and CPI from 2004-04 through 2004-06"],"request":"show the correlation between these two series","decline":"There are too few overlapping observations or one series is constant."},
+  {"group":"Latest value labels","request":"show headline PCE and core PCE inflation since 2018","result":{"series":["headline","core"]}},
   {"group":"scatter","request":"scatter labor force participation against unemployment since 1950","result":{"selected":["civpart","unrate"],"scatterX":"unrate","start":"1950-01"}},
   {"group":"scatter","setup":["scatter CPI vs unemployment with a regression line from 1960 to 2025"],"request":"label April 2020 as \"COVID shock and the national unemployment peak during the first wave of the pandemic\"","result":{"scatterX":"unrate","regressionDegree":1,"message":["Labeled 2020-04"]}},
   {"group":"scatter","request":"scatter nominal GDP against real retail sales with a regression line from 2015-04 through 2023-04","result":{"selected":["nominal_gdp","real_retail"],"scatterX":"real_retail","regressionDegree":1}},

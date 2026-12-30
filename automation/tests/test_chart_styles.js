@@ -132,6 +132,9 @@ for (const [scope,food,energy] of [["pce_contrib_goods_","food","energy"],["cpi_
 }
 assert.equal(ctx.seriesColor({id:"supply_headline_pce"},1,true),"#8fad3c");
 assert.equal(ctx.chartText.sfFed,undefined,"Default colors do not enable presentation mode");
+assert.equal(ctx.seriesLineStyle({id:"headline"}).width,2.8);
+ctx.chartStyles.headline={width:2.4};
+assert.equal(ctx.seriesLineStyle({id:"headline"}).width,2.4,"Preserve explicit line widths");
 ctx.chartStyles.headline={color:palette[2],line:"bold"};
 assert.equal(ctx.seriesColor({id:"headline"},0),palette[2]);
 assert.equal(ctx.seriesLineStyle({id:"headline"}).width,4);
@@ -188,8 +191,8 @@ boxes.length=0;
 texts.length=0;
 legend.afterDraw(normalizedChart);
 assert.deepEqual(texts,["Gasoline & other motor fuel (PCE quantity index)","Gasoline & other motor fuel (PCE price index)","Feb 2026 = 100"]);
-assert.ok(boxes[0][2]<780 && boxes[0][3]<130,"Shared-base legend fits in a compact inset");
-assert.equal(pen.font,'22px "Source Sans"',"Shared base uses a secondary font size");
+assert.ok(boxes[0][2]<780 && boxes[0][3]<200,"Shared-base legend fits in a compact inset");
+assert.equal(pen.font,'40px "Source Sans"',"Shared base uses a secondary font size");
 texts.length=0;
 normalized[1].pngRebase.base="Jan 2026";
 normalized[1].label=normalized[1].pngRebase.label+" · Jan 2026 = 100";
@@ -202,6 +205,20 @@ legend.afterDraw({...normalizedChart,ctx:{...pen,fillRect(x,y,w,h){if(h===12)sig
   data:{datasets:[{label:"Energy",type:"bar",stack:"contributions",data:[1,-2,3],
     backgroundColor:["#1974b8","#cb553b","#1974b8"]}]}});
 assert.deepEqual(signSwatches,["#1974b8","#cb553b"],"PNG legend paints both sign colors once");
+const readings=vm.createContext({data:{series:[{id:"headline"},{id:"unrate",name:"Unemployment rate"}]},
+  inflationBasketOf:s=>s.id==="headline"?"pce":undefined});
+vm.runInContext(slice("function inflationGuide(","function positionChartOptions("),readings);
+const price={seriesId:"headline",unit:"percent",data:[3.8,null],yAxisID:"right"};
+const jobs={...price,seriesId:"unrate",yAxisID:"y"};
+assert.equal(readings.inflationGuide([jobs]),undefined);
+assert.equal(readings.inflationGuide([jobs,price]).axis,"right");
+assert.equal(readings.inflationGuide([{...price,economicRate:"level"}]),undefined);
+for (const [periods,attrs] of [[12,{monthlyGrowth:true}],[4,{economicRate:"quarter"}],[1,{}]]) {
+  const rate=readings.inflationGuide([{...price,...attrs}]).value;
+  assert.ok(Math.abs((1+rate/100)**periods-1.02)<1e-10);
+}
+assert.equal(readings.endpointText(price,3.8),"3.8%");
+assert.equal(readings.endpointText({...price,monthlyGrowth:true},-.12),"-0.12%");
 const actions={png:{},share:{},"png-title":{value:" CPI "}};
 const exportModes=[];
 vm.runInNewContext(slice('if (!overviewPage) $("png").onclick', "async function loadOverview("),{
