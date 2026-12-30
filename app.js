@@ -22987,7 +22987,9 @@ function initGenieSections(phone,panel,input,guide) {
     if (!title.hidden) title.textContent=mobileChartTitle();
     // A typed request can hide its own field. Leave focus alone if the
     // user has already moved elsewhere while the request was loading.
-    if (mobile && focused===input && section!=="ask") {
+    if (guide.hidden && guide.contains(focused)) {
+      tabs[section].focus({preventScroll:true});
+    } else if (mobile && focused===input && section!=="ask") {
       (section==="charts" ? title : tabs.calculators).focus({preventScroll:true});
     } else if (!mobile && (focused===ask || focused===title)) {
       (focused===ask ? input : tabs.charts).focus({preventScroll:true});

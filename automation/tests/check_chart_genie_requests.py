@@ -10185,6 +10185,43 @@ def run_case(page, case, url, *, live=False):
             menu.locator('[aria-controls="topic-markets"]').click()
             expect(menu.locator(".topic-charts:visible")).to_have_count(0)
             menu.locator("summary").click()
+    if case.get("checkHelpResizeFocus"):
+        original = page.viewport_size
+        try:
+            page.set_viewport_size({"width": 840, "height": 780})
+            guide = page.locator(".command-guide")
+            guide.locator("summary").press("Enter")
+            page.keyboard.press("Tab")
+            expect(guide.locator('[role="tab"]:focus')).to_have_count(1)
+            page.set_viewport_size({"width": 375, "height": 780})
+            expect(guide).to_be_hidden()
+            trigger = page.locator("#menu-calculators > summary")
+            expect(trigger).to_be_focused(timeout=1200)
+            page.keyboard.press("Enter")
+            page.keyboard.press("Tab")
+            expect(page.locator("#menu-calculators button:focus")).to_have_count(1)
+            page.keyboard.press("Escape")
+            expect(trigger).to_be_focused()
+            expect(page.locator("#menu-calculators[open]")).to_have_count(0)
+            page.keyboard.press("Shift+Tab")
+            charts = page.locator("#menu-interactive")
+            expect(charts.locator("summary")).to_be_focused()
+            page.keyboard.press("Enter")
+            page.keyboard.press("Tab")
+            topic = charts.locator(".topic-toggle").first
+            expect(topic).to_be_focused()
+            expect(topic).to_have_attribute("aria-expanded", "false")
+            page.keyboard.press("Enter")
+            expect(topic).to_have_attribute("aria-expanded", "true")
+            page.keyboard.press("Tab")
+            page.keyboard.press("Escape")
+            expect(charts.locator("summary")).to_be_focused()
+            page.keyboard.press("Enter")
+            expect(topic).to_have_attribute("aria-expanded", "true")
+            expect(charts.locator("#topic-inflation")).to_be_visible()
+            page.keyboard.press("Escape")
+        finally:
+            page.set_viewport_size(original)
     if kind := case.get("checkChartMenus"):
         mobile=page.evaluate("matchMedia('(max-width:640px)').matches")
         if not mobile:
