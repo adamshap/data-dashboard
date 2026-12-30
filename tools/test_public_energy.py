@@ -112,11 +112,17 @@ class WeeklyPetroleumTests(unittest.TestCase):
 
     def test_net_imports_keep_zero_and_negative_values_without_filling_gaps(self):
         sheet = _sheet(['WTTNTUS2'], [_FLOW], ('1991-02-08', 5653), ('1991-02-15', ''),
-                       ('1991-02-22', 0), ('1991-03-01', 'W'), ('1991-03-15', -125))
+                       ('1991-02-22', 0), ('1991-03-01', 'W'), ('1991-03-15', -125),
+                       ('1991-03-22', -0.001), ('1991-03-29', ' W '), ('1991-04-05', '  '),
+                       ('1991-04-12', 0.001))
         key = 'eia_petroleum_net_imports'
         entries, errors, _ = _collect(_book(sheet), self.cushing, [key])
         self.assertFalse(errors)
-        self.assertEqual(entries[key]['points'], {'1991-02-08': 5653, '1991-02-22': 0, '1991-03-15': -125})
+        self.assertEqual(entries[key]['unit'], 'thousand_barrels_per_day')
+        self.assertEqual(entries[key]['points'], {
+            '1991-02-08': 5653, '1991-02-22': 0, '1991-03-15': -125,
+            '1991-03-22': -0.001, '1991-04-12': 0.001,
+        })
 
     def test_bad_columns_do_not_block_other_series(self):
         sheet = _sheet(['WCESTUS1', 'WCSSTUS1', 'WDISTUS1', 'WDISTUS1'], [_FLOW] + [_STOCK] * 3,

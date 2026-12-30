@@ -195,7 +195,7 @@ def _points(columns, series):
     for row in range(3, sheet.nrows):
         value = sheet.cell_value(row, col)
         # Preserve gaps in the original history, including weeks without a row.
-        if value in ('', '-', '--', 'NA', 'W'):
+        if isinstance(value, str) and value.strip() in ('', '-', '--', 'NA', 'W'):
             continue
         if sheet.cell_type(row, col) != xlrd.XL_CELL_NUMBER or not math.isfinite(value):
             raise ValueError(f'Invalid {series.code} value at row {row + 1}')
