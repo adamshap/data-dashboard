@@ -734,7 +734,7 @@ function datasetLinePattern(dataset) {
 }
 
 function lineStyleFor(style,width) {
-  return { width: width ?? (style === "bold" ? 4 : 2.4), dash: style === "dashed" ? [8, 5] : style === "dotted" ? [2, 4] : [] };
+  return { width: width ?? (style === "bold" ? 4 : 2.8), dash: style === "dashed" ? [8, 5] : style === "dotted" ? [2, 4] : [] };
 }
 function barWidthOptions(barWidth=.72) {
   return {barPercentage:barWidth,maxBarThickness:32*barWidth/.72};

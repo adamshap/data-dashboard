@@ -132,6 +132,9 @@ for (const [scope,food,energy] of [["pce_contrib_goods_","food","energy"],["cpi_
 }
 assert.equal(ctx.seriesColor({id:"supply_headline_pce"},1,true),"#8fad3c");
 assert.equal(ctx.chartText.sfFed,undefined,"Default colors do not enable presentation mode");
+assert.equal(ctx.seriesLineStyle({id:"headline"}).width,2.8);
+ctx.chartStyles.headline={width:2.4};
+assert.equal(ctx.seriesLineStyle({id:"headline"}).width,2.4,"Preserve explicit line widths");
 ctx.chartStyles.headline={color:palette[2],line:"bold"};
 assert.equal(ctx.seriesColor({id:"headline"},0),palette[2]);
 assert.equal(ctx.seriesLineStyle({id:"headline"}).width,4);
