@@ -1,4 +1,5 @@
 "use strict";
+require("./test_chart_statistics.cjs");
 const assert=require("node:assert/strict");
 const fs=require("node:fs");
 const path=require("node:path");
