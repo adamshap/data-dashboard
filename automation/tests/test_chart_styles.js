@@ -37,6 +37,21 @@ for (const [fine, hover] of [[false,false],[true,false],[false,true],[true,true]
   assert.equal(device(512,"Mozilla/5.0 (Macintosh) Mobile Safari","MacIntel"),true,"iPadOS desktop mode in split view");
 }
 vm.runInContext(slice("function seriesAtChartClick(", "function draw("), ctx);
+{
+  const state={chartText:{y:"Inflation",axisTitleSizes:{y:18},hideGridlines:true}};
+  vm.runInNewContext(slice("function chartGridlineWidth(","function chartHeading("),state);
+  for (const size of [12,40]) {
+    const axis=()=>state.labeledAxes({y:{title:{display:true,text:"Percent"}}},size).y;
+    state.chartText.hiddenAxisTitles={};
+    const visible=axis();
+    assert.equal(state.timeSeriesUnit(visible),"Inflation");
+    assert.equal(visible.title.font.size,size*1.5);
+    assert.equal(visible.grid.lineWidth({tick:{value:2}}),0);
+    assert.equal(visible.grid.lineWidth({tick:{value:0}}),1);
+    state.chartText.hiddenAxisTitles.y=true;
+    assert.equal(state.timeSeriesUnit(axis()),"","SF Fed exports must omit hidden axis titles");
+  }
+}
 const gridChart={
   chartArea:{left:10,right:180,top:10,bottom:180},
   scales:{y:{options:{display:true},ticks:[{value:2},{value:0},{value:-2}],getPixelForTick:i=>[30,95,160][i]}},

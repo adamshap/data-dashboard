@@ -1373,6 +1373,9 @@ function applyGridlineMode(scales) {
   }
   return scales;
 }
+function timeSeriesUnit(axis) {
+  return axis?.display!==false && axis?.title?.display ? axis.title.text : "";
+}
 function labeledAxes(scales,size) {
   applyGridlineMode(scales);
   if (!Object.keys(chartText).length) return scales;
@@ -6125,7 +6128,7 @@ function draw() {
   if (chartText.sfFed) {
     const sources=[...new Set(seriesWithIds(chartInputIds(),true).map(s=>s.source).filter(Boolean))];
     const axis=plotConfig.options.scales.y;
-    const unit=axis?.display!==false && axis?.title?.display ? axis.title.text : "";
+    const unit=timeSeriesUnit(axis);
     SFFedFormat.apply(plotConfig,{title:chartTitle(),unit,source:sources.length?"Source: "+sources.join(", "):""});
   }
   chart = new Chart($("chart"),plotConfig);
@@ -8576,7 +8579,7 @@ async function createChartPNG(title = currentExportTitle()) {
       },40),
     },
   };
-  if (chartText.sfFed) SFFedFormat.apply(plotConfig,{exporting:true,unit:scales.y?.display===false ? "" : scales.y?.title?.text,guide:SFFedFormat.inflation(chart.data.datasets)});
+  if (chartText.sfFed) SFFedFormat.apply(plotConfig,{exporting:true,unit:timeSeriesUnit(plotConfig.options.scales.y),guide:SFFedFormat.inflation(chart.data.datasets)});
   drawExportPlot(ctx,plot,plotConfig,90,plotTop);
   ctx.font = '24px "Source Sans"';
   ctx.fillStyle = "#687d87";
@@ -21853,10 +21856,12 @@ async function executeChartCommand(input,prepared,proof={}) {
     if (series.error) return series.candidates?.length ? series : {error:"I didn’t recognize that request.",suggestions:series.suggestions};
     command={action:"range",series:input};
   }
-  // A stack often has a total line before its bars. Ordinals with an
+  // Mixed charts can put bars before lines or vice versa. Ordinals with an
   // explicit type count only that type, in the order actually drawn.
   if (["color","linePattern","deselect","style","axis","labelSeries"].includes(command.action) &&
-      ChartCommands.plottedPosition(command.series,selected.length)!==undefined && stackedChartDatasets().length) {
+      ChartCommands.plottedPosition(command.series,selected.length)!==undefined &&
+      (command.action==="linePattern" || stackedChartDatasets().length ||
+       new Set(chart?.data.datasets.map(d=>d.type)).size>1)) {
     const typed=input.match(/\b(?:first|second|third|fourth|fifth|last|final|[1-5](?:st|nd|rd|th)?)\s+(bar|line)s?\b/i);
     if (typed) {
       const kind=typed[1].toLowerCase();

@@ -12006,6 +12006,16 @@ def run_case(page, case, url, *, live=False):
         check_range_focus(page, date)
     if not problem and case.get("checkRangeBelowPlot"):
         problem = check_range_below_plot(page)
+    if not problem and case.get("checkMixedLineOrdinal"):
+        for action, pattern in [(None, "dashed"), ("undo", "regular"), ("redo", "dashed")]:
+            if action:
+                page.evaluate("action => document.getElementById('chart-'+action).click()", action)
+            styles = page.evaluate("""() => chart.data.datasets.map((d,i)=>{
+                const swatch=document.querySelectorAll('#legend .swatch')[i];
+                return [d.seriesId,d.type,datasetLinePattern(d),swatch.dataset.type,swatch.dataset.line];
+            })""")
+            if styles != [["headline","bar","regular","bar","regular"],["core","line",pattern,"line",pattern]]:
+                return "miss", f"Mixed chart after {action or 'edit'}: {styles}", None
     if not problem and (spec := case.get("checkSeriesEditing")):
         problem = check_series_editing(page, spec)
     if not problem and (case.get("checkCompactToolbar") or case.get("checkCompactSingle")):
