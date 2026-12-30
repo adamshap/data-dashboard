@@ -185,6 +185,10 @@ SNAPSHOT = """async text => {
         borrowedLinks: [...document.querySelectorAll("#borrowed-sources a")].map(a=>a.href),
         outlookSource: briefingView?.model.sourceKey,
         outlookTerms: briefingView?.model.terms,
+        outlookThrough: briefingView?.model.terms?.at(-1),
+        briefingKind: briefingView?.model.kind,
+        curveMode: treasuryCurveQuery?.mode,
+        laborChoice: !$("labor-outcomes").hidden && [$("labor-measure").value,$("labor-compare").value],
         spfOutlook: (() => {
             if (briefingView?.model.kind!=="spfOutlook" || briefingView.model.dates.length!==120 ||
                 !chart.isPluginEnabled('spfIntervals')) return false;
@@ -222,8 +226,8 @@ SNAPSHOT = """async text => {
             return observed.reduce((total, value) => total + value, 0) / observed.length;
         }),
         yRange: [chart.scales.y?.min, chart.scales.y?.max],
-        analyses: chartAnalysis.map(({kind, ids, level, growth, window, frequency, annualize, base}) =>
-            ({kind, ids, level, growth, window, frequency, annualize, base})),
+        analyses: chartAnalysis.map(({kind, ids, level, growth, window, frequency, annualize, base, exclusionRate, volatility}) =>
+            ({kind, ids, level, growth, window, frequency, annualize, base, exclusionRate, volatilityPercent:volatility?.percent})),
         scatterYBounds: chartYBounds["scatter:y"],
         rates: chartRates, scatterX: scatterView?.x?.id,
         scatterGrowthX: displayedScatter?.plots?.[0]?.points.length ?
@@ -345,6 +349,11 @@ def check_result(result, expected):
         "borrowedLinks": result.get("borrowedLinks") == expected.get("borrowedLinks"),
         "outlookSource": result.get("outlookSource") == expected.get("outlookSource"),
         "outlookTerms": result.get("outlookTerms") == expected.get("outlookTerms"),
+        "outlookThrough": result.get("outlookThrough") == expected.get("outlookThrough"),
+        "briefingKind": result.get("briefingKind") == expected.get("briefingKind"),
+        "curveMode": result.get("curveMode") == expected.get("curveMode"),
+        "laborChoice": result.get("laborChoice") == expected.get("laborChoice"),
+        "projectedSources": [s.split()[0] for s in result.get("projectionVintages") or []] == expected.get("projectedSources"),
         "selected": sorted(result["selected"]) == sorted(expected.get("selected", [])),
         "rendered": set(result["rendered"]) == set(expected.get("rendered", [])),
         "message": all(part in result["message"] for part in expected.get("message", [])),
@@ -9347,6 +9356,28 @@ def run_chart_case(page, case, url, *, live=False):
             problem = check_result(setup, checks[index])
             if problem:
                 return "miss", f"step {index + 1}: {problem}", request
+
+    if spec := case.get("checkRecommendation"):
+        reveal_command_box(page)
+        field = page.locator("#chart-command")
+        field.fill(case["request"])
+        target = ".command-examples"
+        if spec["afterRun"]:
+            field.press("Enter")
+            target = ".command-result"
+        link = page.locator(f'{target} button[data-recommendation="{spec["key"]}"]')
+        try:
+            link.wait_for(state="visible", timeout=20000)
+            link.click(timeout=12000)
+            page.wait_for_function("""() => !$("chart-command").readOnly &&
+                !document.querySelector("button[data-recommendation]")""", timeout=20000)
+        except BrowserTimeout:
+            return "miss", "Missing or inactive chart recommendation", case["request"]
+        result = page.evaluate(SNAPSHOT, None)
+        problem = result.get("renderProblem") or check_result(result, case["result"])
+        if problem:
+            return "miss", problem, [result.get("message"), result.get("selected"), result.get("laborChoice")]
+        return "correct", "", ""
 
     if window := case.get("checkCommandWindow"):
         choose_chart_window(page, window)

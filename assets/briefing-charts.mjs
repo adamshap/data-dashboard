@@ -69,6 +69,9 @@ export function parse(text, previous) {
     if (curve[1]) request.oilMonth=curve[1];
     return request;
   }
+  // A calendar cutoff asks for dated projections, not a fixed-horizon expectation.
+  const annual=q.match(/^(?:(?:chart|show|plot|graph|display)(?: me)? )?(?:the )?(?:(?:fed|fomc|sep) )?(?:(headline|core) )?(?:pce(?: price)? (?:inflation )?|inflation )(?:forecasts?|projections?) (?:out )?(?:to|through|until) (20\d\d)$/);
+  if (annual) return {kind:"spfOutlook",source:"sep",measure:annual[1]==="core"?"core":"headline",endYear:Number(annual[2])};
   const spf=spfInflationRequest(q);
   if (spf) return spf;
   const ownsCpi=/\b(?:cpi|consumer price index)\b/.test(q);
@@ -152,6 +155,8 @@ export function switchMeasure(text,previous) {
     if (both) return null;
     return {...previous,family,only:scope || previous.only};
   }
+  if (previous.source==="sep" && family!=="pce")
+    return {error:"The Fed’s projections cover PCE and core PCE. Try annual SPF forecasts for CPI."};
   const nextQuarter=["next","nextCore"].includes(previous.source);
   if (nextQuarter && family!=="pce")
     return {error:"This next-quarter SPF series is specific to PCE. Try “CPI with forecasts” for the CPI outlook."};
@@ -402,7 +407,7 @@ export function makeModel(command,snapshot,extra,recessions) {
   const series=id=>snapshot.series.find(item=>item.id===id);
   const ids=seriesIds(command);
   if (!ids.every(id=>series(id))) throw Error("Some inputs for this chart are unavailable.");
-  if (command.kind==="spfOutlook") return inflationOutlook(snapshot,series,recessions,ids,command);
+  if (command.kind==="spfOutlook") return inflationOutlook(snapshot,series,recessions,ids,command,extra?.sep);
   if (command.kind==="labor") return laborModel(command,snapshot,series,extra,recessions);
   const weights=extra;
   const component=command.kind==="components";
@@ -644,7 +649,7 @@ export function horizonPanel(model,index) {
 
 // Leave the full monthly history intact. The trailing category slots are
 // discrete survey horizons, separated from the time axis by a divider.
-function inflationOutlook(snapshot,series,recessions,ids,command) {
+function inflationOutlook(snapshot,series,recessions,ids,command,sep) {
   const lines=ids.map(id=>({label:outlookMeasures[id].label,id}));
   if (command.difference) {
     const spread=forecastDifference(snapshot.spf_inflation,lines,command.difference);
@@ -656,7 +661,7 @@ function inflationOutlook(snapshot,series,recessions,ids,command) {
   if (last<119) throw Error("Ten years of "+measures+" history are required.");
   const dates=snapshot.dates.slice(last-119,last+1);
   for (const line of lines) line.values=series(line.id).rates.year.slice(last-119,last+1);
-  const outlook=forecastBars(command,snapshot,lines,series);
+  const outlook=forecastBars(command,snapshot,lines,series,sep);
   // The subtitle is visible on screen and in the PNG. When it already
   // explains the forecast, use the export footnote for the history cutoffs.
   if (outlook.subtitle.endsWith(" · "+outlook.note)) {
@@ -685,7 +690,7 @@ function outlookCSV(model) {
     for (const line of model.lines)
       model.dates.forEach((date,i)=>rows.push([date,line.label,line.values[i]??"","","","","Observation"]));
     for (const bar of model.bars) for (const f of bar.forecasts)
-      rows.push([f.period,bar.label,"",model.sourceName,f.term,f.estimate,model.sourceKey==="model"?"Target end":"Reading"]);
+      rows.push([f.period,bar.label,"",model.sourceName,f.term,f.estimate,model.sourceKey==="sep"?"Q4/Q4 projection":model.sourceKey==="model"?"Target end":"Reading"]);
     return rows;
   }
   const rows=[["Period","Measure","Year-over-year (%)","SPF survey","Horizon","Forecast (%)","25th percentile (%)","75th percentile (%)","Responses"]];
@@ -794,6 +799,7 @@ function outlookConfig(model,exporting) {
             const n=p.datasetIndex-count,bar=model.bars[n],j=model.terms.findIndex((_,j)=>slot(n,j)===p.dataIndex);
             const f=bar.forecasts[j];
             const value=bar.label+" · "+(model.sourceKey==="spf" && f.period || model.terms[j])+"  "+f.estimate.toFixed(1)+"%";
+            if (model.sourceKey==="sep") return [value,"Q4 over Q4 · "+model.date+" SEP"];
             if (model.sourceKey!=="spf") return [value,(model.sourceKey==="model"?"Through ":"")+monthLabel(f.period)];
             return [value,
               "25th–75th  "+f.p25.toFixed(1)+"–"+f.p75.toFixed(1)+"%","Responses  "+f.n];

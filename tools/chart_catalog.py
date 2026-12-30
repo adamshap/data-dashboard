@@ -350,6 +350,46 @@ def fred(raw,code):
     if table[0][1]!=code: raise ValueError('Unexpected column')
     return {t:float(v) for t,v in table[1:] if v not in ('','.')}
 
+# CPS population levels are monthly, age 16+, in thousands. Hispanic origin
+# overlaps the race categories and must never be added as a seventh race.
+CPS_POPULATION = {
+    'LNU00000003': 'White',
+    'LNU00000006': 'Black or African American',
+    'LNU00032183': 'Asian',
+    'LNU00035243': 'American Indian or Alaska Native',
+    'LNU00035553': 'Native Hawaiian or Other Pacific Islander',
+    'LNU00092154': 'Two or more races',
+    'LNU00000009': 'Hispanic or Latino',
+    'LNU00000001': 'Men',
+    'LNU00000002': 'Women',
+}
+
+
+def population_breakdowns(add, total, populations):
+    """Publish directly observed levels and the same-month ethnic complement."""
+    def publish(key, name, code, pts, detail, source_code=None):
+        add(key, 'Civilian population, 16+ · '+name, code, 'BLS · CPS', 'thousands',
+            'Thousands of persons', 'Monthly',
+            'U.S. civilian noninstitutional population age 16 or older, not seasonally adjusted. '+detail,
+            [name+' civilian noninstitutional population'], pts, 'https://data.bls.gov/timeseries/'+(source_code or code))
+    for code in CPS_POPULATION:
+        pts = populations[code]
+        if not pts or any(not math.isfinite(v) or v <= 0 for v in pts.values()):
+            raise ValueError('Invalid population level')
+    remainder = {t:total[t]-v for t,v in populations['LNU00000009'].items() if t in total}
+    if not remainder or min(remainder.values()) <= 0:
+        raise ValueError('Invalid population by ethnicity')
+    for code, name in CPS_POPULATION.items():
+        detail = name+'.'
+        if code == 'LNU00000009':
+            detail = 'Hispanic or Latino, of any race.'
+        elif name not in ('Men','Women'):
+            detail += ' Includes all ethnicities. Race definitions changed in 2003.'
+        publish(code.lower(), name, code, populations[code], detail)
+    publish('civilian_population_non_hispanic', 'Not Hispanic or Latino', 'CNP16OV-LNU00000009', remainder,
+            'Calculated as the total (CNP16OV) less Hispanic or Latino (LNU00000009) in the same month.', 'LNU00000009')
+
+
 def transient(exc):
     if isinstance(exc, HTTPError):
         return exc.code in (408, 500, 502, 503, 504)
@@ -608,7 +648,7 @@ def build(cache):
       ('homeownership_rate','Homeownership rate','RHORUSQ156N','Census Bureau · HVS','percent','Percent','Quarterly','Homeownership rate for the United States, not seasonally adjusted.',[]),
       ('rental_vacancy_rate','Rental vacancy rate','RRVRUSQ156N','Census Bureau · HVS','percent','Percent','Quarterly','Rental vacancy rate for the United States, not seasonally adjusted.',[]),
       ('mortgage_delinquency','Residential mortgage delinquency rate','DRSFRMACBS','Federal Reserve Board','percent','Percent','Quarterly','Delinquency rate on single-family residential mortgages booked in domestic offices of all commercial banks, seasonally adjusted.',['mortgage delinquency rate']),
-      ('civilian_population','Civilian noninstitutional population, 16+','CNP16OV','BLS · CPS','thousands','Thousands of persons','Monthly','Civilian noninstitutional population aged 16 years or older, not seasonally adjusted.',[]),
+      ('civilian_population','Civilian noninstitutional population, 16+','CNP16OV','BLS · CPS','thousands','Thousands of persons','Monthly','Civilian noninstitutional population aged 16 years or older, not seasonally adjusted.',['USCPTOT','US civilian noninstitutional population']),
       ('total_population','U.S. population','POPTHM','BEA','thousands','Thousands of persons','Monthly','BEA population including U.S. Armed Forces overseas.',['total population']),
       ('median_household_income_real','Real median household income','MEHOINUSA672N','Census Bureau','dollars','2025 dollars','Annual','Real median household income in the United States, inflation adjusted to 2025 dollars.',[]),
       ('potential_gdp','Real potential GDP','GDPPOT','Congressional Budget Office','usd_billions','Billions of chained 2017 dollars','Quarterly','CBO estimate of real potential output. Current estimates and projections through the current quarter.',['CBO potential GDP','potential GDP level']),
@@ -649,6 +689,19 @@ def build(cache):
                     'wu.xlsx': ('wu_xia_shadow',), 'census': ('poverty_rate',)}
             moved.update(dict.fromkeys(keys[name], link))
             return raw
+    def previous_points(key):
+        if key not in catalog:
+            return {}
+        return unpack(json.loads((OUT/(key+'.json')).read_bytes())['rates']['reported'])
+    def refresh_population():
+        # Backfill from monthly BLS extracts, then refresh the whole group in one request.
+        if cache:
+            groups = {code:data(code) for code in CPS_POPULATION}
+        else:
+            recent = bls_recent(list(CPS_POPULATION), date.today().year, fetch)
+            groups = {code:{**previous_points(code.lower()), **recent[code]} for code in CPS_POPULATION}
+        population_breakdowns(add, previous_points('civilian_population'), groups)
+    run('CPS population', refresh_population)
     def livingston():
         url='https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/livingston-survey/historical-data/MedianGrowthRate.xlsx'
         table=sheet(special('livingxlsx',url),'CPI')

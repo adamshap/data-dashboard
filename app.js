@@ -4668,7 +4668,7 @@ async function executeBriefing(command,engine,{newChart=false,origin,unlock}={})
     if (command.error) return {error:command.error,keepChart:true,clarification:true};
     const references=command.kind==="spfOutlook" ? engine.referenceIds(command) : [];
     const needsCpiWeights=command.family==="cpi" && ["components","waterfall"].includes(command.kind);
-    const source=command.kind==="oilCurve"?(command.benchmark==="brent"?"brent-futures":"wti-futures"):needsCpiWeights?"briefing-cpi-weights":command.kind==="labor"?"briefing-labor":"";
+    const source=command.source==="sep"?"taylor-data":command.kind==="oilCurve"?(command.benchmark==="brent"?"brent-futures":"wti-futures"):needsCpiWeights?"briefing-cpi-weights":command.kind==="labor"?"briefing-labor":"";
     const [,extra]=await Promise.all([
       DashboardData.ensure(snapshot,[...engine.seriesIds(command),...references]),
       needsCpiWeights ? inflationPathInputs()?.cpiWeights ?? presetFile(source) : source ? presetFile(source) : null
@@ -7761,7 +7761,9 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   const followLatest = !data || $("end").value === latest();
   if (chartGenie && ["spfOutlook","expectations"].includes(briefingView?.command.kind)) {
     const {engine,command}=briefingView;
-    briefingView.model=engine.makeModel(command,next,null,date=>Boolean(next.recessions?.periods.some(
+    const extra=command.source==="sep" ? await DashboardData.download("assets/taylor-data.json","no-store") : null;
+    if (request!==loadRequest) return;
+    if (briefingView?.command===command) briefingView.model=engine.makeModel(command,next,extra,date=>Boolean(next.recessions?.periods.some(
       p=>p.start<=date && date<p.end)));
   }
   data = next;
@@ -12928,7 +12930,8 @@ async function showBriefingChart(command,beforeDraw) {
   if (unknown) return unknown;
   const ids=[...new Set(requested.map(match=>match.series.id))];
   if (command.relationship && ids.length!==2) return {error:"Choose two different indicators to compare."};
-  if (ids.length>5) return {error:"Choose up to five series."};
+  // The complete CPS race breakdown is a preset with six mutually exclusive groups.
+  if (ids.length>5 && ids.join()!==cpsPopulationRace.join()) return {error:"Choose up to five series."};
   const analysis=command.analysis;
   const quarterly=requested.some(({series})=>series.frequency==="Quarterly") &&
     !requested.some(({series})=>sparseLocalCpi(series));
@@ -17873,6 +17876,7 @@ function laborWithinOptions(compare,within,choice) {
   within.value=Array.from(within.options).some(o=>o.value===choice)?choice:"all";
 }
 function laborComparisonLines(measure,compare,within) {
+  if (measure==="population") return populationLines[compare];
   const {rate,education}={
     lfp:{rate:"13",education:"participation"},
     employment:{rate:"23",education:"employment_ratio"},
@@ -18544,25 +18548,37 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false,ra
   return result;
 }
 
-async function laborOutcomesPreset(reset=false,changedState,saved,range,requestedStates) {
+function laborOptions(measure,compare) {
+  const counts=measure.value==="population";
+  for (const option of compare.options) {
+    const hidden=counts ? !Object.hasOwn(populationLines,option.value) : option.value==="ethnicity";
+    option.disabled=option.hidden=hidden;
+    if (option.value==="race") option.text=counts?"Race":"Race and ethnicity";
+  }
+  if (compare.selectedOptions[0]?.disabled) compare.value=counts?"age":"race";
+}
+async function laborOutcomesPreset(reset=false,changedState,saved,range,requestedStates,initial) {
   const panel=$("labor-outcomes"), measure=$("labor-measure"), compare=$("labor-compare"), within=$("labor-within");
   if (reset) {
-    measure.value="lfp";
-    compare.value="sex";
+    measure.value=initial?.measure || "lfp";
+    compare.value=initial?.compare || "sex";
   }
   if (saved) {
     measure.value=saved.measure;
     compare.value=saved.compare;
-    laborWithinOptions(compare.value,within,saved.within);
     laborStatePicker().sync(saved.codes);
-  } else if (reset || panel.dataset.compare!==compare.value)
-    laborWithinOptions(compare.value,within,reset?"all":within.value);
+  }
+  laborOptions(measure,compare);
+  const counts=measure.value==="population";
+  if (saved || reset || counts || panel.dataset.compare!==compare.value || panel.dataset.measure==="population")
+    laborWithinOptions(compare.value,within,counts?"all":saved?.within || (reset?"all":within.value));
   const picker=laborStatePicker(), byState=compare.value==="state";
   const codes=requestedStates || (!changedState?picker.codes:changedState.checked?[...picker.codes,changedState.value]:
     picker.codes.filter(code=>code!==changedState.value));
   let lines=byState?laborStateLines(measure.value,codes):laborComparisonLines(measure.value,compare.value,within.value);
   const prior=saved || panel.dataset;
-  if (!reset && !byState && prior.ids && prior.compare===compare.value && prior.within===within.value) {
+  if (!reset && !byState && prior.ids && prior.compare===compare.value && prior.within===within.value &&
+      (prior.measure==="population")===counts) {
     // Rows stay in the same order across measures, but their series IDs change.
     const kept=prior.ids.split(",");
     const previous=laborComparisonLines(prior.measure,prior.compare,prior.within);
@@ -18589,12 +18605,12 @@ async function laborOutcomesPreset(reset=false,changedState,saved,range,requeste
     panel.dataset.compare=compare.value;
     panel.dataset.within=within.value;
     picker.hidden=!byState;
-    within.parentElement.hidden=byState;
+    within.parentElement.hidden=byState || counts;
     if (!byState) picker.querySelector("details").open=false;
     picker.sync(codes);
     panel.classList.toggle("long-filter",!byState && within.selectedOptions[0].text.length>16);
     panel.shortLabels=new Map(lines);
-    $("labor-adjustment").hidden=!seriesWithIds(ids).some(s=>s.seasonal_adjustment==="NSA");
+    $("labor-adjustment").hidden=!counts && !seriesWithIds(ids).some(s=>s.seasonal_adjustment==="NSA");
     panel.onchange=async event=>{
       const {before,commit}=beginPanelEdit();
       const list=picker.querySelector("fieldset");
@@ -18609,6 +18625,7 @@ async function laborOutcomesPreset(reset=false,changedState,saved,range,requeste
         if (reply.error) {
           measure.value=panel.dataset.measure;
           compare.value=panel.dataset.compare;
+          laborOptions(measure,compare);
           laborWithinOptions(compare.value,within,panel.dataset.within);
           picker.sync(picker.codes);
         } else commit();
@@ -18762,7 +18779,15 @@ function oilRankingNote() {
 }
 
 const volatilityComparisonCaption="Headline PCE and PCE excluding the most volatile 5%, 10% and 25% of categories.";
-async function customInflationPreset(savedBasket,{blank=false}={}) {
+function volatilityBasketRequest(input) {
+  // Use the same ranking and editable cutoffs as Custom inflation.
+  const q=input.toLowerCase().replace(/[-–—]/g," ").replace(/\s+/g," ").trim()
+    .replace(/[.!?]+$/,"").replace(/^(?:(?:show|plot|chart|graph|display)(?: me)? |the )+/,"")
+    .replace(/^(?:year over year|yoy|y\/y|12 month) /,"");
+  const match=q.match(/^(?:headline )?(cpi|consumer price(?: index)?|pce|personal consumption expenditures?)(?: price)?(?: inflation)? (?:ex\.?|excluding|less|without) (?:the )?(?:(?:top )?(5|10|25)\s*(?:%|percent) (?:of (?:the )?)?most volatile|most volatile (5|10|25)\s*(?:%|percent))(?: (?:of )?(?:cpi |pce )?(?:categories|components|items|prices|goods and services|series))?$/);
+  if (match) return {action:"volatilityBasket",family:/^(pce|personal)/.test(match[1])?"pce":"cpi",percent:Number(match[2] || match[3])};
+}
+async function customInflationPreset(savedBasket,{blank=false,cutoff}={}) {
   const panel=$("inflation-builder"), index=$("basket-index"), rate=$("basket-rate"),
     picker=$("basket-choices"), search=$("basket-search"), tree=$("basket-tree"),
     chips=$("basket-chips"), done=$("basket-done");
@@ -19869,6 +19894,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
     panel.setAttribute("aria-busy","false");
     return;
   }
+  if (cutoff) return update(cutoff.family,"year",[],true,cutoff.percent,false);
   if (blank) return update("pce","year",[],true);
 
   // Prepare all three cuts against the same ranking before replacing the chart.
@@ -19942,8 +19968,8 @@ async function runChartPreset(key,request) {
         if (key==="cyclical-pce") outcome=await showCyclicalPce();
         if (key==="inflation-bands") outcome=await inflationBandsPreset(true,undefined,request);
         if (key==="job-flows") outcome=await jobFlowsPreset();
-        if (key==="labor-outcomes") outcome=await laborOutcomesPreset(true);
-        if (key==="custom-inflation") outcome=await customInflationPreset();
+        if (key==="labor-outcomes") outcome=await laborOutcomesPreset(true,null,null,request?.range,null,request);
+        if (key==="custom-inflation") outcome=await customInflationPreset(null,{cutoff:request?.action==="volatilityBasket" ? request : null});
         if (key==="gdp") outcome=await showContributions({action:"contributions",target:"gdp",allSubcategories:true},"replace");
         if (key==="inflation-timing") outcome=await showInflationTiming("headline",true);
         if (key==="inflation") outcome=await showContributions({action:"contributions",target:"headline"},"replace");
@@ -20394,12 +20420,69 @@ const cpsRaces=new Map([
   ["native hawaiian or other pacific islander","lnu01335553"],["nhpi","lnu01335553"],
   ["two or more races","lnu01392154"],["multiracial","lnu01392154"]
 ]);
+// Match a topic without treating every occurrence of "inflation" or "rate" as a tool request.
+const chartTopics=[
+  ["expectations",/\b(?:inflation (?:expectations?|beliefs?|outlook)|expected inflation|expectations? (?:for|of|about) (?:future )?inflation|(?:expect|think|believe).*?\b(?:inflation|prices?)|inflation.*?\bexpect(?:ed|ing)?|inflation surveys?|price expectations?)\b/],
+  ["cyclical-pce",/\b(?:a?cyclical|non[ -]?cyclical)\b.*\b(?:pce|prices?|inflation|acyclical)\b|\b(?:inflation|pce)\b.*\ba?cyclical\b/],
+  ["inflation-timing",/\b(?:inflation|pce|cpi)\b.*\b(?:3[ -]month (?:blocks?|periods?|chunks?)|quarterly contributions|when did it happen)\b|\bwhen (?:did|was).*\binflation\b/],
+  ["inflation-bands",/\b(?:breadth|diffusion|how broad|broad[ -]?based|widespread|pervasive)\b.*\b(?:inflation|price|prices|pce|cpi)\b|\b(?:inflation|pce|cpi)\b.*\b(?:breadth|diffusion|bands?|buckets?|widespread|broad based)\b|\b(?:how many|share of) (?:categories|prices).*(?:rising|up|falling|above|below)/],
+  ["custom-inflation",/\b(?:custom (?:inflation|cpi|pce|basket)|(?:inflation|pce|cpi) (?:ex|without|less|excluding|excluding the|basket)|(?:volatile|oil sensitive) (?:items|categories|components))\b/],
+  ["trend",/\b(?:inflation|pce|cpi)\b.*\b(?:momentum|horizons?|trend|different periods)\b|\b(?:trend|momentum|horizons?) (?:in |of |for )?(?:pce|cpi|inflation)\b/],
+  ["waterfall",/\b(?:inflation|cpi|pce)\b.*\b(?:waterfall|change by category|changed|accelerat\w*|slow\w*)\b|\b(?:waterfall|changed|change in|why did)\b.*\b(?:inflation|cpi|pce)\b/],
+  ["inflation",/\b(?:driv\w*|contribut\w*|components?|breakdown|decompos\w*|behind)\b.*\b(?:inflation|pce|cpi)\b|\b(?:inflation|pce|cpi)\b.*\b(?:drivers?|contributions?|components?|breakdown|by category|decomposition)\b/],
+  ["job-flows",/\b(?:(?:labor|labour|worker|job|employment|unemployment)(?: market| force)? (?:flows?|transitions?|movements?)|flows? (?:into|out of) (?:employment|unemployment|the labor force)|job finding|job separation)\b/],
+  ["labor-outcomes",/\b(?:demographics?|age groups?|by (?:ages?|race|sex|gender|ethnicity|ethni|education|educational attainment)|labor market outcomes)\b/],
+  ["oil",/\b(?:oil|wti|brent|crude)\b.*\b(?:curve|futures?|forwards?|outlook)\b|\b(?:futures?|forward curve)\b.*\b(?:crude|oil|brent|wti)\b/],
+  ["path",/\b(?:treasur(?:y|ies) (?:yields?|rates?|curve)|yield curves?|term structure (?:of )?(?:rates|interest rates)|bond yield curve)\b/],
+  ["histogram",/\bunemployment\b.*\b(?:forecasts?|histogram|projections?|outlook|distribution)\b|\b(?:forecasts?|histogram|outlook|distribution)\b.*\bunemployment\b/],
+  ["budget",/\b(?:cbo|omb|budget office)\b.*\b(?:gdp|growth|omb|cbo|projections?)\b|\b(?:gdp|growth)\b.*\b(?:cbo|omb)\b/],
+  ["gdp",/\b(?:driv\w*|contribut\w*|components?|breakdown|behind|decompos\w*)\b.*\b(?:gdp|economic growth)\b|\bgdp\b.*\b(?:components?|breakdown|contributions?|drivers?|by sector)\b/],
+  ["imports",/\b(?:ai|artificial intelligence)\b.*\bimports?\b|\bimports?\b.*\b(?:ai|artificial intelligence)\b/],
+  ["forecast",/\b(?:inflation|cpi|pce)\b.*\b(?:forecasts?|projections?|predictions?)\b|\b(?:forecasts?|predictions?|projections?)\b.*\b(?:inflation|cpi|pce)\b/]
+];
+function demographicSplit(q) {
+  const match=q.match(/(?:^|\bby )((?:age|racial|ethnic|demographic) groups?|age|sex|gender|race(?: and ethnicity)?|ethni(?:c|city|cities)?|education(?:al attainment)?|demographics?)(?: (?:since|from) (?:19|20)\d\d)?$/);
+  if (!match) return;
+  const group=match[1];
+  return group.startsWith("age")?"age":group.startsWith("rac")?"race":group.startsWith("eth")?"ethnicity":
+    group.startsWith("educ")?"education":group.startsWith("demographic")?"demographic":"sex";
+}
+function chartRecommendation(text,current=[]) {
+  if (!text || typeof text!=="string" || text.length>300 || /["“”=;]/.test(text)) return;
+  const q=text.toLowerCase().replace(/[’]/g,"'").replace(/\s+/g," ").trim().replace(/[?.!]+$/,"");
+  if (/^(?:add|remove|delete|drop|hide|rename|edit|shade|color|label|title|set|change (?:the )?(?:color|title)|annotate|overlay|subtract|divide|index|undo|redo)\b/.test(q)) return;
+  const split=demographicSplit(q.replace(/\b(population|cnp16ov|uscptot(?: index)?) (ethni\w*)\b/,"$1 by $2"));
+  const key=chartTopics.find(([,pattern])=>pattern.test(q))?.[0] || (split && "labor-outcomes");
+  if (!key) return;
+  const broad=/^(?:what(?:'s| is| are| do| does| about)|how (?:is|are|do|does|did|many|much|broad)|where (?:are|is)|why (?:is|did|are)|tell me about|explain|help (?:me )?(?:with|understand)|any (?:charts?|data) (?:on|for|about)|i want to (?:see|explore)|can i (?:see|explore)|explore)\b/.test(q)
+    && !/\d|%|\b(?:since|before|after|vs|versus|except|excluding|minus|less|from|unadjusted|real|core|state|michigan|ny fed|spf|breakeven|median|spread|historical)\b/.test(q);
+  if (key!=="labor-outcomes") return {key,broad};
+  const bare=/^(?:(?:compare|split|break down|show(?: me)?|what about|how about|same) )?(?:it |this |the same )?(?:by )?(?:age(?: groups?)?|race(?: and ethnicity)?|sex|gender|ethnicity|education(?:al attainment)?|demographics?)$/.test(q);
+  const all=pattern=>current.length && current.every(id=>pattern.test(id));
+  const population=/\b(?:civilian (?:non[ -]?institutional(?:ized)? )?population|uscptot|cnp16ov)\b/.test(q) ||
+    bare && all(/^(?:civilian_population(?:_non_hispanic)?|lnu000\d+)$/);
+  const measure=population && split!=="education"?"population":
+    /\b(?:unemployment|jobless|unrate)\b/.test(q) || bare && all(/^(?:unrate|lns140|lnu040|laus_)/)?"unemployment":
+    /\b(?:epop|employment[- ](?:to[- ])?population)\b/.test(q) || bare && all(/^(?:emratio|lns123|lnu023)/)?"employment":"lfp";
+  const compare=split==="ethnicity" && measure!=="population"?"race":!split || split==="demographic"?"sex":split;
+  return {key,measure,compare,broad:bare || broad};
+}
+
+const cpsPopulationRace=["lnu00000003","lnu00000006","lnu00032183","lnu00035243","lnu00035553","lnu00092154"];
+const populationLines={
+  race:cpsPopulationRace.map((id,i)=>[id,["White","Black","Asian","American Indian or Alaska Native","Native Hawaiian or Other Pacific Islander","Two or more races"][i]]),
+  ethnicity:[["lnu00000009","Hispanic or Latino"],["civilian_population_non_hispanic","Not Hispanic or Latino"]],
+  sex:[["lnu00000001","Men"],["lnu00000002","Women"]],
+  age:["16-24","25-34","35-44","45-54","55+"].map(age=>["lnu000"+participationAges[age].slice(-5),age.replace("-","–")])
+};
+const populationIds=new Set(["civilian_population",...Object.values(populationLines).flat().map(([id])=>id)]);
 function cpsLaborRequest(input,current,catalog) {
   if (!catalog || typeof input!=="string" || input.length>300) return;
   let q=input.toLowerCase().replace(/[–—‑]/g,"-").replace(/\s+/g," ").trim()
     .replace(/[?.!]+$/,"").replace(/^(?:show|plot|chart|graph|compare|display|give|pull up)(?: me)? /,"")
     .replace(/^(?:what is|what's|what about|how about|same for) /,"")
     .replace(/\blabour\b/g,"labor").replace(/^(?:the |us )+/,"");
+  q=q.replace(/^(?:u\.s\.?|united states) /,"").replace(/\bnon[- ]institutional\b/g,"noninstitutional");
   const since=q.match(/ (?:since|from) ((?:19|20)\d\d)$/);
   if (since) q=q.slice(0,-since[0].length);
   const plot=ids=>({action:"briefingChart",broadTopics:ids,type:"line",
@@ -20411,6 +20494,15 @@ function cpsLaborRequest(input,current,catalog) {
   const count=/^(?:how many |number of |count of |total )/.test(q) || / (?:level|count)$/.test(q);
   const name=q.replace(/^(?:how many |number of |count of |total )/,"")
     .replace(/ (?:level|count)$/,"").replace(/^(?:people |persons )/,"");
+  const base=name.replace(/^(?:u\.?s\.?|united states) /,"").replace(/^total /,"")
+    .replace(/\bnoninstitutionalized\b/g,"noninstitutional").replace(/\bpopulation (?:total|level|16\+)(?= |$)/,"population");
+  const population=base.match(/^(?:uscptot(?: index)?|cnp16ov|civilian (?:noninstitutional )?population)(?: (?:by )?(race|age(?: groups?)?|sex|gender|ethni(?:c|city|cities)?))?$/);
+  const onPopulation=current.length && current.every(id=>populationIds.has(id));
+  const split=population ? demographicSplit(population[1] || "") :
+    onPopulation && /^(?:(?:split|compare|break down|show) )?(?:it )?(?:by )?(?:age(?: groups?)?|sex|gender|race|ethni(?:c|city|cities)?)$/.test(base) ?
+      demographicSplit(base) : base==="ethnicity" && !current.some(id=>/^(?:ln[su]|civpart|unrate)/.test(id)) ? "ethnicity" : null;
+  if (split && populationLines[split]) return plot(populationLines[split].map(([id])=>id));
+  if (population) return plot(["civilian_population"]);
   if (/^(?:unemployed )?job leavers?$/.test(name)) return plot(["lns13023705"]);
   if (/^(?:unemployed )?new entrants?(?: (?:to|into) (?:the )?labor force)?$/.test(name)) return plot(["lns13023569"]);
   if ((count && /^multiple[- ]job ?holders?$/.test(name)) || /^(?:people|workers) (?:with|holding|have|hold|who have|who hold) (?:multiple|two or more) jobs$/.test(q.replace(/^(?:how many |number of )/,"")))
@@ -20740,6 +20832,8 @@ async function editInteractiveControl(input,prepared) {
       return refuse("This chart covers the U.S. only.");
   }
   if (!labor.hidden) {
+    if ($("labor-measure").value==="population" && /\b(?:by state|by education)\b/.test(text))
+      return refuse("Population counts cover age, sex, race and ethnicity. Switch to a rate for states or education.");
     // Match the active comparison first. A catalog lookup for “women”
     // would otherwise lose both the working-age filter and the chart range.
     const narrow=/^(?:(remove|drop|hide)|(?:show(?: me)?|plot|keep) (?:just|only)|just|only|keep) (?:the )?(.+?)(?: line| series)?$/.exec(text);
@@ -20780,11 +20874,11 @@ async function editInteractiveControl(input,prepared) {
       }
       return reply;
     }
-    const group=/^(?:compare|group|break down) by (sex|gender|age|race(?: and ethnicity)?|education|state)s?$/.exec(text);
+    const group=/^(?:(?:compare|group|split|break down) )?by (sex|gender|age|race(?: and ethnicity)?|ethnicity|education|state)s?$/.exec(text);
     const measure=/^(?:switch to|change to|use|show|make it) (?:the )?(unemployment(?: rate)?|employment(?:[- ]to[- ]population ratio)?|(?:labor force )?participation(?: rate)?|lfp)$/.exec(text);
     if (!group && !measure) return;
     const target=$(group?"labor-compare":"labor-measure");
-    target.value=group ? group[1]==="gender"?"sex":group[1].split(" ")[0] :
+    target.value=group ? group[1]==="gender"?"sex":group[1]==="ethnicity" && $("labor-measure").value!=="population"?"race":group[1].split(" ")[0] :
       measure[1].startsWith("unemployment")?"unemployment":measure[1].startsWith("employment")?"employment":"lfp";
     return labor.onchange({target});
   }
@@ -20824,11 +20918,17 @@ async function runChartRequest(input,prepared) {
   const eventEdit=await eventEditRequest(input);
   if (eventEdit) return eventEdit;
   const text=requestWording(input);
+  const cutoff=volatilityBasketRequest(text);
+  if (cutoff) return runChartPreset("custom-inflation",cutoff);
   const control=data && await editInteractiveControl(text,prepared);
   if (control) return control;
   const switched=data && await switchInflationView(text);
   if (switched) return switched;
   const agePlan=attainmentShareRequest(text,selected) || ageParticipationRequest(text,selected) || cpsLaborRequest(text,selected,data?.series);
+  const recommendation=chartRecommendation(text,selected);
+  if (!agePlan && recommendation?.broad && !prepared?.analysis && !prepared?.addToChart &&
+      document.querySelector('[data-preset="'+recommendation.key+'"]'))
+    return {message:"Try this interactive chart.",keepChart:true};
   if (agePlan && data && !prepared?.addToChart && !prepared?.analysis)
     return runChartCommandOnce("",agePlan);
   if (data && !scatterView && !briefingView && !treasuryCurveQuery && !recessionQuery) {
@@ -23682,6 +23782,28 @@ function initChartCommands() {
 
   let suggestionTimer, suggestionRequest;
   let declinedInput;
+  function chartShortcut(plan) {
+    const source=panel.querySelector('button[data-preset="'+plan.key+'"]');
+    if (!source) return;
+    const name=source.textContent.trim();
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="chart-shortcut";
+    button.dataset.recommendation=plan.key;
+    button.textContent=plan.key==="labor-outcomes"?"Explore demographics":plan.key==="expectations"?"Explore inflation expectations":"Explore "+name;
+    button.setAttribute("aria-label","Open interactive chart · "+name);
+    button.onpointerdown=event=>event.preventDefault();
+    button.onclick=async()=>{
+      if (input.readOnly || submit.disabled) return;
+      pendingOperand=pendingSeries=pendingTradeGold=pendingReference=pendingStyle=pendingDetrend=correctableEdit=undefined;
+      const direct={action:"preset",...plan};
+      if (plan.key==="labor-outcomes" && !briefingView && !treasuryCurveQuery && !scatterView)
+        direct.range=chartRangeSnapshot();
+      await submitCommands([name],new Map(),new Map([[name,direct]]));
+      if (!button.isConnected) input.focus({preventScroll:true});
+    };
+    return button;
+  }
   function updateSuggestions(failed, alternatives) {
     const current=input.value;
     clearTimeout(suggestionTimer);
@@ -23691,6 +23813,9 @@ function initChartCommands() {
     syncPrediction();
     suggestions.replaceChildren();
     if (!current.trim() || current===declinedInput) return;
+    const plan=chartGenie && !failed && chartRecommendation(requestWording(current),selected);
+    const shortcut=plan && chartShortcut(plan);
+    if (shortcut) suggestions.append(shortcut);
     const spfShortcut=chartGenie && /^spf(?:\s+(1|5|10)(?:[ -]*(?:years?|yrs?|y))?)?[.!?]*$/i.exec(current.trim());
     if (spfShortcut) {
       const years=spfShortcut[1];
@@ -23722,10 +23847,10 @@ function initChartCommands() {
         prediction=failed || spfShortcut ? "" : reply.suffix;
         syncPrediction();
         const choices=[...new Set([...(alternatives || []),...reply.choices])];
-        if (spfShortcut) suggestions.append(...choices.slice(0,6).map(choice=>buttonFor(choice,reply.prefix)));
+        if (spfShortcut || shortcut) suggestions.append(...choices.slice(0,6).map(choice=>buttonFor(choice,reply.prefix)));
         else suggestions.replaceChildren(...choices.map(choice=>buttonFor(choice,reply.prefix)));
       } catch {
-        if (!request.signal.aborted && !spfShortcut) suggestions.replaceChildren();
+        if (!request.signal.aborted && !spfShortcut && !shortcut) suggestions.replaceChildren();
       }
     },150);
   }
@@ -23833,6 +23958,18 @@ function initChartCommands() {
       pendingOperand=pendingSeries=pendingTradeGold=pendingReference=pendingStyle=pendingDetrend=undefined;
       return submitCommands([submitted],new Map(),new Map([[submitted,{action:history+"Chart"}]]));
     }
+    // The catalog already knows every operand for these commands. Avoid building the
+    // general search index for a preset suggestion or an exact population comparison.
+    const wording=requestWording(submitted);
+    const hint=chartGenie && chartRecommendation(wording,selected);
+    if (chartGenie && !pendingOperand && !pendingSeries && !pendingStyle && !pendingReference &&
+        !pendingDetrend && !correctableEdit?.awaitingName) {
+      const plan=cpsLaborRequest(wording,selected,data?.series);
+      const cut=volatilityBasketRequest(wording);
+      if (cut || plan?.broadTopics?.every(id=>populationIds.has(id)) || hint?.broad && !plan &&
+          !attainmentShareRequest(wording,selected) && !ageParticipationRequest(wording,selected))
+        return submitCommands([submitted],new Map(),new Map([[submitted,cut || plan || {action:"chartSuggestion"}]]));
+    }
     input.readOnly=true;
     let calculator,preparsed;
     try {
@@ -23877,7 +24014,7 @@ function initChartCommands() {
       await parserCall("pathComparison",normalized,true).catch(()=>null);
     const states=chartGenie && !$("labor-outcomes").hidden && !briefingView && !treasuryCurveQuery &&
       await parserCall("laborStateComparison",normalized,usStateNames()).catch(()=>null);
-    const localCommand=seriesLabelFontRequest(submitted) || pathEdit || states || (chartGenie && (attainmentShareRequest(normalized,selected) || ageParticipationRequest(normalized,selected) || cpsLaborRequest(normalized,selected,data?.series))) || (chartGenie && plottedSubtraction(normalized)) || economicChoice(normalized) || (chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
+    const localCommand=seriesLabelFontRequest(submitted) || pathEdit || states || (chartGenie && (volatilityBasketRequest(normalized) || attainmentShareRequest(normalized,selected) || ageParticipationRequest(normalized,selected) || cpsLaborRequest(normalized,selected,data?.series))) || (chartGenie && plottedSubtraction(normalized)) || economicChoice(normalized) || (chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
       (chartGenie && residualizationRequest(submitted)) ||
       (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);
@@ -24008,6 +24145,7 @@ function initChartCommands() {
     prediction="";
     result.textContent="";
     const messages=[];
+    let recommendation;
     let completion,referencePrompt,tradeGoldPrompt,styleOutcome,seriesOutcome,completedChart,showHelp;
     let status="worked", reason="Command completed.",failedStep;
     const links=[];
@@ -24032,6 +24170,7 @@ function initChartCommands() {
           pendingDetrend=undefined;
         }
         const outcome=await runChartCommand(full,parsed);
+        recommendation=!menu && chartGenie && !outcome.cancelled && chartRecommendation(requestWording(full),selected);
         if (outcome.cancelled) return {status:"cancelled",reason:"Chart closed."};
         // A failed edit of the chart on screen ("undo", "make …", "remove …") leaves that chart in view.
         const failedEdit=outcome.error && chart?.data.datasets.length &&
@@ -24042,7 +24181,10 @@ function initChartCommands() {
         if (["detrend","hpCycle","trailingCycle"].includes(parsed?.kind)) lastDetrendedSeries=parsed.series;
         if (outcome.error && parts.length>1 && !outcome.clarification && !outcome.choiceKey && !outcome.missingOperand)
           messages.push("Stopped at step "+(index+1)+" of "+parts.length+".");
-        messages.push(outcome.error || outcome.message);
+        const counts=recommendation?.key==="labor-outcomes" && recommendation.measure==="population";
+        const concise=counts && !outcome.error && selected.length>1 && selected.every(id=>populationIds.has(id)) &&
+          outcome.message?.startsWith("Showing ") && !outcome.dateWindow?.notice;
+        messages.push(concise ? "Civilian population, 16+ by "+recommendation.compare+"." : outcome.error || outcome.message);
         reason=outcome.error || outcome.message || "Command completed.";
         if (outcome.stylePrompt || outcome.completion || outcome.referencePrompt || outcome.missingOperand ||
             outcome.clarification || (outcome.candidates?.length && outcome.choiceKey) || correctableEdit?.awaitingName) status="clarification";
@@ -24078,6 +24220,14 @@ function initChartCommands() {
         if (index===parts.length-1 && parsed?.action!=="chartHelp" && chart?.data.datasets.length) completedChart=true;
       }
       result.textContent=messages.join(" ");
+      if (recommendation && !showHelp && !styleOutcome && !referencePrompt && !completion &&
+          !(recommendation.key==="labor-outcomes" && !$("labor-outcomes").hidden) &&
+          !(recommendation.key==="custom-inflation" && !$("inflation-builder").hidden) &&
+          !(recommendation.key==="forecast" && briefingView?.model.sourceKey==="sep") &&
+          !(recommendation.key==="expectations" && briefingView?.command.kind==="expectations")) {
+        const shortcut=chartShortcut(recommendation);
+        if (shortcut) result.append(" ",shortcut);
+      }
       for (const [label,url] of links) {
         const link=document.createElement("a");
         link.href=url;

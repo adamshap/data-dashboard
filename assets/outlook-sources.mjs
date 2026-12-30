@@ -159,6 +159,7 @@ export function switchOutlook(text,previous) {
       .replace(/ (?:only|instead|please)$/,"").replace(/ (?:expectations?|forecasts?|horizons?|bars?)$/,"");
     if (!/^all (?:horizons|bars|forecasts|terms)$/.test(q.replace(/^.*\ball /,"all ")) &&
         !/^(?:\d{1,2}(?: *(?:years?|yrs?|y|m|months?|mos?))? (?:and |& )?)*\d{1,2} *(?:years?|yrs?|y|m|months?|mos?)(?: ahead)?$/.test(rest)) return null;
+    if (previous.source==="sep") return {error:"The Fed’s projections are annual. Choose a calendar year for the last bar."};
     source=previous.source || "spf";
   }
   if (/\b(?:add|compare|versus|vs|against|subtract|remove)\b/.test(q) && !/\b(?:instead|replace|switch)\b/.test(q)) return null;
@@ -166,12 +167,12 @@ export function switchOutlook(text,previous) {
     : requestedTerms(target,source);
   if (terms?.error) return terms;
   if (!terms) return {error:sources[source].label+" offers "+Object.keys(sources[source].terms).join(", ")+". Which horizon would you like?"};
-  const {difference,...outlook}=previous;
+  const {difference,endYear,...outlook}=previous;
   return {...outlook,source,terms};
 }
 
 export function referenceIds(command) {
-  if (!command.source || command.source==="spf") return [];
+  if (!command.source || command.source==="spf" || command.source==="sep") return [];
   const spec=sources[command.source || "spf"];
   return (command.terms || Object.keys(spec.terms)).map(t=>spec.terms[t]).filter(id=>typeof id==="string");
 }
@@ -191,7 +192,25 @@ export function forecastDifference(spf,lines,[first,second]) {
     source:"Philadelphia Fed Survey of Professional Forecasters"};
 }
 
-export function forecastBars(command,snapshot,lines,series) {
+export function forecastBars(command,snapshot,lines,series,sep) {
+  if (command.source==="sep") {
+    // Only published annual medians. The Taylor calculator's interpolation
+    // and carry-forward assumptions do not apply to this forecast chart.
+    const years=Object.keys(sep?.years || {}).filter(y=>/^\d{4}$/.test(y)).sort();
+    if (!years.length || !sep.date) throw Error("The Fed’s projections are temporarily unavailable.");
+    const terms=years.filter(y=>Number(y)<=command.endYear);
+    if (!terms.length) throw Error("The latest Fed projections start in "+years[0]+".");
+    const bars=lines.map(({id,label})=>({id,label:label+" SEP",forecasts:terms.map(term=>{
+      const estimate=sep.years[term][id];
+      if (!["headline","core"].includes(id) || !Number.isFinite(estimate))
+        throw Error("The Fed’s "+label+" projection for "+term+" is unavailable.");
+      return {term,period:term,estimate};
+    })}));
+    const limit=command.endYear>Number(terms.at(-1)) ? " · Available through "+terms.at(-1) : "";
+    return {sourceKey:"sep",barTitle:"Fed projections",sourceName:"FOMC Summary of Economic Projections",
+      date:sep.date,terms,bars,referenceIds:[],subtitle:"Fed SEP · "+sep.date+" · Median Q4-over-Q4 inflation"+limit,
+      note:"Each bar shows the median change in the price index from the prior fourth quarter."};
+  }
   const key=command.source || "spf",spec=sources[key];
   const terms=command.terms || Object.keys(spec.terms);
   const info={sourceKey:key,barTitle:spec.title,sourceName:spec.label,terms,referenceIds:referenceIds(command)};

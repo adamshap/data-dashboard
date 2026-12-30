@@ -2160,6 +2160,15 @@ body[data-dashboard="genie"] .chart-commands {
 .chart-commands form > button:disabled { opacity:.65; cursor:wait; }
 .command-result { margin: 5px 0; }
 .command-result:empty { display: none; }
+.chart-commands :is(.command-result,.command-examples) button.chart-shortcut {
+  display:inline-flex; align-items:center; gap:6px; padding:5px 11px; min-height:32px;
+  background:#eef5fc; color:#075da9; font-weight:600; font-size:14px;
+  border:1px solid transparent; border-radius:16px; text-align:left; max-width:100%;
+}
+.chart-shortcut::after { content:"→"; }
+.chart-commands button.chart-shortcut:hover { background:#dceefe; }
+.chart-commands button.chart-shortcut:focus-visible { outline:2px solid #075da9; outline-offset:2px; }
+@media (pointer:coarse) { .chart-commands :is(.command-result,.command-examples) button.chart-shortcut { min-height:44px; } }
 .command-result .command-choice {
   min-width: 40px;
   min-height: 32px;
