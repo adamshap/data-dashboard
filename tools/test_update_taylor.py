@@ -48,6 +48,13 @@ class RefreshTests(unittest.TestCase):
                 self.assertEqual(data.refresh(self.file, dict(sep=lambda get: bad)), ['sep'])
                 self.assertEqual(self.file.read_bytes(), original)
 
+    def test_sep_revision_preserves_final_year(self):
+        revision = forecasts('2026-12-09')
+        del revision['years']['2029']
+        original = self.file.read_bytes()
+        self.assertEqual(data.refresh(self.file, dict(sep=lambda get: revision)), ['sep'])
+        self.assertEqual(self.file.read_bytes(), original)
+
     def test_revision_is_idempotent(self):
         revision = forecasts('2026-12-09', rate=3.3)
         sources = dict(sep=lambda get: revision)

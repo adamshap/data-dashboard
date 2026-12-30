@@ -69,6 +69,15 @@ class TestStars(unittest.TestCase):
                        {stars.LM_PAGE: truncated, stars.LM_XLSX: f}]:
             self.assertEqual(stars.lm(remote.__getitem__), {"date": "2026-07-01", "value": 1.87})
 
+    def test_lm_year_end_iso_date_after_excel_date(self):
+        f = workbook("LM_RealRate", [
+            ["Date", "Median"],
+            [date(2026, 9, 30), 1.87],
+            ["2026-12-31", 1.98],
+        ])
+        self.assertEqual(stars.lm({stars.LM_XLSX: f}.__getitem__),
+                         {"date": "2026-10-01", "value": 1.98})
+
     def test_named_zaman_scalar_and_precise_vintage(self):
         f = workbook("Parameters", [
             ["r*, median implied long-run value from SEP (%)", 1.25],

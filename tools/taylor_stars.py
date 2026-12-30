@@ -77,8 +77,18 @@ def _download(fetch, page, fallback, parser, *, embedded=None):
 
 
 def _last(rows, column):
-    latest = max((r for r in rows if isinstance(r[0], date)), key=lambda r: r[0])
-    return {"date": _quarter(latest[0]).isoformat(), "value": _value(latest[column])}
+    def dated_rows():
+        for row in rows:
+            day = row[0]
+            if isinstance(day, datetime):
+                day = day.date()
+            elif isinstance(day, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", day.strip()):
+                day = date.fromisoformat(day.strip())
+            if isinstance(day, date):
+                yield day, row
+
+    day, latest = max(dated_rows(), key=lambda item: item[0])
+    return {"date": _quarter(day).isoformat(), "value": _value(latest[column])}
 
 
 def _ny(blob, hlw):

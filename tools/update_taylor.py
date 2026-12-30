@@ -169,6 +169,8 @@ def refresh(path, sources, get=fetch):
                             raise ValueError('Shorter meeting calendar')
                     elif record['date'] < prev['date']:
                         raise ValueError('Older than saved vintage')
+                    if key == 'sep' and max(record['years']) < max(prev['years'], default=''):
+                        raise ValueError('SEP projection horizon shortened')
                     if key == 'dsge' and record['date'] == prev['date']:
                         if prev['quarters'].keys() - record['quarters'].keys():
                             raise ValueError('Quarterly coverage reduced for the same vintage')
