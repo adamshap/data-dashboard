@@ -167,6 +167,7 @@ assert.deepEqual(scatterEdits.parse("change the vertical axis"),{action:"scatter
 assert.deepEqual(scatterEdits.parse("replace unemployment with core PCE"),{action:"scatterAxisEdit",from:"unemployment",series:"core PCE"});
 assert.deepEqual(scatterEdits.parse("add the 45° line"),{action:"scatterEquality",enabled:true});
 assert.equal(scatterEdits.parse("swap x and y"),null);
+assert.equal(scatterEdits.parse("swap the x axis with the y axis"),null);
 const equality=configuration({...model,equality:true}).data.datasets.find(s=>s.label==="Equality (y = x)");
 assert.ok(equality.data.every(point=>point.x===point.y));
 const april=labels.parse('label April 2020 as "Shock"');

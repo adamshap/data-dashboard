@@ -9379,6 +9379,11 @@ def run_chart_case(page, case, url, *, live=False):
             return "miss", problem, [result.get("message"), result.get("selected"), result.get("laborChoice")]
         return "correct", "", ""
 
+    if case.get("checkScatterExport", {}).get("swap"):
+        swapped = page.evaluate("""() => {
+            const {x,plots:[{axis,points}]}=displayedScatter;
+            return [axis.unit,x.unit,points.map(p=>[p.date,p.y,p.x])];
+        }""")
     if window := case.get("checkCommandWindow"):
         choose_chart_window(page, window)
     if case.get("checkPartialQuarter") or case.get("checkQuarterReselection") or case.get("checkStackFont"):
@@ -13730,6 +13735,11 @@ def run_chart_case(page, case, url, *, live=False):
         if page.evaluate("chart.scales.y.options.ticks.font.size") != correct["leftTickSize"]:
             return "miss", "axis title font", "Changing the axis title resized the tick numbers."
     if not problem and (spec := case.get("checkScatterExport")):
+        if spec.get("swap") and swapped != page.evaluate("""() => {
+            const {x,plots:[{axis,points}]}=displayedScatter;
+            return [x.unit,axis.unit,points.map(p=>[p.date,p.x,p.y])];
+        }"""):
+            return "miss", "Scatter swap changed units or paired values", case["request"]
         issue = page.evaluate("""async spec => {
             const save=saveChartCSV, drawPlot=drawExportPlot;
             let rows, png;
