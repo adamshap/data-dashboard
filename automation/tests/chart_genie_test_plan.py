@@ -41,9 +41,15 @@ def select_cases(cases, previous=None, groups=(), quick=False, affected=()):
         "Inflation measure and unit switches", "Compact legend axis history", "Inflation view switch persistence", "History range endpoints",
         "Flat paired observations",
         "Goods contribution categories", "Picker punctuation",
+        "Loan delinquency scope", "JOLTS follow-up units", "Cumulative chart readings",
+        "Interrupt add series before calculator",
     }
     selected.update(index for index, case in enumerate(cases)
-                    if case["group"] in transition_groups or any(case.get(key) for key in required))
+                    if case["group"] in transition_groups or any(case.get(key) for key in required)
+                    or case.get("checkDirectPng", {}).get("keepRateTogether")
+                    or case.get("checkIterateCustom", {}).get("scenario") == "dismissOverlap"
+                    or case.get("checkCustomReview", {}).get("scenario") == "restoredWarning"
+                    or case.get("checkCommandBox") == "menus")
     selected.update(index for index, case in enumerate(cases) if case["group"] in affected)
     if previous is not None:
         old = {identity(case) for case in previous}

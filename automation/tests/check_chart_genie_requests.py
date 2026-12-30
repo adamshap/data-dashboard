@@ -6377,8 +6377,9 @@ def check_command_box(page, case):
         check_options("ask")
 
     if scenario == "menus":
+        option_errors = []
         keys = charts.locator("[data-preset]").evaluate_all("buttons => buttons.map(b=>b.dataset.preset)")
-        for key in keys:
+        for key in keys + case.get("revisitOptions", []):
             open_genie_menu(page, charts)
             button = page.locator(f'[data-preset="{key}"]')
             expand_chart_topic(page, button)
@@ -6416,14 +6417,19 @@ def check_command_box(page, case):
                 if key in ("path","oil"):
                     settings.append("curve-labels" if key=="path" else "oil-labels")
                 elif key not in case["historyOnly"]:
-                    settings.extend(["recessions","series-label-toggle"])
+                    settings.append("recessions")
+                    if key in ("inflation","inflation-bands","inflation-timing","cyclical-pce","job-flows","labor-outcomes"):
+                        settings.append("latest-values")
+                    if key == "inflation":
+                        settings.append("inflation-target")
+                    settings.append("series-label-toggle")
                 if key in ("inflation","inflation-bands","inflation-timing"):
                     settings.append("edit-series")
                 if rows!=settings+shared:
-                    return f"Options placement or row order on {key}: {rows}"
+                    option_errors.append(f"Options placement or row order on {key}: expected {settings+shared}, got {rows}")
                 page.keyboard.press("Escape")
                 expect(menu.locator("summary")).to_be_focused()
-        return
+        return "\n".join(option_errors) or None
     if scenario == "entry":
         click_chart_history(page)
         page.wait_for_function("treasuryCurveQuery?.mode==='impliedPath' && !historyBusy")
@@ -6998,12 +7004,25 @@ def check_iterate_custom(page, spec):
             ready()
             if not matching_rates(spec["split"][:1]):
                 return "A removed comparison reappeared after another rate edit"
-    elif scenario == "dismissOverlap":
+    elif scenario in ("dismissOverlap", "coreGoods"):
         index.select_option(spec["index"])
         ready()
         summary.click()
         category("exclude").click()
         ready()
+        expected = [spec["published"]]
+        if scenario == "coreGoods":
+            if page.evaluate("chartAnalysis[0].ids") != expected:
+                return "Food alone must use published CPI less food"
+            if category("goods").locator("..").locator("small").all_text_contents() != [spec["goodsHint"]]:
+                return "Core goods must identify the compatible exclusions"
+            category("goods").click()
+            ready()
+            expected = [spec["exclude"], spec["goods"]]
+            if (field("#basket-warning").inner_text() or not category("goods").is_checked()
+                    or not page.evaluate("chartAnalysis[0].lessCoreGoods && chart.data.datasets[0].data.some(Number.isFinite)")
+                    or page.evaluate("chartAnalysis[0].ids") != expected):
+                return "Food and core goods must combine without an overlap warning"
         before = page.evaluate("chart.data.datasets[0].data")
         category("conflict").click()
         ready()
@@ -7016,9 +7035,9 @@ def check_iterate_custom(page, spec):
         reopen_basket_editor(page)
         summary.click()
         if (warning.inner_text()!=spec["warningAfterReopen"] or not category("exclude").is_checked()
-                or page.evaluate("chartAnalysis[0].ids")!=[spec["published"]]
+                or page.evaluate("chartAnalysis[0].ids")!=expected
                 or page.evaluate("chart.data.datasets[0].data")!=before):
-            return "Reopening a valid published basket must not report a rejected overlap"
+            return "Reopening a valid basket must not report a rejected overlap"
     else:
         raise ValueError("Unknown custom interaction "+scenario)
 
@@ -9615,6 +9634,19 @@ def run_chart_case(page, case, url, *, live=False):
             }""")
             field.press("Enter")
             page.wait_for_function("window.queryHeld", timeout=5000)
+            if action := case.get("interruptQuery"):
+                if action == "Undo":
+                    click_chart_history(page)
+                    page.wait_for_function("!historyBusy && chartRedoHistory.length > 0")
+                else:
+                    field.press(action)
+                if not page.evaluate("""async () => {
+                    const revision=historyRevision, ids=selected.join();
+                    window.releaseQuery();
+                    await window.pendingQuery;
+                    return revision===historyRevision && ids===selected.join();
+                }"""):
+                    return "miss", "Pending query changed chart or history after " + action, draft
         headings = page.locator(".command-heading details > summary").all_text_contents()
         if headings != ["Interactive charts", "Calculators", "Examples & Help"]:
             return "miss", "Unexpected chart menu order", headings
@@ -9771,7 +9803,7 @@ def run_chart_case(page, case, url, *, live=False):
             }""")
             if calls:
                 return "miss", "Preset waited for command search", calls
-        if case.get("pendingQuery"):
+        if case.get("pendingQuery") and not case.get("interruptQuery"):
             if not page.evaluate("""async () => {
                 const view=calculatorView, revision=historyRevision, ids=selected.join();
                 window.releaseQuery();
@@ -10777,6 +10809,8 @@ def run_chart_case(page, case, url, *, live=False):
                     labels=labels_on_export(title)
                     if (title and title not in labels) or sum(s.endswith(" · "+check["expect"]) for s in labels)!=1:
                         return "miss","A directly labelled export needs its rate exactly once",labels
+                    if check.get("keepRateTogether") and " ".join(labels).count(check["expect"]) != 1:
+                        return "miss","The rate must stay together without a repeated fragment",labels
             else:
                 page.locator('.presets [data-years="2"]').click()
                 for mode in ("legend","direct"):

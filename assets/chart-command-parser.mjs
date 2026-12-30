@@ -10862,7 +10862,7 @@ sublpdrcsm|SLOOS multifamily
 drclacbs|consumer loan delinquency rate|consumer delinquencies
 drblacbs|business loan delinquency rate|business delinquencies
 drcrelexfacbs|CRE loan delinquency rate|CRE delinquency rate|commercial real estate delinquency rate
-dralacbn|delinquency rate on all loans|all loan delinquency rate
+dralacbn|delinquency rate on all loans|all loan delinquency rate|all loans delinquency rate|delinquency rate for all loans|delinquency rate on all loans at all commercial banks
 credit_card_delinquency|credit card delinquency rate|DRCCLACBS
 corccacbs|credit card charge off rate|credit card chargeoff rate
 termcbccallns|credit card interest rate|credit card rates
@@ -10989,7 +10989,7 @@ function coverageIntent(q, original = q) {
   const plot = (id2) => ({ action: "guidedChart", operation: "plot", id: id2, ...span });
   const many = (ids) => ({ action: "guidedChart", operation: "coverageComparison", ids, ...span });
   const exact = names.get(clean2(term));
-  if (exact === "credit_card_delinquency" || exact === "mortgage_delinquency") return plot(exact);
+  if (exact === "credit_card_delinquency" || exact === "mortgage_delinquency" || exact === "dralacbn") return plot(exact);
   const extra = expandedIntent(term, regions, original, span.period);
   if (extra?.reason) return decline(extra.reason);
   if (extra) return extra.ids ? { ...many(extra.ids), ...extra } : { ...plot(extra.id), ...extra };

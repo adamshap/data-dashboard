@@ -60,10 +60,23 @@ class PlanTests(unittest.TestCase):
             ("Flat paired observations", 2),
             ("Goods contribution categories", 2),
             ("Picker punctuation", 2),
+            ("Loan delinquency scope", 3),
+            ("JOLTS follow-up units", 5),
+            ("Cumulative chart readings", 2),
+            ("Interrupt add series before calculator", 2),
+            ("Custom CPI core goods", 1),
+            ("Mobile Options transitions", 1),
         ):
             expected = [row for row in cases if row["group"] == group]
             self.assertGreaterEqual(len(expected), minimum)
             self.assertEqual([row for row in selected if row["group"] == group], expected)
+        for feature, key, value in (
+            ("checkDirectPng", "keepRateTogether", True),
+            ("checkIterateCustom", "scenario", "dismissOverlap"),
+            ("checkCustomReview", "scenario", "restoredWarning"),
+        ):
+            self.assertTrue(any(case.get(feature, {}).get(key) == value for case in selected))
+        self.assertTrue(any(case.get("checkCommandBox") == "menus" for case in selected))
         for key, minimum in (
             ("calculatorTransition", 3), ("checkYieldLegend", 2),
             ("checkTaylorScenario", 3), ("checkQuarterExport", 3), ("checkSurveySelection", 1),

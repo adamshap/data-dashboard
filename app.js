@@ -3227,7 +3227,7 @@ function tooltipRateName(s,rate,quarterly=s.frequency==="Quarterly") {
 }
 function chartTooltipEntry(c,rate,separatePeriod=false) {
   if (c.dataset.isAnalysis) {
-    const suffix=c.dataset.unit==="percent" ? "%" : c.dataset.unit==="pp" ? " pp" : "";
+    const suffix=["percent","cumulative_percent"].includes(c.dataset.unit) ? "%" : c.dataset.unit==="pp" ? " pp" : "";
     const value=c.dataset.monthlyGrowth ? format(c.raw,"monthly") : formatAnalysisValue(c.raw);
     return {name:c.dataset.basketLabel || c.dataset.label,reading:c.raw==null?"—":value+suffix};
   }
@@ -5731,7 +5731,7 @@ function defaultInflationGuide(datasets) {
   return chartText.sfFed && SFFedFormat.inflation(datasets);
 }
 function endpointText(d,v) {
-  const suffix={percent:"%",pp:" pp",percentage_points:" pp"}[d.unit] || "";
+  const suffix={percent:"%",cumulative_percent:"%",pp:" pp",percentage_points:" pp"}[d.unit] || "";
   const decimals=d.monthlyGrowth || suffix===" pp" ? 2 : suffix ? 1 : 0;
   return v.toLocaleString("en-US",{minimumFractionDigits:decimals,
     maximumFractionDigits:Math.abs(v)<.1 && v!==0 ? 3 : decimals || 2})+suffix;
@@ -8736,9 +8736,15 @@ async function createChartPNG(title = currentExportTitle()) {
   ctx.font = '700 '+headingSize+'px "Source Sans"';
   if (chartText.sfFed) {ctx.fillStyle=SFFedFormat.heading;ctx.font='700 66px "Source Sans"';}
   let rateNote="";
+  const automatic=chartGenie && title && !chartText.title && title===currentExportTitle();
+  // Keep the entire rate together when a long generated title fills its row.
+  if (automatic && ctx.measureText(title).width>2200) {
+    const suffix=pngSharedHorizon("");
+    if (suffix && title.endsWith(" · "+suffix)) title=title.slice(0,-(suffix.length+3));
+  }
   const horizon=chartGenie ? pngSharedHorizon(title) : "";
   if (horizon) {
-    if (title && !chartText.title && title===currentExportTitle()) title+=" · "+horizon;
+    if (automatic && ctx.measureText(title+" · "+horizon).width<=2200) title+=" · "+horizon;
     else rateNote=(chart.data.datasets.some(d=>d.stack==="contributions")?"Contributions":"Rate")+" · "+horizon;
   }
   const titleLines = canvasLines(ctx, title, 2200);
@@ -12279,6 +12285,16 @@ function chartOverlayLimit(stackSize=0) {
   return Math.max(selected.length,5,stackSize+2);
 }
 
+const joltsRateIds={jtsjol:"jtsjor",jtshil:"jtshir",jtsqul:"jtsqur",jtsldl:"jtsldr",jtstsl:"jtstsr",jtsosl:"jtsosr"};
+function joltsAddition(name) {
+  if (!name || !selected.length) return name;
+  const count=({hires:"jtshil",quits:"jtsqul",layoffs:"jtsldl",separations:"jtstsl"})[name.trim().toLowerCase()];
+  if (!count || !Object.hasOwn(joltsRateIds,count)) return name;
+  // Follow the units of a national JOLTS chart only for unqualified additions.
+  if (selected.every(id=>Object.hasOwn(joltsRateIds,id))) return "["+count+"]";
+  const rates=Object.values(joltsRateIds);
+  return selected.every(id=>rates.includes(id)) ? "["+joltsRateIds[count]+"]" : name;
+}
 async function addChartSeries(command,input) {
   const snapshot=data;
   const items=chartSeries();
@@ -12287,7 +12303,7 @@ async function addChartSeries(command,input) {
   const summary=contributionBreakdowns[scope];
   const total=summary && (summary.total || scope);
   const requested=command.broadTopics ? command.broadTopics.map(id=>findCommandSeries("["+id+"]",snapshot.series)) :
-    chartOverlayList(command.series,snapshot.series,total);
+    chartOverlayList(joltsAddition(command.series),snapshot.series,total);
   const unknown=requested.find(match=>match.error);
   if (unknown) return repeatChoiceError(unknown,unknown.query,input);
   const ids=requested.map(({series})=>series.id);
@@ -19368,6 +19384,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
       name.textContent=node.label;
       const note=parent!==undefined?"Included in "+model.nodes.get(parent).label:
         byRank?"Top "+percent+"% by "+(oil?"oil sensitivity":"volatility"):
+        node.id==="cpi_detail_sacl1e"?"Can combine with food, energy and shelter":
         flat && query?node.path:detailed?node.path.split(" › ").at(-1):node.single?"Choose separately":"";
       if (note) {
         const small=document.createElement("small");
@@ -19974,7 +19991,7 @@ function latestChartReadings() {
     if (!chart.isDatasetVisible(index) || chartAnalysis[line.analysisIndex]?.kind==="reference") continue;
     const last=line.data.findLastIndex(Number.isFinite);
     if (last<0 || !dates[last] || line.data.length!==dates.length) return {error:"No matching observation in this range."};
-    const unit={percent:"%",pp:" pp",thousands:" thousand",ratio:"",normalized_index:""}[line.unit];
+    const unit={percent:"%",cumulative_percent:"%",pp:" pp",thousands:" thousand",ratio:"",normalized_index:""}[line.unit];
     if (unit===undefined) return {error:"I can't verify the units for this chart."};
     const date=dates[last].d;
     const reading=line.monthlyGrowth ? format(line.data[last],"monthly") : Number(line.data[last].toFixed(1));
@@ -20032,7 +20049,7 @@ async function guidedChart(plan,input) {
     return plot(series,"level");
   }
   if (operation==="rates") {
-    const rates={jtsjol:"jtsjor",jtshil:"jtshir",jtsqul:"jtsqur",jtsldl:"jtsldr",jtstsl:"jtstsr"};
+    const rates=joltsRateIds;
     if (!plain || !selected.length || !selected.every(key=>Object.hasOwn(rates,key))) return ask("Which rate should I show?");
     return showBriefingChart({broadTopics:selected.map(key=>rates[key])});
   }
@@ -20870,7 +20887,7 @@ function plottedReading({date,extreme}) {
   for (const [index,line] of chart.data.datasets.entries()) {
     if (!chart.isDatasetVisible(index) || chartAnalysis[line.analysisIndex]?.kind==="reference") continue;
     if (line.data.length!==dates.length) return;
-    const unit={percent:"%",pp:" pp",thousands:" thousand",ratio:"",normalized_index:""}[line.unit];
+    const unit={percent:"%",cumulative_percent:"%",pp:" pp",thousands:" thousand",ratio:"",normalized_index:""}[line.unit];
     if (unit===undefined) return;
     const values=line.data.map(v=>Number.isFinite(v) ? v : Number.isFinite(v?.y) ? v.y : NaN);
     let i=-1;
@@ -23170,6 +23187,7 @@ function initChartCommands() {
   const ghostText=ghost.querySelector(".command-ghost-text");
   const ghostPrefix=ghost.querySelector(".command-ghost-prefix");
   const ghostSuffix=ghost.querySelector(".command-ghost-suffix");
+  let submissionVersion=0;
   let prediction="",pendingDetrend,pendingReference,pendingTradeGold,pendingStyle,pendingSeries,pendingOperand;
   for (const [id,move] of [["chart-undo",undoChartEdit],["chart-redo",redoChartEdit]]) {
     $(id)?.addEventListener("keydown",event=>{
@@ -23178,6 +23196,7 @@ function initChartCommands() {
     });
     $(id)?.addEventListener("click",async ()=>{
       if (input.readOnly || historyBusy) return;
+      submissionVersion++;
       pendingOperand=pendingSeries=pendingTradeGold=pendingReference=pendingStyle=pendingDetrend=undefined;
       markUnanswered(false);
       const trigger=$(id), focused=document.activeElement===trigger;
@@ -23705,6 +23724,7 @@ function initChartCommands() {
   input.addEventListener("blur",syncPrediction);
   for (const event of ["click","keyup","select","scroll"]) input.addEventListener(event,syncPrediction);
   input.addEventListener("keydown",event=>{
+    if (event.key==="Escape" && !event.isComposing) submissionVersion++;
     if (event.key==="Escape" && !ghost.hidden) {
       event.preventDefault();
       prediction="";
@@ -23760,6 +23780,9 @@ function initChartCommands() {
   }
   async function handleSubmission(submitted) {
     if (input.readOnly) return;
+    // Escape and chart history actions can supersede parsing without changing the draft.
+    const version=++submissionVersion, generation=chartGeneration;
+    const superseded=()=>version!==submissionVersion || generation!==chartGeneration || submitted!==input.value;
     const flows=$("job-flows");
     const breakdown=flows && !flows.hidden && !$("fd-body").hidden && flows.drivers;
     const history=historyCommand(submitted);
@@ -23774,6 +23797,7 @@ function initChartCommands() {
       if (data) {
         try {calculator=await calculatorRequest(submitted);}
         catch (error) {
+          if (superseded()) return;
           result.textContent="Unable to load the calculator. Please refresh and try again.";
           return;
         }
@@ -23785,20 +23809,17 @@ function initChartCommands() {
       }
     }
     finally {input.readOnly=false;}
-    if (submitted!==input.value || input.readOnly) return;
+    if (superseded() || input.readOnly) return;
     if (!data) {
       result.textContent="The data couldn’t load. Please try again.";
       return;
     }
     if (calculator) {
-      if (submitted!==input.value || input.readOnly) return;
       pendingOperand=pendingSeries=pendingTradeGold=pendingReference=pendingStyle=pendingDetrend=undefined;
       await submitCommands([submitted],new Map(),new Map([[submitted,calculator]]));
       // Calculator requests can include internal forecast targets. Do not report them.
       return;
     }
-    // Menu navigation preserves the draft while the parser worker is running.
-    const generation=chartGeneration;
     let interpretation;
     const scatterEdit=scatterView && ScatterEdits.parse(submitted);
     const scatterOperand=scatterEdit?.action==="scatterAxisEdit" && scatterEdit.series && await interpretChartGenie("show "+scatterEdit.series);
@@ -23825,10 +23846,10 @@ function initChartCommands() {
     } catch (error) {
       console.error("Chart Genie parser failed",error);
       const reason="Chart Genie could not load its command parser. Refresh the page and try again.";
-      if (generation===chartGeneration && input.value===submitted && !input.readOnly) {markUnanswered(false);result.textContent=reason;}
+      if (!superseded() && !input.readOnly) {markUnanswered(false);result.textContent=reason;}
       return {status:"failed",reason};
     }
-    if (generation!==chartGeneration || submitted!==input.value || input.readOnly) return {status:"failed",reason:"Superseded before execution."};
+    if (superseded() || input.readOnly) return {status:"failed",reason:"Superseded before execution."};
     // Parsing a month can outlast a newer picker or tab selection. Don't
     // apply the old date to that selection or turn it into a history range.
     const single=interpretation.commands.length===1 && interpretation.commands[0].command;

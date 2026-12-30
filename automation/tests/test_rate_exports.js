@@ -3,6 +3,33 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("nod
 const root=path.join(__dirname,"../.."),source=fs.readFileSync(path.join(root,"app.js"),"utf8");
 const dataRoot=process.argv[2] ? path.resolve(process.argv[2]) : root;
 const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
+function testCumulativeReadings() {
+ const chartAnalysis=[
+  {kind:"cumulativeGrowth",ids:["cpi"],sourceUnit:"cumulative_percent"},
+  {kind:"normalizedIndex",ids:["core"],sourceUnit:"normalized_index"}
+ ];
+ const datasets=chartAnalysis.map(({sourceUnit,ids},analysisIndex)=>({
+  isAnalysis:true,analysisIndex,unit:sourceUnit,label:ids[0],data:analysisIndex ? [100,105] : [0,-1.2]
+ }));
+ const ctx=vm.createContext({chartAnalysis,chart:{data:{datasets},isDatasetVisible:()=>true},
+  data:{series:[]},visibleDates:()=>[{d:"2020-01"},{d:"2020-04"}],month:d=>d,chartDateLabel:d=>d,
+  scatterView:false,briefingView:false,treasuryCurveQuery:null,recessionQuery:null,$:()=>null});
+ vm.runInContext(section("function pngHorizon(","function canvasLines(")+
+  section("function endpointText(","function readingOptions(")+
+  section("function chartTooltipEntry(","function chartTooltipLines(")+
+  source.match(/const formatAnalysisValue = .*;/)[0]+
+  section("function latestChartReadings(","async function inflationReading(")+
+  section("function plottedReading(","// A curve or recession comparison"),ctx);
+ const [growth,index]=datasets.map(d=>ctx.pngDataset(d));
+ assert.equal(growth.pngUnit,"% cumulative");
+ assert.equal(index.pngUnit,"index (base 100)");
+ assert.equal(ctx.endpointText(growth,-1.2),"-1.2%");
+ assert.equal(ctx.endpointText(index,105),"105");
+ assert.equal(ctx.chartTooltipEntry({dataset:growth,raw:0}).reading,"0%");
+ assert.equal(ctx.chartTooltipEntry({dataset:index,raw:105}).reading,"105");
+ assert.equal(ctx.latestChartReadings().message,"Latest shown · cpi (2020-04) -1.2% · core (2020-04) 105");
+ assert.equal(ctx.plottedReading({date:"2020-01"}),"cpi · 2020-01 · 0% · core · 2020-01 · 100");
+}
 function testQuarterlySelectors() {
  const cases=require("./chart_genie_requests.json");
  const dates=Array.from({length:18},(_,i)=>new Date(Date.UTC(2022,6+i)).toISOString().slice(0,7));
@@ -211,6 +238,7 @@ async function testTreasuryCurves() {
  assert.equal(ctx.treasuryCurveChart.data.datasets.map(d=>d.label).join(),"2024-04-01,2024-03-01,2023-09-29");
 }
 (async()=>{
+ testCumulativeReadings();
  testQuarterlySelectors();
  await testTreasuryCurves();
  let cases=0;
