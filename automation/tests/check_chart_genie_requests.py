@@ -10439,6 +10439,24 @@ def run_case(page, case, url, *, live=False):
         filename,first,last=page.evaluate("()=>{const m=briefingView.model;return [briefingExportSuffix(m),m.dates[0],m.dates.at(-1)]}")
         if not filename or not filename.endswith(last) or first not in filename:
             return "miss","Export filename must match the plotted labor history",filename
+    if spec := case.get("mixedMonthlyCSV"):
+        for i, rate in enumerate(spec["rates"]):
+            open_series_controls(page)
+            page.locator("#legend .series-choice .series-options").nth(i).click(timeout=5000)
+            page.locator("#series-editor .series-rate").select_option(rate)
+            page.get_by_role("button", name="Done", exact=True).first.click()
+        with page.expect_download() as saved:
+            click_chart_action(page, "#csv")
+        with saved.value.path().open(encoding="utf-8-sig", newline="") as stream:
+            header, *rows = csv.reader(stream)
+        expected = page.evaluate("""([ids,rates,dates])=>ids.map((id,i)=>{
+            const source=data.series.find(s=>s.id===id).rates[rates[i]];
+            return [chart.data.datasets.find(d=>d.seriesId===id).data, dates.map(d=>source[data.dates.indexOf(d)])];
+        })""", [case["result"]["series"], spec["rates"], [row[0] for row in rows]])
+        for i, label in enumerate(spec["headers"], 1):
+            values = [float(row[i]) for row in rows]
+            if len(values)!=12 or any(values!=column for column in expected[i-1]) or label not in header[i]:
+                return "miss", "Expected monthly and annualized percentages matching the plot", [header, rows[:1]]
     if spec := case.get("checkQuarterExport"):
         if edit := spec.get("edit"):
             edit_inflation_rate(page, edit)

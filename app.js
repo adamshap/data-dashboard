@@ -7820,6 +7820,8 @@ function chartCSVRows(series,dates,rate,includeRecessions) {
           (isLaborSeries(s) ? (isEmploymentCount(s) ? seriesRateLabel(s,rate) : s.measure_type === "labor_level" || selectedSeriesRate(s,rate) === "level" ? payrollUnitLabel(s) || s.level_unit : seriesRateLabel(s,rate)+"; percent") : s.unit === "index" ? "published index; chart uses standard deviations on "+axisSide(s)+" axis" : s.unit === "share"
             ? "share; right axis"
             : seriesRateLabel(s,rate)) +
+          (chartGenie && rate==="series" && !isLaborSeries(s) && ["monthly","annualized"].includes(selectedSeriesRate(s,rate)) &&
+            plottedUnit(s)==="Percent" ? "; percent" : "") +
           (s.unit === "pp" ? "; pp" : "") +
           (s.seasonal_adjustment === "NSA" ? "; NSA" : "") +
           ")";
@@ -23277,7 +23279,7 @@ function initChartCommands() {
       ...(chartGenie ? [helpOption("Make labels larger","Larger labels")] : []),
     ]],
     ["Series analysis",[
-      helpOption("Normalize Core PCE to 100 in January 2020","Normalize"),
+      helpOption("Normalize the series to January 2020","Normalize"),
       helpOption("Add a 4-period moving average of this series","Moving average"),
       ...(chartGenie ? [helpOption("36m ar","36-month annualized change")] : []),
       ...(chartGenie ? [helpOption("Show blue minus red","Blue minus red")] : []),
