@@ -78,6 +78,13 @@ class TestStars(unittest.TestCase):
         self.assertEqual(stars.lm({stars.LM_XLSX: f}.__getitem__),
                          {"date": "2026-10-01", "value": 1.98})
 
+    def test_lm_conflicting_latest_excel_and_iso_dates(self):
+        rows = [[date(2026, 12, 31), 1.87], ["2026-12-31", 1.98]]
+        for pair in (rows, rows[::-1]):
+            f = workbook("LM_RealRate", [["Date", "Median"], *pair])
+            with self.assertRaisesRegex(ValueError, "Conflicting neutral rates"):
+                stars.lm({stars.LM_XLSX: f}.__getitem__)
+
     def test_named_zaman_scalar_and_precise_vintage(self):
         f = workbook("Parameters", [
             ["r*, median implied long-run value from SEP (%)", 1.25],

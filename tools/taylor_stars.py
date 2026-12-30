@@ -87,8 +87,12 @@ def _last(rows, column):
             if isinstance(day, date):
                 yield day, row
 
-    day, latest = max(dated_rows(), key=lambda item: item[0])
-    return {"date": _quarter(day).isoformat(), "value": _value(latest[column])}
+    observations = list(dated_rows())
+    day = max(d for d, _ in observations)
+    values = {_value(row[column]) for d, row in observations if d == day}
+    if len(values) != 1:
+        raise ValueError(f"Conflicting neutral rates for {day}")
+    return {"date": _quarter(day).isoformat(), "value": values.pop()}
 
 
 def _ny(blob, hlw):
