@@ -35,6 +35,7 @@ def select_cases(cases, previous=None, groups=(), quick=False, affected=()):
     )
     transition_groups = {
         "Slideshow playback and return", "Scatter axis transformations", "Custom inflation transitions",
+        "Flow date readouts", "Stack average index edits", "Treasury comparison continuity",
     }
     selected.update(index for index, case in enumerate(cases)
                     if case["group"] in transition_groups or any(case.get(key) for key in required))

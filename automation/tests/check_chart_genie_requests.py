@@ -1280,10 +1280,7 @@ def open_path_dates(page, *, single=False):
         page.wait_for_function("!$('path-dates').inert && $('path-dates').querySelectorAll('input').length===1")
 
 
-def check_treasury_switch(page, case):
-    toggle=page.locator("#curve-labels")
-    if not page.locator("#treasury-view-controls.interactive-controls > label > select#treasury-view").is_visible():
-        return "Missing shared interactive view selector"
+def treasury_end_labels(page, expected):
     # Check the actual canvas text and positions, including coincident yields.
     visible_labels="""expected=>{
         const plot=treasuryCurveChart, ctx=plot.ctx, original=ctx.fillText, labels=[];
@@ -1298,7 +1295,14 @@ def check_treasury_switch(page, case):
                 p.y>=plot.chartArea.top && p.y<=plot.chartArea.bottom &&
                 labels.slice(i+1).every(q=>Math.abs(q.y-p.y)>=14));
     }"""
-    if not toggle.is_checked() or not page.evaluate(visible_labels,case["curveEndLabels"]):
+    return page.evaluate(visible_labels,expected)
+
+
+def check_treasury_switch(page, case):
+    toggle=page.locator("#curve-labels")
+    if not page.locator("#treasury-view-controls.interactive-controls > label > select#treasury-view").is_visible():
+        return "Missing shared interactive view selector"
+    if not toggle.is_checked() or not treasury_end_labels(page,case["curveEndLabels"]):
         return "Expected short, separated labels at the ends of the three Treasury curves"
     grouped=case.get("groupCurveLabels") and page.locator("#genie-ask").is_visible()
     if grouped:
@@ -1341,7 +1345,7 @@ def check_treasury_switch(page, case):
     if toggle.is_checked() or not page.evaluate("treasuryCurveChart.legend.options.display"):
         return "Switching views lost the Treasury label preference"
     click_chart_action(page, "#curve-labels")
-    if not page.evaluate(visible_labels,case["curveEndLabels"]):
+    if not treasury_end_labels(page,case["curveEndLabels"]):
         return "Turning curve labels back on failed"
     if page.locator("#path-dates").is_visible() or not page.locator('#treasury-curve-source a[href*="home.treasury"]').count():
         return "Curve has the wrong controls or source"
@@ -1688,6 +1692,43 @@ def check_label_resize(page, spec):
             && seriesLabelInteractions.get(chart).boxes.every(b=>b.x>chart.chartArea.right && b.right<=chart.width)""")
     finally:
         page.set_viewport_size(size)
+
+
+def check_average_index(page, spec):
+    set_stack_average(page)
+    for side in ("to", "from"):
+        pick_stack_month(page, side, spec[side])
+
+    def order():
+        return page.evaluate("chart.data.stackAverage.rows.map(r=>data.series.find(s=>s.id===r.id).contribution_group)")
+
+    initial = order()
+    page.evaluate(SNAPSHOT, spec["edit"])
+    if order() != initial[::-1]:
+        return "Failed to reverse the comparison"
+    breadth = spec["control"] == "band-index"
+    page.select_option("#" + spec["control"], "cpi" if breadth else "CPI")
+    page.wait_for_function("id=>!document.getElementById(id).disabled", arg=spec["control"])
+    problems = page.evaluate("""async spec=>{
+        const m=chart.data.stackAverage, bars=stackedChartDatasets(), issues=[];
+        const notice=$("stack-notice").textContent;
+        if (m?.count!==spec.complete || m.from!==spec.from || m.to!==spec.to ||
+                $("stack-notice").hidden || !notice.includes(spec.complete+" of 5 months"))
+            issues.push("Incorrect CPI comparison: "+notice);
+        const proto=CanvasRenderingContext2D.prototype,draw=proto.fillText,labels=[];
+        proto.fillText=function(text,...args){
+            if(this.canvas!==chart.canvas) labels.push(String(text));
+            return draw.call(this,text,...args);
+        };
+        try {await createChartPNG();} finally {proto.fillText=draw;}
+        if (!labels.join(" ").includes(notice)) issues.push("PNG omitted "+notice);
+        if (!m.rows.every((r,i)=>r.id===bars[i].seriesId && r.color===bars[i].borderColor &&
+                labels.some(label=>label.includes(r.name)))) issues.push("PNG comparison labels or stack mismatch");
+        return issues;
+    }""", spec)
+    if order() != initial[::-1]:
+        problems.append("Index switch reset stack order")
+    return ", ".join(problems)
 
 
 def check_stack_download(page, spec):
@@ -4378,6 +4419,49 @@ def check_curve_chips(page, spec):
         return "Editing a date lost the custom title or fixed an untouched lookback"
 
 
+def check_flow_readouts(page, spec):
+    result=page.locator(".chart-commands .command-result")
+    picker=page.locator("#fd-month")
+    if issue:=check_control_parity(page,{"commands":[spec["month"]],"expect":"fd-month","value":spec["date"]}):
+        return issue
+    previous=result.inner_text()
+    picker.select_option(spec["next"])
+    if previous and result.is_visible() and result.inner_text()==previous:
+        return "Net flows still reports the typed month after a picker change"
+    page.locator("#fd-all").click()
+    if issue:=check_control_parity(page,{"commands":[spec["reading"]],"expect":"fd-month","value":spec["next"]}):
+        return issue
+    reading=page.locator("#fd-metrics").get_attribute("aria-label")
+    if reading!=result.inner_text():
+        return "All flows did not report the selected month's unemployment change"
+    page.locator("#fd-history").click()
+    if result.is_visible() and reading in result.inner_text():
+        return "Flow history still reports the breakdown's unemployment change"
+    if issue:=check_control_parity(page,{"commands":[spec["range"]],"start":spec["start"]}):
+        return issue
+    if page.locator("#end").input_value()!=spec["end"]:
+        return "Flow history lost the end of the requested range"
+    previous=result.inner_text()
+    page.locator("#fd-net").click()
+    if not picker.is_visible() or picker.input_value()!=spec["next"]:
+        return "Returning from history lost the breakdown month"
+    if previous and result.is_visible() and result.inner_text()==previous:
+        return "Net flows still reports the hidden time series range"
+    reveal_command_box(page)
+    page.locator("#chart-command").fill(spec["pending"])
+    # Make the newer choice before the async command parser can finish.
+    if not page.evaluate("""async date=>{
+        const pending=$("chart-command").form.onsubmit(new Event("submit"));
+        const picker=$("fd-month");
+        picker.value=date;
+        picker.dispatchEvent(new Event("change",{bubbles:true}));
+        await pending;
+        return picker.value===date && $("fd-body").offsetWidth>0 &&
+            $("fd-metrics").getAttribute("aria-label").includes(month(date));
+    }""",spec["pickWhilePending"]):
+        return "An earlier date command replaced the newer month picker choice"
+
+
 def check_flow_views(page, spec):
     tabs=page.locator("#flow-drivers [role=tab]")
     if tabs.all_inner_texts()!=spec["tabs"]:
@@ -4623,6 +4707,55 @@ def check_yield_legend(page, spec):
     dates[0]=spec["replace"]
     page.wait_for_function("d=>!$('curve-dates').inert && treasuryCurveChart.curveDates[0]===d",arg=dates[0])
     return check_exports(labels())
+
+
+def check_treasury_continuity(page, spec, initial):
+    if day := spec.get("pending"):
+        # Hold the archive response while changing the visible chart's labels.
+        page.evaluate("""() => {
+            const archive=DashboardData.download("treasury-curves.json","no-store");
+            treasuryCurveChecked=Date.now();
+            treasuryCurveData=new Promise(resolve=>window.finishArchive=()=>resolve(archive));
+        }""")
+        page.locator("#curve-add-date").click()
+        page.locator("#curve-dates input").last.fill(day)
+        page.wait_for_function("$('curve-dates').inert")
+        click_chart_action(page,"#curve-labels")
+        page.evaluate("finishArchive()")
+        page.wait_for_function("day=>treasuryCurveChart.curveDates.includes(day)",arg=day)
+        if page.locator("#curve-labels").is_checked() or not page.evaluate("treasuryCurveChart.legend.options.display"):
+            return "Adding a yield date overwrote the newer legend choice"
+        click_chart_history(page)
+        page.wait_for_function("!historyBusy")
+        if not page.evaluate("treasuryCurveChart.curveDates.length===3 && treasuryCurveChart.legend.options.display"):
+            return "Undoing a date also undid the separate label change"
+        return
+
+    select_treasury_view(page,"impliedPath")
+    open_path_dates(page)
+    page.locator("#path-add-date").click()
+    page.locator("#path-dates input").last.fill(spec["path"])
+    page.wait_for_function("day=>treasuryCurveChart.data.datasets.some(d=>d.label===day)",arg=spec["path"])
+    click_chart_action(page,"#path-labels")
+    page.wait_for_function("!$('path-labels').disabled && treasuryCurveChart.legend.options.display")
+    click_chart_history(page)
+    page.wait_for_function("!historyBusy && $('path-labels').checked")
+    select_treasury_view(page,"nominal")
+    if page.evaluate("treasuryCurveChart.curveDates")!=spec["dates"]:
+        return "Undoing path labels discarded the customized yield dates"
+    if not treasury_end_labels(page,spec["dates"]):
+        return "The restored yield curves lost their date labels"
+    select_treasury_view(page,"impliedPath")
+    if not page.evaluate("day=>treasuryCurveChart.data.datasets.some(d=>d.label===day)",spec["path"]):
+        return "Returning to the implied path lost its extra comparison"
+    end_label=spec["path"] if page.evaluate("treasuryCurveChart.width<560") else spec["endLabel"]
+    if not treasury_end_labels(page,[end_label]):
+        return "The added path is missing its end date"
+    ask=page.locator("#genie-ask")
+    (ask if ask.is_visible() else page.locator("#treasury-curve-close")).click()
+    page.wait_for_function("!treasuryCurveQuery && !historyBusy && !$('return-to-series').disabled && $('chart').offsetWidth>0")
+    if series_signature(page)!=initial:
+        return "Closing the Treasury views lost the original unemployment chart or its range"
 
 
 def check_yield_dates(page):
@@ -8925,7 +9058,7 @@ def run_case(page, case, url, *, live=False):
         prior_series=series_signature(page)
         if prior_series[0]!=spec["series"] or page.evaluate("chartRangeSnapshot().years")!=spec["years"]:
             return "miss", "Unexpected starting chart before opening forecasts", prior_series
-    if case.get("checkToolTransitions") or case.get("checkCalculatorReturn"):
+    if case.get("checkToolTransitions") or case.get("checkCalculatorReturn") or case.get("checkTreasuryContinuity"):
         prior_series=series_signature(page)
     if case.get("checkShortLandscape") and page.viewport_size["width"]<=640:
         original=page.viewport_size
@@ -9111,7 +9244,7 @@ def run_case(page, case, url, *, live=False):
             page.wait_for_function("!$('inflation-builder').busy && !$('basket-editor').hidden")
         # Time-series scenarios exercise the transition grid and its chart on the third tab.
         if case["toolButton"]=="Job market flows" and not any(case.get(k) for k in
-                ("checkFlowDrivers","checkFlowViews","checkToolTransitions")):
+                ("checkFlowDrivers","checkFlowViews","checkFlowReadouts","checkToolTransitions")):
             page.get_by_role("tab",name="Flow history",exact=True).click()
             page.locator("#flow-grid").wait_for()
         if case.get("oilBenchmark") or case.get("checkBrentSwitch"):
@@ -10235,6 +10368,9 @@ def run_case(page, case, url, *, live=False):
             return "miss", problem, case["request"]
     if spec := case.get("checkLabelResize"):
         if problem := check_label_resize(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkAverageIndex"):
+        if problem := check_average_index(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkStackDownload"):
         if problem := check_stack_download(page, spec):
@@ -11798,6 +11934,9 @@ def run_case(page, case, url, *, live=False):
         finally:
             page.set_viewport_size(size)
 
+    if not problem and case.get("checkFlowReadouts"):
+        if issue:=check_flow_readouts(page,case["checkFlowReadouts"]):
+            return "miss",issue,case["request"]
     if not problem and case.get("checkFlowViews"):
         if issue:=check_flow_views(page,case["checkFlowViews"]):
             return "miss",issue,case["request"]
@@ -11868,6 +12007,9 @@ def run_case(page, case, url, *, live=False):
         if not problem and case.get(key):
             if issue:=check(page):
                 return "miss",issue,case["request"]
+    if not problem and case.get("checkTreasuryContinuity"):
+        if issue := check_treasury_continuity(page, case["checkTreasuryContinuity"], prior_series):
+            return "miss", issue, case["request"]
     if not problem and case.get("checkYieldLegend"):
         if issue := check_yield_legend(page, case["checkYieldLegend"]):
             return "miss", issue, case["request"]

@@ -788,8 +788,9 @@
   let displayedMeasureName;
   const historyLabel=root.querySelector(".barometer-history-chart").getAttribute("aria-label");
   const desktop = window.matchMedia("(min-width: 1024px)");
+  let active;
   desktop.addEventListener("change", () => {
-    if (historyData.length) renderHistory(historyData);
+    if (historyData.length) renderHistory(historyData,true);
   });
   const node = (tag, attributes = {}, text) => {
     const el = document.createElementNS(ns, tag);
@@ -797,7 +798,7 @@
     if (text !== undefined) el.textContent = text;
     return el;
   };
-  function renderHistory(readings) {
+  function renderHistory(readings,resizing=false) {
     // History dates are monthly even when the forecast targets a quarter.
     const history=[];
     for (const row of readings) {
@@ -816,7 +817,8 @@
     const valueLabel = tooltip.querySelector(".barometer-tooltip-value");
     const contextLabel = tooltip.querySelector("span:last-child");
     const summary = root.querySelector(".dial-movement > summary");
-    // Fit the reading in the note's space without shifting the plot under a finger.
+    // A layout-only redraw keeps the inspected month, including across gaps.
+    const resume = resizing && !tooltip.hidden;
     svg.onblur?.();
     note.style.minHeight = "3em";
     tooltip.style.padding = "3px 8px";
@@ -872,7 +874,7 @@
     if (lastYear!==firstYear) yearMark(lastYear,right,"end");
     const guide = node("line", {y1:top,y2:bottom,class:"barometer-hover-guide",visibility:"hidden"});
     svg.replaceChildren(...marks,guide);
-    let active = history.length - 1;
+    if (!resizing) active = history.length - 1;
     const dateFormat = new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
     const formatDate = date => dateFormat.format(new Date(date + "-01T00:00:00Z"));
     function show(index) {
@@ -958,6 +960,7 @@
       show(event.key === "Home" ? 0 : event.key === "End" ? history.length-1 : active + (event.key === "ArrowRight" ? 1 : -1));
     };
     host.ontoggle = () => { if (!host.open) hide(); };
+    if (resume) show(active);
   }
   if (nowcast) {
     let nowcasts = {};
@@ -1111,7 +1114,7 @@
         const label = employment || unemployment || tightness
           ? new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(period+"-01T00:00:00Z"))
           : period.replace("Q"," Q")+(yearForecast ? " · 4-quarter growth" : " · annualized");
-        root.querySelector(".barometer-dial").setAttribute("aria-label",labor ? barometerName+" for "+label+": "+displayValue(latestValue)+". "+referenceText(result.benchmark)+"." : barometerName+" for "+period.replace("Q"," Q")+": "+tenth(latestValue)+"%, relative to CBO potential growth of "+tenth(result.benchmark)+"%.");
+        root.querySelector(".barometer-dial").setAttribute("aria-label",labor ? barometerName+" for "+label+": "+displayValue(latestValue)+". "+referenceText(result.benchmark)+"." : barometerName+" for "+label+": "+tenth(latestValue)+"%, relative to CBO potential growth of "+tenth(result.benchmark)+"%.");
         const headingPeriod = root.querySelector(".barometer-period");
         headingPeriod.textContent = label;
         headingPeriod.title = "As of "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of+"T00:00:00Z"));
@@ -1122,10 +1125,11 @@
         root.querySelector(".barometer-reference").textContent = reference;
         root.querySelector(".barometer-history .note").textContent = "Hover or tap for values · line: " + reference + ".";
         root.querySelector(".barometer-history-tooltip span:last-child").textContent = horizonLabel;
+        const period = forecastPeriod(result.as_of,result.target_end);
+        root.querySelector(".barometer-period").textContent = period;
         root.querySelector(".barometer-dial").setAttribute("aria-label",
-          displayedMeasureName + " inflation over the next " + horizon + " months: " + tenth(latestValue) +
-          "%, relative to the " + reference + ".");
-        root.querySelector(".barometer-period").textContent = forecastPeriod(result.as_of,result.target_end);
+          displayedMeasureName + " " + horizon + "-month inflation forecast for " + period + ": " +
+          tenth(latestValue) + (horizon===3 ? "% annualized" : "%") + ", relative to the " + reference + ".");
       }
       root.querySelector(".barometer-instrument").removeAttribute("hidden");
       if (gdp) {

@@ -8435,6 +8435,9 @@ async function createChartPNG(title = currentExportTitle()) {
   ctx.font = '22px "Source Sans"';
   const noteLines = canvasLines(ctx, $("chart-note").textContent.trim().replace("Choose growth rates beside each series; rates and job counts keep published units.","Rates and job counts use published units."), 2180);
   if (rateNote) noteLines.unshift(rateNote);
+  // Carry the common sample and subtotal caveats with the exported comparison.
+  if (chart.data.stackAverage && !$("stack-notice").hidden)
+    noteLines.push(...canvasLines(ctx,$("stack-notice").textContent,2180));
   if (chartGenie && $("inflation-bands")?.hidden===false)
     noteLines.push(...canvasLines(ctx,$("band-note").textContent,2180));
   const comparison=laborExportTitle();
@@ -12672,7 +12675,12 @@ async function showContributions(command,intent,interactiveRange,comparisons=[])
     }
     return [];
   }
-  const groups=command.component ? resolveComponents(command.component) : config.groups;
+  // Keep the user's order only when the new basket has the same components.
+  const previous=interactiveRange && contributionStack?.manualOrder && plottedContributionParts();
+  const keepOrder=previous && contributionStack.key===contributionStackKey(previous) &&
+    previous.length===config.groups.length && previous.every(s=>config.groups.includes(contributionGroup(s)));
+  const groups=command.component ? resolveComponents(command.component) :
+    keepOrder ? previous.map(contributionGroup) : config.groups;
   const parts=pickedPart ? [pickedPart] : groups.map(group=>candidates.find(s=>contributionGroup(s)===group));
   if (!parts.length || parts.some(s=>!s)) return {error:"Choose the categories listed under Contributions to "+config.label+"."};
   const total=config.total || scope;
@@ -12728,7 +12736,9 @@ async function showContributions(command,intent,interactiveRange,comparisons=[])
     chartStyles[id]={...chartStyles[id],type:partIds.includes(id) && command.type!=="line"?"bar":"line"};
   }
   for (const [i,{series}] of requested.entries()) applyChartOverlay(series.id,"line",rates[i].resolved,total);
-  if (intent==="replace" && inflationCategoryStack(parts) && contributionStack?.key===contributionStackKey(parts))
+  if (keepOrder)
+    contributionStack={key:contributionStackKey(parts),enabled:true,manualOrder:true};
+  else if (intent==="replace" && inflationCategoryStack(parts) && contributionStack?.key===contributionStackKey(parts))
     contributionStack=undefined;
   if (command.component && command.barsOnly && parts.length>1)
     contributionStack={key:contributionStackKey(parts),enabled:true};
@@ -15027,7 +15037,7 @@ function yieldDateControls(days,refs,slots,min,max) {
   host.replaceChildren();
   treasuryDatePickers(host,days,min,max,6,"curve",async(i,value,destination)=>{
     if (host.inert || original!==treasuryCurveChart) return;
-    const before=captureChartEdit(), dates=refs.slice(), nextSlots=slots.slice();
+    const dates=refs.slice(), nextSlots=slots.slice();
     const focus=controls().indexOf(destination || document.activeElement);
     if (value) {
       dates[i]=value;
@@ -15038,7 +15048,11 @@ function yieldDateControls(days,refs,slots,min,max) {
     }
     host.inert=true;
     try {
-      const reply=await showTreasuryCurve({...treasuryCurveQuery,dates,curveSlots:nextSlots},original);
+      let before;
+      const reply=await showTreasuryCurve({...treasuryCurveQuery,dates,curveSlots:nextSlots},original,current=>{
+        before=captureChartEdit();
+        return {...current,dates,curveSlots:nextSlots};
+      });
       if (reply.cancelled) return;
       if (reply.error) yieldDateControls(days,refs,slots,min,max);
       else rememberChartEdit(before);
@@ -15063,7 +15077,7 @@ function toggleYieldCurve(event,item,legend) {
   rememberViewPreferences();
 }
 
-async function showTreasuryCurve(command,origin) {
+async function showTreasuryCurve(command,origin,edit) {
   if (command.mode==="impliedPath") return showImpliedPath(command);
   // The menu warms both default views in one small request. Historical and
   // custom curves still load the full archive, as do older releases.
@@ -15087,6 +15101,8 @@ async function showTreasuryCurve(command,origin) {
   }
   if (origin && origin!==treasuryCurveChart) return {cancelled:true,keepChart:true};
   if (!history) return {error:"The Treasury curve data could not be loaded. Try again.",keepChart:true,downloadFailed:true};
+  // Apply a pending date edit to the current labels and legend visibility.
+  if (edit) command=edit(treasuryCurveQuery);
   const mode=command.mode;
   const keys=mode==="both" || mode==="breakeven" ? ["nominal","real"] : [mode];
   const common=keys.length===2 ? new Set(history.real.rows.map(([day])=>day)) : null;
@@ -15237,7 +15253,7 @@ function recordChartEdit(before) {
 function chartHistoryState() {
   const view=chartViewSnapshot();
   if (typeof chartGenie==="undefined" || !chartGenie) return view;
-  return {...view,automaticRange,briefing:briefingView?.command};
+  return {...view,automaticRange,briefing:briefingView?.command,alternateTreasuryView};
 }
 function historyCommand(text) {
   return /^(?:please )?(undo|redo)(?: (?:that|the last)(?: change| edit| switch| removal)?)?[.!?]*$/i.exec(text.trim())?.[1].toLowerCase();
@@ -15431,6 +15447,8 @@ async function restoreChartEdit(previous) {
       if (restored.error) return {message:"Undid the last chart change. The Treasury curve is unavailable."};
     }
   }
+  // Undoing an edit in one Treasury view must also retain the other view.
+  if (treasuryCurveQuery) alternateTreasuryView=previous.alternateTreasuryView;
   if (recessionQuery!==previous.recessionQuery) {
     clearRecessionComparison();
     const command=previous.recessionQuery && await interpretChartGenie(previous.recessionQuery);
@@ -17707,8 +17725,8 @@ async function inflationBandsPreset(reset,range,request={}) {
   const share=reset ? Boolean(request.cuts) : $("band-view").value==="above";
   const panel=$("inflation-bands");
   const monthly=share && !reset && panel.shareRate==="monthly";
-  // Keep selected bands and their palette positions when switching the index.
-  const bands=!reset && !share && selected.length<colors.length && selected.every(id=>id.startsWith("bands_"))
+  // Keep the selected bands, their order and their palette positions across indexes.
+  const bands=!reset && !share && selected.length && selected.every(id=>id.startsWith("bands_"))
     ? selected.map(id=>Number(id.slice(-1))) : colors.map((_,i)=>i);
   const ids=share?(request.cuts || $("band-cut").value.split(",")).map(cut=>"above_"+basket+"_"+method+"_"+cut):
     bands.map(i=>"bands_"+basket+"_weighted_"+i);
@@ -17993,6 +18011,10 @@ function showFlowDrivers(panel,snapshot,saved) {
   function edit(change) {
     const {commit}=beginPanelEdit();
     panel.setDriverView(change);
+    // A typed date, range or reading describes the previous view. Keep any
+    // interactive command choices, but retire plain replies on a direct edit.
+    const result=document.querySelector(".chart-commands .command-result");
+    if (!result.childElementCount) result.textContent=timeline.hidden ? "" : jobFlowCaption(panel.codes);
     commit();
     rememberViewPreferences();
   }
@@ -23362,6 +23384,8 @@ function initChartCommands() {
   }
   async function handleSubmission(submitted) {
     if (input.readOnly) return;
+    const flows=$("job-flows");
+    const breakdown=flows && !flows.hidden && !$("fd-body").hidden && flows.drivers;
     const history=historyCommand(submitted);
     if (history) {
       pendingOperand=pendingSeries=pendingTradeGold=pendingReference=pendingStyle=pendingDetrend=undefined;
@@ -23423,6 +23447,18 @@ function initChartCommands() {
       return {status:"failed",reason};
     }
     if (submitted!==input.value || input.readOnly) return {status:"failed",reason:"Superseded before execution."};
+    // Parsing a month can outlast a newer picker or tab selection. Don't
+    // apply the old date to that selection or turn it into a history range.
+    const single=interpretation.commands.length===1 && interpretation.commands[0].command;
+    if (breakdown && (flows.drivers.date!==breakdown.date || flows.drivers.mode!==breakdown.mode) &&
+        single?.action==="range" && !single.series && single.period) {
+      const bounds=chartDisplayBounds(single.period);
+      if (bounds && bounds[0]===bounds[1]) {
+        input.value="";
+        syncPrediction();
+        return {status:"cancelled",reason:"Flow selection changed."};
+      }
+    }
     const parts=interpretation.commands.map(command=>command.text);
     if (!parts.length) {markUnanswered(true);result.textContent="Enter a chart question.";return {status:"clarification",reason:result.textContent};}
     if (localCommand?.action==="residualize") {

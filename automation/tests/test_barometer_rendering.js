@@ -52,6 +52,11 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   if(kinds[i]==='employment')assert.equal(root.querySelector('.barometer-reference').textContent,'56k estimated breakeven');
   if(kinds[i]==='tightness')assert.equal(root.querySelector('.barometer-reference').textContent,'V/U = 1');
   if(kinds[i]==='wage')assert.equal(root.querySelector('.barometer-reference').textContent,'3.8% nominal wage target');
+  const spoken=root.querySelector('.barometer-dial').attrs['aria-label'];
+  if(['activity','gdp-forecast','gdp-year-forecast','inflation-3','inflation-12'].includes(kinds[i]))
+    assert.ok(spoken.includes(root.querySelector('.barometer-period').textContent),spoken);
+  if(kinds[i]==='inflation-3')assert.match(spoken,/annualized/);
+  if(kinds[i]==='inflation-12')assert.doesNotMatch(spoken,/annualized/);
   if(kinds[i]==='gdp-forecast'){
     assert.equal(root.querySelector('.barometer-period').textContent,'2027 Q1 · annualized');
     assert.equal(root.querySelector('.barometer-reading').attrs.title,'Survey consensus 4.5%');
@@ -649,7 +654,7 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
     addEventListener(name,fn){if(name==='DOMContentLoaded')startup.push(fn);}},
    window:{addEventListener(name,fn){events[name]=fn;},
     matchMedia(query){return {matches:true,addEventListener(name,fn){
-     if(query.includes('1024px'))resize.push(()=>{this.matches=false;fn();});
+     if(query.includes('1024px'))resize.push(()=>{this.matches=!this.matches;fn();});
     }};},
     DashboardData:{async download(url){
      if(url.startsWith('barometer-measures'))return pending;
@@ -668,6 +673,18 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
     assert.equal(card.querySelector('.barometer-history-tooltip').querySelector('.barometer-tooltip-value').textContent,values[i]);
    }
   }
+  // Resizing a focused history should preserve both the tooltip and arrow-key position.
+  const plot=cards[1].querySelector('.barometer-history-chart');
+  const tip=cards[1].querySelector('.barometer-history-tooltip');
+  plot.onkeydown({key:'Home',preventDefault(){}});
+  resize[1]();
+  assert.equal(tip.hidden,false);
+  assert.equal(tip.querySelector('.barometer-tooltip-date').textContent,'Jan 2010');
+  plot.onkeydown({key:'ArrowRight',preventDefault(){}});
+  assert.equal(tip.querySelector('.barometer-tooltip-date').textContent,'Feb 2010');
+  plot.onkeydown({key:'Escape',preventDefault(){}});
+  resize[1]();
+  assert.equal(tip.hidden,true,'Resizing does not reopen a dismissed reading');
   if(back)events.pageshow?.({persisted:false});
   select.value='core';
   if(!back)select.events.change();
