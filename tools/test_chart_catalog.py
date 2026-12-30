@@ -230,6 +230,22 @@ class PublicCatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 catalog.bls_recent(ids[:1],2026,lambda _:catalog.encode(response))
 
+    def test_jolts_blank_value_cannot_be_replaced_by_footnote(self):
+        for kind in ('QUL', 'JOL'):
+            sid = 'JTS100000000000000' + kind
+            text = (f'{sid}  \t2026\tM07\t   \t1\n{sid}\t2026\tM08\t  0\t2\n'
+                    f'{sid} 2026 M09 102\n{sid}\t2026\tM13\t100\n')
+            self.assertEqual(list(catalog.jolts_bulk_rows(text, {sid})),
+                             [(sid, '2026-08-01', '0'), (sid, '2026-09-01', '102')])
+
+    def test_jolts_duplicate_isolated_by_industry(self):
+        ids = {code: 'JTS' + code + '000000000JOL' for code in ('100000', '230000')}
+        a, b = ids.values()
+        rows = f'{a} 2026 M05 7\n{a} 2026 M05 6\n{b} 2026 M05 0'
+        points, duplicates = catalog.jolts_industry_points(rows, ids)
+        self.assertEqual(duplicates, {a})
+        self.assertEqual(points['230000'], {'2026-05-01': 0.0})
+
     def test_jolts_revisions_and_missing_month(self):
         prior = {'2026-06-01':10,'2026-07-01':11}
         recent = {'2026-07-01':12,'2026-08-01':13,'2026-09-01':14,'2026-10-01':15}

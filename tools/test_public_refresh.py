@@ -112,6 +112,12 @@ class RefreshTests(unittest.TestCase):
             self.assertFalse(check(key, last, date(2026, 12, 31)))
             self.assertTrue(check(key, last, date(2027, 1, 1)))
 
+    def test_claims_friday_cannot_mask_stale_saturday(self):
+        for key in ('claims_initial_tx', 'claims_continued_tx'):
+            for points in ([], [['2026-12-05', 10], ['2026-12-25', 11]]):
+                self.assertTrue(cc.weekly_issue(key, {'stock_closes': points},
+                                                date(2026, 12, 28), '2026-12'))
+
     def test_monitor_uses_weekly_history_even_in_current_month(self):
         # Only the coverage monitor is under test. Other release providers need
         # authenticated build inputs that are absent from public checkouts.

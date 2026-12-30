@@ -199,6 +199,8 @@ def weekly_issue(key, payload, today, through):
     try:
         last, value = payload['stock_closes'][-1]
         observed = date.fromisoformat(last)
+        if key.startswith(('claims_initial_', 'claims_continued_')) and observed.weekday() != 5:
+            raise ValueError
         if observed.isoformat() != last or last[:7] != through or not math.isfinite(value):
             raise ValueError
     except (KeyError, IndexError, ValueError, TypeError):
@@ -246,6 +248,33 @@ def coverage_issues(catalog, output, today, bea='', jolts='', *, include_groups=
             if issue := weekly_issue(key, payload, today, through):
                 issues.append(issue)
     return issues
+
+
+def jolts_bulk_rows(published, ids):
+    """Read monthly BLS cells without moving numeric footnotes into blank values."""
+    for line in published.splitlines():
+        if not line.startswith('JTS'):
+            continue
+        fields = [field.strip() for field in line.split('\t')] if '\t' in line else line.split()
+        if len(fields) < 4 or fields[0] not in ids:
+            continue
+        sid, year, period, value = fields[:4]
+        if (re.fullmatch(r'\d{4}', year) and re.fullmatch(r'M(0[1-9]|1[0-2])', period)
+                and value not in ('', '-')):
+            yield sid, f'{year}-{period[1:]}-01', value
+
+
+def jolts_industry_points(published, ids):
+    """Keep conflicting series separate so other industries can still refresh."""
+    by_industry = {code: {} for code in ids}
+    duplicates = set()
+    for sid, day, value in jolts_bulk_rows(published, set(ids.values())):
+        points = by_industry[sid[3:9]]
+        if day in points:
+            duplicates.add(sid)
+        else:
+            points[day] = float(value)
+    return by_industry, duplicates
 
 
 def merge_jolts(old, bulk, recent, expected):
@@ -815,15 +844,8 @@ def build(cache):
         except (OSError, UnicodeError):
             if cache: raise
             published=''
-        by_industry={code:{} for code in industries}
-        for line in published.splitlines()[1:]:
-            fields=line.split()
-            if len(fields)<4: continue
-            sid,y,m,v=fields[:4]
-            group=sid[3:9]
-            if group in industries and sid=='JTS'+group+'000000000'+kind and re.fullmatch('M(0[1-9]|1[0-2])',m) and v!='-':
-                by_industry[group][y+'-'+m[1:]+'-01']=float(v)
         ids = {industry:'JTS'+industry+'000000000'+kind for industry in industries}
+        by_industry, duplicates = jolts_industry_points(published, ids)
         codes = {i:'JTS'+(i if i.endswith('99') else i[:4])+kind for i in industries}
         recent = {}
         if not cache:
@@ -849,6 +871,8 @@ def build(cache):
         def publish(industry):
             code=codes[industry]
             sid=ids[industry]
+            if sid in duplicates:
+                raise ValueError('Duplicate JOLTS month for ' + sid)
             pts=by_industry[industry]
             if cache and (cache/(code+'.csv')).exists():
                 fresher=data(code)

@@ -3,9 +3,8 @@ from datetime import date
 from functools import partial
 import json
 from pathlib import Path
-import re
 
-from chart_catalog import idx, jolts_updates, label, merge_jolts
+from chart_catalog import idx, jolts_bulk_rows, jolts_updates, label, merge_jolts
 from public_sources import fetch
 
 
@@ -28,17 +27,8 @@ def _bulk(filename, ids):
     except OSError:
         raw = fetch('https://download.bls.gov' + path, timeout=60)
     series = {sid: [] for sid in ids}
-    for line in raw.decode('utf-8-sig').splitlines():
-        if not line.startswith('JTS'):
-            continue
-        # Preserve blank tab-separated values so numeric footnotes stay separate.
-        fields = [field.strip() for field in line.split('\t')] if '\t' in line else line.split()
-        if len(fields) < 4 or fields[0] not in series:
-            continue
-        sid, year, period, value = fields[:4]
-        if (re.fullmatch(r'\d{4}', year) and re.fullmatch(r'M(0[1-9]|1[0-2])', period)
-                and value not in ('', '-')):
-            series[sid].append((f'{year}-{period[1:]}-01', value))
+    for sid, day, value in jolts_bulk_rows(raw.decode('utf-8-sig'), series):
+        series[sid].append((day, value))
     if not any(series.values()):
         raise ValueError('No JOLTS industry data in ' + filename)
     return series
