@@ -2606,6 +2606,7 @@ function showPickerPage(terms) {
         const {value,done}=pending || rows.next();
         pending=null;
         if (done) {
+          if (focus) $("series-done").focus();
           empty.hidden=Boolean(menu.firstChild);
           menu.removeAttribute("aria-busy");
           return;
@@ -2638,12 +2639,13 @@ function showPickerPage(terms) {
         }
         const label=pickerOption(row);
         fieldset.append(label);
-        if (focus) {label.firstElementChild.focus();focus=false;}
+        if (focus && !label.firstElementChild.checked && !label.firstElementChild.disabled) {label.firstElementChild.focus();focus=false;}
         remaining--;
       }
       menu.removeAttribute("aria-busy");
       loading=false;
       more.hidden=false;
+      if (focus) $("series-done").focus();
     }
     append();
   }
@@ -7930,7 +7932,7 @@ if ($("series-more")) {
   const more=$("series-more"), list=more.parentElement;
   more.onclick=()=>pickerPage?.(true);
   list.addEventListener("scroll",()=>{
-    if (!more.hidden && list.scrollHeight-list.scrollTop-list.clientHeight<480) pickerPage?.();
+    if (!more.hidden && document.activeElement!==more && list.scrollHeight-list.scrollTop-list.clientHeight<480) pickerPage?.();
   },{passive:true});
 }
 $("series-picker")?.addEventListener("toggle", () => {

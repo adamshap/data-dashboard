@@ -9218,11 +9218,18 @@ def check_genie_navigation(page, case):
         ask.press("Enter")
         expect(field).to_be_visible()
         expect(ask).to_be_focused()
+        if case.get("checkEarlyBlur"):
+            # Some browsers drop focus on display:none before media query callbacks.
+            ask.evaluate('''button => window.addEventListener("resize", () => {
+                if (!button.getClientRects().length) button.blur();
+            }, {once:true})''')
         try:
             page.set_viewport_size({"width": 1280, "height": 800})
             expect(field).to_be_focused()
+            expect(ask).to_be_hidden()
         finally:
             page.set_viewport_size(original)
+        expect(panel).to_have_attribute("data-mobile-section", "ask")
         destination.press("Enter")
         expect(result).to_be_visible()
         expect(destination).to_be_focused()
@@ -12110,6 +12117,20 @@ def run_case(page, case, url, *, live=False):
         page.wait_for_function("!briefingView")
         if not summary.is_visible():
             return "miss", "Choose series should return with the time series", None
+    if not problem and case.get("checkPickerPaginationFocus"):
+        page.locator("#series-picker > summary").click()
+        page.locator("#series-search").fill("price")
+        page.locator("#series-more").wait_for()
+        page.locator("#series-reset").press("Shift+Tab")
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))")
+        if not page.locator("#series-more:focus").is_visible():
+            return "miss", "Scrolling to Show more lost keyboard focus", None
+        page.keyboard.press("Enter")
+        if not page.locator("#series-menu input:focus").is_visible():
+            return "miss", "Show more should focus a visible series", None
+        page.keyboard.press("Escape")
+        if not page.locator("#series-picker:not([open]) > summary:focus").is_visible():
+            return "miss", "Escape should restore Choose series focus", None
     if not problem and (picker := case.get("checkSeriesPicker")):
         summary=page.locator("#series-picker > summary")
         summary.click()

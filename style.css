@@ -1893,6 +1893,8 @@ body[data-dashboard="genie"] .chart-commands {
   padding-inline: 0;
 }
 #genie-ask, #genie-ask-title { display:none; }
+/* Keep Ask visible until the desktop media query handler transfers focus. */
+#genie-ask:focus { display:block; }
 .command-heading {
   position: relative;
   display: flex;
