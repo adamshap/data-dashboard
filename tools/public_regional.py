@@ -36,6 +36,8 @@ def _read_table(raw, table):
     start = fields.index('Unit') + 1
     # DictReader silently keeps the last value for a repeated header.
     metadata = set(fields[:start])
+    if len(metadata) != start:
+        raise ValueError(f'Duplicate {table} metadata column')
     for column in fields[start:]:
         if column in metadata or column in dates:
             raise ValueError(f'Duplicate {table} quarter {column}')
@@ -49,14 +51,26 @@ def _read_table(raw, table):
         previous = period
         # chart_catalog.add assigns the observation to the quarter-end month.
         dates[column] = f'{year:04}-{3 * quarter - 2:02}-01'
+    if any(re.fullmatch(r'\d{4}:Q[1-4]', column) for column in metadata):
+        raise ValueError(f'Unexpected {table} quarter before Unit')
     if not dates:
         raise ValueError(f'No {table} quarters')
     rows = {}
+    geographies = {}
     for row in reader:
         # BEA marks Alaska and Hawaii with an asterisk in the income file.
         state = (row['GeoName'] or '').strip().rstrip(' *')
         if state in STATES.values():
-            rows.setdefault((state, row['LineCode']), []).append(row)
+            line = (row['LineCode'] or '').strip().lstrip('0')
+            rows.setdefault((state, line), []).append(row)
+            fips = (row.get('GeoFIPS') or '').strip()
+            if fips:
+                geographies.setdefault((fips, line), set()).add(state)
+    # A repeated geographic code makes both names ambiguous for this line.
+    for (_, line), states in geographies.items():
+        if len(states) > 1:
+            for state in states:
+                rows.pop((state, line), None)
     return dates, rows
 
 

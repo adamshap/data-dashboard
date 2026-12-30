@@ -47,6 +47,31 @@ class TestPair(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(self.data, detail, self.manifest)
 
+    def test_repeated_detail_codes_must_agree(self):
+        # A price index can appear in two branches of the same table.
+        first = self.detail["series"][0]
+        duplicate = dict(first, levels=first["levels"][:])
+        self.detail["series"].append(duplicate)
+        check(self.data, self.detail, self.manifest)
+        duplicate["levels"][0] += 0.01
+        for reverse in (False, True):
+            if reverse:
+                self.detail["series"].reverse()
+            with self.assertRaisesRegex(ValueError, "Conflicting.*DPCERG"):
+                check(self.data, self.detail, self.manifest)
+
+    def test_boolean_is_not_an_unchanged_price_or_rate(self):
+        series = self.data["series"][0]
+        detail = self.detail["series"][0]
+        series["rates"] = {"monthly": [None, 0], "annualized": [None, 0]}
+        detail["levels"] = [1, 1]
+        check(self.data, self.detail, self.manifest)
+        for row, invalid in ((detail["levels"], True), (series["rates"]["monthly"], False)):
+            old, row[1] = row[1], invalid
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "DPCERG"):
+                check(self.data, self.detail, self.manifest)
+            row[1] = old
+
     def test_stale_detail_period(self):
         self.detail["series"][0]["through"] = "2026-06"
         with self.assertRaisesRegex(ValueError, "DPCERG.*2026-07"):

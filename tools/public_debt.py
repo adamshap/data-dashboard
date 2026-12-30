@@ -68,9 +68,10 @@ def _quarter(value):
     match = re.fullmatch(r'(\d{2}|\d{4})\s*:?\s*Q([1-4])', str(value).strip(), re.I)
     if match:
         year, q = map(int, match.groups())
-        if year < 100:
+        if len(match[1]) == 2:
             year += 1900 if year == 99 else 2000
-        return date(year, q * 3 - 2, 1).isoformat()
+        if year:
+            return date(year, q * 3 - 2, 1).isoformat()
 
 
 def _workbooks():
@@ -83,7 +84,7 @@ def _workbooks():
         try:
             html = fetch(page).decode('utf-8', errors='replace')
         except OSError:
-            if page == BANK:
+            if page == BANK or (releases and archive and max(releases) >= report_date):
                 continue
             raise
         for href in re.findall(r'''href\s*=\s*["']([^"']+)["']''', html, re.I):
@@ -93,17 +94,17 @@ def _workbooks():
                     'www.newyorkfed.org', 'newyorkfed.org', 'resources.newyorkfed.org'):
                 continue
             name = link.path.rsplit('/', 1)[-1].lower()
-            match = re.fullmatch(r'hhd_?c_report_(\d{4}q[1-4])(?:\.xlsx)?', name)
+            match = re.fullmatch(r'hhd_?c_report_([1-9]\d{3}q[1-4])(?:\.xlsx)?', name)
             if match:
                 releases.setdefault(_quarter(match[1]), url)
-            elif pdf := re.fullmatch(r'hhdc_(\d{4}q[1-4])(?:\.pdf)?', name):
+            elif pdf := re.fullmatch(r'hhdc_([1-9]\d{3}q[1-4])(?:\.pdf)?', name):
                 report_date = max(report_date, _quarter(pdf[1]))
-            elif name == 'pre2003_data.xlsx':
+            elif name == 'pre2003_data.xlsx' and archive is None:
                 archive = url
-        # A new report PDF can appear before the matching data link.
-        if releases and archive and max(releases) >= report_date:
-            latest = max(releases)
-            return latest, releases[latest], archive
+    # Either index can lag, and a new PDF can precede the matching workbook.
+    if releases and archive and max(releases) >= report_date:
+        latest = max(releases)
+        return latest, releases[latest], archive
     raise ValueError('Missing current New York Fed household debt workbook or archive link')
 
 
@@ -149,9 +150,14 @@ def _column(tables, title, labels, first, last, *, historical=False):
     points = {}
     for row in rows[header + 1:]:
         day = _quarter(row[0])
-        if not day or day < first or day > last:
+        if not day or day < first:
             continue
         value = row[col]
+        if day > last:
+            # The archive and age tables supply only a slice of their history.
+            if not historical and title not in AGE.values() and type(value) in (float, int):
+                raise ValueError(f'Observation beyond report quarter in {title} at {day}')
+            continue
         if day in points or type(value) not in (float, int) or not math.isfinite(value) or value < 0:
             raise ValueError(f'Invalid or duplicate {labels} observation in {title} at {day}')
         if title == BALANCE:

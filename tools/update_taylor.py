@@ -43,6 +43,21 @@ def fetch(url):
             time.sleep(1 + 2 * attempt)
 
 
+def _observation(value):
+    if isinstance(value, bool) or value is None or '_' in str(value):
+        raise ValueError('Invalid observation')
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError('Nonfinite observation')
+    return number
+
+
+def _store(rows, key, value):
+    if key in rows and rows[key] != value:
+        raise ValueError(f'Conflicting observations for {key}')
+    rows[key] = value
+
+
 def series(get, ids):
     stream = io.StringIO(get(FRED + ','.join(ids)).decode('utf-8-sig'))
     reader = csv.DictReader(stream)
@@ -53,20 +68,26 @@ def series(get, ids):
         when = date.fromisoformat(row['observation_date'])
         if when.year < TODAY.year - 3 or when > TODAY:
             continue
+        if None in row or None in row.values():
+            raise ValueError('Unexpected public series row width')
         if all(row[k] not in ('', '.') for k in ids):
-            result[when.isoformat()] = [float(row[k]) for k in ids]
+            _store(result, when.isoformat(), [_observation(row[k]) for k in ids])
     return dict(sorted(result.items()))
 
 
+def _monthly(data):
+    months = {}
+    for day, row in data.items():
+        _store(months, day[:7], row[0] if len(row) == 1 else row)
+    return dict(date=max(data), months=months)
+
+
 def macro(get):
-    rates = series(get, ['UNRATE'])
-    months = {k[:7]: row[0] for k, row in rates.items()}
-    return dict(date=max(rates), months=months)
+    return _monthly(series(get, ['UNRATE']))
 
 
 def prices(get):
-    data = series(get, ['PCEPI', 'PCEPILFE'])
-    return dict(date=max(data), months={k[:7]: row for k, row in data.items()})
+    return _monthly(series(get, ['PCEPI', 'PCEPILFE']))
 
 
 def policy(get):
@@ -90,7 +111,7 @@ def effective(get):
     for row in json.loads(get(NYFED))['refRates']:
         day = date.fromisoformat(row['effectiveDate'])
         if day <= TODAY and row['type'] == 'EFFR':
-            data[day.isoformat()] = float(row['percentRate'])
+            _store(data, day.isoformat(), _observation(row['percentRate']))
     if len(data) < 70 or (TODAY - date.fromisoformat(max(data))).days > 10:
         raise ValueError('Incomplete NY Fed EFFR')
     return dict(date=max(data), observations=dict(sorted(data.items())))
@@ -131,6 +152,8 @@ def validate(key, record):
         values = record['quarters']
         dates = sorted(map(quarter,values))
         check(len(dates)>=8 and dates == list(range(min(dates),max(dates)+1)))
+        check(as_of.day == 1 and as_of.month in (1, 4, 7, 10))
+        check(dates[0] == as_of.year * 4 + (as_of.month - 1) // 3)
         for row in values.values():
             check(valid(row,-10,20))
     elif key in ('unemployment','prices'):
@@ -171,9 +194,8 @@ def refresh(path, sources, get=fetch):
                         raise ValueError('Older than saved vintage')
                     if key == 'sep' and max(record['years']) < max(prev['years'], default=''):
                         raise ValueError('SEP projection horizon shortened')
-                    if key == 'dsge' and record['date'] == prev['date']:
-                        if prev['quarters'].keys() - record['quarters'].keys():
-                            raise ValueError('Quarterly coverage reduced for the same vintage')
+                    if key == 'dsge' and max(record['quarters']) < max(prev['quarters'], default=''):
+                        raise ValueError('DSGE projection horizon shortened')
                     if key in ('unemployment','prices'):
                         if any(m not in record['months'] for m in prev['months'] if m >= min(record['months'])):
                             raise ValueError('Monthly history lost observations')

@@ -116,9 +116,9 @@ class DebtTests(unittest.TestCase):
                 errors[key] = str(exc)
 
         with patch.object(debt, 'fetch', side_effect=[
-                INDEX, book_bytes(workbook), historical() if archive is None else archive]) as fetch:
+                INDEX, INDEX, book_bytes(workbook), historical() if archive is None else archive]) as fetch:
             debt.collect(add, run)
-        self.assertEqual(fetch.call_args_list, [call(debt.BANK), call(REPORT), call(ARCHIVE)])
+        self.assertEqual(fetch.call_args_list, [call(debt.BANK), call(debt.FRAME), call(REPORT), call(ARCHIVE)])
         return entries, errors
 
     def test_full_catalog_and_quarter_convention(self):
@@ -222,6 +222,33 @@ class DebtTests(unittest.TestCase):
             with self.subTest(page=page), patch.object(debt, 'fetch', side_effect=[page, links]) as fetch:
                 self.assertEqual(debt._workbooks(), ('2031-10-01', HOST + '/data/HHD_C_Report_2031Q4', ARCHIVE))
                 self.assertEqual(fetch.call_args_list, [call(debt.BANK), call(debt.FRAME)])
+
+    def test_complete_bank_index_can_lag_the_iframe(self):
+        newer = b'<a href="/data/HHD_C_Report_2004Q3">Data</a>'
+        with patch.object(debt, 'fetch', side_effect=[INDEX, newer]):
+            self.assertEqual(debt._workbooks(), ('2004-07-01', HOST + '/data/HHD_C_Report_2004Q3', ARCHIVE))
+        with patch.object(debt, 'fetch', side_effect=[INDEX, b'<a href="/hhdc_2004q3.pdf">Report</a>']):
+            with self.assertRaises(ValueError):
+                debt._workbooks()
+        with patch.object(debt, 'fetch', side_effect=[INDEX, OSError('offline')]):
+            self.assertEqual(debt._workbooks(), ('2004-04-01', REPORT, ARCHIVE))
+
+    def test_four_digit_year_is_not_a_two_digit_year(self):
+        with patch.object(debt, 'fetch', side_effect=[INDEX, b'<a href="/hhdc_0031q3.pdf">Invalid</a>']):
+            self.assertEqual(debt._workbooks(), ('2004-04-01', REPORT, ARCHIVE))
+        book = report()
+        book['status']['A10'] = '0004Q2'
+        entries, errors = self.collect(book)
+        self.assertEqual(set(errors), {'hhdebt_total_delinquency_30'})
+        self.assertNotIn('hhdebt_total_delinquency_30', entries)
+
+    def test_newer_observation_is_not_silently_truncated(self):
+        book = report()
+        book['status'].append(['04:Q3', 88, 100])
+        book['balances']['C5'] = .61  # Same-vintage revision to a past quarter.
+        entries, errors = self.collect(book)
+        self.assertEqual(set(errors), {'hhdebt_total_delinquency_30'})
+        self.assertEqual(entries['hhdebt_credit_card']['points']['2003-01-01'], 610)
 
     def test_older_workbook_does_not_count_as_a_successful_refresh(self):
         index = INDEX + b'<a href="/pdf/hhdc_2004q3.pdf">New report</a>'

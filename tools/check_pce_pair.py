@@ -29,10 +29,23 @@ def check(data, detail, manifest):
         if current != f"{year + number//12}-{number%12+1:02}":
             raise ValueError(f"Missing PCE month before {current}")
 
+    required = {"DPCERG", "DPCCRG", "DGDSRG", "DSERRG"}
+    price_codes = required | {row["code"] for row in data["series"]
+                              if row.get("source") == "BEA" and row.get("code")}
     indexes = {}
     for row in detail["series"]:
-        indexes.setdefault(row["code"], row)
-    required = {"DPCERG", "DPCCRG", "DGDSRG", "DSERRG"}
+        code = row["code"]
+        if code not in price_codes:
+            continue
+        if any(v is not None and (type(v) not in (int, float) or not math.isfinite(v) or v <= 0)
+               for v in row["levels"]):
+            raise ValueError(f"{code} invalid price level")
+        # BEA repeats some prices under multiple headings. The readings
+        # and coverage must agree regardless of which heading appears first.
+        prior = indexes.setdefault(code, row)
+        if (prior["levels"] != row["levels"] or
+                prior.get("through", month) != row.get("through", month)):
+            raise ValueError(f"Conflicting detail for {code}")
     shared = {row["code"]: row for row in data["series"]
               if row.get("code") in indexes and
               (row.get("source") == "BEA" or row.get("code") in required)}
@@ -61,7 +74,8 @@ def check(data, detail, manifest):
                 target = rates[i]
                 if target is None and (i < lag or levels[i] is None or levels[i-lag] is None):
                     continue
-                if i < lag or target is None or not levels[i] or not levels[i-lag]:
+                if (i < lag or type(target) not in (int, float) or not math.isfinite(target)
+                        or levels[i] is None or levels[i-lag] is None):
                     raise ValueError(f"{code} {date} missing {key} input")
                 actual = 100 * ((levels[i] / levels[i-lag]) ** power - 1)
                 if not math.isclose(actual, target, abs_tol=0.000001, rel_tol=0):

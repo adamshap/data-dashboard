@@ -143,6 +143,43 @@ class RegionalTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Duplicate SQGDP1 quarter 2005:Q1'):
             regional._read_table(raw.getvalue(), 'SQGDP1')
 
+    @patch.object(regional, 'STATES', {'TX': 'Texas'})
+    def test_ambiguous_headers_and_misplaced_quarters(self):
+        for extra, value in [('LineCode', '1'), ('GeoName', 'Ohio'), ('2005:Q2', '999')]:
+            with self.subTest(extra=extra):
+                raw = BytesIO()
+                with ZipFile(raw, 'w') as z:
+                    z.writestr('SQGDP1__ALL_AREAS_2005_2005.csv',
+                               f'GeoFIPS,{extra},GeoName,TableName,LineCode,Unit,2005:Q1\n'
+                               f'48000,{value},Texas,SQGDP1,3,Millions of current dollars,100\n')
+                with self.assertRaises(ValueError):
+                    regional._read_table(raw.getvalue(), 'SQGDP1')
+
+    @patch.object(regional, 'STATES', {'TX': 'Texas'})
+    def test_padded_duplicate_line_cannot_hide_revision(self):
+        for line in ('3 ', '03'):
+            with self.subTest(line=line):
+                gdp = list(gdp_rows(['Texas']))
+                gdp.append(('Texas', line, 'Millions of current dollars', 2005, 999))
+                self.collect(archive('SQGDP1', gdp), archive('SQINC1', income_rows(['Texas'])))
+                self.assertEqual(set(self.errors), {'state_gdp_tx'})
+                self.assertNotIn('state_gdp_tx', self.entries)
+                self.assertIn('state_rgdp_tx', self.entries)
+
+    @patch.object(regional, 'STATES', {'TX': 'Texas', 'OH': 'Ohio'})
+    def test_duplicate_geofips_with_different_names_isolated_by_line(self):
+        raw = BytesIO()
+        with ZipFile(raw, 'w') as z:
+            z.writestr('SQGDP1__ALL_AREAS_2005_2005.csv',
+                       'GeoFIPS,GeoName,TableName,LineCode,Unit,2005:Q1\n'
+                       '48000,Texas,SQGDP1,1,Millions of chained 2017 dollars,90\n'
+                       '39000,Ohio,SQGDP1,1,Millions of chained 2017 dollars,95\n'
+                       '48000,Texas,SQGDP1,3,Millions of current dollars,100\n'
+                       '48000,Ohio,SQGDP1,3,Millions of current dollars,999\n')
+        self.collect(raw.getvalue(), archive('SQINC1', income_rows(regional.STATES.values())))
+        self.assertEqual(set(self.errors), {'state_gdp_tx', 'state_gdp_oh'})
+        self.assertEqual({k for k in self.entries if 'gdp' in k}, {'state_rgdp_tx', 'state_rgdp_oh'})
+
     def test_no_interpolation_or_nonfinite_levels(self):
         dates = {'2005:Q1': '2005-01-01', '2005:Q2': '2005-04-01', '2005:Q3': '2005-07-01'}
         for bad in ('(NA)', '', 'nan', 'inf', '0'):

@@ -74,6 +74,41 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(data.policy(lambda url: rows), dict(date='2027-03-18',
                          changes={'2027-03-16': 4.125, '2027-03-18': 4.375}))
 
+    def test_dsge_revisions_and_rolling_horizon(self):
+        def path(first, start, count, rate):
+            return dict(date=first, quarters={
+                f'{2026+i//4}-Q{i%4+1}': rate for i in range(start, start+count)})
+        def update(record):
+            return data.refresh(self.file, dict(dsge=lambda get: record))
+
+        self.assertFalse(update(path('2026-10-01', 3, 10, 1.2)))
+        original = self.file.read_bytes()
+        for bad in [path('2027-01-01', 4, 8, 1.3), path('2027-01-01', 3, 10, 1.3)]:
+            with self.subTest(bad=bad):
+                self.assertEqual(update(bad), ['dsge'])
+                self.assertEqual(self.file.read_bytes(), original)
+        for good in [path('2026-10-01', 3, 10, 1.4), path('2027-01-01', 4, 9, 1.5)]:
+            self.assertFalse(update(good))
+            self.assertEqual(json.loads(self.file.read_bytes())['dsge'], good)
+
+    def test_conflicting_or_malformed_fred_rows(self):
+        rows = b'observation_date,UNRATE\n2027-01-01,4.3\n'
+        for bad in [b'2027-01-01,4.4', b'2027-01-02,4.4', b'2027-02-01,4,3',
+                    b'2027-02-01,4_3', b'2027-02-01,NaN']:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                data.macro(lambda url: rows + bad)
+        self.assertEqual(data.macro(lambda url: rows + b'2027-01-01,4.30')['months'], {'2027-01': 4.3})
+
+    def test_effr_duplicate_and_boolean(self):
+        rows = [dict(type='EFFR', effectiveDate=(data.TODAY-data.timedelta(days=i)).isoformat(),
+                     percentRate=4.25) for i in range(70)]
+        def read(extra):
+            return data.effective(lambda url: json.dumps(dict(refRates=rows + [extra])))
+        self.assertEqual(len(read(rows[0])['observations']), 70)
+        for bad in [dict(rows[0], percentRate=4.5), dict(rows[-1], effectiveDate='2026-12-01', percentRate=True)]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                read(bad)
+
     def test_monthly_revisions(self):
         rows = b'observation_date,UNRATE\n2027-01-01,4.3\n2027-02-01,4.2\n2027-03-01,.\n'
         self.assertEqual(data.macro(lambda url: rows)['months'], {'2027-01': 4.3, '2027-02': 4.2})

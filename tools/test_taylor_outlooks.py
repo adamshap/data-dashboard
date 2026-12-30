@@ -57,6 +57,11 @@ class SEPTests(unittest.TestCase):
             self.assertEqual(s["years"]["2027"], dict(core=3.3, headline=3.7, u=4.1, dot=4.1))
             self.assertEqual((s["target"], s["longU"], s["longRate"]), (2, 4.2, 3.4))
 
+    def test_reject_malformed_or_shifted_medians(self):
+        for cell in [b'<td>3_3</td>', b'<td colspan="2">3.3</td>']:
+            with self.subTest(cell=cell), self.assertRaises(ValueError):
+                t._sep_table(table(4).replace(b'<td>3.3</td>', cell, 1), date(2026, 12, 9))
+
     def test_reject_wrong_title_and_missing_cells(self):
         for old, new in [(b"December 9", b"December 8"), (b"Median", b"Range"),
                          (b"2027", b"2032"), (b"3.3", b"NaN"), (b"3.4", b"")]:

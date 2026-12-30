@@ -11,7 +11,7 @@ FED_CALENDAR = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
 
 
 def _number(value, name, low, high):
-    if value is None or isinstance(value, bool):
+    if value is None or isinstance(value, bool) or "_" in str(value):
         raise ValueError(f"Missing or invalid {name}")
     v = float(str(value).strip().replace("−", "-"))
     if not math.isfinite(v) or not low <= v <= high:
@@ -52,11 +52,15 @@ def _sep_table(content, day):
 
     def values(name, lo, hi, long_run=True):
         # Core PCE has a superscript footnote and no longer-run observation.
-        rows = [row for row in labels if row and re.fullmatch(re.escape(name) + r"\s*\d*", row[0])]
+        matches = [cells for cells, row in zip(rows, labels)
+                   if row and re.fullmatch(re.escape(name) + r"\s*\d*", row[0])]
         n = width if long_run else width - 1
-        if len(rows) != 1 or len(rows[0]) < n + 1:
+        if len(matches) != 1 or len(matches[0]) < n + 1:
             raise ValueError(f"Missing or duplicate SEP {name}")
-        return [_number(v, name, lo, hi) for v in rows[0][1:1+n]]
+        cells = matches[0][1:1+n]
+        if any(cell.get("colspan", "1") != "1" for cell in cells):
+            raise ValueError(f"Unexpected merged SEP {name} median")
+        return [_number(cell.text_content(), name, lo, hi) for cell in cells]
 
     medians = {
         "core": values("Core PCE inflation", -30, 50, False),

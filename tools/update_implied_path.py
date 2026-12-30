@@ -39,7 +39,7 @@ def bill_premiums(raw):
         for row in rows:
             day = row[0].date().isoformat()
             rates = tuple(row[i] for i in columns)
-            if (day in values or not all(isinstance(r, (int, float)) and math.isfinite(r)
+            if (day in values or not all(type(r) in (int, float) and math.isfinite(r)
                                          and abs(r) < 1 for r in rates)):
                 raise ValueError(f"Invalid SF Fed data for {day}")
             values[day] = rates
@@ -62,7 +62,14 @@ def bill_premiums(raw):
 
 def treasury_bills(raw):
     quotes = {}
-    for row in csv.DictReader(raw.decode("utf-8-sig").splitlines()):
+    reader = csv.DictReader(raw.decode("utf-8-sig").splitlines())
+    fields = reader.fieldnames or []
+    # DictReader silently uses the final occurrence of a repeated column.
+    for name in ["Date", *(f"{weeks} WEEKS {kind}" for weeks in (13, 26)
+                            for kind in ("COUPON EQUIVALENT", "BANK DISCOUNT"))]:
+        if fields.count(name) > 1:
+            raise ValueError(f"Duplicate Treasury bill column: {name}")
+    for row in reader:
         stamp = row["Date"].strip()
         day = datetime.strptime(stamp, "%m/%d/%Y" if len(stamp.split("/")[-1]) == 4 else "%m/%d/%y")
         values = [row[f"{term} WEEKS COUPON EQUIVALENT"].strip() for term in (13, 26)]
@@ -147,6 +154,8 @@ def adjusted_bills(read):
         annual = treasury_bills(read(BILL_YEAR.format(year=year)))
         if any(not day.startswith(f"{year}-") for day in annual):
             raise ValueError(f"Wrong Treasury bill vintage for {year}")
+        if quotes.keys() & annual.keys():
+            raise ValueError(f"Duplicate Treasury bill quotes across sources for {year}")
         quotes.update(annual)
     return bill_rows(premia, quotes)
 
@@ -154,23 +163,28 @@ def adjusted_bills(read):
 def align_path(daily, monthly, bills, observations):
     # The NY and SF Fed models, bills and overnight rate can arrive on different
     # schedules. Never attach a newer (or older) funds marker to the latest path.
+    # The reverse search and the chart both require strictly increasing dates.
+    for name, series, width in (("daily", daily, 10), ("monthly", monthly, 2), ("bills", bills, 2)):
+        previous = None
+        for stamp, *rates in series:
+            if previous is not None and stamp <= previous:
+                raise ValueError(f"Duplicate or reversed {name} date on {stamp}")
+            if len(rates) != width or not all(type(r) in (int, float) and math.isfinite(r) for r in rates):
+                raise ValueError(f"Invalid {name} rates on {stamp}")
+            previous = stamp
     funds = {}
     for row in observations:
         if row["type"] != "EFFR":
             continue
         day, rate = row["effectiveDate"], row["percentRate"]
-        if day in funds or not math.isfinite(rate):
+        if day in funds or type(rate) not in (int, float) or not math.isfinite(rate):
             raise ValueError(f"Invalid effective funds rate on {day}")
         funds[day] = rate
     common = funds.keys() & {row[0] for row in daily}
     for i in range(len(bills) - 1, -1, -1):
         day = bills[i][0]
         if day in common:
-            aligned = bills[:i+1]
-            for stamp, *rates in aligned:
-                if len(rates) != 2 or not all(type(r) in (int, float) and math.isfinite(r) for r in rates):
-                    raise ValueError(f"Incomplete adjusted Treasury bills on {stamp}")
-            return dict(daily=daily, monthly=monthly, effr=[day, funds[day]], bills=aligned)
+            return dict(daily=daily, monthly=monthly, effr=[day, funds[day]], bills=bills[:i+1])
     raise ValueError("No common date for adjusted bills, ACM and effective fed funds")
 
 

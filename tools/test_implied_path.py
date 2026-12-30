@@ -19,12 +19,12 @@ HEADERS = (b"Date,13 WEEKS BANK DISCOUNT,13 WEEKS COUPON EQUIVALENT,"
 class ImpliedPath(unittest.TestCase):
     def test_adjusted_bills(self):
         from openpyxl import Workbook
-        def workbook(three_month):
+        def workbook(three_month, premium=-0.00013365):
             book = Workbook()
             book.remove(book.active)
             for name, prefix, values in (
                 ("Treasury Yields", "OBSYLD", [0.047576, 0.047556, 0.047543]),
-                ("Term Premium", "OTERMP", [-0.00013365, 0.00009155, 0.00069952]),
+                ("Term Premium", "OTERMP", [premium, 0.00009155, 0.00069952]),
                 ("Average Expected Rate", "OAVGEXP", [three_month, 0.04746445, 0.04684348]),
             ):
                 sheet = book.create_sheet("Observed " + name)
@@ -36,6 +36,9 @@ class ImpliedPath(unittest.TestCase):
         self.assertEqual(bill_premiums(workbook(0.04770965)), {"1998-01-02": (-0.00013365, 0.00009155)})
         with self.assertRaisesRegex(ValueError, "disagree"):
             bill_premiums(workbook(0.047576))
+        self.assertEqual(bill_premiums(workbook(0.047576, 0))["1998-01-02"][0], 0)
+        with self.assertRaisesRegex(ValueError, "Invalid SF Fed data"):
+            bill_premiums(workbook(0.047576, False))
 
     def test_bill_quotes_use_investment_yields_and_same_day_premiums(self):
         quotes = treasury_bills(HEADERS + b"1/2/02,1.71,1.74,1.81,1.85\n"
@@ -47,6 +50,9 @@ class ImpliedPath(unittest.TestCase):
 
     def test_reject_invalid_bill_quotes(self):
         row = b"12/23/2026,4.34,4.45,4.50,4.67\n"
+        with self.assertRaisesRegex(ValueError, "Duplicate Treasury bill column"):
+            treasury_bills(HEADERS.rstrip() + b",13 WEEKS COUPON EQUIVALENT\n"
+                           b"12/23/2026,4.34,1.01,4.50,4.67,4.45\n")
         for bad in (row+row, row.replace(b"4.45", b""), row.replace(b"4.67", b"0.0467"),
                     row.replace(b"4.45", b"4.76"), row.replace(b"4.67", b"NaN")):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
@@ -79,6 +85,43 @@ class ImpliedPath(unittest.TestCase):
                 self.assertEqual(data["bills"][-1][0], days[i])
         with self.assertRaises(ValueError):
             path.align_path(daily, [], bills[:1], funds[1:])
+
+    def test_holiday_gaps_use_latest_shared_date(self):
+        days = ["2026-12-23", "2026-12-24", "2026-12-28", "2026-12-29"]
+        daily = [[d, *([4]*10)] for d in days]
+        bills = [[d, 4.44, 4.61] for d in days]
+        funds = [dict(type="EFFR", effectiveDate=d, percentRate=4.14) for d in reversed(days)]
+        data = path.align_path(daily, [], bills, funds[:1] + funds[2:])
+        self.assertEqual(data["effr"], [days[-1], 4.14])
+        data = path.align_path(daily[:-1], [], bills, funds[:1] + funds[2:])
+        self.assertEqual(data["effr"], [days[1], 4.14])
+        self.assertEqual(data["bills"], bills[:2])
+        self.assertEqual(data["daily"], daily[:-1])
+
+    def test_reject_invalid_path_series_before_alignment(self):
+        days = ["2026-12-24", "2026-12-28"]
+        series = dict(daily=[[d, *([4]*10)] for d in days],
+                      monthly=[["2026-11-30", 4, 4], [days[1], 4, 4]],
+                      bills=[[d, 4.44, 4.61] for d in days])
+        funds = [dict(type="EFFR", effectiveDate=d, percentRate=4.14) for d in days]
+        for key, rows in series.items():
+            for bad in (rows[::-1], rows + rows[-1:],
+                        [rows[0], [*rows[1][:-1], math.inf]],
+                        [rows[0], [*rows[1][:-1], math.nan]]):
+                with self.subTest(key=key, bad=bad), self.assertRaises(ValueError):
+                    path.align_path(**{**series, key: bad}, observations=funds)
+
+        for rate in (None, True, math.inf, math.nan):
+            with self.subTest(rate=rate), self.assertRaises(ValueError):
+                path.align_path(**series, observations=[dict(funds[-1], percentRate=rate)])
+
+    def test_reject_overlapping_bill_sources(self):
+        archive = HEADERS + b"1/2/02,1.71,1.74,1.81,1.85\n1/2/25,4.34,4.45,4.50,4.67\n"
+        annual = HEADERS + b"1/2/25,4.34,4.45,4.49,4.66\n"
+        rates = {"2002-01-02": (0, 0), "2025-01-02": (0, 0)}
+        with patch.object(path, "bill_premiums", return_value=rates), self.assertRaises(ValueError):
+            path.adjusted_bills({path.SF_MODEL: b"", path.BILL_ARCHIVE: archive,
+                                 path.BILL_YEAR.format(year=2025): annual}.__getitem__)
 
     def test_reject_incomplete_stored_bills(self):
         days = ["2026-12-22", "2026-12-23", "2026-12-24"]
