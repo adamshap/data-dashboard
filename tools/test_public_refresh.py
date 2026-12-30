@@ -46,6 +46,7 @@ class RefreshTests(unittest.TestCase):
                 for k in ('state_payroll_tx', 'state_payroll_dc')}
         tx = dict(points={'2026-12-01': 10})
         for new in ({'state_payroll_tx': tx},
+                    {'state_payroll_tx': tx, 'state_payroll_dc': dict(points={})},
                     {'state_payroll_tx': tx, 'state_payroll_dc': dict(points={'2026-11-01': 20})}):
             with (self.subTest(keys=list(new)), patch.object(groups, '_catalog', return_value=rows),
                   patch.object(groups, 'refresh', return_value=(new, [])),
@@ -57,6 +58,29 @@ class RefreshTests(unittest.TestCase):
         rows['state_payroll_tx']['through'] = '2026-12'
         issues = cc.coverage_issues(rows, None, date(2027, 1, 25))
         self.assertEqual(issues, ['state_payroll_dc through 2026-11, expected 2026-12'])
+
+    def test_truncated_payroll_retains_entire_release(self):
+        with TemporaryDirectory() as tmp, patch.object(cc, 'OUT', Path(tmp)):
+            catalog, rows = {}, {}
+            add = cc.series_writer(catalog, None, {})
+            for key in ('state_payroll_dc', 'state_payroll_tx'):
+                row = dict(key=key, name=key, code=key, source='BLS', unit='jobs',
+                           horizon='Jobs', frequency='Monthly', definition='', aliases=[],
+                           points={'2026-10-01': 10, '2026-11-01': 11})
+                add(**row)
+                catalog[key]['refresh_group'] = 'jobs'
+                rows[key] = row
+                row['points']['2026-12-01'] = 12
+            del rows['state_payroll_tx']['points']['2026-10-01']
+            before = {key: (cc.OUT / (key+'.json')).read_bytes() for key in rows}
+            with (patch.object(groups, '_catalog', return_value=catalog),
+                  patch.object(groups, 'refresh', return_value=(rows, [])),
+                  patch.object(cc, 'write_manifest'), patch.object(groups, '_verify', return_value=[]),
+                  redirect_stdout(StringIO()), self.assertRaises(SystemExit)):
+                groups.update(('jobs',))
+            for key in rows:
+                self.assertEqual(catalog[key]['through'], '2026-11')
+                self.assertEqual((cc.OUT / (key+'.json')).read_bytes(), before[key])
 
     def test_openings_and_quits_include_annual_revisions(self):
         ids = ['JTS100000000000000' + kind for kind in ('JOL', 'QUL')]

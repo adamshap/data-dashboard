@@ -81,9 +81,17 @@ def update(kinds, seed=None):
             if missing:
                 issues.append(f'{kind} retained {len(missing)} missing series (first: {min(missing)})')
             if kind == 'jobs' and rows:
-                months = {max(row['points'])[:7] for row in rows.values()}
-                if len(months) != 1 or any(catalog[k]['through'] not in months for k in missing):
+                months = {max(row['points'], default='')[:7] for row in rows.values()}
+                if '' in months or len(months) != 1 or any(catalog[k]['through'] not in months for k in missing):
                     issues.append('Retained state payrolls because release months disagree')
+                    continue
+                # Check every payroll history before the first peer is written.
+                def loses_history(key):
+                    prior = json.loads((cc.OUT/(key+'.json')).read_bytes())
+                    return not cc.unpack(prior['rates']['reported']).keys() <= rows[key]['points'].keys()
+
+                if any(loses_history(key) for key in expected & rows.keys()):
+                    issues.append('Retained state payrolls because histories lost observations')
                     continue
             count = 0
             for key,row in sorted(rows.items()):

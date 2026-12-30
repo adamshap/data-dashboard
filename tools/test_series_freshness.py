@@ -293,6 +293,22 @@ class Freshness(unittest.TestCase):
         data["series"][0]["source_release_date"] = "2026-12-23"
         self.assertFalse(gdpnow_issues(rows, data, after))
 
+    def test_state_gdp_year_end(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            coverage = root / "assets/coverage"
+            coverage.mkdir(parents=True)
+            rows = []
+            for key, end in (("state_gdp_tx", 1), ("state_rgdp_ca", 0), ("state_income_tx", 0)):
+                rows.append(dict(id=key, source="BEA · Regional Economic Accounts",
+                                 frequency="Quarterly", through=["2026-09", "2026-12"][end],
+                                 rates={"level": []}))
+                payload = dict(id=key, rates={"level": dict(start=0, values=[1] * (end + 1))})
+                (coverage / (key + ".json")).write_text(json.dumps(payload))
+            data = dict(dates=["2026-09", "2026-12"], series=rows)
+            issues = coverage_issues(root, data, "", date(2027, 3, 31), {})
+            self.assertEqual(issues, ["state_rgdp_ca: missing state GDP for 2026-12"])
+
     def test_industry_history_does_not_hide_behind_current_aggregate(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)

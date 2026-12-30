@@ -128,6 +128,10 @@ def gdpnow_issues(records, spending, cutoff):
 def coverage_issues(root, data, openings, today, archives):
     issues = []
     payrolls = max((s["through"] for s in data["series"] if s.get("refresh_group") == "jobs"), default="")
+    # BEA publishes nominal and real state GDP together in SQGDP1.
+    state_gdp = {s["id"]: s["through"] for s in data["series"]
+                 if s["frequency"] == "Quarterly" and s["id"].startswith(("state_gdp_", "state_rgdp_"))}
+    latest_gdp = max(state_gdp.values(), default="")
     for row in data["series"]:
         key = row["id"]
         file = root / "assets" / "coverage" / (key + ".json")
@@ -149,6 +153,8 @@ def coverage_issues(root, data, openings, today, archives):
             issues.append(f"{key}: missing industry JOLTS for {openings}")
         if row.get("refresh_group") == "jobs" and row["through"] < payrolls:
             issues.append(f"{key}: missing state payrolls for {payrolls}")
+        if key in state_gdp and row["through"] < latest_gdp:
+            issues.append(f"{key}: missing state GDP for {latest_gdp}")
         if row["frequency"] == "Annual" and not row["through"].endswith("-12"):
             issues.append(f"{key}: annual observation not dated at year-end")
         if row["frequency"] != "Weekly" and overdue(row, today, archives) and not (row["source"] == "BLS · JOLTS" and row["through"] < openings):
