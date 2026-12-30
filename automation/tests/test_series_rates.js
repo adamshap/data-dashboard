@@ -221,6 +221,20 @@ async function checkQuarterlyRates() {
   cpi.normalizationLevels=index.with(1,null);
   assert.equal(ctx.periodGrowthValues(ctx.chartAnalysis[0]).values[8],null,"Incomplete base quarter");
  }
+ const baskets=["pceExclusion","cpiExclusion"].map(kind=>({kind,quickQuarterly:true,quarterUnannualized:true,exclusionRate:"three"}));
+ const mixed=vm.createContext({chartAnalysis:baskets,selected:[],data:{series:[]},scatterView:false,briefingView:false,
+   treasuryCurveQuery:false,recessionQuery:false,quarterlyChart:()=>true,$:()=>({value:"2021-03"}),chartInputIds:()=>[],
+   deriveChartValues:()=>({values:[1],input:{dates:["2021-03"]}}),draw(){},renderSources(){}});
+ vm.runInContext(section("function isBasketLine(","function basketSourceNote(")+
+   section("async function setGrowthAnnualization(","function contributionFollowup("),mixed);
+ mixed.isQuarterGrowthRate=ctx.isQuarterGrowthRate;
+ assert.match((await mixed.setGrowthAnnualization(true)).message || "",/at quarter-end.*at an annual rate/);
+ assert.ok(baskets.every(b=>b.quickQuarterly && !b.quarterUnannualized && b.exclusionRate==="three"));
+ vm.runInContext(section("function compactBasketLabels(","function renderChartAnalysis("),mixed);
+ const overlays=baskets.map((_,analysisIndex)=>({analysisIndex}));
+ mixed.compactBasketLabels([],overlays);
+ assert.deepEqual(overlays.map(d=>d.basketLabel),["Headline PCE","Headline CPI (NSA)"]);
+ assert.ok(overlays.every(d=>d.basketAxis==="q/q ann. (%)"));
  await checkGrowthWindows();
 }
 for (const [file,spendingView,laborView] of [["data.json",false,false],["spending-data.json",true,false],["labor-data.json",false,true]]) {

@@ -16386,6 +16386,10 @@ function quickChartGrowth(input) {
 }
 async function setGrowthAnnualization(annualize) {
   const lines=chartAnalysis.filter(line=>!["reference","benchmark"].includes(line.kind));
+  if (!selected.length && lines.some(isBasketLine) && lines.every(line=>
+      (isBasketLine(line) || line.kind==="inflationOriginal" || line.kind==="exclusionEffect") &&
+      (line.basketInput || line).quickQuarterly))
+    return switchChartGrowth(annualize?"quarterAnnualized":"quarter");
   if (!lines.length) return switchChartGrowth(quarterlyChart() ? (annualize?"quarterAnnualized":"quarter") : (annualize?"annualized":"monthly"));
   if (selected.length || lines.some(line=>line.kind!=="periodGrowth" || line.window===undefined))
     return {error:"Which growth window should be annualized?",clarification:true,keepChart:true,
