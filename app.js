@@ -14527,8 +14527,7 @@ function treasuryCurveRow(rows,reference) {
     return row && Date.parse(cutoff)-Date.parse(row[0])<=7*86400000 ? row : undefined;
   }
   if (reference==="year-ago") {
-    const last=rows.at(-1)[0];
-    reference=String(Number(last.slice(0,4))-1)+last.slice(4);
+    reference=pathCutoff({months:12},rows.at(-1)[0]);
   }
   if (reference.length<=7) return rows.findLast(([day])=>day.startsWith(reference));
   const today=new Date().toLocaleDateString("sv-SE",{timeZone:"America/New_York"});

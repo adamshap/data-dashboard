@@ -11162,6 +11162,15 @@ def run_chart_case(page, case, url, *, live=False):
     if spec := case.get("checkBasketExport"):
         if problem := check_basket_export(page, spec):
             return "miss", problem, case["request"]
+    if case.get("checkLeapCurve"):
+        if not page.evaluate("""() => {
+            const leap = treasuryCurveChart.data.datasets[0].label;
+            const previous = rows => treasuryCurveRow([...rows, [leap]], "year-ago")?.[0];
+            return leap === "2024-02-29" &&
+                previous([["2023-02-21"], ["2023-03-01"]]) === "2023-02-21" &&
+                previous([["2023-02-20"]]) === undefined;
+        }"""):
+            return "miss", "Leap day should use the prior February end with a seven-day fallback", case["request"]
     if case.get("checkTenYearBreakeven"):
         if not page.evaluate("""() => {
             const note = document.querySelector('[data-source-series="exp_market_10"]:not([hidden])');

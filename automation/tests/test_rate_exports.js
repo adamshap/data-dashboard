@@ -150,6 +150,9 @@ async function testTreasuryCurves() {
   assert.equal(ctx.treasuryCurveRow(history.nominal.rows,reference)[0],"2026-12-24",reference);
  }
  assert.equal(ctx.treasuryCurveRow(history.nominal.rows,"2026-12-26"),undefined);
+ // The seven-day fallback starts on February 28 in a non-leap year.
+ const leapRows=[["2023-02-21",4],["2023-03-01",4.1],["2024-02-29",4.2]];
+ assert.equal(ctx.treasuryCurveRow(leapRows,"year-ago"),leapRows[0]);
  await ctx.showTreasuryCurve({mode:"nominal",dates:["yesterday","previous"]});
  assert.deepEqual(Array.from(ctx.treasuryCurveChart.data.datasets,d=>[d.label,d.data[0].y]),
   [["2026-12-24",5.04],["2026-12-23",5.03]]);
