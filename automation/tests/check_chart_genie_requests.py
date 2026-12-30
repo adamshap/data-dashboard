@@ -517,6 +517,77 @@ def check_view_resume(page, case):
     return None
 
 
+def check_slide_playback(page, spec):
+    launch = page.locator(".slideshow-launch:visible")
+    dialog = page.locator("#chart-slideshow[open]")
+    size = page.viewport_size
+    before = page.evaluate("chartHistoryState()")
+    if spec == "cancelPending":
+        # Hold just the first load so retry can finish before the cancelled one.
+        page.evaluate("""() => {
+            const ensure = DashboardData.ensure;
+            DashboardData.ensure = async (...args) => {
+                DashboardData.ensure = ensure;
+                await new Promise(resolve => window.releaseSlides = resolve);
+                return ensure(...args);
+            };
+        }""")
+    try:
+        launch.click()
+        if spec == "cancelPending":
+            dialog.locator("#ic-cancel").click(timeout=5000)
+            page.locator("#slideshow-host").wait_for(state="detached")
+            if launch.get_attribute("aria-busy"):
+                return "Cancelled slideshow still blocks reopening"
+            launch.click()
+        play = dialog.locator("#ic-play")
+        play.wait_for(timeout=10000)
+        picker = dialog.locator("#ic-picker")
+        start = picker.input_value()
+        if spec == "autoPause":
+            dialog.locator("#ic-speed").select_option("2")
+            expect(picker).to_have_value(str((int(start)+1)%15), timeout=10000)
+            play.click()
+            if play.inner_text().strip() != "Resume" or dialog.locator("#ic-title").inner_text() != picker.locator("option:checked").text_content():
+                return "Pause did not settle on the auto-advanced slide"
+            page.set_viewport_size({"width": 390 if size["width"] > 640 else 1280, "height": 850})
+        elif spec == "resizeKeyboard":
+            play.press("ArrowRight")
+            if int(picker.input_value()) != (int(start)+1)%3 or play.inner_text().strip() != "Resume":
+                return "Keyboard stepping failed to advance and pause"
+            hit = dialog.locator("#ic-hit")
+            hit.press("Home")
+            hit.press("ArrowRight")
+            if hit.get_attribute("aria-valuenow") != "2":
+                return "Keyboard reading failed to advance"
+            page.set_viewport_size({"width": 390 if size["width"] > 640 else 1280, "height": 850})
+        elif spec == "cancelPending":
+            page.evaluate("window.releaseSlides()")
+        else:
+            return f"Unknown playback scenario {spec}"
+        if spec in ("autoPause", "resizeKeyboard"):
+            page.wait_for_function("() => !!document.querySelector('.chart-tools .slideshow-launch') === (innerWidth<=640)", timeout=3000)
+            if spec == "resizeKeyboard" and hit.get_attribute("aria-valuenow") != "2":
+                return "Resizing lost the inspected reading"
+        page.keyboard.press("Escape")
+        page.locator("#slideshow-host").wait_for(state="detached")
+        if not launch.evaluate("el=>el===document.activeElement"):
+            return "Escape lost keyboard focus on the slideshow launcher"
+        if before != page.evaluate("chartHistoryState()"):
+            return "Slideshow changed chart state on return"
+        if spec == "resizeKeyboard":
+            page.keyboard.press("Enter")
+            play.wait_for(timeout=4000)
+            if picker.input_value()!=start or play.inner_text().strip()!="Pause":
+                return "Reopened slideshow did not start on the chart's active measure"
+            dialog.locator("#ic-exit").click()
+    finally:
+        page.evaluate("window.releaseSlides?.(); delete window.releaseSlides")
+        if dialog.count():
+            page.keyboard.press("Escape")
+        page.set_viewport_size(size)
+
+
 def check_slideshow(page, count, compact=False, default_speed=None):
     launch = page.locator(".slideshow-launch:visible")
     if launch.count() != int(count > 0):
@@ -5126,6 +5197,60 @@ def check_custom_inflation_controls(page, scenario, expected=None):
                 $("basket-original").checked && chart.data.datasets.length===2 &&
                 $("basket-results").textContent.includes("Supercore PCE")""",mobile):
             return "Supercore should keep the benchmark and finish in two taps on mobile"
+        return
+    if scenario in ("cpiRestoreGoods","cpiWeightsFallback"):
+        choose("index","cpi")
+        if scenario=="cpiWeightsFallback":
+            # Refreshed catalogs can invalidate the embedded calibration.
+            page.evaluate("document.getElementById('genie-path-inputs')?.remove()")
+        page.locator("#basket-choices summary").click()
+        page.locator('#basket-start [data-base="supercore"]').click()
+        ready()
+        if not page.evaluate("""chartAnalysis[0]?.lessCoreGoods && chart.data.datasets[0].data.some(Number.isFinite)
+                && !!$("basket-results").querySelector(".basket-coverage")"""):
+            return "CPI supercore lost its rate or retained share"
+        if scenario=="cpiRestoreGoods":
+            before=page.evaluate("chart.data.datasets[0].data")
+            if mobile:
+                reopen_basket_editor(page)
+                page.locator("#basket-choices summary").click()
+            goods=page.locator('#basket-tree input[value="cpi_detail_sacl1e"]').first
+            goods.click()
+            ready()
+            if goods.is_checked() or page.evaluate("chart.data.datasets[0].data")==before:
+                return "Removing core goods from the supercore exclusions did not update CPI"
+            goods.click()
+            ready()
+            if not goods.is_checked() or page.evaluate("chart.data.datasets[0].data")!=before:
+                return "Restoring the core goods exclusion failed to recover CPI supercore"
+        else:
+            choose("rate","six")
+            if not page.evaluate("""chartAnalysis[0]?.exclusionRate==="six" && chart.data.datasets[0].data.some(Number.isFinite)
+                    && !!$("basket-results").querySelector(".basket-coverage")"""):
+                return "CPI supercore lost its rate or retained share at six months"
+            before=page.evaluate("chart.data.datasets[0].data")
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_selector("body:not([data-chart-loading])",timeout=20000)
+            ready()
+            if page.evaluate("chart.data.datasets[0].data")!=before or not page.locator("#basket-results .basket-coverage").is_visible():
+                return "Reload did not preserve CPI supercore values and retained share"
+        return
+    if scenario=="pausedComparison":
+        page.locator("#basket-compare summary").click()
+        page.locator("#basket-trim").check()
+        ready()
+        page.locator("#basket-compare summary").click()
+        page.locator("#basket-add").click()
+        page.locator("#basket-new").click()
+        ready()
+        choose("volatility","5")
+        choose("rate","three")
+        page.locator("#basket-close").click()
+        if not page.locator("#basket-comparison-hint").is_visible() or page.evaluate("chart.data.datasets.length")!=2:
+            return "Closing a basket editor hid the paused Dallas comparison explanation"
+        choose("rate","six")
+        if page.locator("#basket-comparison-hint").is_visible() or page.evaluate("chart.data.datasets.length")!=3:
+            return "Dallas comparison failed to resume after leaving the three-month horizon"
         return
     if scenario=="customStarts":
         for family in ("pce","cpi"):
@@ -10309,6 +10434,9 @@ def run_case(page, case, url, *, live=False):
     if spec := case.get("checkSlideComparison"):
         if problem := check_slide_comparison(page, spec):
             return "miss", problem, case["request"]
+    if spec := case.get("checkSlidePlayback"):
+        if problem := check_slide_playback(page, spec):
+            return "miss", problem, case["request"]
     if spec := case.get("checkSlideState"):
         if problem := check_slide_state(page, spec):
             return "miss", problem, case["request"]
@@ -12627,6 +12755,42 @@ def run_case(page, case, url, *, live=False):
         page.wait_for_function("chart.scales.y.options.title.font.size === 19", timeout=5000)
         if page.evaluate("chart.scales.y.options.ticks.font.size") != correct["leftTickSize"]:
             return "miss", "axis title font", "Changing the axis title resized the tick numbers."
+    if not problem and (spec := case.get("checkScatterExport")):
+        issue = page.evaluate("""async spec => {
+            const save=saveChartCSV, drawPlot=drawExportPlot;
+            let rows, png;
+            try {
+                saveChartCSV=r=>{rows=r};
+                $("csv").click();
+                drawExportPlot=(ctx,plot,config,...args)=>{
+                    png=config.options.scales;
+                    return drawPlot(ctx,plot,config,...args);
+                };
+                await createChartPNG("Scatter");
+            } finally {saveChartCSV=save; drawExportPlot=drawPlot;}
+            const points=chart.data.datasets.find(d=>d.scatterIndex===0)?.data;
+            if (!png || rows?.length!==13 || points?.length!==12) return "Missing 2023 observations or export";
+            for (const [i,axis] of ["x","y"].entries()) {
+                const title=spec.titles?.[i] || rows[0][i+1];
+                for (const scales of [chart.options.scales,png]) {
+                    const text=scales[axis].title.text;
+                    if ([].concat(text).join(" ")!==title) return "Wrong "+axis+" title: "+text;
+                }
+            }
+            const series=data.series.find(s=>s.id===spec.series);
+            const column=spec.axis==="x" ? 1 : 2;
+            if (series && !rows[0][column].endsWith(spec.horizon)) return "Wrong CSV horizon";
+            for (const [date,x,y] of rows.slice(1)) {
+                const point=points.find(p=>p.date===date);
+                if (point?.x!==x || point.y!==y) return "CSV and scatter disagree on "+date;
+                if (spec.axis && point[spec.axis]!==series.rates[spec.rate][data.dates.indexOf(date)])
+                    return "Wrong transformed value on "+date;
+                if (spec.titles && (y<chart.scales.y.min || y>chart.scales.y.max))
+                    return "Previous Y limits clip unemployment";
+            }
+        }""", spec)
+        if issue:
+            return "miss", "scatter export", issue
     if not problem and case.get("checkScatterAxisTitle") and page.evaluate("desktopChartStyling()"):
         page.locator("#chart").scroll_into_view_if_needed()
         axis_id = "x" if case["checkScatterAxisTitle"] == "x" else "y"

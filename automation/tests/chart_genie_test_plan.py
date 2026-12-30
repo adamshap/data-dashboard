@@ -33,8 +33,11 @@ def select_cases(cases, previous=None, groups=(), quick=False, affected=()):
         "checkPendingChange", "checkBasketHelp", "calculatorTransition", "checkYieldLegend",
         "checkTaylorScenario", "checkQuarterExport", "checkSurveySelection",
     )
+    transition_groups = {
+        "Slideshow playback and return", "Scatter axis transformations", "Custom inflation transitions",
+    }
     selected.update(index for index, case in enumerate(cases)
-                    if any(case.get(key) for key in required))
+                    if case["group"] in transition_groups or any(case.get(key) for key in required))
     selected.update(index for index, case in enumerate(cases) if case["group"] in affected)
     if previous is not None:
         old = {identity(case) for case in previous}

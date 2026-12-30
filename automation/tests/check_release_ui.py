@@ -143,6 +143,30 @@ def check_view(page, tab, packet, mobile):
     expect(page.locator("#chart-preview")).to_be_hidden()
 
 
+def check_print_links(page):
+    """Follow the printed links on the same test origin, even for a dated GDP estimate."""
+    root = page.url.split("release-day.html")[0]
+    for tab, months, average in (("cpi", "60", ""), ("gdp", "36", "1990")):
+        page.goto(root + "release-day.html#" + tab)
+        if tab == "gdp":
+            page.locator("#estimate button").first.click()
+            expect(page.locator("#estimate button").first).to_have_attribute("aria-pressed", "true")
+        page.locator(f'button[data-months="{months}"]').click()
+        page.select_option("#average", average)
+        filename = page.locator("#download").get_attribute("download")
+        slug = page.locator("#estimate").get_attribute("data-slug") if tab == "gdp" else tab
+        page.emulate_media(media="print")
+        links = page.locator(".mast .home, .foot a").filter(has_text="EconHeatmap")
+        expect(links).to_have_count(3)
+        path = f"release-day.html?releaseView={months}-{average or 'off'}#{slug}"
+        assert links.evaluate_all("els => els.map(el => el.href)") == ["https://econheatmap.org/" + path] * 3
+        page.emulate_media(media="screen")
+        page.goto(root + path)
+        expect(page.locator("#download")).to_have_attribute("download", filename)
+        expect(page.locator("#average")).to_have_value(average)
+        expect(page.locator(f'button[data-months="{months}"]')).to_have_attribute("aria-pressed", "true")
+
+
 def check_phone_charts(page):
     """The CPI legend, chart reading and PNG controls must fit a small phone."""
     def resize(width, height):
@@ -368,6 +392,7 @@ def run(browser, url, mobile):
         check_phone_charts(page)
         check_wide_reading(page)
         check_packet_refresh(page, packets)
+    check_print_links(page)
     assert not errors, errors
     context.close()
 

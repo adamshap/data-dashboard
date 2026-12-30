@@ -356,13 +356,17 @@ export async function present(button,load) {
     dispose?.();
     host.remove();
     document.documentElement.style.overflow=previous;
-    button.focus({preventScroll:true});
+    // Crossing the mobile breakpoint moves the launcher to a different toolbar.
+    const launcher=button.isConnected?button:document.querySelector('.slideshow-launch[data-show="'+button.dataset.show+'"]');
+    launcher?.focus({preventScroll:true});
   },{once:true});
   $("exit").onclick=$("cancel").onclick=()=>dialog.close();
   dialog.addEventListener("click",e=>{if(e.target===dialog)dialog.close()});
   dialog.showModal();
   try{
-    const deck=await load();
+    // Release the launcher's busy state on Cancel even if the shared data load is still pending.
+    const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
+    const deck=await Promise.race([load(),closed]);
     if(!dialog.open)return;
     if(deck.frames.length<2)throw Error("Too few observations");
     $("message").hidden=true;

@@ -3991,6 +3991,14 @@ async function setScatterAxis(command) {
       if (data!==snapshot || scatterView!==previous) return {error:"The scatter changed. Try the edit again.",keepChart:true};
       if (parsed?.action==="catalogSeriesChoice") return {error:parsed.reason || "Which series?",keepChart:true,
         choiceKey:lookupKey,candidates:snapshot.series.filter(s=>parsed.candidates.includes(s.id))};
+      if (parsed?.action==="periodGrowth" && parsed.series && parsed.frequency==="month") {
+        const item=findCommandSeries(parsed.series,snapshot.series).series;
+        const rate=standardInflationRate(item?.id,parsed.window,parsed.annualize);
+        if (rate) {
+          name="["+item.id+"]";
+          command={...command,rate};
+        }
+      }
       if (parsed?.action==="range" && /^\[[\w-]+\]$/.test(parsed.series)) {
         name=parsed.series;
         command={...command,rate:command.rate || parsed.rate};
@@ -4009,6 +4017,13 @@ async function setScatterAxis(command) {
   const oldAxis=axes[slot];
   axes[slot]=replacement;
   if (existing>=0 && existing!==slot) axes[existing]=oldAxis;
+  // Rate validation needs the replacement series history, which may still be unloaded.
+  if (existing<0) {
+    try {await DashboardData.ensure(snapshot,[id]);}
+    catch {return {error:"Could not load that series.",keepChart:true};}
+    if (data!==snapshot || scatterView!==previous)
+      return {error:"The chart changed while loading the series. Try again.",keepChart:true};
+  }
   const requested=command.rate || match?.rate;
   if (requested && match) {
     const quarterly=scatterQuarterly(axes);
@@ -4017,12 +4032,6 @@ async function setScatterAxis(command) {
     if (!replacement.rate) return {error:"That series does not publish the requested rate at this frequency.",keepChart:true};
   }
   if (existing===slot && replacement.rate===oldAxis.rate) return {message:"That series is already on the "+axisName+" axis."};
-  if (existing<0) {
-    try {await DashboardData.ensure(snapshot,[id]);}
-    catch {return {error:"Could not load that series.",keepChart:true};}
-    if (data!==snapshot || scatterView!==previous)
-      return {error:"The chart changed while loading the series. Try again.",keepChart:true};
-  }
   const [y,x,secondY]=axes;
   const view={...previous,x,y,secondY};
   const model=scatterModel(view,$("start").value,$("end").value);
@@ -4030,6 +4039,13 @@ async function setScatterAxis(command) {
   if (!model || model.plots.some(plot=>plot.points.length<minimum))
     return {error:command.swap ? "The swapped axes have no paired observations for one or more series in this date range." :
       "That change leaves fewer than two paired observations for a series in this date range.",keepChart:true};
+  if (!secondY && existing>=0 && existing!==slot) {
+    // Custom titles describe the series. Y limits would clip the former X values.
+    const {x,y}=chartText;
+    if (x) chartText.y=x; else delete chartText.y;
+    if (y) chartText.x=y; else delete chartText.x;
+    delete chartYBounds["scatter:y"];
+  }
   scatterView=view;
   if (existing<0) {
     const keepOld=chartAnalysis.some(entry=>entry.ids?.includes(oldAxis.id));
@@ -4064,6 +4080,7 @@ function setScatterRegression(enabled,degree=enabled ? 1 : scatterView?.regressi
 }
 function exitScatter() {
   if (!scatterView) return {message:"Showing the time series."};
+  for (const axis of scatterAxes(scatterView)) if (axis.id && axis.rate) chartRates[axis.id]=axis.rate;
   scatterView=undefined;
   draw();
   return {message:"Showing the same series over time."};
@@ -7414,6 +7431,8 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
     // Hydrate an open calculator before committing the release version.
     // A transient history download failure then retries at the next poll.
     await DashboardData.ensure(next,timingHistoryIds(needed,next.series));
+    if (chartGenie && chartAnalysis.some(line=>line.lessCoreGoods))
+      await ensureCpiBasketWeights(next,catalogs);
   } while (selection!==required().join("\n"));
   if (request!==loadRequest) return;
   if (!next.series?.length || next.bea_through !== m.bea_through)
@@ -10821,7 +10840,7 @@ function deriveChartValues(command, items, rate) {
   if (command.kind==="cpiExclusion" || command.kind==="inflationOriginal") {
     if (command.lessCoreGoods) {
       const values=CpiBasket.lessGoodsRates(data.dates,command.ids.map(id=>items.find(s=>s.id===id)),
-        inflationPathInputs()?.cpiWeights,command.exclusionRate);
+        cpiBasketWeights.get(data),command.exclusionRate);
       return values ? {input:{dates:data.dates},values} : null;
     }
     if (command.ids.length>1 || command.ids[0]===CpiBasket.totalId) {
@@ -13106,6 +13125,15 @@ function cpiCategoryKey(text) {
     .replace(/^the /,"").replace(/ (?:cpi|inflation|prices|price index)$/,"");
 }
 
+// The embedded path calibration can expire when the catalogs refresh.
+// Keep the same December weights for the rate and the retained share.
+const cpiBasketWeights=new WeakMap();
+async function ensureCpiBasketWeights(snapshot,catalogs=appliedCatalogs) {
+  if (cpiBasketWeights.has(snapshot)) return;
+  const weights=inflationPathInputs(snapshot,catalogs)?.cpiWeights ??
+    await DashboardData.download("assets/briefing-cpi-weights.json","no-store");
+  cpiBasketWeights.set(snapshot,weights);
+}
 async function showCpiBasket(command,edit) {
   const snapshot=data, cpi= snapshot.series.filter(s=>s.measure_type==="cpi_detail");
   const available=cpi.filter(item=>item.exclusion_category);
@@ -13152,8 +13180,11 @@ async function showCpiBasket(command,edit) {
   }
   if (!rateLabel || command.addToChart && quarterly)
     return {error:"Choose a monthly CPI chart or a rate based on monthly data."};
-  try {if (!await loadChartSeries(snapshot,ids)) return {cancelled:true};}
-  catch {return {error:"Could not load the weighted CPI history. Try again."};}
+  try {
+    const generation=chartGeneration;
+    if (lessCoreGoods) await ensureCpiBasketWeights(snapshot);
+    if (generation!==chartGeneration || !await loadChartSeries(snapshot,ids)) return {cancelled:true};
+  } catch {return {error:"Could not load the weighted CPI history. Try again."};}
   if (data!==snapshot) return {error:"The data just updated. Run the command again."};
   const label=official ? catalog.get(ids[0]).exclusion_category
     : new Intl.ListFormat("en").format(categoryIds.map(id=>catalog.get(id).exclusion_category || catalog.get(id).price_category));
@@ -15339,8 +15370,10 @@ async function restoreChartEdit(previous) {
   if (pendingSelection) return {error:"Wait for the chart to finish loading before undoing."};
   const snapshot=data, request=selectionRequest;
   const ids=[...new Set([...previous.selected,...previous.analysis.flatMap(entry=>entry.ids)])];
-  try {await DashboardData.ensure(snapshot,ids);}
-  catch {return {error:"Could not reload the series for the previous chart."};}
+  try {
+    await DashboardData.ensure(snapshot,ids);
+    if (previous.analysis.some(line=>line.lessCoreGoods)) await ensureCpiBasketWeights(snapshot);
+  } catch {return {error:"Could not reload the series for the previous chart."};}
   if (data!==snapshot || selectionRequest!==request)
     return {error:"The chart changed while undoing. Try again."};
   if (ids.some(id=>!snapshot.series.some(series=>series.id===id)))
@@ -18486,7 +18519,6 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
       if (!header.contains(rateControl)) header.append(rateControl);
       if (!header.contains(compareMenu)) header.append(compareMenu);
       if (!seriesMenu.contains(addSeries)) seriesMenu.append(addSeries);
-      $("basket-comparison-hint").hidden=true;
       $("basket-remove").hidden=lines().length===1;
       addSeries.hidden=lines().length>=3;
     } else {
@@ -18574,7 +18606,7 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
       if (!parts.length) return;
       const entries=seriesWithIds(parts);
       if (entries.length!==parts.length) return;
-      const coreGoods=parts.includes("cpi_detail_sacl1e") && inflationPathInputs()?.cpiWeights;
+      const coreGoods=parts.includes("cpi_detail_sacl1e") && (cpiBasketWeights.get(data) ?? inflationPathInputs()?.cpiWeights);
       return date=>{
         const year=+date.slice(0,4)-1;
         const share=entries.reduce((remaining,row)=>remaining-(row.id==="cpi_detail_sacl1e" ?
@@ -19022,9 +19054,8 @@ async function customInflationPreset(savedBasket,{blank=false}={}) {
   }
   function toggleCategory(node) {
     const old=sets[family];
-    // Single-only CPI rows lack a published overlap tree. The Supercore
-    // shortcut supplies a known grouping, not a general overlap rule.
-    if (family==="cpi" && old.length && !old.includes(node.id) &&
+    // Allow the same known, disjoint groups as the Supercore shortcut.
+    if (family==="cpi" && old.length && !old.includes(node.id) && !CpiBasket.withGoods([...old,node.id]) &&
         (node.single || old.length===1 && model.nodes.get(old[0])?.single)) {
       render();
       $("basket-warning").textContent="This CPI group has no published overlap detail. Choose it separately.";

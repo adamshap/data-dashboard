@@ -836,11 +836,14 @@
         $ = (s) => document.querySelector(s);
       const tabs = ["pce", "cpi", "jobs", "gdp"];
       let selectedMonths = 12;
-      // Consume only the view carried across a release refresh. Keep the
+      // Restore the view from a PDF link or a release refresh. Keep the
       // edition in the URL to prevent a reload loop during a partial deploy.
+      function releaseView() {
+        return selectedMonths + "-" + ($("#average").value || "off");
+      }
       const entry = new URL(location.href);
       const view = /^(12|36|60)-(1990|2015|off)$/.exec(entry.searchParams.get("releaseView"));
-      if (entry.searchParams.has("edition") && view) {
+      if (view) {
         selectedMonths = Number(view[1]);
         $("#average").value = view[2] === "off" ? "" : view[2];
         entry.searchParams.delete("releaseView");
@@ -2006,7 +2009,7 @@
         const groups = [...charts.children];
         const release = $("h1").textContent;
         const date = $(".date").textContent;
-        const url = "https://econheatmap.org/release-day.html#" + slug;
+        const url = "https://econheatmap.org/release-day.html?releaseView=" + releaseView() + "#" + slug;
         const sheets = [1, 2].map(number => {
           const sheet = document.createElement("section");
           sheet.className = "sheet";
@@ -2198,7 +2201,7 @@
               (current.jobsFlows === current.jobs ? ".flows" : "");
             if (url.searchParams.get("edition") !== edition) {
               url.searchParams.set("edition", edition);
-              url.searchParams.set("releaseView", selectedMonths + "-" + ($("#average").value || "off"));
+              url.searchParams.set("releaseView", releaseView());
               location.replace(url.href);
             }
           }

@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from playwright.sync_api import expect, sync_playwright
 from check_chart_genie_requests import SITE, route_site, wait_for_release
+from check_release_ui import check_print_links
 
 
 def protect_visits(context):
@@ -178,6 +179,8 @@ def check_release_desktop(browser, root):
     expect(second).to_be_focused()
     page.emulate_media(media='print')
     expect(page.locator('.share-chart')).to_have_count(0)
+    page.emulate_media(media='screen')
+    check_print_links(page)
     context.close()
 
 
