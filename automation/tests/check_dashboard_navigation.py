@@ -719,6 +719,31 @@ def check_forecast_periods(page, root):
         card.locator('.barometer-history > summary').click()
 
 
+def check_heatmap_definition_focus(page):
+    names = page.locator('#heatmap-body .measure-name')
+    trigger, previous = names.nth(9), names.nth(8)
+    detail = page.locator('#heatmap-body .definition-row')
+    trigger.evaluate("el=>el.scrollIntoView({block:'end',behavior:'instant'})")
+    trigger.press('Enter')
+    expect(detail).to_be_in_viewport(ratio=1)
+    expect(trigger).to_be_in_viewport(ratio=1)
+    expect(trigger).to_be_focused()
+
+    # Escape outside the definition must leave the newly focused measure alone.
+    page.keyboard.press('Shift+Tab')
+    expect(previous).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(detail).to_have_count(0)
+    expect(previous).to_be_focused()
+
+    # When focus is inside the removed row, return it to the opener.
+    previous.press('Enter')
+    detail.locator('summary').press('Escape')
+    expect(detail).to_have_count(0)
+    expect(previous).to_be_focused()
+    expect(previous).to_have_attribute('aria-expanded', 'false')
+
+
 def check_heatmap_options(page, label):
     rows = page.locator('.heatmap-row')
     original = rows.count()
@@ -746,6 +771,7 @@ def check_heatmap_options(page, label):
     expect(page.locator('#heatmap-sort')).to_be_hidden()
     expect(page.locator('#heat-filters summary')).to_be_visible()
     expect(page.locator('#heatmap-body .measure-name').first).to_have_css('text-decoration-line', 'none')
+    check_heatmap_definition_focus(page)
     partial=page.locator('.heatmap-cell[title*="Based on 63 of 64 categories"]:visible').first
     if partial.count():
         partial.click()

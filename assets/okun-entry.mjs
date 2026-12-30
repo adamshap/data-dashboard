@@ -841,7 +841,9 @@ export function setup(root, base, sep, { number, quarter, readQuarter }, {saved,
     const done = by("ok-hint").textContent === "Balanced fit";
     fitEl.textContent = done ? "✓  Balanced fit" : "Fit by adjusting u* and g*";
     fitEl.classList.toggle("done", done);
-    by("celltools").hidden = !focused?.isConnected || !focused?.classList.contains("modified");
+    // A cleared forecast can be restored individually without resetting the other quarters.
+    by("celltools").hidden = !focused?.isConnected || focused.readOnly ||
+      (focused.value.trim() !== "" && !focused.classList.contains("modified"));
     if (!by("celltools").hidden) {
       by("cellname").textContent =
         focused.closest("tr").cells[0].textContent +

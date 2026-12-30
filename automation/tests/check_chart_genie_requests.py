@@ -5045,6 +5045,27 @@ def check_calculator_review(page, review):
                 return "Only a confirmed annual replacement may overwrite manual quarters"
         finally:
             page.remove_listener("dialog", confirm)
+    elif review == "okunClearedCell":
+        if field("#annual").is_visible():
+            field("#quarterly").click()
+        gdp = field("#ok-rows .ok-gdp input:not([readonly])")
+        picker = field("#quarterPick")
+        def select_growth(index):
+            cell = gdp.nth(index)
+            if picker.is_visible():
+                picker.select_option(cell.evaluate("el => el.closest('tr').dataset.period"))
+            return cell
+        select_growth(1).fill("3.79")
+        first = select_growth(0)
+        original = first.get_attribute("data-sep")
+        first.fill("")
+        reset = field("#resetcell")
+        if not original or not reset.is_visible():
+            return "Clearing one quarterly GDP value removed the option to restore just that SEP value"
+        reset.click()
+        if first.get_attribute("data-sep") != original or not first.input_value() or gdp.nth(1).input_value() != "3.79":
+            return "Restoring a cleared GDP cell must recover its exact SEP value and preserve other edits"
+        field("#ok-load-sep").click()
     elif review == "okunRestore":
         if field("#annual").is_visible():
             field("#quarterly").click()
@@ -7819,6 +7840,29 @@ def check_review_labor(page, spec):
         choose("labor-measure", "employment")
         if "Asian has data only" not in status.inner_text() or spec["first"] not in status.inner_text():
             return "All-history comparison lost the later start of Asian employment when changing measures"
+    elif scenario == "narrowHistory":
+        choose("labor-compare", "race")
+        select_dates()
+        if command := spec.get("command"):
+            choose("labor-measure", spec["measure"])
+            reveal_command_box(page)
+            field = page.locator("#chart-command")
+            field.fill(command)
+            field.press("Enter")
+            page.wait_for_function("!$('chart-command').readOnly && selected.length===1", timeout=PRESET_COMMAND_TIMEOUT_MS)
+        else:
+            for group in spec["remove"]:
+                page.locator(f'#legend .remove-series[aria-label*="{group}"]').click()
+                ready()
+        message = status.inner_text()
+        actual = page.evaluate("[selected,$('start').value,$('end').value]")
+        end = page.evaluate("latest()") if spec["to"] < spec["start"] else spec["to"]
+        if (actual != [[spec["id"]], spec["start"], end] or not all(page.evaluate(counts)) or
+                not status.is_visible() or spec["notice"] not in message or "Jan 2003" not in message):
+            return f"Narrowing the comparison should explain the adjusted window: {actual}, {message}"
+        page.locator('[data-years="1"]').first.click()
+        if spec["notice"] in status.inner_text():
+            return "The old availability notice remained after choosing an available year"
     elif scenario == "flowWindow":
         select_dates()
         gap = page.locator("#flow-status")
@@ -7986,6 +8030,11 @@ def check_export_review(page, spec):
     with exported.path().open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.reader(stream))
     model = page.evaluate("briefingView.model")
+    if coverage := spec.get("coverage"):
+        if "Partial benchmark" not in model["subtitle"] or [row[-1] for row in rows] != [
+                "Benchmark coverage (monthly y/y rates)", *coverage]:
+            return f"Horizon CSV lost the partial benchmark coverage: {rows[0]}"
+        rows = [row[:-1] for row in rows]
     if rows[0] != ["Measure","Observation month","Category",*model["labels"]] or len(rows) != len(model["groups"])+1:
         return "Horizon CSV header or row count differs from the chart"
     for row, group in zip(rows[1:], model["groups"]):
@@ -8129,6 +8178,19 @@ def check_review_horizon(page, spec):
         submit()
         if not page.evaluate("selected.includes('core') && selected.includes('timing_cpicore_total')"):
             return "Could not add the Core PCE comparison to Core CPI"
+        if spec.get("removeTotal"):
+            open_series_controls(page)
+            page.locator('#legend .remove-series[title*="12-month"]').first.click()
+            page.wait_for_function("!selected.includes('timing_cpicore_total') && selected.includes('core')")
+            choose("contribution-index", "PCE")
+            if not page.evaluate("""() => {
+                const ds=chart.data.datasets;
+                return ds.length===5 && ds.filter(d=>d.stack==="contributions").length===4 &&
+                    ds.some(d=>d.seriesId==="core" && d.type==="line" && d.economicRate==="year" &&
+                        d.data.some(Number.isFinite)) && !selected.includes("timing_core_total");
+            }"""):
+                return "Switching to PCE dropped the annual comparison despite the removed timing total"
+            return
         choose("contribution-index", "PCE")
         if not page.evaluate("""keep => {
             const ds=chart.data.datasets, lines=ds.filter(d=>d.type==='line');

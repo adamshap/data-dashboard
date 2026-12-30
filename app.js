@@ -1106,7 +1106,7 @@ function closeDefinitions(restoreFocus=false) {
 }
 function dismissDefinitions(event) {
   if(event.type === 'keydown') {
-    if(event.key === 'Escape') closeDefinitions(true);
+    if(event.key === 'Escape') closeDefinitions(!!event.target.closest?.('.definition-row'));
   } else if(!event.target.closest?.('.measure-name, .definition-row')) closeDefinitions();
 }
 function definitionButton(s, text, row, columns, context, rate) {
@@ -1152,7 +1152,7 @@ function definitionButton(s, text, row, columns, context, rate) {
     }
     cell.append(meta);detail.append(cell);row.after(detail);button.setAttribute("aria-expanded","true");
     if (context==="heatmap") requestAnimationFrame(()=>{
-      if (detail.isConnected) revealHeatmapCell(button);
+      if (detail.isConnected) revealHeatmapDetail(button,detail);
     });
   };
   return button;
@@ -5500,9 +5500,11 @@ function updateContributionMenu(menu) {
     }
     // Market-based PCE has no CPI counterpart. Switch to headline CPI.
     const target=baskets[index.value][menu.selectedIndex] || baskets[index.value][0];
+    // A removed timing total stays removed, so it cannot replace a comparison line.
+    const keepTotal=timing && selected.includes(timingSeriesIds(timing)[0]);
     const comparisons=chartSeries().filter(s=>!s.contribution_scope &&
       !isContributionTotal(s,parts[0].contribution_scope) &&
-      !(timing && s.id===contributionTotalId(target) && selectedSeriesRate(s,"series")==="year")).map(s=>s.id);
+      !(keepTotal && s.id===contributionTotalId(target) && selectedSeriesRate(s,"series")==="year")).map(s=>s.id);
     if (alternate && !timing && selected.includes(alternate.ids[0])) comparisons.push(alternate.ids[0]);
     const focused=document.activeElement===event.target;
     const load=startChartEditLoad(()=>{
@@ -5619,6 +5621,7 @@ function positionChartOptions() {
   }
 }
 function draw() {
+  const laborPeriod=chartGenie && syncLaborSelection();
   if (chartGenie) {syncJobFlows();syncInflationBands();}
   const builder=chartGenie && $("inflation-builder");
   if (builder && !builder.hidden && !builder.busy &&
@@ -5675,7 +5678,7 @@ function draw() {
   const cycleIndex=cycle ? dates.findLastIndex((_,i)=>datasets.every(d=>Number.isFinite(d.data[i]))) : -1;
   if (cycle) $("cycle-date").textContent=(cycleIndex<0?"":month(dates[cycleIndex].d)+" · ")+"SF Fed";
   if (coverage) syncInflationCoverage(items,rate,dates);
-  if (chartGenie) syncLaborWindow(datasets);
+  if (chartGenie) syncLaborWindow(datasets,laborPeriod);
   const directLabels=chartText.seriesLabels==="direct";
   const stackItem=items.find((_,i)=>datasets[i]?.stack==="contributions");
   const stackScope=stackItem && contributionScope(stackItem);
@@ -7199,8 +7202,11 @@ function showHeatmapReading(button) {
     box.append(part);
   }
   cell.append(box);detail.append(cell);row.after(detail);
-  // Keep the label and its value together, even in a horizontally scrolled table.
-  const scroller=table.closest(".heatmap-scroll");
+  revealHeatmapDetail(button,detail);
+}
+function revealHeatmapDetail(button,detail) {
+  // Keep the triggering measure visible together with its definition or reading.
+  const scroller=button.closest(".heatmap-scroll");
   const extra=detail.getBoundingClientRect().bottom-scroller.getBoundingClientRect().bottom;
   if (extra>0) scroller.scrollTop+=Math.ceil(extra);
   const clipped=detail.getBoundingClientRect().bottom-window.innerHeight;
@@ -17819,7 +17825,7 @@ function laborOutcomeCaption(panel,ids) {
 }
 // Read the final plotted window, including manual date edits and legend removals.
 // A style-only redraw must not replace the reply to an unrelated chart command.
-function syncLaborWindow(datasets) {
+function syncLaborWindow(datasets,requestedPeriod) {
   const flows=$("job-flows"),panel=flows && !flows.hidden ? flows : $("labor-outcomes");
   if (!panel || panel.hidden || briefingView || scatterView || treasuryCurveQuery || recessionQuery) return;
   const period=[$("start").value,$("end").value];
@@ -17837,7 +17843,7 @@ function syncLaborWindow(datasets) {
   }
   panel.caption=shown.length ? laborOutcomeCaption(panel,shown) : gap;
   const history=availableChartHistory({}).map(line=>({...line,name:panel.shortLabels.get(line.id) || line.name}));
-  panel.coverageNotice=shown.length ? resolveChartWindow(period,history).notice : "";
+  panel.coverageNotice=shown.length ? resolveChartWindow(requestedPeriod || period,history).notice : "";
   status.textContent=[panel.caption,panel.coverageNotice].filter(Boolean).join(" ");
 }
 function syncLaborSelection() {
@@ -17851,9 +17857,11 @@ function syncLaborSelection() {
     picker.sync(selected.map(id=>picker.codes[previous.indexOf(id)]));
   }
   panel.dataset.ids=selected.join();
+  // Keep the requested dates for the notice before draw clamps them to the remaining groups.
+  const {years,start,end}=chartRangeSnapshot();
+  if (!years) return [start,end];
 }
 function syncJobFlows() {
-  syncLaborSelection();
   const panel=$("job-flows");
   if (!panel || panel.hidden) return;
   const codes=selected.map(id=>panel.flowCodes.get(id));
@@ -21147,9 +21155,9 @@ async function chicagoLaborRequest(input,{restoreStyle=false}={}) {
   const activeHistogram=briefingView?.model.kind==="unemploymentHistogram" ? briefingView.model : null;
   const monthName="jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
   const followup=activeHistogram && new RegExp(
-    "^(?:please )?(?:(?:show(?: me)?|plot|use|switch to|change to|what about|how about|same|do|go back to)\\s+)?(?:it\\s+)?(?:(?:for|in)\\s+)?"+
+    "^(?:please )?(?:(?:show(?: me)?|plot|use|switch to|change to|what about|how about|same|do|go back to)\\s+)?(?:it\\s+)?(?:(?:the )?(?:histogram|probabilities|odds)\\s+)?(?:(?:for|in)\\s+)?"+
     "((?:"+monthName+")(?:[ .,-]+['’]?(?:20)?\\d{2})?|20\\d{2}-(?:0[1-9]|1[0-2])|(?:the )?(?:previous|prior|last) month|advance|final|revised)"+
-    "(?:\\s+(?:advance|final|revised))?(?: instead)?[?.!]*$","i").exec(input.trim());
+    "(?:\\s+(?:advance|final|revised))?(?:\\s+(?:histogram|probabilities|odds))?(?: instead)?[?.!]*$","i").exec(input.trim());
   const histogram=Boolean(followup) || /\b(?:histogram|probabilit(?:y|ies)|odds)\b/i.test(input);
   if (!(followup || (chicago && (histogram || forecast && !/\bcontributions?\b/i.test(input) &&
         (explicitEdition || /\b(?:forecast|nowcast|real[- ]time)\b/i.test(input)))) ||

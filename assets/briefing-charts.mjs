@@ -423,10 +423,12 @@ export function makeModel(command,snapshot,extra,recessions) {
     if ([total,housing,goods,services].every(v=>number(v)&&v>0) && services>housing)
       shares=[services-housing,housing,goods].map(value=>100*value/total);
   }
-  const months=12*(command.years[1]-command.years[0]+1), partial=[];
+  const months=12*(command.years[1]-command.years[0]+1), partial=[], coverage=[];
   const averages=measures.map(m=>{
     const sample=m.rates.year.filter((v,i)=>number(v)&&snapshot.dates[i]>=command.years[0]+"-01"&&snapshot.dates[i]<=command.years[1]+"-12");
-    if (sample.length<months) partial.push(m.label+" "+sample.length+" of "+months+" months");
+    const count=sample.length+" of "+months+" months";
+    coverage.push(count);
+    if (sample.length<months) partial.push(m.label+" "+count);
     return mean(sample);
   });
   const groups=measures.map((m,i)=>({
@@ -441,6 +443,7 @@ export function makeModel(command,snapshot,extra,recessions) {
     rateSeriesIds:pceCategories ? pceComponentIds : component ? [] : ids,
     subtitle:"Percent, annualized · "+monthLabel(date)+(partial.length?" · Partial benchmark · "+partial.join(", "):""),
     date,groups,labels:[...horizons.map(([label])=>label),avgLabel],
+    benchmarkCoverage:partial.length ? coverage : undefined,
     source:command.family==="cpi"?"Bureau of Labor Statistics · CPI-U":"Bureau of Economic Analysis · PCE price indexes",
     note:(pceCategories ? "Supercore excludes housing and energy services. "+
       (shares?"Shares use that month’s total nominal PCE. ":"") :
@@ -498,8 +501,13 @@ export function csvRows(model) {
   if(model.kind==="unemploymentHistogram")
     return [["Forecast month","Release","Change in unemployment rate","Probability (%)"],
       ...model.bins.map(([label,value])=>[model.date,model.edition,label,value])];
-  if(model.kind==="bars") return [["Measure","Observation month","Category",...model.labels],
-    ...model.groups.map(g=>[model.measure,model.date,Array.isArray(g.label)?g.label.join(" "):g.label,...g.values])];
+  if(model.kind==="bars") {
+    const coverage=model.benchmarkCoverage;
+    return [["Measure","Observation month","Category",...model.labels,
+      ...(coverage ? ["Benchmark coverage (monthly y/y rates)"] : [])],
+      ...model.groups.map((g,i)=>[model.measure,model.date,Array.isArray(g.label)?g.label.join(" "):g.label,
+        ...g.values,...(coverage ? [coverage[i]] : [])])];
+  }
   return [["Month",...model.lines.map(line=>line.label),...(number(model.baseline)?[model.baselineLabel]:[])],
     ...model.dates.map((date,i)=>[date,...model.lines.map(line=>line.values[i]??""),...(number(model.baseline)?[model.baseline]:[])])];
 }

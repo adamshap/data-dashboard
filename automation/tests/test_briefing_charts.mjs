@@ -571,6 +571,9 @@ delete sparseWeights["2015"];
 const partial=makeModel(parse("CPI components September 2026"),inflation,sparseWeights);
 assert.match(partial.subtitle,/Partial benchmark · Supercore 36 of 48 months/);
 assert.deepEqual(partial.groups.slice(1),categories.groups.slice(1));
+assert.deepEqual(csvRows(partial).map(row=>row.at(-1)),[
+  "Benchmark coverage (monthly y/y rates)","36 of 48 months","48 of 48 months","48 of 48 months"]);
+assert.deepEqual(csvRows(partial).slice(1).map(row=>row.slice(3,-1)),partial.groups.map(g=>g.values));
 assert.equal(categories.groups.length,3);
 assert.ok(categories.groups[2].values.every(Number.isFinite));
 assert.equal(csvRows(categories).length,4);
