@@ -20431,28 +20431,60 @@ const cpsRaces=new Map([
   ["native hawaiian or other pacific islander","lnu01335553"],["nhpi","lnu01335553"],
   ["two or more races","lnu01392154"],["multiracial","lnu01392154"]
 ]);
-// Match a topic without treating every occurrence of "inflation" or "rate" as a tool request.
-const chartTopics=[
-  ["expectations",/\b(?:inflation (?:expectations?|beliefs?|outlook)|expected inflation|future inflation|expectations? (?:for|of|about) (?:future )?inflation|(?:expect|think|believe|predict).*?\b(?:inflation|prices?)|inflation.*?\bexpect(?:ed|ing)?|inflation surveys?|price expectations?)\b/],
-  ["cyclical-pce",/\b(?:a?cyclical|non[ -]?cyclical)\b.*\b(?:pce|prices?|inflation|acyclical)\b|\b(?:inflation|pce)\b.*\ba?cyclical\b/],
-  ["inflation-timing",/\b(?:inflation|pce|cpi)\b.*\b(?:3[ -]month (?:blocks?|periods?|chunks?)|quarterly contributions|when did it happen)\b|\bwhen (?:did|was).*\binflation\b/],
-  ["inflation-bands",/\b(?:breadth|diffusion|how broad|broad[ -]?based|widespread|pervasive)\b.*\b(?:inflation|price|prices|pce|cpi)\b|\b(?:inflation|pce|cpi)\b.*\b(?:breadth|diffusion|bands?|buckets?|widespread|broad based)\b|\b(?:how many|share of) (?:categories|prices).*(?:rising|up|falling|above|below)/],
-  ["custom-inflation",/\b(?:custom (?:inflation|cpi|pce|basket)|(?:inflation|pce|cpi) (?:ex|without|less|excluding|excluding the|basket)|(?:volatile|oil sensitive) (?:items|categories|components))\b/],
-  ["trend",/\b(?:inflation|pce|cpi)\b.*\b(?:momentum|horizons?|trend|different periods)\b|\b(?:trend|momentum|horizons?) (?:in |of |for )?(?:pce|cpi|inflation)\b/],
-  ["waterfall",/\b(?:inflation|cpi|pce)\b.*\b(?:waterfall|change by category|changed|accelerat\w*|slow\w*)\b|\b(?:waterfall|changed|change in|why did)\b.*\b(?:inflation|cpi|pce)\b/],
-  ["inflation",/\b(?:driv\w*|contribut\w*|components?|breakdown|decompos\w*|behind)\b.*\b(?:inflation|pce|cpi)\b|\b(?:inflation|pce|cpi)\b.*\b(?:drivers?|contributions?|components?|breakdown|by category|decomposition)\b/],
-  ["job-flows",/\b(?:(?:labor|labour|worker|job|employment|unemployment)(?: market| force)? (?:flows?|transitions?|movements?)|flows? (?:into|out of) (?:employment|unemployment|the labor force)|job finding|job separation)\b/],
-  ["labor-outcomes",/\b(?:demographics?|age groups?|by (?:ages?|race|sex|gender|ethnicity|ethni|education|educational attainment)|labor market outcomes)\b/],
-  ["oil",/\b(?:oil|wti|brent|crude)\b.*\b(?:curve|futures?|forwards?|outlook)\b|\b(?:futures?|forward curve)\b.*\b(?:crude|oil|brent|wti)\b/],
-  ["path",/\b(?:treasur(?:y|ies) (?:yields?|rates?|curve)|yield curves?|term structure (?:of )?(?:rates|interest rates)|bond yield curve)\b/],
-  ["histogram",/\bunemployment\b.*\b(?:forecasts?|histogram|projections?|outlook|distribution)\b|\b(?:forecasts?|histogram|outlook|distribution)\b.*\bunemployment\b/],
-  ["budget",/\b(?:cbo|omb|budget office)\b.*\b(?:gdp|growth|omb|cbo|projections?)\b|\b(?:gdp|growth)\b.*\b(?:cbo|omb)\b/],
-  ["gdp",/\b(?:driv\w*|contribut\w*|components?|breakdown|behind|decompos\w*)\b.*\b(?:gdp|economic growth)\b|\bgdp\b.*\b(?:components?|breakdown|contributions?|drivers?|by sector)\b/],
-  ["imports",/\b(?:ai|artificial intelligence)\b.*\bimports?\b|\bimports?\b.*\b(?:ai|artificial intelligence)\b/],
-  ["forecast",/\b(?:inflation|cpi|pce)\b.*\b(?:forecasts?|projections?|predictions?)\b|\b(?:forecasts?|predictions?|projections?)\b.*\b(?:inflation|cpi|pce)\b/]
-];
+// Match the subject AND the requested operation. A change in contributions,
+// a decomposition of the current rate and a comparison of horizons differ.
+function recommendedTopic(q,split) {
+  const prices=/\b(?:inflation|cpi|pce|price growth|consumer prices?|cost of living|price index)\b/.test(q);
+  const components=/\b(?:driv\w*|contribut\w*|components?|breakdown|broken down|decompos\w*|composition|makeup|sources?|parts|behind|accounts? for|by (?:spending )?category|split into categories|by sector)\b/.test(q);
+  if (/\b(?:ai|artificial intelligence)\b/.test(q) && /\bimports?\b/.test(q)) return "imports";
+  if (/\b(?:oil|wti|brent|crude)\b/.test(q) && /\b(?:curve|futures?|forwards?|delivery month|oil outlook)\b/.test(q))
+    return "oil";
+  if (/\b(?:treasur(?:y|ies|y bond) (?:yields?|interest rates?|rates?|curve|term structure)|yield curves?|term structure of (?:treasury |interest )?rates|government yields?|yields? (?:by|across) maturit(?:y|ies))\b/.test(q))
+    return "path";
+  if (/\b(?:cbo|omb|budget office)\b/.test(q) && /\b(?:gdp|growth|projections?|forecasts?|cbo vs omb)\b/.test(q))
+    return "budget";
+  if (/\b(?:gdp|economic growth|gross domestic product)\b/.test(q) && components) return "gdp";
+  if (/\b(?:unemployment|jobless rate)\b/.test(q) && /\b(?:forecasts?|histogram|projections?|outlook|distribution|probabilities)\b/.test(q))
+    return "histogram";
+  if (/\b(?:job finding|job separation|worker movements?|labor force entr(?:y|ies)|(?:entering|leaving|joining|exiting) the labor force)\b/.test(q) ||
+      /\b(?:move|switch|go) from (?:unemployment|employment|work) to (?:employment|unemployment|work)\b/.test(q) ||
+      /\b(?:flows?|transitions?|movement of (?:workers|people))\b/.test(q) &&
+      /\b(?:workers?|jobs?|employment|unemployment|nonparticipation|labou?r|labor force)\b/.test(q))
+    return "job-flows";
+  if (split || /\b(?:demographics?|age groups?|labor market outcomes)\b/.test(q)) return "labor-outcomes";
+
+  // Explicit forecast series outrank the generic word "horizon".
+  if (prices && /\b(?:forecasts?|projections?|predictions?|outlook from forecasters)\b/.test(q)) return "forecast";
+  if (/\b(?:future prices|(?:prices|inflation) (?:headed|heading)|(?:households?|consumers?|markets?) expecting (?:prices|inflation))\b/.test(q) ||
+      /\b(?:inflation (?:expectations?|beliefs?|outlook|surveys?)|expected inflation|future inflation|price expectations?|expectations? (?:about|for|of) (?:future )?(?:prices?|inflation)|inflation.*?\bexpect(?:ed|ing)?)\b/.test(q) ||
+      /\b(?:expect|think|believe|anticipat(?:e|ing)|predict|see)\b.*\b(?:inflation|prices?)\b/.test(q) &&
+      (/\b(?:households?|consumers?|people|firms?|businesses|investors?|markets?|economists?|forecasters?)\b/.test(q) ||
+       /\b(?:expect|anticipate|think|believe|predict)\b/.test(q))) return "expectations";
+  if (/\b(?:a?cyclical|non[ -]?cyclical|cyclically sensitive|(?:business )?cycle[ -]sensitive|economically sensitive)\b/.test(q) &&
+      (prices || /\b(?:prices?|acyclical)\b/.test(q))) return "cyclical-pce";
+  if (/\b(?:custom (?:inflation|cpi|pce|basket|price)|(?:personalized|modified|my own) (?:cpi|pce|inflation|price) (?:basket|index)|(?:volatile|oil[ -]sensitive) (?:items|categories|components))\b/.test(q) ||
+      prices && /\b(?:ex|without|excluding|stripping out|net of|leaving out|leave out|basket)\b/.test(q) ||
+      prices && /\b(?:minus|less) (?:food|energy|gas(?:oline)?|shelter|housing|used cars|rent|health care|groceries|oil|airfares?|car insurance|the (?:most volatile|top \d+%))\b/.test(q))
+    return "custom-inflation";
+  if (/\bprices? .*across the board\b/.test(q) || /\bhow many categories are getting (?:more|less) expensive\b/.test(q) ||
+      /\b(?:share|fraction|percentage|number) of (?:cpi |pce )?(?:items|categories|prices|price categories)\b.*\b(?:rising|declining|up|falling|above|below)\b/.test(q) ||
+      /\bhow many (?:items|categories|prices)\b.*\b(?:rising|up|falling|above|below)\b/.test(q) ||
+      (prices || /\bprices?\b/.test(q)) && /\b(?:breadth|diffusion|how broad|broad[ -]?based|widespread|pervasive(?:ness)?|prevalence|(?:extent|scope|distribution|spread) of|bands?|buckets?)\b/.test(q))
+    return "inflation-bands";
+  if (/\b(?:making|driving|pushing) prices (?:rise|fall|up|down)\b/.test(q)) return "inflation";
+  if (!prices) return;
+  if (/\b(?:(?:3|three)[ -]month (?:blocks?|periods?|chunks?|intervals?|segments?|slices?|windows?)|which quarter|quarterly (?:contributions?|blocks)|split into quarters|in four quarters|by quarter|when did it happen)\b/.test(q) ||
+      /\bwhen (?:did|was)\b/.test(q)) return "inflation-timing";
+  if (/\b(?:momentum|horizons?|trend|(?:different|multiple|several) (?:time |annualization |lookback )?(?:periods|frames|windows)|(?:three and six|6 and 12) months|3m and 12m|(?:1|3|6)m (?:vs\.?|versus|and) (?:3|6|12)m|short and long (?:term|run))\b/.test(q))
+    return "trend";
+  if (/\b(?:waterfall|change by category|changes? by sector|changed|accelerat\w*|decelerat\w*|slow\w*|change in|why did|what moved|(?:pulled|pushed) (?:prices|inflation) (?:up|down)|(?:inflation|prices) to (?:jump|rise|fall|drop)|(?:pickup|rise|jump|drop|fall|shifts?) in|(?:pushed up|brought down))\b/.test(q))
+    return "waterfall";
+  if (components || /\b(?:coming from|categories driving|items pushing up|details (?:behind|of)|by component)\b/.test(q)) return "inflation";
+}
 function demographicSplit(q) {
-  const match=q.match(/(?:^|\bby )((?:age|racial|ethnic|demographic) groups?|age|sex|gender|race(?: and ethnicity)?|ethni(?:c|city|cities)?|education(?:al attainment)?|demographics?)(?: (?:since|from) (?:19|20)\d\d)?$/);
+  // Modifiers after the dimension, e.g. "by race over time", must not
+  // silently reset Compare by to the first option in the menu.
+  const match=q.match(/(?:^|\b(?:by|across|among|vary with|what about|how about) )((?:age|racial|ethnic|demographic) groups?|ages?|sex|gender|race(?: and ethnicity)?|ethni(?:c|city|cities)?|education(?:al attainment)?|demographics?)(?=$| (?:over|in|since|from|for|this|last|before|during|going|compared|relative|by|group|and)\b)/);
   if (!match) return;
   const group=match[1];
   return group.startsWith("age")?"age":group.startsWith("rac")?"race":group.startsWith("eth")?"ethnicity":
@@ -20463,19 +20495,19 @@ function chartRecommendation(text,current=[]) {
   const q=text.toLowerCase().replace(/[’]/g,"'").replace(/\s+/g," ").trim().replace(/[?.!]+$/,"");
   if (/^(?:add|remove|delete|drop|hide|rename|edit|shade|color|label|title|set|change (?:the )?(?:color|title)|annotate|overlay|subtract|divide|index|undo|redo)\b/.test(q)) return;
   const split=demographicSplit(q.replace(/\b(population|cnp16ov|uscptot(?: index)?) (ethni\w*)\b/,"$1 by $2"));
-  const key=chartTopics.find(([,pattern])=>pattern.test(q))?.[0] || (split && "labor-outcomes");
+  const key=recommendedTopic(q,split);
   if (!key || key==="budget" && /\b(?:debt|deficit|revenue|spending|outlays?)\b/.test(q) ||
       key==="forecast" && /\b20\d\d\b/.test(q)) return;
-  const broad=/^(?:what(?:'s| is| are| do| does| about)|how (?:is|are|do|does|did|many|much|broad)|where (?:are|is)|why (?:is|did|are)|tell me about|explain|help (?:me )?(?:with|understand)|any (?:charts?|data) (?:on|for|about)|i want to (?:see|explore)|can i (?:see|explore)|explore)\b/.test(q)
-    && !/\d|%|\b(?:since|before|after|vs|versus|except|excluding|minus|less|from|unadjusted|cpi|pce|real|core|state|michigan|ny fed|spf|breakeven|median|spread|historical|weekly earnings|earnings|wages|salary|household income|attainment|college)\b/.test(q);
+  const broad=/^(?:what(?:'s| is| are| do| does| about| share| accounts| explains)|how (?:is|are|do|does|did|many|much|broad)|where (?:are|is|do|does)|why (?:is|did|are)|tell me about|explain|help (?:me )?(?:with|understand)|any (?:charts?|data) (?:on|for|about)|i want to (?:see|explore)|can i (?:see|explore)|explore)\b/.test(q)
+    && !/\d|%|\b(?:since|before|after|vs|versus|except|excluding|minus|less|from|unadjusted|cpi|pce|real|core|state|michigan|ny fed|spf|breakeven|median|spread|historical|above target|below target|spending weight|earnings|wages|salary|household income|attainment|college)\b/.test(q);
   if (key!=="labor-outcomes") return {key,broad};
-  const bare=/^(?:(?:compare|split|break down|show(?: me)?|what about|how about|same) )?(?:it |this |the same )?(?:by )?(?:age(?: groups?)?|race(?: and ethnicity)?|sex|gender|ethnicity|education(?:al attainment)?|demographics?)$/.test(q);
+  const bare=/^(?:(?:compare|split|break down|show(?: me)?|what about|how about|same) )?(?:it |this |the same )?(?:by )?(?:age(?: groups?)?|race(?: and ethnicity)?|racial groups?|ethnic groups?|sex|gender|ethnicity|education(?:al attainment)?|demographics?)$/.test(q);
   const all=pattern=>current.length && current.every(id=>pattern.test(id));
   const population=/\b(?:civilian (?:non[ -]?institutional(?:ized)? )?population|uscptot|cnp16ov)\b/.test(q) ||
     bare && all(/^(?:civilian_population(?:_non_hispanic)?|lnu000\d+)$/);
   const measure=population && split!=="education"?"population":
     /\b(?:unemployment|jobless|unrate)\b/.test(q) || bare && all(/^(?:unrate|lns140|lnu040|laus_)/)?"unemployment":
-    /\b(?:epop|employment[- ](?:to[- ])?population)\b/.test(q) || bare && all(/^(?:emratio|lns123|lnu023)/)?"employment":"lfp";
+    /\b(?:epop|employment rates?|employment[- ](?:to[- ])?population)\b/.test(q) || bare && all(/^(?:emratio|lns123|lnu023)/)?"employment":"lfp";
   const compare=split==="ethnicity" && measure!=="population"?"race":!split || split==="demographic"?"sex":split;
   return {key,measure,compare,broad:bare || broad};
 }

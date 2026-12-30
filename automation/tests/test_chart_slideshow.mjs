@@ -101,12 +101,29 @@ assert.deepEqual(timing.frames[1].values,[3,null,3]);
 assert.deepEqual(timing.frames[0].series[0].values,[null,null,.75]);
 assert.equal(timing.frames[0].unit,"12-month rate (%) · Not seasonally adjusted");
 
+{
+  const deck=await slides("labor",{...context,selected:["race2"],ensure:async()=>{},
+    $:()=>({dataset:{measure:"population",compare:"race",within:"all"}}),
+    laborComparisonLines:(m,k,within)=>{
+      assert.equal(m,"population");
+      assert.equal(within,"all");
+      return [[k+"1","First"],[k+"2","Second"]];
+    },compactGroupLabel:s=>s,lineColor:()=>"red"});
+  assert.equal(deck.format,"count");
+  assert.equal(deck.active,"race");
+  assert.deepEqual(deck.frames.map(f=>f.key),["sex","age","race","ethnicity"]);
+  assert.deepEqual(deck.frames.find(f=>f.key==="race").series.map(s=>s.id),["race2"]);
+  for(const frame of deck.frames) {
+    assert.equal(frame.unit,"People (thousands)");
+    assert.equal(frame.note,"Not seasonally adjusted");
+  }
+}
 for (const [compare,caption] of [["education","Education (ages 25+)"],["sex","Sex"]]) {
   const measures=["lfp","employment","unemployment"];
   const labor=await slides("labor",{...context,selected:["lfp1","lfp2"],ensure:async()=>{},
     $:id=>({"labor-outcomes":{dataset:{measure:"lfp",compare,within:compare==="education"?"all":"some_college"}},
       "labor-compare":{selectedOptions:[{text:caption}]},"labor-within":{selectedOptions:[{text:"Some college"}]},
-      "labor-measure":{options:measures.map(value=>({value,text:value}))}})[id],
+      "labor-measure":{options:[...measures,"population"].map(value=>({value,text:value}))}})[id],
     laborComparisonLines:m=>[[m+"1","First"],[m+"2","Second"]],compactGroupLabel:s=>s,
     laborEducationGroup:()=>true,lineColor:()=>"red"});
   assert.deepEqual(labor.frames.map(f=>f.key),measures);

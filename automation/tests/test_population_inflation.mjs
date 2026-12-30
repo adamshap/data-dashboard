@@ -116,4 +116,15 @@ const reviewed=JSON.parse(read("automation/tests/chart_genie_requests.json")).fi
 const presets=new Set([...read("chart-genie.html").matchAll(/data-preset="([^"]+)"/g)].map(m=>m[1]));
 assert.deepEqual(new Set(reviewed.map(c=>c.checkRecommendation.key)),presets);
 for (const c of reviewed) assert.equal(ctx.chartRecommendation(ctx.requestWording(c.request))?.key,c.checkRecommendation.key,c.request);
+// A topic inside an explicit chart edit should not hijack it.
+for (const verb of ["add","remove","hide","rename","overlay","subtract","label","set title to"]) {
+  for (const {request} of reviewed) {
+    const edit=verb+" "+request;
+    assert.equal(ctx.chartRecommendation(ctx.requestWording(edit)),undefined,edit);
+  }
+}
+for (const ordinary of ["inflation","GDP","unemployment rate","employment cost index","real GDP per capita",
+  "Treasury debt outstanding","price of oil","price of chicken","chart mortgage rates","new home sales",
+  "show me CPI since 2010","PCE inflation last year","US civilian noninstitutional population total"])
+  assert.equal(ctx.chartRecommendation(ctx.requestWording(ordinary)),undefined,ordinary);
 console.log(seen.size,"distinct requests verified",counts,"and",presets.size,"chart destinations.");

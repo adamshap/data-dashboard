@@ -99,6 +99,26 @@ These are parser checks. Replay representative failures through the browser
 with the reviewed request suite to verify the selected data and displayed dates.
 The default five-million-request suite still runs independently.
 
+## Two million interactive recommendations
+
+Run this offline check on the packaged site with Chart Genie tools staged.
+Use the default four workers to split requests evenly between desktop and
+phone widths. Each worker runs a separate Chrome context with external traffic blocked.
+
+~~~powershell
+python automation/tests/check_interactive_request_field.py --site PATH_TO_PACKAGED_SITE --output routing.json
+~~~
+
+The fixture assigns destinations before testing. It combines 5,000 interactive
+subjects and 800 additional Featured subjects with 20 openings and 20 endings.
+It checks 2,320,000 distinct requests, verifying uniqueness ignoring case and
+surrounding whitespace. The test dispatches input in the Chart Genie request
+box and checks the enabled recommendation button and its destination.
+The report gives totals by chart and examples of any misses. These generated
+cases test recommendations while typing. For submission, clicks, and rendered
+charts, also run the reviewed groups "Interactive chart recommendations"
+and "Chart Genie topic wording" on desktop and mobile.
+
 ## Conversation and failure replay
 
 A reviewed conversation can set `verifySteps` to a list of expectations, one

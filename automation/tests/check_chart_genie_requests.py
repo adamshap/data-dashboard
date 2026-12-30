@@ -9391,6 +9391,17 @@ def run_chart_case(page, case, url, *, live=False):
         problem = result.get("renderProblem") or check_result(result, case["result"])
         if problem:
             return "miss", problem, [result.get("message"), result.get("selected"), result.get("laborChoice")]
+        if case.get("checkPopulationSlideshow"):
+            before = page.evaluate("selected.join()")
+            page.locator(".slideshow-launch:visible").click()
+            dialog = page.locator("#chart-slideshow[open]")
+            dialog.locator("#ic-play").click()
+            caption = dialog.locator("#ic-key").text_content() + dialog.locator("#ic-description").text_content()
+            if "thousands" not in caption or "Percent" in caption or "Not seasonally adjusted" not in caption:
+                return "miss", "Incorrect population slide units", caption
+            dialog.locator("#ic-exit").click()
+            if page.evaluate("selected.join()") != before:
+                return "miss", "Population slideshow changed the original chart", before
         return "correct", "", ""
 
     if case.get("checkScatterExport", {}).get("swap"):

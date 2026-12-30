@@ -111,12 +111,23 @@ function flows(c) {
 
 function outcomes(c) {
   const {$}=c,panel=$("labor-outcomes"),{measure,compare,within}=panel.dataset;
+  // Counts and rates use different units and have different sets of groups.
+  // Show population by dimension, preserving the visible groups on the opening slide.
+  if(measure==="population"){
+    const specs=Object.entries({sex:"Sex",age:"Age",race:"Race",ethnicity:"Ethnicity"}).map(([key,label])=>({
+      key,name:"Civilian population, 16+ by "+label.toLowerCase(),
+      parts:c.laborComparisonLines("population",key,"all")
+        .filter(([id])=>key!==compare || c.selected.includes(id))
+        .map(([id,group],i)=>({id,label:c.compactGroupLabel(group),color:c.lineColor(id) || lines[i%lines.length]}))
+    }));
+    return history(c,{specs,active:compare,rate:"reported",kind:"lines",format:"count",unadjusted:true,unit:"People (thousands)"});
+  }
   const rows=m=>compare==="state"?c.laborStateLines(m,$("labor-states").codes):c.laborComparisonLines(m,compare,within);
   // Series IDs change across measures. Keep each visible group's color
   // from the selected chart, including any user styling.
   const visible=rows(measure).map(([id])=>c.selected.includes(id)?id:null);
   const colors=visible.filter(Boolean).map(id=>c.lineColor(id));
-  const specs=selectOptions($("labor-measure")).map(([key,name])=>({
+  const specs=selectOptions($("labor-measure")).filter(([key])=>key!=="population").map(([key,name])=>({
     key,name,parts:rows(key).filter((_,i)=>visible[i]).map(([id,label],i)=>({
       id,label:c.compactGroupLabel(label),color:colors[i] || lines[i%lines.length]
     }))
@@ -197,7 +208,7 @@ async function history(c,options) {
       series.push({id:"supercore_residual",label:"Residual",color:"#80629a",values:residual});
     }
     const end=Math.max(lastValue(values),...series.map(b=>lastValue(b.values)));
-    const adjustment=(kind==="lines" || annual) && series.some(s=>c.find(s.id)?.seasonal_adjustment==="NSA")
+    const adjustment=(kind==="lines" || annual) && (options.unadjusted || series.some(s=>c.find(s.id)?.seasonal_adjustment==="NSA"))
       ? "Not seasonally adjusted" : "";
     // A missing breakdown replaces the stack note, so keep NSA with the rate.
     const rateUnit=key==="supercore"?"BEA "+unit:unit;

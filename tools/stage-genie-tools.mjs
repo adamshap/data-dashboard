@@ -54,7 +54,7 @@ assert.ok(html.includes("</head>"));
 // The dashboards serve the same script. Use one cache key across navigation
 // and retain the packager's 12-digit base when staging the same site twice.
 const toolsHash=createHash("sha256");
-for (const name of ["taylor.mjs","taylor.css","chart-slideshow.mjs","core-pce-path.mjs","basket-volatility.mjs"]) toolsHash.update(read("assets/"+name));
+for (const name of ["taylor.mjs","taylor.css","chart-slideshow.mjs","slideshow-data.mjs","core-pce-path.mjs","basket-volatility.mjs"]) toolsHash.update(read("assets/"+name));
 const toolsVersion=toolsHash.digest("hex").slice(0,12);
 const appVersion=/(src="app\.js\?v=[a-f0-9]{12})(?:[a-f0-9]{12})?"/;
 assert.match(html,appVersion);
