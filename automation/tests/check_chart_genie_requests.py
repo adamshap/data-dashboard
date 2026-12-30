@@ -3459,8 +3459,8 @@ def check_basket_export(page,spec):
             const proto=CanvasRenderingContext2D.prototype, draw=proto.fillText, notes=[], sources=[];
             proto.fillText=function(text,...args){
                 if(this.canvas.width===2400 && this.canvas.height===1400){
-                    if(this.font.startsWith("22px")) notes.push(String(text));
-                    if(this.font.startsWith("24px")) sources.push(String(text));
+                    if(this.font.startsWith("34px")) notes.push(String(text));
+                    if(this.font.startsWith("36px")) sources.push(String(text));
                 }
                 return draw.call(this,text,...args);
             };
@@ -9773,7 +9773,7 @@ def run_case(page, case, url, *, live=False):
             if page.locator("#series-picker:visible, .range-group:visible, #date-slider:visible, #series-label-toggle:visible").count():
                 return "miss", "Unrelated time-series controls on a briefing chart", controls
             outlook=controls=="outlook"
-            grouped=outlook and page.locator("#genie-ask").is_visible()
+            grouped=outlook  # Outlook now has latest values and target controls on desktop too.
             if page.locator(".recession-option").is_visible() != (outlook and not grouped) or page.locator("#chart-options").is_visible()!=grouped:
                 return "miss", "Recession option does not match the chart", controls
             if page.locator("#chart-style-hint").is_visible() != (controls!="oil" and page.viewport_size["width"]>640):
@@ -10125,15 +10125,14 @@ def run_case(page, case, url, *, live=False):
     if view := case.get("checkRecessionOptions"):
         control=page.locator("#recessions")
         expect(control).to_have_count(1)
-        grouped=view!="outlook" or page.locator("#genie-ask").is_visible()
-        if grouped:
-            expect(control).to_be_hidden()
-            open_chart_menu(page, "#chart-options")
-        else:
-            expect(page.locator("#chart-options")).to_be_hidden()
-        host="#chart-options .control-panel" if grouped else ".range-options"
+        expect(control).to_be_hidden()
+        open_chart_menu(page, "#chart-options")
+        host="#chart-options .control-panel"
         expect(page.locator(host+" > .recession-option")).to_be_visible()
-        if view!="outlook":
+        expect(page.locator("#latest-values")).to_be_visible()
+        if view=="outlook":
+            expect(page.locator("#inflation-target")).to_be_visible()
+        else:
             expect(page.locator(host+" > #series-label-toggle")).to_be_visible()
         before=control.is_checked()
         for target in (not before,before):
@@ -10145,8 +10144,7 @@ def run_case(page, case, url, *, live=False):
             box=page.locator("label.recession-option").bounding_box()
             if box["height"]<44 or box["x"]<0 or box["x"]+box["width"]>page.viewport_size["width"]:
                 return "miss","Recessions tap target clipped or too small",box
-        if grouped:
-            page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
     if heading := case.get("singleChartHeading"):
         confirmation=page.locator(".command-result")
         mobile=page.viewport_size["width"]<=640
@@ -13434,7 +13432,7 @@ def run_case(page, case, url, *, live=False):
         if not page.evaluate("""async () => {
             const fill=CanvasRenderingContext2D.prototype.fillText, seen=new Set();
             CanvasRenderingContext2D.prototype.fillText=function(text,...args) {
-                if (this.font.includes("45px")) seen.add(text);
+                if (this.font.includes("76px")) seen.add(text);
                 return fill.call(this,text,...args);
             };
             try { await createChartPNG(); } finally { CanvasRenderingContext2D.prototype.fillText=fill; }

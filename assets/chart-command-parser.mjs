@@ -10764,9 +10764,9 @@ function single(text, regions2, original) {
   if (/\b(?:cpi|consumer price|inflation|oer|equivalent rent|shelter index)\b/.test(q)) return locationCpi(q);
   if (!/\b(?:claims|unemployment|payrolls?|employment|jobs|nfp|gdp|rgdp|income|pcpi|product|gsp)\b/.test(q)) return;
   if (/ (?:in|or)$/.test(q) && !/\b(?:IN|OR)\b/.test(original)) return;
-  if (/\bme\b/.test(q) && !/\bME\b/.test(original)) return { reason: "Which state would you like to see?" };
   const subject = q.replace(/\b(?:the )?state of /, "").replace(/\bwashington d c\b/, "washington dc");
   const key = separate(subject, regions2, (region, measure) => stateSeries(region.slice(5), measure));
+  if (key?.endsWith("_me") && /\bme\b/.test(q) && !/\bME\b/.test(original)) return { reason: "Which state would you like to see?" };
   if (key) return { id: key };
 }
 function checked(text, regions2, original, period) {
