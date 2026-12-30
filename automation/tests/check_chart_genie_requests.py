@@ -7171,6 +7171,28 @@ def check_taylor_scenario(page, spec):
         page.locator(f"#taylor [data-do={name}]").click()
 
     alert = page.locator("#tr-alert")
+    if "real" in spec:
+        star = page.locator("#tr-star")
+        compact = not star.is_visible()
+        if compact:
+            action("assumptions")
+        star.select_option("custom")
+        rate = page.locator("#tr-real")
+        rate.fill(spec["real"])
+        rate.press("Tab")
+        rate.fill(spec["invalid"])
+        rate.press("Tab")
+        expect(rate).to_have_value(spec["real"])
+        expect(alert).to_be_visible()
+        star.select_option("sep")
+        if alert.is_visible():
+            return "Custom r* bounds still displayed beside unemployment after switching to SEP"
+        star.select_option("custom")
+        expect(rate).to_have_value(spec["real"])
+        if compact:
+            action("finish")
+        return
+
     if "uStar" in spec:
         field = page.locator("#tr-uStar")
         compact = not field.is_visible()

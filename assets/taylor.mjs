@@ -711,7 +711,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
    $('#tr-dialog-title').textContent=settings?'Assumptions':'Edit economic outlook';
    $('.tr-sheet').hidden=settings;
    if(settings)$('#tr-panel-body').append(controlsBox);
-   alertBox.hidden=true;
+   rejectedField=null;alertBox.hidden=true;
    $('#tr-dialog-header').after(alertBox);
    sheet.showModal();sideBar();resizeSheet();
    $('#tr-panel-body').scrollTop=0;
@@ -776,6 +776,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
  }
 
  function controls(){
+  if(rejectedField?.dataset.key==='real'&&!stars().includes('custom')){rejectedField=null;alertBox.hidden=true}
   advanced=$('#tr-advanced')?.open??false;
   const r=rulesView(),f=active(),sm=f.some(k=>k==='smooth'||k==='smooth93'),hasRate=stars().includes('custom');
   const needsSeed=f.some(k=>['smooth','smooth93','fd','ow','cgg','custom'].includes(k));
@@ -1062,7 +1063,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
    const key=el.dataset.path||k, v=el.valueAsNumber;
    draftPaths=null;
    if(!valid(key,v)){el.value=k?s[k]:(s.edit[key]?.[el.dataset.idx]??el.defaultValue);
-    if(sheet.open)rejectedField=el;
+    rejectedField=el;
     alertBox.textContent='Use a value between '+bounds[key][0]+' and '+bounds[key][1]+'. The previous value was restored.';alertBox.hidden=false;return}
    rejectedField=null;alertBox.hidden=true;
    if(k){s[k]=v;if(k==='uStar')s.customU=true;if(k==='real')chips()}else{
