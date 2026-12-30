@@ -3,7 +3,7 @@ from io import BytesIO, StringIO
 import json
 import sys
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -111,6 +111,17 @@ class PublicCatalogTests(unittest.TestCase):
         if release:
             rows.append(interval(2027,release,'9999-12-31','4.6'))
         return Mock(return_value=dict(count=len(rows), observations=rows))
+
+    def test_sep_uses_st_louis_date_on_utc_runners(self):
+        for stamp, day in (
+            ((2026, 12, 30, 2, 41), date(2026, 12, 29)),
+            ((2027, 1, 1, 5, 59), date(2026, 12, 31)),
+            ((2027, 1, 1, 6, 0), date(2027, 1, 1)),
+            ((2026, 7, 1, 4, 59), date(2026, 6, 30)),
+            ((2026, 7, 1, 5, 0), date(2026, 7, 1)),
+        ):
+            with self.subTest(stamp=stamp):
+                self.assertEqual(catalog.sep_date(datetime(*stamp, tzinfo=timezone.utc)), day)
 
     def test_sep_one_request_rechecks_revisions_and_future_dots(self):
         api = self.sep_api()

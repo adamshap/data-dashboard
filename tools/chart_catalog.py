@@ -2,7 +2,8 @@
 Run with an input directory to seed from public CSVs, or --refresh for scheduled updates.
 """
 from pathlib import Path
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from io import BytesIO, StringIO
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -326,6 +327,12 @@ def sep_read(read, *args):
         print(f'::warning::SEP request failed ({type(exc).__name__}), retrying once')
         time.sleep(2)
         return read(*args)
+
+
+def sep_date(now=None):
+    # UTC runners can be a day (or year) ahead of the St. Louis release calendar.
+    central = ZoneInfo('America/Chicago')
+    return (now.astimezone(central) if now is not None else datetime.now(central)).date()
 
 
 def sep_vintages(api, today, published):
@@ -684,7 +691,7 @@ def build(cache):
             if os.environ.get('FRED_API_KEY','').strip():
                 from fred_download import api_result
                 api = api_result
-        pts, dots = sep_points(date.today(), previous, published, data, special, api)
+        pts, dots = sep_points(sep_date(), previous, published, data, special, api)
         add('fedtarmd','FOMC median year-end fed funds projection','FEDTARMD','Federal Reserve Board via ALFRED','percent',
             'Percent','Quarterly','Median projection of the federal funds rate at the end of each survey year, from quarter-end SEP vintages. No March 2020 SEP was released.',
             ['SEP median fed funds projection'],pts,'https://alfred.stlouisfed.org/series?seid=FEDTARMD')
