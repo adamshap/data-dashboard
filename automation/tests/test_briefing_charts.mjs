@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import "./test_inflation_expectations_history.mjs";
-import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolveOilMonth} from "../../assets/briefing-charts.mjs";
+import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolveOilMonth,comparisonMonth} from "../../assets/briefing-charts.mjs";
 
 {
   const request={kind:"expectations"};
@@ -139,6 +139,13 @@ for (const name of ["ISMI", "Inflation Shock Momentum Index", "inflation momentu
   gap.dates[1]="2022-06";
   assert.throws(()=>makeModel(preset,gap),/full year/);
   assert.equal(model.change,1);
+  assert.equal(comparisonMonth("Sept. 2024"),"2024-09");
+  assert.equal(comparisonMonth("06/2023"),"2023-06");
+  assert.equal(comparisonMonth("2023"),null);
+  const tooltip=configuration(model).options.plugins.tooltip;
+  assert.equal(tooltip.intersect,false);
+  assert.equal(tooltip.callbacks.label({dataIndex:0}),"2.0%");
+  assert.equal(tooltip.callbacks.label({dataIndex:1}),"−1.81 pp");
   assert.deepEqual(edit("through April 2024",request),{...request,to:"2024-04"});
   assert.throws(()=>makeModel(edit("through June 2023",request),snapshot),/unavailable/);
   assert.deepEqual(makeModel(edit("latest",{...request,to:"2023-12"}),snapshot),model);

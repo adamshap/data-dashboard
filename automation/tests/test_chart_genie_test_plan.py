@@ -45,7 +45,11 @@ class PlanTests(unittest.TestCase):
             ("Slideshow playback and return", 3), ("Scatter axis transformations", 4),
             ("Custom inflation transitions", 3),
             ("Flow date readouts", 1), ("Stack average index edits", 2),
-            ("Treasury comparison continuity", 2),
+            ("Treasury comparison continuity", 3),
+            ("Inflation path category edits", 3),
+            ("Oil comparison edits", 4),
+            ("Waterfall comparisons and readings", 4),
+            ("Genie keyboard navigation", 3),
         ):
             expected = [row for row in cases if row["group"] == group]
             self.assertGreaterEqual(len(expected), minimum)

@@ -122,8 +122,10 @@ export function calculate(data,{horizon=12,targets=[],base=false}={}) {
   const shares=sameEndpoint?null:[...changes,-gap].map(x=>100*x/delta);
   // Equal endpoints can conceal a first-year swing from base effects.
   const flat=sameEndpoint && line.slice(history.length,-1).every(rate=>pct(rate)===pct(endpoint));
-  const mix=endpoint>2+1e-10?goal:benchmark;
-  const mixLabel=(Number(endpoint.toFixed(2))>2?pct(endpoint):"2.0%")+" mix";
+  // Use the same precision as the displayed endpoint and target gap.
+  const aboveTarget=Number(endpoint.toFixed(2))>2;
+  const mix=aboveTarget?goal:benchmark;
+  const mixLabel=(aboveTarget?pct(endpoint):"2.0%")+" mix";
   return {...data,current,goal,path,line,mix,mixLabel,now:history.length-1,
     delta,changes,adjustment:-gap,shares,flat,annualRateChanges,annualContributions,annualAdjustment:perYear(-gap),
     end:month(data.date,horizon),horizon};
@@ -380,9 +382,11 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     get("end-gap").textContent=gap===0?"At 2% target":
       number(Math.abs(gap))+" pp "+(gap>0?"above":"below")+" 2%";
   }
+  let scales;
   function sliders() {
+    scales=data.ranges.map(range=>range.map(cents));
     get("sliders").innerHTML=data.names.map((name,i)=>{
-      const [low,high]=data.ranges[i].map(cents);
+      const [low,high]=scales[i];
       return `<div class="cp-slider">
         <div class="cp-label"><label for="cp-range-${i}">${square(i)}${name}</label>
           <label class="cp-value"><input id="cp-value-${i}" type="number" aria-label="${name} inflation in percent" aria-describedby="cp-outside-${i}" step="0.01" data-rate="${i}">%</label>
@@ -405,7 +409,13 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       const slider=get("range-"+i),entry=get("value-"+i);
       const value=cents(goal[i]),defaultRate=cents(benchmark[i]);
       const [lo,hi]=data.ranges[i].map(cents);
-      [slider.min,slider.max]=sliderBounds([+slider.min,+slider.max],defaultRate,value);
+      // A partial number can extend the preview, but only committed edits widen the scale.
+      const scale=sliderBounds(scales[i],defaultRate,value);
+      if (entry!==editing) scales[i]=scale;
+      [slider.min,slider.max]=scale;
+      const limits=get("limits-"+i);
+      limits.firstElementChild.textContent=pct(scale[0]);
+      limits.lastElementChild.textContent=pct(scale[1]);
       slider.disabled=slider.min===slider.max;
       slider.value=value;
       slider.setAttribute("aria-valuetext",pct(value));
@@ -414,8 +424,9 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       entry.max=Math.max(cents(max),cents(current[i]),cents(benchmark[i]));
       if (entry!==editing && (entry.valueAsNumber!==value || document.activeElement!==entry)) entry.value=value.toFixed(2);
       const outside=get("outside-"+i);
-      outside.hidden=value>=lo && value<=hi;
-      outside.textContent=outside.hidden?"":value<lo?"Below range":"Above range";
+      outside.hidden=scale[0]===lo && scale[1]===hi;
+      const status=value<lo?"Below range":value>hi?"Above range":"Historical range";
+      outside.textContent=outside.hidden?"":status+" ("+pct(lo)+" to "+pct(hi)+")";
     });
     const {delta,changes,adjustment,shares,annualRateChanges,annualContributions,annualAdjustment}=model;
     const from=pct(model.line[model.now]),to=pct(model.line.at(-1));

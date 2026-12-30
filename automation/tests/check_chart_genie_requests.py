@@ -2256,6 +2256,40 @@ def check_unavailable_comparison(page,spec):
         return "Unavailable explanation carried over to a valid comparison"
 
 
+def check_waterfall_readings(page, spec):
+    if error := page.evaluate(SNAPSHOT, spec["range"])["error"]:
+        return error
+    page.select_option("#waterfall-measure", value=spec["measure"])
+    page.wait_for_function("!$('waterfall-measure').disabled")
+    if error := page.evaluate(SNAPSHOT, "title the chart " + spec["title"])["error"]:
+        return error
+    if page.evaluate("[briefingView.model.from, briefingView.model.to]") != spec["dates"]:
+        return "Waterfall lost the comparison dates"
+    canvas = page.locator("#chart")
+    canvas.scroll_into_view_if_needed()
+    box = canvas.bounding_box()
+    bars = page.evaluate("""() => chart.getDatasetMeta(0).data.map((rect,i)=>{
+        const b=briefingView.model.bars[i], v=b.delta;
+        const sign=Math.abs(v)<.005?"":v>0?"+":"−";
+        return [rect.x/chart.width, (rect.base+rect.y)/(2*chart.height), b.label,
+            b.total?b.high.toFixed(1)+"%":sign+Math.abs(v).toFixed(2)+" pp"];
+    })""")
+    for x, y, label, reading in bars:
+        page.mouse.move(box["x"] + x*box["width"], box["y"] + y*box["height"])
+        page.wait_for_function("""([label,reading]) => chart.tooltip.opacity>0 &&
+            chart.tooltip.title[0]===label && chart.tooltip.body[0].lines.includes(reading)""",
+            arg=[label, reading], timeout=4000)
+    labels = page.evaluate("""async () => {
+        const proto=CanvasRenderingContext2D.prototype, draw=proto.fillText, labels=[];
+        proto.fillText=function(text,...args){labels.push(String(text));return draw.call(this,text,...args);};
+        try {await createChartPNG();} finally {proto.fillText=draw;}
+        return labels;
+    }""")
+    for token in (spec["title"], spec["name"], "12-month inflation (%)", "percentage points", bars[0][2], bars[-1][2]):
+        if not any(token in label for label in labels):
+            return f"Missing {token} in retitled waterfall PNG"
+
+
 def check_comparison_dates(page,spec):
     page.select_option("#waterfall-measure",label=spec["measure"])
     page.wait_for_function("!$('waterfall-measure').disabled")
@@ -4710,6 +4744,16 @@ def check_yield_legend(page, spec):
 
 
 def check_treasury_continuity(page, spec, initial):
+    if spec.get("reload"):
+        select_treasury_view(page,"impliedPath")
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector("body:not([data-chart-loading])",timeout=20_000)
+        if page.locator("#treasury-view").input_value()!="impliedPath":
+            return "Reopening the page lost the active implied path"
+        select_treasury_view(page,"nominal")
+        if page.evaluate("treasuryCurveChart.curveDates")!=spec["dates"]:
+            return "Reopening the implied path reset the other view's comparison dates"
+        return
     if day := spec.get("pending"):
         # Hold the archive response while changing the visible chart's labels.
         page.evaluate("""() => {
@@ -7093,6 +7137,65 @@ def check_taylor_scenario(page, spec):
 
 def check_calculator_transition(page, transition):
     field = page.locator
+    if spec := transition.get("pathScale"):
+        field("#cp-settings summary").click()
+        i = spec["category"]
+        entry, slider = field(f"#cp-value-{i}"), field(f"#cp-range-{i}")
+        def limits():
+            return slider.evaluate("""s => {
+                const pct = x => Number(x).toFixed(2).replace("-", "−") + "%";
+                const labels = Array.from(s.parentNode.querySelectorAll(".cp-limits span"), el=>el.textContent);
+                return {labels, bounds:[pct(s.min),pct(s.max)]};
+            }""")
+        initial = limits()
+        entry.fill(spec["rate"])
+        entry.press("Tab")
+        field("#cp-horizon").select_option(spec["horizon"])
+        field("#cp-base").check()
+        edited = limits()
+        if initial["labels"] != initial["bounds"] or edited["labels"] != edited["bounds"]:
+            return f"Slider labels disagree with selectable endpoints: {initial}, {edited}"
+        slider.press("Home")
+        if entry.input_value() != spec["rate"] or not field(f"#cp-outside-{i}").is_visible():
+            return "The extended slider lost the entered rate or its historical range warning"
+        field("#cp-reset").click()
+        if (limits() != initial or field("#cp-base").is_checked() or
+                field("#cp-horizon").input_value() != spec["horizon"] or field("#cp-target").text_content() != "2.00%"):
+            return "Reset did not restore the default slider scale and target at the selected horizon"
+        return
+
+    if spec := transition.get("pathTyping"):
+        field("#cp-settings summary").click()
+        i = spec["category"]
+        entry, slider = field(f"#cp-value-{i}"), field(f"#cp-range-{i}")
+        before = slider.get_attribute("min")
+        entry.select_text()
+        entry.press_sequentially(spec["rate"])
+        entry.press("Tab")
+        slider.press("Home")
+        if float(entry.input_value()) != float(before):
+            return f"Typing {spec['rate']} moved the slider minimum from {before} to {entry.input_value()}"
+        return
+
+    if spec := transition.get("pathMix"):
+        field("#cp-settings summary").click()
+        field("#cp-horizon").select_option(spec["horizon"])
+        inspect = field("#cp-inspect")
+        inspect.press("End")
+        reference = field("#cp-rows").text_content()
+        entry = field(f"#cp-value-{spec['category']}")
+        entry.fill(f"{float(entry.input_value()) + spec['step']:.2f}")
+        entry.press("Tab")
+        field("#cp-base").check()
+        inspect.press("End")
+        if (field("#cp-end-gap").inner_text() != "At 2% target" or
+                field("#cp-when").inner_text() != "2.0% mix" or field("#cp-rows").text_content() != reference):
+            return "A displayed 2.00% endpoint changed the 2% reference mix"
+        inspect.press("ArrowLeft")
+        if field("#cp-rows").text_content() == reference:
+            return "The last scenario bar lost the edited category rate"
+        return
+
     if spec := transition.get("pathReturn"):
         field("#cp-measure").select_option(spec["measure"])
         field("#cp-settings summary").click()
@@ -8795,6 +8898,67 @@ def check_pending_chart_change(page, change):
     return "correct", None, None
 
 
+def check_genie_navigation(page, case):
+    section = case["checkGenieNavigation"]
+    original = page.viewport_size
+    mobile = original["width"] <= 640
+    field = page.locator("#chart-command")
+    if section == "finder":
+        menu = page.locator("#menu-interactive")
+        summary = menu.locator("summary")
+        toggle = menu.locator('[aria-controls="topic-inflation"]')
+        first = menu.locator('[data-preset="inflation"]')
+        summary.press("Enter")
+        page.keyboard.press("Tab")
+        expect(toggle if mobile else first).to_be_focused()
+        try:
+            page.set_viewport_size({"width": 1280 if mobile else 390, "height": 800})
+            expect(first if mobile else toggle).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(menu).to_have_js_property("open", False)
+            expect(summary).to_be_focused()
+        finally:
+            page.set_viewport_size(original)
+        return
+
+    panel = page.locator(".chart-commands")
+    destination = page.locator("#mobile-chart-title" if section == "charts" else "#menu-calculators > summary")
+    result = page.locator("#expectations-month" if section == "charts" else "#quarterly-inflation")
+    field.fill(case["request"])
+    field.press("Enter")
+    expect(result).to_be_visible(timeout=PRESET_COMMAND_TIMEOUT_MS)
+    expect(field).to_have_js_property("readOnly", False)
+    expect(destination if mobile else field).to_be_focused()
+    if not mobile:
+        return
+    expect(panel).to_have_attribute("data-mobile-section", section)
+    if section == "charts":
+        page.keyboard.press("Tab")
+        options = panel.locator("details.control-menu:visible > summary")
+        expect(options).to_be_focused()
+        page.keyboard.press("Enter")
+        page.keyboard.press("Tab")
+        expect(page.locator("#edit-in-genie")).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(field).to_be_focused()
+        field.fill(case["request"])
+        field.press("Enter")
+        expect(destination).to_be_focused(timeout=PRESET_COMMAND_TIMEOUT_MS)
+    else:
+        ask = page.locator("#genie-ask")
+        ask.press("Enter")
+        expect(field).to_be_visible()
+        expect(ask).to_be_focused()
+        try:
+            page.set_viewport_size({"width": 1280, "height": 800})
+            expect(field).to_be_focused()
+        finally:
+            page.set_viewport_size(original)
+        destination.press("Enter")
+        expect(result).to_be_visible()
+        expect(destination).to_be_focused()
+
+
 def run_case(page, case, url, *, live=False):
     # Pages redirects to the custom domain. Reset the chart on its actual
     # origin, including when the last case left only a derived series.
@@ -9588,7 +9752,11 @@ def run_case(page, case, url, *, live=False):
                     [row[::2] for row in rows[1:]]!=expected):
                 return "miss", "Expected both plotted recession paths", rows[:2]
     else:
-        result = page.evaluate(SNAPSHOT, None if case.get("toolButton") or case.get("helpButton") else case["request"])
+        navigation = case.get("checkGenieNavigation")
+        if navigation:
+            check_genie_navigation(page, case)
+        already_run = case.get("toolButton") or case.get("helpButton") or navigation in ("charts", "calculators")
+        result = page.evaluate(SNAPSHOT, None if already_run else case["request"])
     if case.get("group")=="Chart accuracy and continuity":
         issue=check_plot_values(page,case) or check_calculator_consistency(page,case) or check_interactive_restore(page,case)
         if not issue and case.get("checkBasketOverlayHorizon"):
@@ -10435,6 +10603,9 @@ def run_case(page, case, url, *, live=False):
     if spec := case.get("checkUnavailableComparison"):
         if problem := check_unavailable_comparison(page, spec):
             return "miss", problem, case["request"]
+    if spec := case.get("checkWaterfallReadings"):
+        if problem := check_waterfall_readings(page, spec):
+            return "miss", problem, case["request"]
     if spec := case.get("checkComparisonDates"):
         if problem := check_comparison_dates(page, spec):
             return "miss", problem, case["request"]
@@ -10932,6 +11103,39 @@ def run_case(page, case, url, *, live=False):
                 arg=[day, price],timeout=6000)
         menu.select_option(latest)
         page.wait_for_function("day=>briefingView.model.date===day",arg=latest,timeout=6000)
+    if case.get("checkOilComparisonRestore"):
+        click_chart_action(page, "#oil-labels")
+        page.locator("#oil-benchmark").select_option("brent")
+        page.wait_for_function("briefingView?.model.displayOnly && $('csv').disabled")
+        if not page.evaluate("""() => $("oil-labels").checked && briefingView.model.directLabels &&
+                briefingView.model.curves.length===3 && chart.data.datasets.every(d=>!d.data.length)"""):
+            return "miss", "Switching to Brent carried over WTI comparison settings", None
+        open_chart_history(page)
+        page.locator("#chart-undo").click()
+        page.wait_for_function("briefingView?.model.benchmark==='WTI' && !historyBusy")
+        for reload in (False, True):
+            if reload:
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_function("typeof briefingView!=='undefined' && briefingView?.model.benchmark==='WTI'")
+            if not page.evaluate("""() => {
+                const menus=[...document.querySelectorAll("#oil-months select")];
+                return menus.length===2 && menus[0].value==="2025-03-06" && menus[1].value==="2024-01-04" &&
+                    !$("oil-labels").checked && chart.options.plugins.legend.display && !$("csv").disabled;
+            }"""):
+                return "miss", "WTI dates or legend lost on "+("reload" if reload else "undo"), None
+        export_menu = open_chart_menu(page, "#chart-export")
+        expect(page.locator("#png-title")).to_have_value("WTI crude oil futures curve")
+        if not page.evaluate("""async () => {
+            const pen=CanvasRenderingContext2D.prototype, write=pen.fillText, text=[];
+            pen.fillText=function(label,...args) {
+                if (this.canvas!==chart.canvas) text.push(label);
+                return write.call(this,label,...args);
+            };
+            try {await createChartPNG($("png-title").value);} finally {pen.fillText=write;}
+            return ["WTI crude oil futures curve","Mar 6, 2025","Jan 4, 2024"].every(s=>text.includes(s));
+        }"""):
+            return "miss", "Restored WTI PNG did not match the chart title and comparison dates", None
+        export_menu.locator("summary").click()
     if spec := case.get("checkOilDefaults"):
         dates = page.evaluate("briefingView.model.curves.map(c=>c.asOf)")
         if len(dates) != spec["months"]:

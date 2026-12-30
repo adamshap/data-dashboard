@@ -322,6 +322,7 @@ function chartViewSnapshot() {
     rates:chartRates,axes:chartAxes,yBounds:chartYBounds,styles:chartStyles,chartText,
     analysis:chartAnalysis,events:chartEvents,eventLineIndex:chartEvents.indexOf(recentEventLine),lastChartPlot,
     recessionQuery,treasuryCurveQuery,contributionStack,spendingRankingContext,scatterView,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,
+    alternateTreasuryView:treasuryCurveQuery ? alternateTreasuryView : undefined,
     range:chartRangeSnapshot()};
 }
 function keepLinkedChartEntry(...parameters) {
@@ -4216,6 +4217,14 @@ function oilSource(model) {
   link.textContent=latest?"EIA · NYMEX settlements (XLSX)":model.curves.length===1 && c.capture?"EIA archive (XLSX)":"EIA archive";
   return link;
 }
+function setOilLabels(enabled) {
+  const before=captureChartEdit();
+  briefingView.command={...briefingView.command,directLabels:enabled};
+  briefingView.model.directLabels=enabled;
+  draw();
+  rememberChartEdit(before);
+  return {message:oilSummary(briefingView.model),keepChart:true};
+}
 function oilControls(model) {
   const select=document.createElement("select"), host=document.createElement("span");
   host.id="oil-controls";
@@ -4226,7 +4235,7 @@ function oilControls(model) {
   select.value=model.benchmark.toLowerCase();
   select.onchange=async ()=>{
     const before=captureChartEdit(),origin=briefingView;
-    const {oilDates,oilMonth,...previous}=origin.command;
+    const {oilDates,oilMonth,directLabels,...previous}=origin.command;
     host.inert=true;
     try {
       const reply=await executeBriefing({...previous,benchmark:select.value},origin.engine,{origin});
@@ -4240,11 +4249,8 @@ function oilControls(model) {
   const label=document.createElement("label"), toggle=document.createElement("input");
   toggle.type="checkbox";toggle.id="oil-labels";toggle.checked=model.directLabels;
   toggle.onchange=()=>{
-    const before=captureChartEdit(), focused=document.activeElement===toggle;
-    briefingView.command={...briefingView.command,directLabels:toggle.checked};
-    model.directLabels=toggle.checked;
-    draw();
-    rememberChartEdit(before);
+    const focused=document.activeElement===toggle;
+    setOilLabels(toggle.checked);
     if (focused) $("oil-labels")?.focus({preventScroll:true});
   };
   label.append(toggle,"Labels");
@@ -4544,8 +4550,8 @@ function drawBriefing() {
 async function executeBriefing(command,engine,{newChart=false,origin,unlock}={}) {
   if (command.kind==="exit") {
     if (!briefingView) return {error:"There is no briefing chart open.",keepChart:true};
-    // The typed exit should return to the same chart as the forecast's Back button.
-    if (["spfOutlook","expectations"].includes(briefingView.command.kind) && standardSeriesView) {
+    // The typed exit should restore the same time series as the Back button.
+    if (["spfOutlook","expectations","oilCurve"].includes(briefingView.command.kind) && standardSeriesView) {
       const reply=await restoreChartEdit(structuredClone(standardSeriesView));
       return {keepChart:true,...(reply.error ? reply : {message:restoredChartMessage()})};
     }
@@ -8553,7 +8559,8 @@ async function createBriefingPNG({engine,model},title) {
   headings.forEach((line,i)=>ctx.fillText(line,90,80+i*54));
   if (chartText.sfFed) ctx.fillStyle="#222222";
   const subtitleY=82+headings.length*54;
-  const subtitle=model.kind==="expectations" ? model.subtitle+" · "+month(model.date) : model.subtitle;
+  const subtitle=model.kind==="expectations" ? model.subtitle+" · "+month(model.date) :
+    model.kind==="waterfall" && title!==model.title ? model.measure+" · "+model.subtitle : model.subtitle;
   ctx.font='30px "Source Sans"';ctx.fillText(subtitle,90,subtitleY);
   ctx.font='26px "Source Sans"';
   const notes=canvasLines(ctx,model.note+" Source: "+model.source+".",2220);
@@ -15253,7 +15260,7 @@ function recordChartEdit(before) {
 function chartHistoryState() {
   const view=chartViewSnapshot();
   if (typeof chartGenie==="undefined" || !chartGenie) return view;
-  return {...view,automaticRange,briefing:briefingView?.command,alternateTreasuryView};
+  return {...view,automaticRange,briefing:briefingView?.command};
 }
 function historyCommand(text) {
   return /^(?:please )?(undo|redo)(?: (?:that|the last)(?: change| edit| switch| removal)?)?[.!?]*$/i.exec(text.trim())?.[1].toLowerCase();
@@ -16997,6 +17004,12 @@ async function restoreOpenChartGenieView(saved) {
     }
     if (curve?.mode==="impliedPath" || ["nominal","real","both","breakeven"].includes(curve?.mode) && Array.isArray(curve.dates)) {
       const reply=await showTreasuryCurve(curve);
+      // A tab discarded in the background must retain both customized views.
+      const other=saved.alternateTreasuryView;
+      if (!reply.error && !reply.cancelled && other && other.mode!==curve.mode &&
+          (other.mode==="nominal" && Array.isArray(other.dates) ||
+           other.mode==="impliedPath" && Array.isArray(other.comparisons)))
+        alternateTreasuryView=other;
       if (curve.mode==="impliedPath" && reply.error) marketFailure("Treasury-implied rate path");
       else document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message || "";
     } else if (typeof recession==="string" && recession.length<=600) {
@@ -20251,6 +20264,8 @@ async function editInteractiveControl(input,prepared) {
       return executeBriefing({kind:"exit"},engine);
     }
     if (command.kind==="oilCurve") {
+      const labels=prepared?.action==="seriesLabelMode" ? prepared.mode : treasuryLabelRequest(text);
+      if (labels) return setOilLabels(labels==="direct");
       const edit=/^(add|compare with|remove) (.+)$/.exec(text);
       const resolved=edit && engine.resolveOilMonth(edit[2],model.available,model.benchmark);
       if (!resolved) return;
@@ -20278,10 +20293,10 @@ async function editInteractiveControl(input,prepared) {
         from=date.toISOString().slice(0,7);
       } else if (compare) {
         // Comparisons always show the change from the earlier month to the later one.
-        [from,to]=[controlDate(compare[1]),controlDate(compare[2])].sort();
+        [from,to]=[engine.comparisonMonth(compare[1]),engine.comparisonMonth(compare[2])].sort();
       } else {
-        from=change[1]==="start"?controlDate(change[2]):model.from;
-        to=change[1]==="end"?controlDate(change[2]):model.to;
+        from=change[1]==="start"?engine.comparisonMonth(change[2]):model.from;
+        to=change[1]==="end"?engine.comparisonMonth(change[2]):model.to;
         // An older end month can precede the rolling comparison's start.
         // Keep its one-year span in that case. Never reorder an explicit pair.
         const priorYear=d=>(Number(d.slice(0,4))-1)+d.slice(4);
@@ -22552,6 +22567,14 @@ function initGenieSections(phone,panel,input,guide) {
   const ask=$("genie-ask"), askTitle=$("genie-ask-title"), title=$("mobile-chart-title");
   const charts=$("menu-interactive"), calculators=$("menu-calculators");
   const tabs={ask,charts:charts.querySelector("summary"),calculators:calculators.querySelector("summary")};
+  // When the finder changes between columns and an accordion, keep the
+  // keyboard on the same topic so Tab and Escape still work inside the menu.
+  matchMedia("(max-width: 660px)").addEventListener("change",({matches})=>{
+    const focused=document.activeElement, topic=focused.closest(".chart-topic");
+    if (!charts.open || !topic || focused.getClientRects().length) return;
+    const target=topic.querySelector(matches ? ".topic-toggle" : "[data-preset]");
+    (target.getClientRects().length ? target : tabs.charts).focus();
+  });
   const form=panel.querySelector("form"), status=panel.querySelector(".command-result");
   let lastChart,lastCalculator,editing=false;
   const edit=document.createElement("button");
@@ -22635,7 +22658,7 @@ function initGenieSections(phone,panel,input,guide) {
   return (active,reset)=>{
     if (!phone.matches || !active || reset) editing=false;
     const section=calculatorView ? "calculators" : active && !editing ? "charts" : "ask";
-    const mobile=phone.matches;
+    const mobile=phone.matches, focused=document.activeElement;
     if (mobile) panel.dataset.mobileSection=section;
     else delete panel.dataset.mobileSection;
     for (const [name,tab] of Object.entries(tabs)) {
@@ -22651,6 +22674,13 @@ function initGenieSections(phone,panel,input,guide) {
     placeOptions(!title.hidden);
     edit.hidden=title.hidden;
     if (!title.hidden) title.textContent=mobileChartTitle();
+    // A typed request can hide its own field. Leave focus alone if the
+    // user has already moved elsewhere while the request was loading.
+    if (mobile && focused===input && section!=="ask") {
+      (section==="charts" ? title : tabs.calculators).focus({preventScroll:true});
+    } else if (!mobile && (focused===ask || focused===title)) {
+      (focused===ask ? input : tabs.charts).focus({preventScroll:true});
+    }
   };
 }
 function initChartCommands() {

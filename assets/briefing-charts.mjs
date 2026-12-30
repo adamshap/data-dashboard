@@ -46,11 +46,14 @@ function benchmarkMatch(q) {
   return suffix || prefix;
 }
 
-const oilMonthPattern=new RegExp("^(?:\\d{4}-\\d{2}|"+monthWord+" +\\d{4})$");
-export function resolveOilMonth(text,available,benchmark="WTI") {
+const explicitMonthPattern=new RegExp("^(?:\\d{4}-\\d{2}|"+monthWord+" +\\d{4})$");
+export function comparisonMonth(text) {
   const q=normalizedRequest(text);
-  if (!oilMonthPattern.test(q)) return null;
-  const month=dateKey(q);
+  return explicitMonthPattern.test(q)?dateKey(q):null;
+}
+export function resolveOilMonth(text,available,benchmark="WTI") {
+  const month=comparisonMonth(text);
+  if (!month) return null;
   const date=available.find(day=>day?.startsWith(month+"-"));
   return date ? {date} : {error:"Choose a month available in the "+benchmark+" dropdown."};
 }
@@ -61,7 +64,7 @@ export function parse(text, previous) {
   if (/\b(?:ismi|inflation (?:shock )?momentum(?: index)?)\b/.test(q)) return null;
   const oil=q.replace(/^(?:please |(?:can|could) you |(?:show|plot|graph|chart)(?: me)? |the |a |latest )+/,"");
   const curve=oil.match(/^(?:(?:ice )?(?:wti|brent)(?: (?:crude(?: oil)?|oil))?|(?:crude )?oil) (?:futures?(?: prices?)?(?: (?:yield )?curve| chart)?|forward curve|yield curve)(?: (?:(?:for|as of|in) )?(.+))?$/);
-  if (curve && (!curve[1] || oilMonthPattern.test(curve[1]))) {
+  if (curve && (!curve[1] || explicitMonthPattern.test(curve[1]))) {
     const request={kind:"oilCurve",benchmark:/\bwti\b/.test(oil)?"wti":"brent"};
     if (curve[1]) request.oilMonth=curve[1];
     return request;
@@ -882,7 +885,8 @@ function waterfallConfig(model,exporting) {
         {text:"Raised inflation",fillStyle:palette.up},
         ...(directions.includes("flat")?[{text:"Under 0.005 pp",fillStyle:palette.flat}]:[])
       ].map(item=>({...item,lineWidth:0,fontColor:"#244660"}))}},briefingLabels:{enabled:false},
-      tooltip:{callbacks:{label:ctx=>reading(bars[ctx.dataIndex])+(bars[ctx.dataIndex].total?"":" pp")}}},
+      // A near-zero contribution may be thinner than a pixel. Use its category slot for hover and tap.
+      tooltip:{mode:"index",intersect:false,callbacks:{label:ctx=>reading(bars[ctx.dataIndex])+(bars[ctx.dataIndex].total?"":" pp")}}},
     scales:{x:{grid:{display:false},ticks:{padding:size*3.6,autoSkip:false,maxRotation:90,font:{size:exporting?37:ctx=>ctx.chart.width<groupedBarWidth?12:16}}},y:{beginAtZero:true,ticks:{font:{size},maxTicksLimit:7},grid:{color:"#dce7ef"}}}}};
 }
 // ICE quotes are display-only. The client receives the plotted line and

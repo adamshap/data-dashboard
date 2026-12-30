@@ -120,8 +120,9 @@ for (const key of Object.keys(measures)) {
     if (m.shares) near(m.shares.reduce((a,b)=>a+b,0),100);
     near(net(m.benchmark),2);
     near(net(m.goal),endpoint);
-    assert.deepEqual(m.mix,endpoint>2+1e-10?m.goal:reference);
-    near(net(m.mix),Math.max(2,endpoint));
+    const aboveTarget=Number(endpoint.toFixed(2))>2;
+    assert.deepEqual(m.mix,aboveTarget?m.goal:reference);
+    near(net(m.mix),aboveTarget?endpoint:2);
     assert.equal(m.mixLabel,Number(endpoint.toFixed(2))>2?endpoint.toFixed(2)+"% mix":"2.0% mix");
     assert.deepEqual(m.benchmark,reference);
     m.goal.forEach((v,i)=>near(v,targets[i]??reference[i]));
@@ -137,6 +138,14 @@ for (const key of Object.keys(measures)) {
     tested++;
   }
 }
+// An edit smaller than half a displayed hundredth changes the scenario only.
+const core=inputs(snapshot,"core",weights);
+const tiny=calculate(core,{targets:[core.benchmark[0]+.01],base:true,horizon:6});
+assert.ok(tiny.line.at(-1)>2);
+assert.equal(tiny.line.at(-1).toFixed(2),"2.00");
+assert.equal(tiny.mixLabel,"2.0% mix");
+assert.deepEqual(tiny.mix,core.benchmark);
+assert.notDeepEqual(tiny.path.at(-1),tiny.mix);
 // The weighted basket declines while the published index rises.
 const example={...inputs(snapshot,"headline",weights),published:[3.844589],
   history:[[2.346638,3.298184,3.637933,1.917907,22.454766]]};
