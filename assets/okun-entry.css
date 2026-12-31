@@ -940,7 +940,9 @@
     line-height: 1.35;
     border-bottom: 1px solid #e8edf1;
   }
+  & :is(#ok-gdp-trend, #ok-trend) thead th,
   & #ok-diagnostics thead th {
+    overflow-wrap: anywhere;
     white-space: normal;
     text-wrap: balance;
     vertical-align: bottom;
@@ -1269,7 +1271,8 @@
     & .ok-assumptions label,& .ok-anchor {flex:none;white-space:nowrap}
     & .ok-assumptions :is(input,select):not(#ok-kind) {height:32px;width:78px;padding:3px;font-size:14px;border-radius:6px}
     & .ok-assumptions #ok-horizon {min-width:102px}
-    #ok-kind {width:180px;font-size:14px}
+    & #ok-gap-choice {min-width:190px}
+    #ok-kind {font-size:14px}
     #ok-diagnostics {margin:0;border:0;border-left:1px solid #d9e5ec;padding:0 0 0 15px}
     #ok-check {display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
     #ok-check-title strong {display:none}

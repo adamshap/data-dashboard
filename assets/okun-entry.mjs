@@ -1,3 +1,30 @@
+// Shared by direct cell pastes and the import preview. Keep empty cells
+// and records so callers can check for gaps before assigning dates.
+export function forecastRows(text, spaced=false) {
+  text=text.replace(/\r\n?/g,"\n").replace(/\n+$/,"");
+  const outside=text.replace(/"(?:[^"]|"")*"/g,"");
+  const sep=["\t",";",","].find(x=>outside.includes(x));
+  if (!sep && !text.includes('"')) return text.split("\n").map(line=>spaced?
+    line.trim().replace(/(\d{4})\s+Q([1-4])/gi,"$1Q$2").split(/\s+/):[line.trim()]);
+  const rows=[];
+  let row=[],value="",quoted=false,closed=false;
+  for (let i=0;i<=text.length;i++) {
+    const c=text[i]??"\n";
+    if (!quoted && (c===sep || c==="\n")) {
+      row.push(value.trim());
+      value=""; closed=false;
+      if (c==="\n") { rows.push(row); row=[]; }
+    } else if (c==='"') {
+      if (quoted && text[i+1]==='"') { value+='"'; i++; }
+      else if (quoted) { quoted=false; closed=true; }
+      else if (!closed && !value.trim()) quoted=true;
+      else return null;
+    } else if (closed && !/\s/.test(c)) return null;
+    else value+=c==="\n"?" ":c;
+  }
+  return quoted?null:rows;
+}
+
 // Compare against the last applied annual forecast, which can differ from the SEP.
 export function annualDraft(fields, applied, number) {
   const values = Array.from(fields, x => number(x.value.replace(",", ".")));
@@ -52,6 +79,10 @@ export function gdpHeaderUnits(header = "") {
   if (/\b(?:rolling|trailing|sequential)\b/.test(period))
     return "ambiguous";
   return null;
+}
+
+export function unemploymentChange(header) {
+  return /\b(?:change\w*|chg|difference|delta|growth|pp|percentage points?|basis points?|bps)\b|[Δδ]/i.test(header);
 }
 
 export function gdpUnitError(header, frequency, units) {
@@ -311,36 +342,13 @@ export function setup(root, base, sep, { number, quarter, readQuarter }, {saved,
       .trim();
   function readText(text) {
     if (text.length > 300000) fail("Select a smaller range of cells.");
-    const lines = text
-      .replace(/\r\n?/g, "\n")
-      .split("\n")
-      .filter((s) => s.trim());
-    if (!lines.length) fail("Paste some cells or choose a file.");
-    const sep = ["\t", ";", ","].find((d) => lines.some((l) => l.includes(d)));
-    return lines.map((line, i) => {
-      if (!sep)
-        return clean(line)
-          .replace(/(\d{4})\s+Q([1-4])/gi, "$1Q$2")
-          .split(/\s+/);
-      let q = false,
-        row = [],
-        v = "";
-      for (let j = 0; j < line.length; j++) {
-        const c = line[j];
-        if (c === '"') {
-          if (q && line[j + 1] === '"') {
-            v += '"';
-            j++;
-          } else q = !q;
-        } else if (!q && c === sep) {
-          row.push(clean(v));
-          v = "";
-        } else v += c;
-      }
-      if (q) fail("Unclosed quote on line " + (i + 1) + ".");
-      row.push(clean(v));
-      return row;
-    });
+    const rows=forecastRows(text, true);
+    if (!rows) fail("Check the quotation marks in the pasted cells.");
+    if (rows.some(row=>row.every(cell=>!cell)) && /\n[ \t;,]+\n/.test(text.trim()))
+      fail("Check the empty row before applying the forecast.");
+    const data=rows.filter(row=>row.some(Boolean));
+    if (!data.length) fail("Paste some cells or choose a file.");
+    return data.map(row=>row.map(clean));
   }
   const kind = (s) => {
     const h = clean(s).toLowerCase().replace(/[._-]/g, " ");
@@ -513,7 +521,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }, {saved,
     if (neg) v = v.slice(1, -1);
     if (v.includes("%") && scale === 100)
       fail(label + " already has a percent sign on row " + i + ". Choose Percent.");
-    if (/^\d{1,3},\d{3}%?$/.test(v)) fail("Ambiguous comma on row " + i + ". Use a decimal point.");
+    if (/^[+-]?\d{1,3},\d{3}\s*%?$/.test(v)) fail("Ambiguous comma on row " + i + ". Use a decimal point.");
     const n = number(v.replace(",", ".")) * scale * (neg ? -1 : 1);
     if (!Number.isFinite(n) || (neg && /^[+-]/.test(v)))
       fail(label + " on data row " + i + " needs a number. Check “" + clean(s).slice(0, 24) + "”.");
@@ -531,6 +539,8 @@ export function setup(root, base, sep, { number, quarter, readQuarter }, {saved,
       if (g < 0 || u < 0 || new Set([g, u, d]).size !== 3)
         fail("Choose distinct GDP and unemployment columns. Check any unrecognized headings.");
       const seen = new Set();
+      if (d < 0 && /\n[ \t]*\n/.test(raw.value.trim()))
+        fail("Remove empty rows or include dates to prevent periods from shifting.");
       if (d < 0) warnings.add("No dates supplied. Check the starting period.");
       const result = matrix
         .map((r, i) => {
@@ -582,6 +592,8 @@ export function setup(root, base, sep, { number, quarter, readQuarter }, {saved,
               (annual ? result[i - 1][0] + 1 : quarter(result[i - 1][0] + 1)) +
               ". Include consecutive periods.",
           );
+      if (unemploymentChange(headers[u] || ""))
+        fail("Use the unemployment rate, not a change in unemployment.");
       const unitError = gdpUnitError(headers[g], reviewed.frequency, reviewed.units);
       if (unitError) fail(unitError);
       const units = annual ? "Q4 / Q4" : reviewed.units === "annualized" ? "Q/Q annualized" : "Q/Q";
@@ -703,7 +715,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }, {saved,
       msg.textContent = "Choose Excel, CSV or text.";
       return;
     }
-    worker = new Worker(new URL("./okun-workbook.js", import.meta.url));
+    worker = new Worker(new URL("./okun-workbook.js?v=2", import.meta.url));
     let timer;
     function send(data) {
       clearTimeout(timer);
@@ -740,9 +752,11 @@ export function setup(root, base, sep, { number, quarter, readQuarter }, {saved,
         return;
       }
       raw.value = data.text;
-      sourceWarning = data.formula
-        ? "Using saved formula results. Recalculate in Excel before importing."
-        : "";
+      sourceWarning = [
+        data.formula && "Using saved formula results. Recalculate in Excel before importing.",
+        data.skippedColumns && "Empty columns were skipped. Check for missing periods.",
+        data.hidden && "Hidden rows or columns are included. Check the preview before applying.",
+      ].filter(Boolean).join("\n");
       check();
     };
     msg.textContent = "Opening workbook…";

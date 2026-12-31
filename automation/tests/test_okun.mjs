@@ -524,7 +524,7 @@ assert.equal(actuals.get(2026*4)[0],undefined);
 close(actuals.get(2026*4)[1],4.3);
 assert.equal(actuals.get(2026*4+1),undefined);
 // A single u* correction must not also lock g*.
-for (const rate of ["4,25%","4,25","4.25%\r\n"])
+for (const rate of ["4,25%","4,25","4.25%\r\n","4,25\u00a0%","4,25\u202f%","4,25 %"])
   assert.deepEqual(pastedRates(rate),[[4.25]]);
 assert.deepEqual(pastedRates("4\t2"),[[4,2]]);
 assert.deepEqual(pastedRates("4.25,2.1"),[[4.25,2.1]]);
@@ -544,4 +544,50 @@ for (const invalid of ["Quarter\tGDP\tUR\n2027Q5\t2\t4", "2027Q1\t2\t4\nQ1 2027\
   "Quarter,GDP,UR\n2027-02-30,2,4", "2027Q1,2,foo"]) assert.equal(pastedForecast(invalid),null);
 for (const malformed of ["2\t\n1\t4","2\t4\n\n2\t4","NA\t4","1\t4\n0\t#REF!","1,2,3\n2,4,5\n1,2,3"])
   assert.equal(pastedCells(malformed),null);
+
+
+// Direct forecast-grid pastes must not lose dates or swap measures.
+assert.deepEqual([...pastedForecast('2027Q1,"2.5","4.1"')],[[8108,[2.5,4.1]]]);
+assert.deepEqual([...pastedForecast("Quarter;UR;GDP\n2027Q1;4,1;(1,5)")],[[8108,[-1.5,4.1]]]);
+assert.deepEqual([...pastedForecast("2027Q1\t2.5")],[[8108,[2.5,null]]]);
+assert.deepEqual(pastedRates('"(1.2%)","4.1"'),[[-1.2,4.1]]);
+assert.equal(pastedRates("2028,2.1,4.2\n2027,1.8,4.5"),null);
+assert.equal(pastedRates("1,234.56"),null);
+assert.equal(pastedForecast("Quarter,GDP,GDP\n2027Q1,2,4"),null);
+assert.equal(pastedForecast('2027Q1,"1"2,4'),null);
+assert.equal(pastedForecast('2027Q1,"1,234",4'),null);
+assert.equal(pastedRates("(-1)\t4"),null);
+
+{
+  const XLSX=createRequire(import.meta.url)("../../assets/sheetjs-0.20.3.js");
+  const book=XLSX.utils.book_new();
+  const sheet=XLSX.utils.aoa_to_sheet([[0.025,2.5],[],[2.5,-2.5],[0.025,2.5]]);
+  sheet["!rows"]=[{hidden:true}];
+  sheet.A1.z="0.0%";
+  sheet.B1.z='0.0"%"';
+  sheet.A3.z="0.0\\%";
+  sheet.B3.z='0.0%;(0.0"%")';
+  sheet.A4.z=sheet.B4.z='[<1]0.0%;0.0"%"';
+  XLSX.utils.book_append_sheet(book,sheet,"Rates");
+  const offset={};
+  XLSX.utils.sheet_add_aoa(offset,[["2027Q1",null,2],["2027Q2",null,3]],{origin:"XB900"});
+  offset["!ref"]="XB900:XD901";
+  XLSX.utils.book_append_sheet(book,offset,"Offset");
+  const buffer=XLSX.write(book,{type:"array",bookType:"xlsx"});
+  let result;
+  const worker={XLSX,Date,importScripts(){},postMessage(data){result=data;}};
+  runInNewContext(readFileSync(new URL("../../assets/okun-workbook.js",import.meta.url),"utf8"),worker);
+  await worker.onmessage({data:{file:{arrayBuffer:async()=>buffer}}});
+  await worker.onmessage({data:{name:"Rates"}});
+  assert.equal(result.hidden,true);
+  assert.equal(result.text,"2.5%\t2.5%\n\n2.5%\t-2.5%\n2.5%\t2.5%");
+  await worker.onmessage({data:{name:"Offset"}});
+  assert.equal(result.skippedColumns,true);
+  assert.equal(result.text,"2027Q1\t2\n2027Q2\t3");
+}
+assert.deepEqual(pastedRates('"GDP\ngrowth","Unemployment"\n"2.1","4.2"'),[[2.1,4.2]]);
+assert.deepEqual([...pastedForecast('Quarter,"GDP\ngrowth",UR\n2027Q1,2.1,4.2')],[[8108,[2.1,4.2]]]);
+assert.equal(pastedForecast("Quarter,GDP,Scenario ID\n2027Q1,2,7"),null);
+assert.equal(pastedRates("GDP\tChange in unemployment rate\n2\t0.2"),null);
+assert.deepEqual([...pastedForecast("\tGDP\tUnemployment\n2027Q1\t2.1\t4.3")],[[8108,[2.1,4.3]]]);
 console.log("Okun forecast calibration, units, fit, validation and paste checks passed.");
