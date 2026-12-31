@@ -52,6 +52,7 @@ jobs:
       - name: Verify public data adapters and committed histories
         run: |
           python -m pip install openpyxl==3.1.5 xlrd==2.0.2 lxml==6.1.1
+          python automation/tests/test_chart_genie_test_plan.py
           python tools/test_fomc_tone.py
           python tools/test_chart_catalog.py
           python -m unittest discover -s tools -p 'test_public_*.py'

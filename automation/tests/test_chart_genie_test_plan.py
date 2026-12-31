@@ -4,6 +4,7 @@ from subprocess import CompletedProcess
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from lxml import html
 from chart_genie_test_plan import select_cases, load_cases, partition_cases
 
 
@@ -137,9 +138,20 @@ class PlanTests(unittest.TestCase):
         routes = [c["checkToolTransitions"] for c in selected if "checkToolTransitions" in c]
         entries = {r["first"] for r in routes}
         topics = next(c["chartTopics"] for c in json.loads(raw) if "chartTopics" in c)
-        self.assertEqual(len(entries), 12)
-        self.assertEqual(entries, {key for group in topics.values() for key in group})
-        self.assertTrue(all(set(r["next"]) == entries for r in routes))
+        # Check the actual interactive menu, excluding presets under Examples.
+        page = html.fromstring((path.parents[2] / "chart-genie.html").read_text(encoding="utf-8"))
+        menu = page.xpath('//*[@id="menu-interactive"]//button/@data-preset')
+        reviewed = [key for group in topics.values() for key in group]
+        self.assertIn("fomc-tone", menu)
+        self.assertEqual(menu, reviewed)
+        recommendations = {case["checkRecommendation"]["key"] for case in json.loads(raw)
+                           if "checkRecommendation" in case}
+        self.assertEqual(recommendations, set(page.xpath("//button/@data-preset")))
+        self.assertCountEqual(menu, entries)  # No duplicate or missing menu items.
+        self.assertCountEqual([r["first"] for r in routes], menu)
+        for route in routes:
+            with self.subTest(start=route["first"]):
+                self.assertCountEqual(route["next"], menu)
 
     def test_changed_source_area_adds_complete_group(self):
         selected = select_cases(self.cases, self.cases, quick=True, affected=["scatter"])

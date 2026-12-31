@@ -20832,6 +20832,8 @@ function dailyRateRequest(text) {
     /\b(?:(?:expected|implied) (?:average )?short(?: term)? (?:interest )?rates?|treasury implied (?:rate )?path|short(?: term)? rate expectations?|(?:acm|treasury implied) (?:short )?rates?)\b/.test(q);
 }
 function recommendedTopic(q,split) {
+  if (/^(?:(?:tell me about|what about|explore|help me understand|any charts? (?:on|for|about)) )?(?:the )?(?:tone of (?:the )?)?(?:fed|fomc|federal reserve)(?: meeting)? minutes(?: tone| sentiment)?$/.test(q))
+    return "fomc-tone";
   const prices=/\b(?:inflation|cpi|pce|price growth|consumer prices?|cost of living|price index)\b/.test(q);
   const components=/\b(?:driv\w*|contribut\w*|components?|breakdown|broken down|decompos\w*|composition|makeup|sources?|parts|behind|accounts? for|by (?:spending )?category|split into categories|by sector)\b/.test(q);
   if (/\b(?:ai|artificial intelligence)\b/.test(q) && /\bimports?\b/.test(q)) return "imports";
