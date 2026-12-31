@@ -3,7 +3,7 @@ import csv
 import json
 import math
 import sys
-from datetime import datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
@@ -174,10 +174,17 @@ def adjusted_bills(read):
 def align_path(daily, monthly, bills, observations):
     # The NY and SF Fed models, bills and overnight rate can arrive on different
     # schedules. Never attach a newer (or older) funds marker to the latest path.
+    today = datetime.now(timezone.utc).date().isoformat()
+
+    def check_date(stamp, source):
+        if not isinstance(stamp, str) or stamp > today or date.fromisoformat(stamp).isoformat() != stamp:
+            raise ValueError(f"Invalid {source} date: {stamp}")
+
     # The reverse search and the chart both require strictly increasing dates.
     for name, series, width in (("daily", daily, 10), ("monthly", monthly, 2), ("bills", bills, 2)):
         previous = None
         for stamp, *rates in series:
+            check_date(stamp, name)
             if previous is not None and stamp <= previous:
                 raise ValueError(f"Duplicate or reversed {name} date on {stamp}")
             if len(rates) != width or not all(type(r) in (int, float) and math.isfinite(r) for r in rates):
@@ -187,7 +194,8 @@ def align_path(daily, monthly, bills, observations):
     for row in observations:
         if row["type"] != "EFFR":
             continue
-        day, rate = row["effectiveDate"], row["percentRate"]
+        day, rate = row.get("effectiveDate"), row["percentRate"]
+        check_date(day, "EFFR")
         if day in funds or type(rate) not in (int, float) or not math.isfinite(rate):
             raise ValueError(f"Invalid effective funds rate on {day}")
         funds[day] = rate

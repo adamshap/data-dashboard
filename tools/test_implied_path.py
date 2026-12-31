@@ -113,6 +113,18 @@ class ImpliedPath(unittest.TestCase):
         self.assertEqual(data["bills"], bills[:2])
         self.assertEqual(data["daily"], daily[:-1])
 
+    def test_reject_missing_or_future_dates_even_outside_common_path(self):
+        day = "2026-12-23"
+        funds = [dict(type="EFFR", effectiveDate=day, percentRate=4.14)]
+        series = dict(daily=[[day, *([4]*10)]], monthly=[[day, 4, 4]], bills=[[day, 4.44, 4.61]])
+        for stamp in (None, "", "2026-02-30", "9999-12-31"):
+            for key, rows in series.items():
+                bad = rows + [[stamp, *rows[0][1:]]]
+                with self.subTest(key=key, stamp=stamp), self.assertRaises(ValueError):
+                    path.align_path(**{**series, key: bad}, observations=funds)
+            with self.subTest(key="EFFR", stamp=stamp), self.assertRaises(ValueError):
+                path.align_path(**series, observations=funds + [dict(funds[0], effectiveDate=stamp)])
+
     def test_reject_invalid_path_series_before_alignment(self):
         days = ["2026-12-24", "2026-12-28"]
         series = dict(daily=[[d, *([4]*10)] for d in days],
