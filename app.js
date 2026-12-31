@@ -24313,6 +24313,7 @@ function initChartCommands() {
       if (recommendation && !showHelp && !styleOutcome && !referencePrompt && !completion &&
           !(recommendation.key==="labor-outcomes" && !$("labor-outcomes").hidden) &&
           !(recommendation.key==="custom-inflation" && !$("inflation-builder").hidden) &&
+          !(recommendation.key==="path" && treasuryCurveQuery) &&
           !(recommendation.key==="forecast" && briefingView?.model.sourceKey==="sep") &&
           !(recommendation.key==="expectations" && briefingView?.command.kind==="expectations")) {
         const shortcut=chartShortcut(recommendation);
