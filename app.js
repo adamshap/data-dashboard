@@ -20343,7 +20343,7 @@ async function runChartPreset(key,request) {
     case "fomc-statement":
     case "fomc-tone":
       return executeBriefing({kind:"fomcTone",toneSource:key==="fomc-press"?"press":key==="fomc-statement"?"statement":"minutes",
-        toneMethod:["auto","readers"].includes(request?.toneMethod)?request.toneMethod:"apel",
+        toneMethod:request?.toneMethod==="auto"?"auto":"apel",
         years:request?.years || 0},await briefingModule(),{newChart:true});
     case "expectations":
       return executeBriefing({kind:"expectations"},await briefingModule(),{newChart:true});
@@ -20420,7 +20420,7 @@ function fomcDataFile(command) {
   if (command.toneMethod==="auto") return "fomc-ai-"+source;
   if (source==="statement") return "fomc-statements";
   if (source==="press") return "fomc-press";
-  return command.toneMethod==="readers"?"fomc-readers":"fomc-tone";
+  return "fomc-tone";
 }
 // Resolve only explicit names for this local interactive tool. Broader requests
 // about rates, speakers or surprises still go through the normal parser.
@@ -20430,8 +20430,6 @@ function fomcToneShortcut(text) {
   const range=q.match(/ (?:for )?(?:the )?(?:last |past )?(5|10|20) (?:years|yrs)$/);
   const raw=range?q.slice(0,range.index):q;
   const years=Number(range?.[1]||0);
-  if (/^(?:fomc|fed) minutes (?:six|6|ai) readers?(?: archive)?$/.test(raw))
-    return {action:"preset",key:"fomc-tone",toneMethod:"readers",years};
   const base=raw.replace(/^ai(?: generated)? | (?:using |with )?ai(?: generated)?$/g,"");
   const toneMethod=raw===base?"apel":"auto";
   const subject=base.replace(/’/g,"'")

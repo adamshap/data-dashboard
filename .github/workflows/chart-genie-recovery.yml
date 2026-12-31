@@ -139,6 +139,7 @@ jobs:
         run: |
           pip install -r automation/preview-requirements.txt -r automation/chart-genie-test-requirements.txt
           python automation/package_site.py --output _before
+          python tools/package_fomc_replication.py _before
           python automation/tests/check_chart_genie_requests_parallel.py --site _before --channel chrome --viewport both --output prior.json || test "$?" = 1
           if [[ "$CASE_KEY" == display-* ]]; then exit 0; fi
           python automation/tests/check_chart_genie_requests.py --site _before --channel chrome --viewport both --cases control.json --output control-result.json
@@ -159,6 +160,7 @@ jobs:
           node automation/tests/test_chart_renderer.js
           node automation/tests/test_date_range_picker.js
           python automation/package_site.py --output _site
+          python tools/package_fomc_replication.py _site
           python automation/tests/check_chart_genie_requests.py --site _site --channel chrome --viewport both --cases reproduce.json --output fixed.json
           python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --site _site --viewport both --output after.json
           python .github/approved_spelling.py complete

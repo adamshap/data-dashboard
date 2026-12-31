@@ -48,7 +48,36 @@ def broad(t):
     if has(r'\b(?:a few|few|small number of|a minority of|some|several|a handful of|a small number of|other|various) (?:of )?(?:the |these |those |other )?(?:participants|members|policymakers)\b|\bin one view\b',t):return .5
     if has(r'\b(?:a majority of|many|a number of|a substantial number of|a significant number of|numerous) (?:the |these |those )?(?:participants|members|policymakers)\b',t):return .75
     return 1.0
-def emit(txt,origin,j):
+def denies_move(before, after):
+    """A rejected move is not evidence for either direction.
+
+    Inspect only the context of this hit, so a later affirmative alternative
+    still counts. Preserve conditional timing such as 'not until inflation ...'.
+    """
+    before = re.split(r'[,;]|\b(?:but|whereas|instead|although|however)\b', before)[-1]
+    after = re.split(r'[,;]|\b(?:but|whereas|instead|although|however)\b', after)[0]
+    if has(r'\b(?:until|not only)\b', before) or has(r'\b(?:until|before)\b', after):
+        return False
+    if has(r"\b(?:won't|wouldn't|shouldn't|couldn't|don't|doesn't|didn't|can't|cannot) "
+           r"(?:(?:be |have to |need to |want to |plan to |intend to |support |favor |anticipate |expect )(?:a |an |any )?)?$", before):
+        return True
+    negative = r"(?:isn't|aren't|wasn't|weren't|(?:is|are|was|were) not|not)"
+    baseline = r"(?:(?:our|the|my|anyone's|anybody's|their|his|her|a) )?(?:base ?case|baseline|central expectation|most likely (?:case|outcome|next move))"
+    if (has(r"\b"+negative+" "+baseline+r"\b.{0,105}$", before)
+            or has(r"^\s+(?:(?:next|this) (?:year|month|quarter) )?"+negative+" "+baseline+r"\b", after)):
+        return True
+    if has(r"\b(?:(?:do|does|did|would|will|could) not|don't|doesn't|didn't|wouldn't|won't|couldn't|no longer) "
+           r"(?:see|think|expect|anticipate|project|foresee|envision|plan|favor|intend|support|believe|predict|want)"
+           r"(?: (?:that|we|the|they|it|will|would|to|be|likely|next|move|a|an|any|further|additional|another|need|for|appropriate|committee|fed|should|going|there|are|is)){0,14}\s*$", before):
+        return True
+    if has(r"\b(?:not a single|no) (?:person|participant|member|participants|members|one) "
+           r"(?:(?:on|of) the committee )?(?:wrote down|expressed|called for|support\w*|favor\w*|expect\w*|anticipat\w*|project\w*|want\w*)\b.{0,65}$", before):
+        return True
+    return has(r"^\s+(?:isn't|aren't|is not|are not|would not be|won't be|will not be|wouldn't be|is unlikely to be) "
+               r"(?:likely|expected|anticipated|projected|appropriate|on the table|our expectation)\b", after)
+
+
+def emit(txt,origin,j,rejected=None):
     t=clean(txt)
     if has(SKIP,t) or has(r'\b(?:investors|foreign economies|other economies|financial markets would|priced in|market perception|banks anticipated|someone|not on a preset course|policy tightening abroad|other countries)\b',t):return []
     strength=broad(t) if origin=='minutes' else 1.0
@@ -74,6 +103,10 @@ def emit(txt,origin,j):
         for topic,sg,pattern in [('rates',1,UP),('rates',-1,DOWN),('assets',1,BALUP),('assets',-1,BALDN)]:
             for m in regex(pattern).finditer(clause):
                 prev=clause[:m.start()];post=clause[m.end():]
+                if denies_move(prev,post):
+                    if rejected is not None and topic == 'rates':
+                        rejected.append((j,sg))
+                    continue
                 if has(r'\b(?:adverse effects|at this juncture|in the past|previously announced|views on the extent|how much further|what extent|whether it|whether to|could prove counterproductive|appeared to be working|put in place|under way in|effectiveness of|already in place|tightening to date|they had supported|over the previous|that had been)\b',clause):continue
                 if topic=='assets' and has(r'continue (?:the process of )?reducing|maintain (?:the |its )?pace of .{0,35}decline|ongoing runoff|continued runoff|(?:rate|funds rate) (?:is |was )?reduced',clause):continue
                 if has(r'\b(?:the risks of|reasons for|as a result of|understanding of|observed that slowing|slowing in the pace of|they (?:had|have) supported)\b.{0,38}$',prev):continue
@@ -91,7 +124,7 @@ def emit(txt,origin,j):
                 if has(r'credit|lending|financial conditions',m[0])or (topic=='rates'and has(r'^(?:further|more|continued) tightening$',m[0])and has(OTHER,clause)and not has('monetary|policy|rate ',clause)):continue
                 if has(r'^(?:withdraw|remov|reduc)\w* .*accommodation',m[0])and has(r'purchases|taper',clause):continue
                 if has(r'not (?:be )?interpreted|should not be taken|not on a preset|cannot rule out|neither|did not mean|not a signal|premature to (?:say|tell)|not (?:foreclos|rule out)|not necessarily',clause):continue
-                if has(NEG,prev)or has(POSTNEG,post)or has(r'\b(?:did not expect|do not expect|would be premature|not expect|no longer anticipated|not appropriate|no need|not yet (?:be )?(?:appropriate|ready)|does not expect|do not (?:anticipate|see)|unlikely to be appropriate)\b.{0,100}$',prev):
+                if has(NEG,prev)or has(POSTNEG,post)or has(r"\b(?:don't|won't|didn't|doesn't|wouldn't) (?:see|anticipate|expect) (?:a |an |the |any )?$",prev)or has(r'\b(?:did not expect|do not expect|would be premature|not expect|no longer anticipated|not appropriate|no need|not yet (?:be )?(?:appropriate|ready)|does not expect|do not (?:anticipate|see)|unlikely to be appropriate)\b.{0,100}$',prev):
                     if has('until|before',post):vote(topic,sg,.25*strength,'threshold')
                     continue
                 if has(r'\b(?:may|might|if|could|scenario\w*|possibility|prepared|when|unless|conditional|consideration|possibl[ey]|a case for|risk of|will depend|should inflation|would be willing|would consider)\b',clause) and not has(r'baseline|modal outlook|if .{0,58}(?:as (?:expected|projected)|in line with|confirm\w*|as anticipated)|would (?:probably|likely) be appropriate (?:this|at|over)',clause):

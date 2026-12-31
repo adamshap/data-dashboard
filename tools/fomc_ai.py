@@ -72,10 +72,37 @@ def evidence(source, records, previous, fetcher=minutes.fetch):
 
 
 @lru_cache(maxsize=2048)
+def policy_evidence(source, excerpts):
+    rejected = []
+    hits = [hit for j, s in enumerate(excerpts) for hit in features.emit(s, source, j, rejected)]
+    return hits, rejected
+
+
+def featured_quote(source, excerpts, guidance, value):
+    """Point to one illustrative source sentence, without changing the score."""
+    hits, rejected = policy_evidence(source, tuple(excerpts))
+    if not hits and len(rejected) == 1:
+        i, sign = rejected[0]
+        if "?" not in excerpts[i]:
+            return {"index": i, "topic": "noHike" if sign > 0 else "noCut"}
+    if abs(value) < .005 or guidance*value <= 0 or abs(guidance) < abs(value)/2:
+        return None
+    topic = "rates" if any(h.topic == "rates" for h in hits) else "assets"
+    strength = features.best(hits)[topic, 1 if guidance > 0 else -1]
+    candidates = [h for h in hits if h.topic == topic and h.sign*guidance > 0 and h.strength == strength
+                  and "?" not in h.text and not any(i == h.sentence for i, _ in rejected)
+                  and not any(k.sentence == h.sentence and k.sign != h.sign for k in hits)]
+    if candidates:
+        hit = min(candidates, key=lambda h: len(h.text))
+        return {"index": hit.sentence, "topic": topic}
+    return None
+
+
+@lru_cache(maxsize=2048)
 def predictors(source, excerpts):
     if not 1 <= len(excerpts) <= 5 or any(not isinstance(s, str) or not 35 <= len(s) <= 650 for s in excerpts):
         raise ValueError("Incomplete or malformed AI evidence")
-    hits = [hit for j, s in enumerate(excerpts) for hit in features.emit(s, source, j)]
+    hits, _ = policy_evidence(source, excerpts)
     guidance = features.stance(features.best(hits))
     words = Counter()
     for s in excerpts:
@@ -152,6 +179,9 @@ def score(source, rows, model):
             numbers = [round(float(n), 6) for n in terms]
             value = round(max(-2., min(2., sum(numbers))), 6)
             out[i] = {**identity(r), "value": value, "parts": numbers, "excerpts": r["excerpts"]}
+            focus = featured_quote(source, r["excerpts"], numbers[1], value)
+            if focus is not None:
+                out[i]["focus"] = focus
     return out
 
 

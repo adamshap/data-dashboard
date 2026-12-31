@@ -17,6 +17,10 @@ tracked script before replacing an existing hook.
 
 ## During a fix
 
+When staging a local site for FOMC or full browser tests, follow
+`automation/package_site.py` with `python tools/package_fomc_replication.py PATH_TO_PACKAGED_SITE`.
+The FOMC cases download and open the ZIP included in each release.
+
 1. Reproduce the failed request. Add its correct expectation to
    `chart_genie_requests.json`, including setup and follow-ups. A changed
    expectation is a changed regression, even if the request text is unchanged.
