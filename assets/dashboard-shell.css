@@ -155,28 +155,30 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
 @media (max-width: 310px) {
   .dashboard-tabs a { padding-inline: 1px; font-size: 12.5px; }
 }
-@media screen and (min-width: 851px) and (hover: hover) and (pointer: fine) {
-  .dashboard-navigation > .dashboard-brand { font-size: 18px; }
-  .dashboard-tabs a { font-size: 18px; padding-inline: clamp(7px, 8vw - 61px, 14px); }
-  .dashboard-related :is(a, #about-toggle) { font-size: 15px; }
+@media screen and (min-width: 641px) and (hover: hover) and (pointer: fine) {
+  /* The outlook panels have 6px of top padding. Align Chart Genie with them. */
+  body[data-overview] main .dashboard-navigation, .dashboard-shell .dashboard-navigation { margin-bottom: 24px; }
+  body[data-dashboard="genie"] main .dashboard-navigation { margin-bottom: 30px; }
+  .dashboard-navigation { column-gap: clamp(8px, 8vw - 60px, 12px); }
+  .dashboard-navigation > .dashboard-brand, .dashboard-tabs a { font-size: 20px; }
+  .dashboard-tabs a { font-weight: 600; padding-inline: clamp(3px, 7vw - 57px, 14px); }
+  .dashboard-related :is(a, #about-toggle) { font-size: clamp(14px, 2vw - 3px, 16px); }
 }
 @media screen and (min-width: 1100px) and (hover: hover) and (pointer: fine) {
   /* Keep positions stable even when browser zoom crosses the compact breakpoint. */
   html { scrollbar-gutter: stable both-edges; }
-  .dashboard-navigation > .dashboard-brand { width: 7.15em; justify-content: flex-start; font-size: 20px; }
+  .dashboard-navigation > .dashboard-brand { width: 7.15em; justify-content: flex-start; }
   .dashboard-tabs { display: grid; grid-template-columns: 109px 136px 145px 135px; }
-  .dashboard-tabs a { font-size: 20px; padding-inline: 0; }
+  .dashboard-tabs a { padding-inline: 0; }
   .dashboard-related { display: grid; grid-template-columns: 56px 148px 68px; }
   .dashboard-related :is(a, #about-toggle) { font-size: 18px; padding-inline: 0; }
 }
 
 @media screen and (min-width: 1100px) and (max-width: 1800px) and (min-height: 650px) and (max-height: 1100px) and (hover: hover) and (pointer: fine) {
-  .dashboard-navigation { gap: 10px; margin-bottom: 16px; }
-  .dashboard-navigation > .dashboard-brand { min-height: 31px; font-size: 18px; }
-  .dashboard-tabs { grid-template-columns: 94px 118px 126px 116px; padding: 3px; border-radius: 11px; }
-  .dashboard-tabs a { min-height: 31px; padding-block: 5px; font-size: 17px; }
-  .dashboard-related { grid-template-columns: 48px 124px 58px; }
-  .dashboard-related :is(a, #about-toggle) { min-height: 29px; padding-block: 3px; font-size: 15px; }
+  .dashboard-tabs { grid-template-columns: 96px 122px 132px 120px; padding: 3px; border-radius: 12px; }
+  .dashboard-tabs a { min-height: 36px; }
+  .dashboard-related { grid-template-columns: 48px 132px 60px; }
+  .dashboard-related :is(a, #about-toggle) { min-height: 34px; padding-block: 3px; font-size: 16px; }
 
   body.dashboard-companion { font-size: 13px; }
   .dashboard-shell, body.dashboard-companion .container {
@@ -184,7 +186,6 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
     padding-inline: 22px;
   }
   .dashboard-shell { font-size: 13px; }
-  .dashboard-shell .dashboard-navigation { margin-bottom: 10px; }
   body.dashboard-companion header h1 { font-size: 26px; margin-bottom: 6px; }
   body.dashboard-companion :is(.header-copy p,.description,.subtitle) { font-size: 12px; }
   body.dashboard-companion .header-layout { gap: 12px 19px; }
