@@ -4,6 +4,7 @@ import {fomcConfig,fomcModel,fomcRows} from "../../assets/fomc-tone.mjs";
 
 const raw=JSON.parse(readFileSync(new URL("../../assets/fomc-tone.json",import.meta.url)));
 const model=fomcModel({},raw);
+assert.equal(model.title,"FOMC Minutes Tone");
 assert.ok(model.rows.length>=272);
 assert.equal(model.index,raw.length-1);
 const csv=fomcRows(model);

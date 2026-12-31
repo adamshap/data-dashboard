@@ -22,7 +22,7 @@ export function fomcModel(command,history) {
   if (!rows.length || rows.some((r,i)=>i && rows[i-1].release>=r.release))
     throw Error("The FOMC release history is incomplete.");
   const selected=rows.findIndex(r=>r.release===command.release);
-  return {kind:"fomcTone",title:"Hawk–dove tone of FOMC minutes",
+  return {kind:"fomcTone",title:"FOMC Minutes Tone",
     subtitle:"By release date · Positive is hawkish, negative is dovish",
     source:credit,note:"Hawkish minus dovish matches as a share of all matches, scaled from −100 to +100.",
     rows,date:dateKey,years,index:selected<0?rows.length-1:selected};
