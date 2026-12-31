@@ -47,6 +47,7 @@ jobs:
           python-version: '3.13'
       - run: pip install -r automation/preview-requirements.txt -r automation/chart-genie-test-requirements.txt
       - run: python automation/package_site.py --output _site
+      - run: python tools/package_fomc_replication.py _site
       - name: Full reviewed browser suite (no sampling)
         run: python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --site _site --partitions 2 --partition ${{ matrix.partition }} --output chart-genie-full.json
       - uses: actions/upload-artifact@v7

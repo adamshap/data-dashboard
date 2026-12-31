@@ -1,6 +1,8 @@
 """Replay reviewed Chart Genie requests against a packaged or deployed site."""
 import argparse
+import base64
 import csv
+from io import BytesIO
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 import json
@@ -9,6 +11,7 @@ import mimetypes
 import os
 from pathlib import Path
 import time
+from zipfile import ZipFile
 from urllib.parse import unquote, urlsplit
 from urllib.request import urlopen
 
@@ -11822,6 +11825,46 @@ def run_chart_case(page, case, url, *, live=False):
                     return "miss","Expectations PNG or width",mode
             if not page.evaluate(SNAPSHOT,None)["expectations"]:
                 return "miss","Could not restore expectations bars",current
+    if zip_check := case.get("checkFomcZip"):
+        sources = page.locator("details.sources:has(#fomc-zip)")
+        summary = sources.locator("summary")
+        was_open = sources.evaluate("e=>e.open")
+        if not was_open:
+            summary.click()
+        link = sources.locator("#fomc-zip")
+        expect(link).to_be_visible()
+        expect(link).to_have_attribute("href", "assets/fomc-replication.zip")
+        expect(link).to_have_attribute("download", "FOMC-Hawk-Dove-replication.zip")
+        if zip_check == "download":
+            if live:
+                with page.expect_download(timeout=12000) as saved:
+                    link.click()
+                if saved.value.suggested_filename != "FOMC-Hawk-Dove-replication.zip":
+                    return "miss","FOMC replication filename",case["request"]
+                package = saved.value.path()
+            else:
+                # Intercepted local responses do not reliably trigger native downloads.
+                encoded = link.evaluate("""async a=>{
+                    const response=await fetch(a.href);
+                    if (!response.ok) throw Error("Missing replication ZIP");
+                    const blob=await response.blob();
+                    return new Promise((resolve,reject)=>{
+                        const reader=new FileReader();
+                        reader.onload=()=>resolve(reader.result.split(",")[1]);
+                        reader.onerror=reject;
+                        reader.readAsDataURL(blob);
+                    });
+                }""")
+                package = BytesIO(base64.b64decode(encoded,validate=True))
+            with ZipFile(package) as archive:
+                names = {"FOMC-Hawk-Dove/"+name for name in (
+                    "README.md", "requirements.txt", "weights-future.csv", "tools/fomc_ai.py",
+                    "assets/fomc-readers.json", "assets/fomc-ai-minutes.json",
+                    "assets/fomc-ai-statement.json", "assets/fomc-ai-press.json")}
+                if not names.issubset(archive.namelist()) or archive.testzip() is not None:
+                    return "miss","Incomplete FOMC replication ZIP",case["request"]
+        if not was_open:
+            summary.click()
     if case.get("checkMinutesTone"):
         if not page.evaluate("""async ()=>{
             const view=briefingView, m=view?.model, picker=$("fomc-release");
@@ -11855,7 +11898,7 @@ def run_chart_case(page, case, url, *, live=False):
         page.locator("#fomc-release").select_option("2020-03-03")
         expect(page.locator("#fomc-value")).to_have_text("No matches")
         page.locator("#fomc-measure").select_option("auto")
-        page.wait_for_function("briefingView.model.automated && briefingView.model.statement")
+        page.wait_for_function("briefingView.model.ai && briefingView.model.statement")
         expect(page.locator("#fomc-release")).to_have_value("2020-03-03")
         if not page.evaluate("Number.isFinite(briefingView.model.rows[briefingView.model.index].value)"):
             return "miss","Statement AI score unavailable when the dictionary has no matches",case["request"]
@@ -11865,9 +11908,10 @@ def run_chart_case(page, case, url, *, live=False):
         if not page.evaluate("""async source=>{
             const {model:m,engine}=briefingView, r=m.rows[m.index];
             const csv=engine.csvRows(m), png=await createBriefingPNG(briefingView,m.title);
-            return m.documentType===source && m.automated && !m.archive && m.rows.length>=97 &&
-                r.excerpts.length===$("fomc-excerpts").children.length && $("fomc-votes").children.length===3 &&
-                $("fomc-measure").querySelector('[value="readers"]').disabled===(source!=="minutes") &&
+            return m.documentType===source && m.ai && m.rows.length>=97 &&
+                r.excerpts.length===$("fomc-excerpts").querySelectorAll("blockquote").length &&
+                $("fomc-explanation").textContent.length>0 && $("fomc-details-title").textContent==="Score & quotes" &&
+                Array.from($("fomc-measure").options,o=>o.value).join()==="apel,auto" &&
                 $("fomc-dictionary").hidden && !$("fomc-replication").hidden && $("fomc-source").href===r.source &&
                 chart.scales.y.max===2 && csv[m.index+1][2]===r.value && csv[m.index+1].slice(3,6).join()===r.parts.join() &&
                 png.type==="image/png" && png.size>5000 && document.documentElement.scrollWidth<=innerWidth+1;
@@ -11876,27 +11920,62 @@ def run_chart_case(page, case, url, *, live=False):
         if source=="statement":
             for other in ("press","minutes","statement"):
                 page.locator("#fomc-document").select_option(other)
-                page.wait_for_function("s=>briefingView.model.documentType===s && briefingView.model.automated",arg=other)
+                page.wait_for_function("s=>briefingView.model.documentType===s && briefingView.model.ai",arg=other)
                 expect(page.locator("#fomc-measure")).to_have_value("auto")
+    if date := case.get("checkToneQuotes"):
+        page.locator("#fomc-release").select_option(date)
+        page.locator("#fomc-details-title").click()
+        expect(page.locator("#fomc-attribution")).to_have_text("FOMC minutes · Dec 9, 2026 meeting")
+        expect(page.locator("#fomc-featured blockquote")).to_contain_text("further increases")
+        expect(page.locator("#fomc-explanation")).to_contain_text("hawkish")
+        expect(page.locator("#fomc-more > summary")).to_have_text("4 more quotes")
+        page.locator("#fomc-more > summary").click()
+        if not page.evaluate("""()=>{
+            const m=briefingView.model, r=m.rows[m.index];
+            const blocks=Array.from($("fomc-excerpts").querySelectorAll("blockquote"));
+            return blocks.every(b=>b.offsetWidth && b.cite===r.source) &&
+                r.excerpts.every(s=>blocks.some(b=>b.textContent==="“"+s+"”")) &&
+                document.documentElement.scrollWidth<=innerWidth+1;
+        }"""):
+            return "miss","Unattributed or incorrect FOMC quotes",case["request"]
+        page.locator("#fomc-previous").click()
+        expect(page.locator("#fomc-more")).not_to_have_attribute("open","")
+        expect(page.locator("#fomc-attribution")).not_to_contain_text("Dec 9, 2026")
+        page.locator("#fomc-next").click()
+        page.locator("#fomc-details-title").click()
+    if dates := case.get("checkRejectedMoves"):
+        page.locator("#fomc-details-title").click()
+        for day in dates:
+            page.locator("#fomc-release").select_option(day)
+            if not page.evaluate("""()=>{
+                const m=briefingView.model, r=m.rows[m.index];
+                const quote=$("fomc-featured").querySelector("blockquote");
+                return r.parts[1]===0 && quote?.cite===r.source && quote.offsetWidth &&
+                  quote.textContent==="“"+r.excerpts[r.focus.index]+"”" &&
+                  $("fomc-attribution").textContent.includes(r.chair) &&
+                  $("fomc-explanation").textContent.includes(r.focus.topic==="noHike"?"no hawkish":"no dovish");
+            }"""):
+                return "miss","Rejected policy move counted as guidance or missing quote",day
+        page.locator("#fomc-details-title").click()
     if initial := case.get("checkToneMeasure"):
         measure = page.locator("#fomc-measure")
         expect(measure).to_have_value(initial)
         if initial == "apel":
             page.locator("#fomc-previous").click()
             selected = page.locator("#fomc-release").input_value()
-            measure.select_option("readers")
+            measure.select_option("auto")
             page.wait_for_function("briefingView.model.ai")
             expect(page.locator("#fomc-release")).to_have_value(selected)
         if not page.evaluate("""async ()=>{
             const {model:m,engine}=briefingView, r=m.rows[m.index];
             const csv=engine.csvRows(m), png=await createBriefingPNG(briefingView,m.title);
-            return m.ai && !m.press && r.votes.length===6 && r.value===r.votes.reduce((a,b)=>a+b)/6 &&
-                chart.scales.y.max===2 && chart.scales.y.min===-2 && $("fomc-votes").children.length===6 &&
+            return m.ai && !m.press && r.parts.length===3 && Number.isFinite(r.value) &&
+                chart.scales.y.max===2 && chart.scales.y.min===-2 && $("fomc-excerpts").querySelectorAll("blockquote").length===r.excerpts.length &&
                 $("fomc-pairs").closest("table").hidden && $("fomc-dictionary").hidden &&
-                csv[m.index+1][2]===r.value && csv[m.index+1].slice(3,9).join()===r.votes.join() &&
+                csv[m.index+1][2]===r.value && csv[m.index+1].slice(3,6).join()===r.parts.join() &&
                 png.type==="image/png" && png.size>5000 && document.documentElement.scrollWidth<=innerWidth+1;
         }"""):
-            return "miss","AI reader scores, scale, vote details or export",case["request"]
+            return "miss","AI scores, scale, source quotes or export",case["request"]
         if initial=="apel":
             measure.select_option("apel")
             page.wait_for_function("!briefingView.model.ai && chart.scales.y.max===100")

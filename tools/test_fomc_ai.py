@@ -95,6 +95,47 @@ class ModelTests(unittest.TestCase):
             reader.assert_called_once_with("press",row,b"final")
             self.assertNotIn("preliminary",final[0])
 
+    def test_rejected_moves(self):
+        for source in ai.SOURCES:
+            for sentence in (
+                    "We won't raise rates at the next meeting.",
+                    "We wouldn't lower rates next quarter.",
+                    "I don’t think that a rate hike is anybody’s base case as the next move.",
+                    "It isn't anybody's base case that the next move will be a rate hike.",
+                    "If we don't see that progress, then you won't see the rate cut.",
+                    "We don't expect a rate cut next year.",
+                    "I don't think we will raise rates next year.",
+                    "A rate hike is not our base case for next year.",
+                    "No member expressed a strong presumption about the likely need to ease policy.",
+                    "Not a single person on the Committee wrote down a rate cut this year."):
+                with self.subTest(source=source, sentence=sentence):
+                    self.assertEqual(ai.predictors(source, (sentence,))[1], 0)
+            for sentence in (
+                    "I don't see a rate cut, but we expect to raise rates next year.",
+                    "We don't see progress on inflation, so we expect a rate hike next year.",
+                    "We do not expect a rate increase before 2015.",
+                    "We don't expect a rate increase until inflation reaches target."):
+                with self.subTest(source=source, sentence=sentence):
+                    self.assertGreater(ai.predictors(source, (sentence,))[1], 0)
+
+    def test_changed_readings(self):
+        # These six observations contained directional hits from rejected moves.
+        for source, meeting, score, guidance, topic in (
+                ("minutes", "1995-07-06", -.657670, -.677352, "rates"),
+                ("press", "2023-03-22", 1.658989, 1.328262, "rates"),
+                ("press", "2023-06-14", 1.597903, 1.328262, "rates"),
+                ("press", "2025-12-10", .264149, 0, "noHike"),
+                ("press", "2026-01-28", -.066327, 0, "noHike"),
+                ("press", "2026-03-18", -.020925, 0, "noCut")):
+            row = next(r for r in ai.read(ai.FILES[source]) if r["meeting"] == meeting)
+            with self.subTest(meeting=meeting):
+                self.assertEqual(row["value"], score)
+                self.assertEqual(row["parts"][1], guidance)
+                self.assertEqual(row["focus"]["topic"], topic)
+                self.assertEqual(row["focus"], ai.featured_quote(source, row["excerpts"], guidance, score))
+                if not guidance:
+                    self.assertEqual(ai.predictors(source, tuple(row["excerpts"]))[1], 0)
+
     def test_policy_direction(self):
         for source in ai.SOURCES:
             for verb, direction in (("raise",1), ("lower",-1)):

@@ -633,7 +633,7 @@
           <button id="briefing-exit" type="button">Back to time series</button>
           <div id="fomc-tools" hidden>
             <label>Source<select id="fomc-document"><option value="minutes">FOMC minutes</option><option value="statement">FOMC statements</option><option value="press">Chair press conferences</option></select></label>
-            <label id="fomc-measure-label">Measure<select id="fomc-measure"><option value="apel">Apel et al.</option><option value="auto">AI Generated</option><option value="readers">6 readers · archive</option></select></label>
+            <label id="fomc-measure-label">Measure<select id="fomc-measure"><option value="apel">Apel et al.</option><option value="auto">AI Generated</option></select></label>
             <label>History<select id="fomc-range"><option value="5">5 years</option><option value="10">10 years</option><option value="20">20 years</option><option value="0">All years</option></select></label>
             <div><label id="fomc-date-label" for="fomc-release">Release date</label>
               <div class="fomc-step">
@@ -715,8 +715,12 @@
         <div id="fomc-detail" hidden>
           <a id="fomc-source" target="_blank" rel="noopener"></a>
           <details><summary id="fomc-details-title">Dictionary matches</summary>
-            <div id="fomc-votes" hidden></div>
-            <ol id="fomc-excerpts" hidden></ol>
+            <div id="fomc-excerpts" hidden>
+              <p id="fomc-explanation"></p>
+              <div id="fomc-attribution"></div>
+              <div id="fomc-featured"></div>
+              <details id="fomc-more"><summary></summary><div></div></details>
+            </div>
             <table><thead><tr><th>Term</th><th>Modifier</th><th>Hawkish</th><th>Dovish</th></tr></thead><tbody id="fomc-pairs"></tbody></table>
           </details>
         </div>
@@ -773,7 +777,7 @@
             <dl></dl>
             <p>SPF forecasts cover the next four quarters, or the current calendar year and the next four or nine years. Market-based readings use Treasury breakevens, which include inflation risk and liquidity premiums.</p>
           </div>
-          <p id="fomc-method" class="note" hidden><span id="fomc-scope"></span> <a id="fomc-replication" href="https://github.com/adamshap/data-dashboard/blob/main/tools/fomc_tone.md#ai-generated" target="_blank" rel="noopener" hidden>Method &amp; code ↗</a> <span id="fomc-dictionary">The dictionary pairs terms and modifiers in one sentence with up to seven words between them. Zero means equal hawkish and dovish counts. <a href="https://www.riksbank.se/globalassets/media/rapporter/working-papers/2019/no.-381--how-much-information-do-monetary-policy-committees-disclose-evidence-from-the-fomcs-minutes-and-transcripts.pdf" target="_blank" rel="noopener">Apel, Blix Grimaldi &amp; Hull, Tables 4–6 ↗</a></span> <a href="https://www.federalreserve.gov/aboutthefed/bios/board/boardmembership.htm" target="_blank" rel="noopener">Fed Chair start dates ↗</a></p>
+          <p id="fomc-method" class="note" hidden><span id="fomc-scope"></span> <a id="fomc-replication" href="https://github.com/adamshap/data-dashboard/blob/main/tools/fomc_tone.md#ai-generated" target="_blank" rel="noopener" hidden>Method &amp; code ↗</a> <span id="fomc-dictionary">The dictionary pairs terms and modifiers in one sentence with up to seven words between them. Zero means equal hawkish and dovish counts. <a href="https://www.riksbank.se/globalassets/media/rapporter/working-papers/2019/no.-381--how-much-information-do-monetary-policy-committees-disclose-evidence-from-the-fomcs-minutes-and-transcripts.pdf" target="_blank" rel="noopener">Apel, Blix Grimaldi &amp; Hull, Tables 4–6 ↗</a></span> · <a id="fomc-zip" href="assets/fomc-replication.zip" download="FOMC-Hawk-Dove-replication.zip" aria-label="Download the FOMC Hawk/Dove replication ZIP">Replication ZIP ↓</a> · <a href="https://www.federalreserve.gov/aboutthefed/bios/board/boardmembership.htm" target="_blank" rel="noopener">Fed Chair start dates ↗</a></p>
           <p id="chart-context-note" class="note" hidden></p>
           <p id="chart-note" hidden></p>
           <p id="spf-outlook-source" hidden>
