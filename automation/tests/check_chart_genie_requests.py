@@ -1445,11 +1445,33 @@ def check_tool_transitions(page, spec, initial):
         const phone=matchMedia("(max-width: 640px), (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches;
         const panel=document.querySelector(".chart-commands"), ask=$("genie-ask");
         const run=panel.querySelector('form button[type="submit"]');
-        for(const [i,key] of spec.next.entries()) {
-            const route=spec.first+" then "+key;
+        // Repeat the affected transition with a new snapshot arriving during hydration.
+        // Keep every original route and its return-to-series assertions.
+        async function openDuringRefresh(key) {
+            const load=loadChartSeries;
+            let fresh, reads=0;
+            try {
+                loadChartSeries=async (snapshot,ids)=>{
+                    const active=await load(snapshot,ids);
+                    if (++reads===1) {
+                        fresh=data={...data,series:[...data.series]};
+                    } else if (snapshot!==fresh) throw Error("Used an outdated catalog");
+                    return active;
+                };
+                const outcome=await open(key);
+                if (outcome?.error) return outcome;
+                if (reads!==2 || data!==fresh) return {error:"Expected one fresh contribution lookup"};
+                return outcome;
+            } finally {
+                loadChartSeries=load;
+            }
+        }
+        const routes=spec.refreshDuring ? [...spec.next,spec.refreshDuring] : spec.next;
+        for(const [i,key] of routes.entries()) {
+            const route=spec.first+" then "+key+(i===spec.next.length?" during refresh":"");
             if (i && (await open(spec.first))?.error) return "Could not reopen "+spec.first;
             if (!visible($(controls[spec.first]))) return "Missing original control before "+route;
-            const result=await open(key);
+            const result=i===spec.next.length ? await openDuringRefresh(key) : await open(key);
             if (result?.error) return route+" failed: "+result.error;
             const shown=[...new Set(Object.values(controls))].filter(id=>visible($(id)));
             if (visible($("expectations-note"))!==(key==="expectations"))

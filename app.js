@@ -13138,7 +13138,7 @@ async function showBriefingChart(command,beforeDraw) {
     ...(dateWindow ? {dateWindow} : {}),
     ...(analysis?.kind==="reference" ? {referencePrompt:{line:chartAnalysis[0],label:String(analysis.level)+"%"}} : {})};
 }
-async function showContributions(command,intent,interactiveRange,comparisons=[]) {
+async function showContributions(command,intent,interactiveRange,comparisons=[],retryRefresh=true) {
   const snapshot=data, scope=command.target, config=contributionBreakdowns[scope];
   const candidates=snapshot.series.filter(s=>contributionScope(s)===scope);
   if (!candidates.length) return {error:scope==="gdp"
@@ -13228,7 +13228,13 @@ async function showContributions(command,intent,interactiveRange,comparisons=[])
   }
   try {if (!await loadChartSeries(snapshot,ids)) return {cancelled:true};}
   catch {return {error:"Could not load the requested contributions or lines."};}
-  if (data!==snapshot) return {error:"The data just updated. Run the command again."};
+  if (data!==snapshot) {
+    // A catalog refresh can finish while a new chart loads. Resolve its parts again
+    // on the current snapshot, once. Superseded requests already returned above.
+    if (retryRefresh && intent==="replace" && !interactiveRange)
+      return showContributions(command,intent,interactiveRange,comparisons,false);
+    return {error:"The data just updated. Run the command again."};
+  }
   if (keepQuarter && !parts.every(part=>quarterGrowthValues(part,rate,ids).some(Number.isFinite)))
     return {error:"That quarterly rate is unavailable for "+config.label+" contributions. Choose another rate first."};
   const quarterly=scope==="gdp";
