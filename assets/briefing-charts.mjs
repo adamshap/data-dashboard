@@ -341,6 +341,7 @@ function signedPoints(value) {
 export function makeModel(command,snapshot,extra,recessions) {
   if (command.kind==="expectations") return expectationModel(command,snapshot);
   if (command.kind==="waterfall") return inflationWaterfall(command,snapshot,extra);
+  if (command.kind==="oilCurve" && command.oilHistory) return oilHistoryModel(command,extra);
   if (command.kind==="oilCurve") {
     const brent=command.benchmark==="brent";
     const benchmark=brent?"Brent":"WTI";
@@ -501,6 +502,11 @@ export function csvRows(model) {
   if (model.kind==="waterfall") return [["Category",model.from,model.to,"Change (percentage points)"],
     [model.title,model.bars[0].high,model.bars.at(-1).high,model.change],
     ...model.bars.slice(1,-1).map(b=>[b.label,b.first,b.last,b.delta])];
+  if (model.oilHistory) return [
+    ["Period ending",...model.lines.map(l=>l.name+" WTI five-day average (USD/barrel)"),"Method","Source"],
+    ...model.rows.filter(r=>r.reported).map(r=>[r.day,...model.lines.map(l=>r.values[l.col]??""),
+      r.estimated?"Estimated from archived chart":"Published workbook",model.source])
+  ];
   if (model.kind==="oilCurve") return [["Delivery month","WTI five-day average (USD/barrel)","Period ending","Method","Source"],
     ...model.curves.flatMap(c=>c.points.map(([month,price])=>[month,price,c.asOf,
       c.estimated?"Estimated from archived chart":"Published workbook",model.source]))];
@@ -909,6 +915,7 @@ function waterfallConfig(model,exporting) {
 // hover captions as pixels, with a calendar and rounded scale boundaries.
 const brentImages=new WeakMap();
 export async function prepareBrent(model) {
+  if (model.oilHistory) return prepareBrentHistory(model);
   await Promise.all(model.curves.map(async curve=>{
     const img=new Image();
     img.src="data:image/png;base64,"+curve.image;
@@ -930,6 +937,208 @@ export async function prepareBrent(model) {
     brentImages.set(curve,{layer,marker:(first+last+1)/2048});
     delete curve.image;
   }));
+}
+
+export function oilHistoryFile(view) {
+  if (view==="brent") return "brent-history";
+  if (view==="monthly") return "wti-futures";
+  throw Error("Choose an available oil history.");
+}
+
+function oilDate(day) {
+  return new Date(day).toLocaleDateString("en-US",{timeZone:"UTC",month:"short",day:"numeric",year:"numeric"});
+}
+const oilPrice=value=>!number(value)?"—":"$"+value.toFixed(2);
+
+// Compare the same delivery horizon across releases, even when the first
+// listed contract changes. Missing delivery months and reports stay blank.
+function wtiSnapshots(extra) {
+  const {history=[],...latest}=extra;
+  const releases=new Map();
+  for (const row of [latest,...history]) {
+    const month=row.asOf.slice(0,7);
+    if (releases.has(month)) continue;
+    const prices=new Map(row.points);
+    const values=[3,6,12].map(n=>{
+      const delivery=new Date(month+"-01");
+      delivery.setUTCMonth(delivery.getUTCMonth()+n);
+      const price=prices.get(delivery.toISOString().slice(0,7));
+      return number(price)?price:null;
+    });
+    releases.set(month,{day:row.asOf,values,estimated:!!row.estimated,reported:true});
+  }
+  const months=[...releases.keys()].sort(), rows=[];
+  const t=new Date(months[0]+"-01");
+  for (let month=months[0];month<=months.at(-1);) {
+    rows.push(releases.get(month) || {day:month+"-01",values:[null,null,null],reported:false});
+    t.setUTCMonth(t.getUTCMonth()+1);
+    month=t.toISOString().slice(0,7);
+  }
+  return rows;
+}
+
+function brentSessions(extra) {
+  const rows=[];
+  for (const {dates,low,high,image} of extra.blocks) {
+    if (!Array.isArray(dates) || dates.length<2 || dates.length>6 || !Number.isInteger(low) ||
+        !Number.isInteger(high) || high<=low || !image?.startsWith("iVBOR") ||
+        (rows.length && rows.at(-1).day!==dates[0])) throw Error("Invalid Brent history.");
+    for (const day of dates.slice(rows.length?1:0)) {
+      if (!/^\d{4}-\d\d-\d\d$/.test(day) || day<=rows.at(-1)?.day) throw Error("Invalid Brent session.");
+      rows.push({day});
+    }
+  }
+  if (!rows.length || rows.at(-1).day!==extra.asOf) throw Error("Incomplete Brent history.");
+  return rows;
+}
+
+function oilHistoryModel(command,extra) {
+  const {oilHistory}=command,brent=oilHistory==="brent",benchmark=brent?"Brent":"WTI";
+  if (command.benchmark!==benchmark.toLowerCase() || (!brent && oilHistory!=="monthly"))
+    throw Error("Choose an available oil history.");
+  const all=brent?brentSessions(extra):wtiSnapshots(extra);
+  const date=all.at(-1).day;
+  function start(months) {
+    const end=new Date(date),d=new Date(Date.UTC(end.getUTCFullYear(),end.getUTCMonth()-months+(brent?0:1),1));
+    if (brent) {
+      const limit=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0));
+      d.setUTCDate(Math.min(end.getUTCDate(),limit.getUTCDate()));
+    }
+    return d.toISOString().slice(0,10);
+  }
+  const ranges=(brent?[1,3,6,12,24]:[6,12,24,60]).filter(n=>start(n)>all[0].day);
+  ranges.push(0);
+  const selected=command.oilRanges?.[oilHistory];
+  const months=ranges.includes(selected)?selected:brent || !ranges.includes(12)?0:12;
+  const rows=months?all.filter(r=>r.day>=start(months)):all;
+  if (!brent) while (rows.length && !rows[0].reported) rows.shift();
+  const blocks=[];
+  if (brent) {
+    let index=rows.length-all.length;
+    for (const b of extra.blocks) {
+      if (index+b.dates.length>1) blocks.push({...b,index});
+      index+=b.dates.length-1;
+    }
+  }
+  const colors=["#125eb5","#008174","#bd531c"];
+  const lines=[3,6,12].map((n,col)=>({name:n+" mo",col,color:colors[col]}));
+  return {kind:"oilCurve",oilHistory,benchmark,displayOnly:brent,lines,rows,blocks,ranges,months,date,
+    directLabels:command.directLabels!==false,title:benchmark+" futures by delivery horizon",
+    note:"Each line tracks delivery 3, 6 or 12 calendar months after the price date."+
+      (brent?"":" Gaps mark missing releases. ≈ marks estimates from archived charts."),
+    source:brent?"ICE Clear Europe":"EIA Short-Term Energy Outlook",url:brent?null:"https://www.eia.gov/outlooks/steo/",
+    subtitle:(brent?"Daily settlements":"Monthly snapshots · Five-day averages")+" · USD per barrel · "+
+      oilDate(rows[0].day)+" – "+oilDate(date)};
+}
+
+async function prepareBrentHistory(model) {
+  // Keep just the small tinted masks and the caption strip in memory.
+  // Decoding one week at a time limits peak memory on phones.
+  for (const block of model.blocks) {
+    const picture=new Image();
+    picture.src="data:image/png;base64,"+block.image;
+    await picture.decode();
+    if (picture.naturalWidth!==block.dates.length*128 || picture.naturalHeight!==1344)
+      throw Error("Invalid Brent display.");
+    const layers=model.lines.map(({color},i)=>{
+      const layer=document.createElement("canvas");
+      layer.width=(block.dates.length-1)*24+2;layer.height=384;
+      const pen=layer.getContext("2d");
+      pen.drawImage(picture,0,i*384,layer.width,384,0,0,layer.width,384);
+      pen.globalCompositeOperation="source-in";
+      pen.fillStyle=color;pen.fillRect(0,0,layer.width,384);
+      const column=pen.getImageData(layer.width-1,0,1,384).data;
+      let first=0,last=383;
+      while (first<384 && column[first*4+3]<128) first++;
+      while (last>=0 && column[last*4+3]<128) last--;
+      return {layer,marker:(first+last+1)/768};
+    });
+    const captions=document.createElement("canvas");
+    captions.width=picture.naturalWidth;captions.height=192;
+    captions.getContext("2d").drawImage(picture,0,-1152);
+    brentImages.set(block,{captions,layers});
+    picture.removeAttribute("src");
+  }
+}
+
+// The settlement lines and price readouts stay in image space, including
+// when clipping a week to a date range or producing a high-resolution PNG.
+function brentHistoryLayer(model,exporting) {
+  let hover=null;
+  const curves=model.lines.map(l=>({caption:l.name,color:l.color}));
+  return {id:"brentHistory",afterEvent(chart,args) {
+    const {x,type}=args.event;
+    const index=args.inChartArea && type!=="mouseout"?chart.scales.x.getValueForPixel(x):null;
+    if (index!==hover) {hover=index;args.changed=true;}
+  },afterDatasetsDraw(chart) {
+    const {ctx,chartArea:area,scales:{x,y}}=chart,points=[];
+    ctx.save();
+    ctx.beginPath();ctx.rect(area.left,area.top,area.width,area.height);ctx.clip();
+    ctx.imageSmoothingQuality="high";
+    for (const b of model.blocks) {
+      const left=x.getPixelForValue(b.index),right=x.getPixelForValue(b.index+b.dates.length-1);
+      const top=y.getPixelForValue(b.high),height=y.getPixelForValue(b.low)-top;
+      for (const {layer,marker} of brentImages.get(b).layers) {
+        ctx.drawImage(layer,1,0,layer.width-2,384,left,top,right-left,height);
+        if (b===model.blocks.at(-1)) points.push({x:right,y:top+height*marker});
+      }
+    }
+    ctx.restore();
+    drawOilDates(chart,{directLabels:model.directLabels,curves},exporting,points);
+    if (exporting || hover==null || !model.rows[hover]) return;
+    const block=model.blocks.find(b=>b.dates[hover-b.index]);
+    const {captions}=brentImages.get(block);
+    const px=x.getPixelForValue(hover),width=136,top=area.top+5;
+    const left=Math.max(area.left,px+width+10<area.right?px+8:px-width-8);
+    ctx.save();
+    ctx.strokeStyle="#8aa0b4";ctx.beginPath();ctx.moveTo(px,area.top);ctx.lineTo(px,area.bottom);ctx.stroke();
+    ctx.fillStyle="rgba(255,255,255,.97)";ctx.strokeStyle="#d3deea";
+    ctx.beginPath();ctx.roundRect(left,top,width,101,9);ctx.fill();ctx.stroke();
+    ctx.font='600 14px "Source Sans",sans-serif';ctx.fillStyle="#1f354d";
+    ctx.fillText(oilDate(model.rows[hover].day),left+11,top+20);
+    model.lines.forEach((l,i)=>{
+      const cy=top+38+24*i;
+      ctx.fillStyle=l.color;ctx.fillText(l.name,left+11,cy+4);
+      ctx.drawImage(captions,(hover-block.index)*128,64*i,128,64,left+65,cy-16,64,32);
+    });
+    ctx.restore();
+  }};
+}
+
+function oilHistoryConfig(model,exporting) {
+  const {rows,lines,displayOnly}=model,size=exporting?28:12;
+  const labels=rows.map(row=>row.day);
+  const datasets=lines.map(l=>({label:l.name,data:displayOnly?[]:rows.map(row=>row.values[l.col]),
+    backgroundColor:l.color,borderColor:l.color,borderWidth:exporting?4:2,
+    spanGaps:false,pointRadius:exporting?6:2.5,pointHitRadius:6}));
+  const ends={id:"oilHistoryEnds",afterDatasetsDraw(chart) {
+    if (!model.directLabels) return;
+    const points=[],curves=[];
+    for (const [i,line] of lines.entries()) {
+      const point=chart.getDatasetMeta(i).data.findLast(p=>!p.skip);
+      if (point) {
+        points.push(point);
+        curves.push({caption:line.name,color:chart.data.datasets[i].borderColor});
+      }
+    }
+    drawOilDates(chart,{directLabels:true,curves},exporting,points);
+  }};
+  return {type:"line",plugins:displayOnly?[brentHistoryLayer(model,exporting)]:[briefingLabels,ends],data:{labels,datasets},
+    options:{responsive:!exporting,maintainAspectRatio:false,animation:false,
+      layout:{padding:{right:model.directLabels?(exporting?143:64):0}},
+      interaction:{mode:"index",axis:"x",intersect:false},
+      plugins:{briefingLabels:{enabled:false},legend:{display:!model.directLabels,labels:{font:{size},boxWidth:size*1.5},onClick:()=>{}},
+        tooltip:{enabled:!displayOnly,callbacks:{
+          title:([p])=>oilDate(p.label),
+          label:p=>p.dataset.label+" · "+(rows[p.dataIndex].estimated?"≈ ":"")+oilPrice(p.parsed.y)
+        }}},
+      scales:{x:{grid:{display:false},ticks:{font:{size},maxRotation:0,autoSkipPadding:14,maxTicksLimit:9,callback:i=>{
+        const day=labels[i];
+        const m=monthLabel(day.slice(0,7)).slice(0,3);
+        return displayOnly && rows.length<=175?m+" "+Number(day.slice(8)):m+" ’"+day.slice(2,4);
+      }}},y:{...(displayOnly?{suggestedMin:Math.min(...model.blocks.map(b=>b.low)),
+        suggestedMax:Math.max(...model.blocks.map(b=>b.high))}:{grace:"10%"}),
+        ticks:{font:{size},callback:v=>"$"+Number(v.toFixed(2))}}}}};
 }
 
 function oilLayout(model,exporting) {
@@ -967,7 +1176,7 @@ function drawOilDates(chart,model,exporting,points) {
     ctx.moveTo(x,anchor);
     ctx.lineTo(left-size/4,y);
     ctx.stroke();
-    const date=!exporting && width<560 ? curve.through.slice(0,3)+" ’"+curve.asOf.slice(2,4) : curve.through;
+    const date=curve.caption || (!exporting && width<560 ? curve.through.slice(0,3)+" ’"+curve.asOf.slice(2,4) : curve.through);
     ctx.fillText((curve.estimated?"≈ ":"")+date,left,y,width-left-2);
   }
   ctx.restore();
@@ -1072,6 +1281,7 @@ function brentConfig(model,exporting) {
 
 export function configuration(model,exporting=false) {
   if (model.kind==="expectations") return expectationConfig(model,exporting,SFFedFormat.palette);
+  if (model.oilHistory) return oilHistoryConfig(model,exporting);
   if (model.displayOnly) return brentConfig(model,exporting);
   if (model.kind==="waterfall") return waterfallConfig(model,exporting);
   if (model.kind==="oilCurve") {

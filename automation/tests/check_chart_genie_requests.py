@@ -106,7 +106,7 @@ SNAPSHOT = """async text => {
         return Number.isFinite(gap) && okun.querySelector("#ok-gap").value===gap.toFixed(2);
     }
     const expectations=briefingView?.model.kind==="expectations" ? briefingView.model : null;
-    const oil=briefingView?.model.kind==="oilCurve" ? briefingView.model : null;
+    const oil=briefingView?.model.kind==="oilCurve" && !briefingView.model.oilHistory ? briefingView.model : null;
     const latestOil=oil && (()=>{
         const months=new Map();
         for (const day of oil.available) {
@@ -124,7 +124,7 @@ SNAPSHOT = """async text => {
     const brentPainted=briefingView?.model.displayOnly && (()=>{
         const {ctx,chartArea:a,currentDevicePixelRatio:r}=chart;
         const w=Math.floor(a.width*r),h=Math.floor(a.height*r);
-        if (!w || !h || !chart.isPluginEnabled("brentDisplay")) return false;
+        if (!w || !h || !chart.isPluginEnabled(briefingView.model.oilHistory?"brentHistory":"brentDisplay")) return false;
         const ink=ctx.getImageData(Math.ceil(a.left*r),Math.ceil(a.top*r),w,h).data;
         const counts=[0,0,0,0,0];
         for (let i=0;i<ink.length;i+=4)
@@ -323,7 +323,12 @@ SNAPSHOT = """async text => {
             treasuryCurveChart.data.datasets.every(d=>d.data.filter(p => Number.isFinite(p.y)).length >= 10)
                 ? (treasuryCurveQuery.dates[0] === "latest" ? "latest" : treasuryCurveChart.data.datasets[0].label)
                 : null,
-        brentCurve: briefingView?.model.displayOnly ? latestOil && brentPainted && chart.config.type==="line" &&
+        oilHistory: briefingView?.model.oilHistory && rendered.length===3 &&
+            chart.canvas.getClientRects().length && (briefingView.model.displayOnly ?
+            brentPainted && $("csv").disabled && !briefingView.engine.csvRows(briefingView.model).length &&
+            chart.data.datasets.every(row=>!row.data.length) : !$("csv").disabled &&
+            briefingView.engine.csvRows(briefingView.model).length>2) ? briefingView.model.oilHistory : null,
+        brentCurve: oil?.displayOnly ? latestOil && brentPainted && chart.config.type==="line" &&
             chart.canvas.getClientRects().length>0 && chart.data.labels.length>=17 &&
             chart.data.datasets.every(row=>!row.data.length) && $("csv").disabled &&
             $("oil-benchmark").value==="brent" && briefingView.engine.csvRows(briefingView.model).length===0 &&
@@ -403,6 +408,7 @@ def check_result(result, expected):
                                and len(result["rendered"]) == len(result["projectionVintages"])),
         "firstPoint": result.get("firstPoint") == expected.get("firstPoint"),
         "pathTitle": "pathTitle" not in expected or result.get("pathTitle") == expected["pathTitle"],
+        "oilHistory": result.get("oilHistory") == expected.get("oilHistory"),
         "brentCurve": result.get("brentCurve") == expected.get("brentCurve"),
         "oilCurve": result.get("oilCurve") == expected.get("oilCurve"),
         "impliedPath": result.get("impliedPath") == expected.get("impliedPath"),
@@ -10657,6 +10663,46 @@ def run_chart_case(page, case, url, *, live=False):
             page.wait_for_function("!$('labor-measure').disabled && selected.length===3")
         if before[2]!="true" or page.evaluate(window)!=before:
             return "miss","Comparison changed the one-year window",[before,page.evaluate(window)]
+    if case.get("checkOilHistory"):
+        page.locator("#oil-views button").last.click()
+        page.wait_for_function("briefingView?.model.oilHistory==='brent'")
+        if page.evaluate(SNAPSHOT,None)["oilHistory"]!="brent":
+            return "miss","Missing display-only Brent history",None
+        if not page.evaluate("""async()=>{
+            const original=saveChartCSV;
+            let count=0;
+            saveChartCSV=()=>count++;
+            try {await $("csv").onclick();} finally {saveChartCSV=original;}
+            return !count && !document.querySelector("#briefing-subtitle a") &&
+              !document.querySelector("#oil-controls .slideshow-launch") &&
+              !document.querySelector("#chart").getAttribute("aria-label").includes("CSV");
+        }"""):
+            return "miss","Brent history exposed a data export",None
+        for benchmark,view in [("brent","brent"),("wti","monthly")]:
+            if benchmark=="wti":
+                page.locator("#oil-benchmark").select_option(benchmark)
+                page.wait_for_function("briefingView.model.oilHistory==='monthly'")
+            stem=page.evaluate("briefingExportSuffix(briefingView.model)")
+            if not stem.startswith(benchmark+"-futures-history-"):
+                return "miss","Missing oil history export name",stem
+            if issue := check_export_png_file(page,stem):
+                return "miss",issue,stem
+            ranges=page.evaluate("briefingView.model.ranges")
+            for index,months in enumerate(ranges):
+                page.locator("#oil-ranges button").nth(index).click()
+                page.wait_for_function("n=>briefingView.model.months===n",arg=months)
+                if page.evaluate(SNAPSHOT,None)["oilHistory"]!=view:
+                    return "miss","Oil history range failed",[benchmark,months]
+            page.locator("#oil-labels").evaluate("e=>e.click()")
+            if not page.evaluate("chart.options.plugins.legend.display && !$('oil-labels').checked"):
+                return "miss","Oil history legend did not replace labels",benchmark
+            page.locator("#oil-labels").evaluate("e=>e.click()")
+        page.locator("#oil-views button").first.click()
+        page.wait_for_function("!briefingView.model.oilHistory")
+        if not page.evaluate(SNAPSHOT,None)["oilCurve"]:
+            return "miss","Existing WTI curve and CSV did not return",None
+        page.locator("#oil-benchmark").select_option("brent")
+        page.wait_for_function("briefingView.model.benchmark==='Brent' && $('csv').disabled")
     if case.get("checkOilReturn"):
         keep_latest_oil_month(page)
         page.locator("#oil-months").get_by_role("button",name="+ Add month").click()

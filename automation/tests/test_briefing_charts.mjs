@@ -196,6 +196,19 @@ for (const text of ["oil futures","oil future yield curve","oil yield curve","cr
 const brentSource=JSON.parse(readFileSync(new URL("../../assets/brent-futures.json",import.meta.url)));
 for (const item of [brentSource,...brentSource.history])
   assert.deepEqual(Object.keys(item).filter(k=>k!=="history").sort(),["asOf","count","high","image","low","offset"]);
+const historical=JSON.parse(readFileSync(new URL("../../assets/brent-history.json",import.meta.url)));
+assert.deepEqual(Object.keys(historical).sort(),["asOf","blocks"]);
+assert.equal(historical.asOf,brentSource.asOf);
+for (const block of historical.blocks) {
+  assert.deepEqual(Object.keys(block).sort(),["dates","high","image","low"]);
+  assert.ok(/^iVBOR/.test(block.image));
+}
+const daily=makeModel({...brent,oilHistory:"brent"},null,historical);
+assert.deepEqual(csvRows(daily),[]);
+assert.ok(daily.rows.length>=40 && daily.rows.every(r=>Object.keys(r).join()==="day"));
+assert.equal(daily.rows.at(-1).day,historical.asOf);
+assert.deepEqual(configuration(daily).data.datasets.map(l=>l.data),[[],[],[]]);
+assert.throws(()=>makeModel({...brent,oilHistory:"brent"},null,{...historical,blocks:historical.blocks.toReversed()}));
 const display=makeModel(brent,null,brentSource);
 assert.equal(display.source,"Intercontinental Exchange (ICE)");
 assert.equal(display.displayOnly,true);
@@ -211,6 +224,9 @@ for (const text of ["WTI crude oil","oil prices","Brent spot price","oil futures
   assert.notEqual(parse(text)?.kind,"oilCurve");
 const oilData={asOf:"2026-12-03",points:[84.648,83.544,82.39,81.192,80.004,78.838,77.718,76.652,75.646,74.696,73.836,73.05]
   .map((p,i)=>["2027-"+String(i+1).padStart(2,"0"),p])};
+const monthlyOil=makeModel({...oil,oilHistory:"monthly"},null,oilData);
+assert.deepEqual(csvRows(monthlyOil)[1].slice(1,4),[82.39,78.838,73.05]);
+assert.deepEqual(configuration(monthlyOil).data.datasets.map(l=>l.data[0]),[82.39,78.838,73.05]);
 const curve=makeModel(oil,null,oilData);
 assert.equal(curve.curves.length,1);
 assert.equal(curve.source,"EIA Short-Term Energy Outlook");

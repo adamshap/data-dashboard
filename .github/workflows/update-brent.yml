@@ -34,11 +34,13 @@ jobs:
       - name: Check and refresh the latest final ICE session
         run: |
           python -m unittest discover -s automation/tests -p test_brent_futures.py
+          python -m unittest discover -s automation/tests -p test_brent_history.py
           python automation/brent_futures.py
+          python automation/brent_history.py
       - name: Save only a new verified display
         id: commit
         run: |
-          git add assets/brent-futures.json
+          git add assets/brent-futures.json assets/brent-history.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else

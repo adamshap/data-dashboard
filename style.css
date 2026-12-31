@@ -2392,17 +2392,22 @@ body[data-dashboard="genie"] .chart-commands {
 #yield-tenors button {flex:auto; min-width:48px; min-height:34px; border:1px solid #d8e3ee; background:white; color:#405870; border-radius:9px; font:600 14px "Source Sans",sans-serif; cursor:pointer}
 #yield-tenors button[aria-pressed=true] {background:#155f9e; border-color:#155f9e; color:white}
 #yield-tenors button:disabled {cursor:default}
-#treasury-curve :is(#path-views,#path-ranges) {
+#treasury-curve :is(#path-views,#path-ranges),
+#oil-controls .oil-switch {
   display:inline-flex; align-items:center; gap:2px; padding:3px; background:#eef3f8; border-radius:11px;
 }
 #treasury-curve #path-views {align-self:flex-end; margin-bottom:2px}
-#treasury-curve :is(#path-views,#path-ranges) button {
+#treasury-curve :is(#path-views,#path-ranges) button,
+#oil-controls .oil-switch button {
   background:transparent; border:none; box-shadow:none; color:#52677a; font:600 14px/1.25 "Source Sans",sans-serif;
   padding:6px 14px; border-radius:8px; min-height:32px; cursor:pointer; white-space:nowrap;
 }
+#oil-controls #oil-ranges button,
 #treasury-curve #path-ranges button {padding-inline:11px; min-width:40px}
-#treasury-curve :is(#path-views,#path-ranges) button:hover {color:#135893; background:#e4edf6}
-#treasury-curve :is(#path-views,#path-ranges) button[aria-pressed=true] {
+#treasury-curve :is(#path-views,#path-ranges) button:hover,
+#oil-controls .oil-switch button:hover {color:#135893; background:#e4edf6}
+#treasury-curve :is(#path-views,#path-ranges) button[aria-pressed=true],
+#oil-controls .oil-switch button[aria-pressed=true] {
   background:#fff; color:#143b5c; box-shadow:0 1px 4px #153c6126;
 }
 #treasury-curve #daily-heading {display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:space-between; margin:0 0 6px}
@@ -2437,6 +2442,11 @@ body[data-dashboard="genie"] .chart-commands {
 :is(#path-dates,#curve-dates,#oil-months) button:is(:hover,:focus-visible) {background:#ddeeff}
 :is(#path-dates,#curve-dates,#oil-months) :is(input,select) {display:inline-block; margin:0; font:inherit; color:inherit; background:white; padding:4px 6px; border:1px solid #c7d5dc; border-radius:6px}
 #oil-controls {display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px}
+@media(max-width:560px) {
+  #oil-controls .oil-switch button {min-height:36px}
+  #oil-controls #oil-ranges {flex-basis:100%}
+  #oil-controls #oil-ranges button {flex:1; padding-inline:6px}
+}
 #oil-controls label {display:inline-flex; align-items:center; gap:6px; min-height:40px; margin:0 6px; font-size:14px; cursor:pointer}
 #oil-labels {margin:0; width:17px; height:17px; accent-color:#174f7c}
 @media (max-width:640px) {
