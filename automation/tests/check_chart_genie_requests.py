@@ -9378,7 +9378,12 @@ def check_genie_navigation(page, case):
 
 def run_case(page, case, url, *, live=False):
     if not case.get("appleDevice"):
-        return run_chart_case(page, case, url, live=live)
+        outcome = run_chart_case(page, case, url, live=live)
+        if case.get("checkDirectInput") and not outcome[1]:
+            calls = page.evaluate("window.inputSearches")
+            if calls != 0:
+                return "miss", "Expected a typed request without full series search", calls
+        return outcome
     # Set device properties before the first chart registers its gestures.
     # A separate page prevents the emulation from affecting other cases.
     with page.context.new_page() as apple:
@@ -9417,6 +9422,19 @@ def run_chart_case(page, case, url, *, live=False):
     if case.get("openCyclicalLink"):
         url += ("&" if "?" in url else "?") + "chart=cyclical-pce"
     open_chart(page, url, live=live)
+    if case.get("checkDirectInput"):
+        # Observe genuine form submissions, leaving the actual search and its timing intact.
+        page.evaluate("""() => {
+            window.inputSearches = null;
+            document.getElementById("chart-command").form.addEventListener("submit", () => {
+                const prepare = window.prepareChartRequests;
+                window.inputSearches = 0;
+                window.prepareChartRequests = (...args) => {
+                    window.inputSearches++;
+                    return prepare(...args);
+                };
+            }, {capture:true, once:true});
+        }""")
     if case.get("retiredCalculation"):
         page.evaluate("""() => {
             restoringView=true;

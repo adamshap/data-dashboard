@@ -20958,8 +20958,10 @@ function chartRecommendation(text,current=[]) {
   const key=recommendedTopic(q,split);
   if (!key || key==="budget" && /\b(?:debt|deficit|revenue|spending|outlays?)\b/.test(q) ||
       key==="forecast" && /\b20\d\d\b/.test(q)) return;
+  // In an expectations question, "a year from now" is a horizon, not a start date.
+  const qualifiers=key==="expectations" ? q.replace(/\b(years?|months?) from now$/,"$1") : q;
   const broad=/^(?:what(?:'s| is| are| do| does| about| share| accounts| explains)|how (?:is|are|do|does|did|many|much|broad)|where (?:are|is|do|does)|why (?:is|did|are)|tell me about|explain|help (?:me )?(?:with|understand)|any (?:charts?|data) (?:on|for|about)|i want to (?:see|explore)|can i (?:see|explore)|explore)\b/.test(q)
-    && !/\d|%|\b(?:since|before|after|vs|versus|except|excluding|minus|less|from|unadjusted|cpi|pce|real|core|state|michigan|ny fed|spf|breakeven|median|spread|historical|above target|below target|spending weight|earnings|wages|salary|household income|attainment|college)\b/.test(q);
+    && !/\d|%|\b(?:since|before|after|vs|versus|except|excluding|minus|less|from|unadjusted|cpi|pce|real|core|state|michigan|ny fed|spf|breakeven|median|spread|historical|above target|below target|spending weight|earnings|wages|salary|household income|attainment|college)\b/.test(qualifiers);
   if (key!=="labor-outcomes") return {key,broad};
   const bare=/^(?:(?:compare|split|break down|show(?: me)?|what about|how about|same) )?(?:it |this |the same )?(?:by )?(?:age(?: groups?)?|race(?: and ethnicity)?|racial groups?|ethnic groups?|sex|gender|ethnicity|education(?:al attainment)?|demographics?)$/.test(q);
   const all=pattern=>current.length && current.every(id=>pattern.test(id));
@@ -24521,7 +24523,9 @@ function initChartCommands() {
           result.textContent="Unable to load the calculator. Please refresh and try again.";
           return;
         }
-        if (!calculator) {
+        // A fixed choice or an edit to the open chart can be resolved in runChartRequest.
+        // If it turns out to be a general lookup, dispatchChartRequest still prepares the indexes.
+        if (!calculator && !economicChoice(wording) && !interactiveChartOpen()) {
           if (commandCatalogSource!==data.series || qualifiedNameSource!==data.series)
             preparsed=await parserCall("commands",requestWording(submitted)).catch(()=>null);
           if (preparsed?.length!==1 || !directPublicPlot(preparsed[0].command)) await prepareChartRequests();
