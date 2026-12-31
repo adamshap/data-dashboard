@@ -31,10 +31,31 @@
     return {categoryIds,ids:[totalId,...categoryIds]};
   }
 
+  // Missing calendar months must not shorten a requested horizon.
+  function calendar(dates) {
+    const months=dates.map(d=>Number(d.slice(0,4))*12+Number(d.slice(5)));
+    const index=new Map(months.map((m,i)=>[m,i]));
+    return (i,lag)=>index.get(months[i]-lag);
+  }
+  const positive=value=>Number.isFinite(value) && value>0;
+  // A repeated selection counts once. Refuse conflicting histories for
+  // the same category rather than letting their order decide its weight.
+  function distinct(rows) {
+    const unique=new Map();
+    for (const row of rows) {
+      const key=row?.id ?? row;
+      const previous=unique.get(key);
+      if (previous && previous!==row && JSON.stringify(previous)!==JSON.stringify(row)) return null;
+      unique.set(key,row);
+    }
+    return [...unique.values()];
+  }
   function rates(dates, total, rows, rate) {
+    rows=distinct(rows);
+    if (!rows) return null;
     const horizon={year:[12,1],monthly:[1,1],annualized:[1,12],three:[3,4],six:[6,2]}[rate];
     if (!horizon || !total || rows.some(row=>!row?.prices)) return null;
-    const [lag,power]=horizon, levels=[], segments=[];
+    const [lag,power]=horizon, levels=[], segments=[], prior=calendar(dates);
     let anchor, year, weights, remaining, link, segment=0;
     for (const [i,date] of dates.entries()) {
       const currentYear=Number(date.slice(0,4));
@@ -42,25 +63,28 @@
         year=currentYear;
         anchor=dates[i-1]===String(year-1)+"-12" ? i-1 : undefined;
         weights=rows.map(row=>row.weights?.[year-1]);
-        remaining=1-weights.reduce((a,b)=>a+b,0);
+        remaining=weights.every(positive) ? 1-weights.reduce((a,b)=>a+b,0) : 0;
         if (!levels[anchor]) segment++;
         link=levels[anchor] || 100;
-        if (anchor!==undefined && total[anchor]>0 && rows.every(row=>row.prices[anchor]>0) &&
-            weights.every(weight=>weight>0) && remaining>0) {
+        if (anchor!==undefined && positive(total[anchor]) && rows.every(row=>positive(row.prices[anchor])) && remaining>Number.EPSILON) {
           levels[anchor]=link;
           segments[anchor]=segment;
         } else anchor=undefined;
       }
-      if (anchor===undefined || !(total[i]>0) || rows.some(row=>!(row.prices[i]>0))) continue;
+      if (anchor===undefined || !positive(total[i]) || rows.some(row=>!positive(row.prices[i]))) continue;
       const excluded=rows.reduce((sum,row,j)=>sum+weights[j]*row.prices[i]/row.prices[anchor],0);
       const relative=(total[i]/total[anchor]-excluded)/remaining;
-      if (relative>0) {
+      if (positive(link*relative)) {
         levels[i]=link*relative;
         segments[i]=segment;
       }
     }
-    return dates.map((_,i)=>levels[i]>0 && levels[i-lag]>0 && segments[i]===segments[i-lag]
-      ? 100*((levels[i]/levels[i-lag])**power-1) : null);
+    return dates.map((_,i)=>{
+      const base=prior(i,lag);
+      if (!levels[i] || !levels[base] || segments[i]!==segments[base]) return null;
+      const change=100*((levels[i]/levels[base])**power-1);
+      return Number.isFinite(change) ? change : null;
+    });
   }
 
   // The dashboard publishes an unadjusted all-items-less-core-goods
@@ -81,27 +105,30 @@
   }
   function lessGoodsRates(dates,rows,weights,rate) {
     if (!weights || rows.some(row=>!row?.rates || (row.id!==goods && !row.exclusion_weights))) return null;
-    const inputs=rows.find(s=>s.id===goods)?.rates;
-    rows=[...new Map(rows.map(row=>[row.id,row])).values()];
+    rows=distinct(rows);
+    if (!rows) return null;
+    const inputs=rows.find(row=>row.id===goods)?.rates;
     if (!inputs) return null;
-    const levels=[];
+    const levels=[], prior=calendar(dates);
     // Overlapping published horizons can bridge a missing monthly release.
     // Keep the missing month's level blank.
     const links=[[1,"monthly",1],[3,"three",4],[6,"six",2],[12,"year",1]];
     for (let i=0;i<dates.length;i++) {
       for (const [lag,name,power] of links) {
         const value=inputs["exclusion_"+name]?.[i];
-        if (i<lag || !Number.isFinite(value) || value<=-100) continue;
-        if (levels[i-lag]==null && !levels.length) levels[i-lag]=100;
-        if (!(levels[i-lag]>0)) continue;
-        levels[i]=levels[i-lag]*(1+value/100)**(1/power);
+        const base=prior(i,lag);
+        if (base===undefined || !Number.isFinite(value) || value<=-100) continue;
+        if (levels[base]==null && !levels.length) levels[base]=100;
+        if (!(levels[base]>0)) continue;
+        levels[i]=levels[base]*(1+value/100)**(1/power);
         break;
       }
     }
     return rates(dates,levels,rows.filter(row=>row.id!==goods).map(row=>({
       prices:row.rates.exclusion_nsa,
       weights:Object.fromEntries(Object.entries(row.exclusion_weights).map(([year,w])=>
-        [year,w/(1-weights[year]?.core_goods/100)]))
+        [year,positive(w) && positive(weights[year]?.core_goods) && weights[year].core_goods<100
+          ? w/(1-weights[year].core_goods/100) : null]))
     })),rate);
   }
   const api={totalId,official,components,plan,rates,withGoods,goodsExclusions,lessGoodsRates};
