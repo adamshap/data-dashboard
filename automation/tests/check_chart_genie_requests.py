@@ -11820,6 +11820,56 @@ def run_chart_case(page, case, url, *, live=False):
                     return "miss","Expectations PNG or width",mode
             if not page.evaluate(SNAPSHOT,None)["expectations"]:
                 return "miss","Could not restore expectations bars",current
+    if action := case.get("checkStatementTone"):
+        minutes = page.locator('[data-fomc-document="minutes"]')
+        statements = page.locator('[data-fomc-document="statements"]')
+        picker = page.locator("#fomc-release")
+        if action == "switch":
+            expect(minutes).to_have_attribute("aria-pressed", "true")
+            picker.select_option("2024-10-09")
+            statements.click()
+        expect(statements).to_have_attribute("aria-pressed", "true")
+        expect(minutes).to_have_attribute("aria-pressed", "false")
+        expect(page.locator("#fomc-caution")).to_be_visible()
+        if not page.evaluate("""async recent => {
+            const view=briefingView,m=view.model;
+            const csv=view.engine.csvRows(m), png=await createBriefingPNG(view,m.title);
+            return m.title==="FOMC Statement Tone" && m.document==="statements" &&
+                m.years===(recent?5:0) && (recent || m.rows[0].release==="1994-02-04") &&
+                (recent ? m.rows.every(r=>r.release.slice(0,4)>=Number(m.date.slice(0,4))-5)
+                        : m.rows.find(r=>r.release==="2026-12-09")?.value===100) &&
+                $("fomc-release").options.length===m.rows.length &&
+                chart.data.datasets[0].data.length===m.rows.length &&
+                csv[0].at(-1)==="Statement" && csv.at(-1)[0]===m.date &&
+                briefingExportSuffix(m).startsWith("fomc-statements-tone-") &&
+                png.type==="image/png" && png.size>5000 &&
+                document.documentElement.scrollWidth<=innerWidth+1;
+        }""", action == "recent"):
+            return "miss", "Statement chart, range or export", case["request"]
+        if action == "switch":
+            expect(picker).to_have_value("2024-09-18")
+            expect(page.locator("#fomc-counts")).to_have_text("3 hawkish · 0 dovish")
+            expect(page.locator("#fomc-source")).to_have_attribute("href", "https://www.federalreserve.gov/newsevents/pressreleases/monetary20240918a.htm")
+            page.reload(wait_until="domcontentloaded")
+            expect(statements).to_have_attribute("aria-pressed", "true", timeout=20_000)
+            expect(picker).to_have_value("2024-09-18")
+            minutes.click()
+            expect(minutes).to_have_attribute("aria-pressed", "true")
+            expect(picker).to_have_value("2024-10-09")
+            expect(page.locator("#fomc-caution")).to_be_hidden()
+        elif action == "history":
+            picker.select_option("2020-03-03")
+            expect(page.locator("#fomc-value")).to_have_text("No matches")
+            expect(page.locator("#fomc-pairs tr")).to_have_count(0)
+            if not page.evaluate("""() => {
+                const {model:m,engine}=briefingView;
+                return m.rows[m.index].value===null && chart.data.datasets[0].data[m.index].y===null &&
+                    engine.csvRows(m)[m.index+1][2]==="" && m.rows[m.index].meeting==="2020-03-02";
+            }"""):
+                return "miss", "Unmatched statements must remain gaps", case["request"]
+            page.locator("#fomc-next").click()
+            expect(picker).to_have_value("2020-03-15")
+            expect(page.locator("#fomc-value")).not_to_have_text("No matches")
     if case.get("checkMinutesTone"):
         if not page.evaluate("""async ()=>{
             const view=briefingView, m=view?.model, picker=$("fomc-release");

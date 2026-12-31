@@ -3,34 +3,42 @@ const hawk="#ad4a48", dove="#205d91", ink="#193f5c";
 const fmt=new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
 const date=d=>fmt.format(new Date(d));
 const signed=n=>(n>0?"+":n<0?"−":"")+Math.abs(n).toFixed(1);
-const direction=n=>n>0?"Hawkish":n<0?"Dovish":"Balanced";
+const reading=n=>n===null?"No matches":(n>0?"Hawkish":n<0?"Dovish":"Balanced")+" "+signed(n);
 const credit="Federal Reserve Board · Apel, Blix Grimaldi & Hull (2022)";
+const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) &&
+  new Date(d).toISOString().slice(0,10)===d;
 
 export function fomcModel(command,history) {
-  if (!Array.isArray(history) || !history.length) throw Error("FOMC minutes are unavailable. Try again shortly.");
+  const statements=command.document==="statements", document=statements?"statements":"minutes";
+  if (!Array.isArray(history) || !history.length) throw Error("FOMC "+document+" are unavailable. Try again shortly.");
   const years=[5,10,20].includes(command.years)?command.years:0;
   const dateKey=history.at(-1).release, start=new Date(dateKey);
   start.setUTCFullYear(start.getUTCFullYear()-years);
   const rows=history.filter(r=>!years || Date.parse(r.release)>=start.getTime()).map(r=>{
-    if (!Number.isInteger(r.h) || !Number.isInteger(r.d) || Math.min(r.h,r.d)<0 || !r.pairs?.length ||
-        !/^https:\/\/www\.federalreserve\.gov\//.test(r.source) || !Number.isFinite(Date.parse(r.release)) ||
-        !Number.isFinite(Date.parse(r.meeting)) || r.meeting>=r.release ||
-        r.h!==r.pairs.reduce((n,p)=>n+Math.max(p[2],0),0) || r.d!==r.pairs.reduce((n,p)=>n-Math.min(p[2],0),0) ||
-        !(r.h+r.d)) throw Error("Could not verify this FOMC minutes release.");
-    return {...r,value:100*(r.h-r.d)/(r.h+r.d)};
+    const total=r.h+r.d;
+    if (!Number.isInteger(r.h) || !Number.isInteger(r.d) || Math.min(r.h,r.d)<0 || (!statements && !total) ||
+        !/^https:\/\/www\.federalreserve\.gov\//.test(r.source) || !validDate(r.release) || !validDate(r.meeting) ||
+        (statements ? r.meeting>r.release : r.meeting>=r.release) ||
+        !Array.isArray(r.pairs) || r.pairs.some(p=>!Number.isInteger(p[2]) || !p[2]) ||
+        r.h!==r.pairs.reduce((n,p)=>n+Math.max(p[2],0),0) || r.d!==r.pairs.reduce((n,p)=>n-Math.min(p[2],0),0))
+      throw Error("Could not verify this FOMC "+(statements?"statement":"minutes")+" release.");
+    return {...r,value:total?100*(r.h-r.d)/total:null};
   });
   if (!rows.length || rows.some((r,i)=>i && rows[i-1].release>=r.release))
     throw Error("The FOMC release history is incomplete.");
-  const selected=rows.findIndex(r=>r.release===command.release);
-  return {kind:"fomcTone",title:"FOMC Minutes Tone",
+  // A statement and its minutes usually have different publication dates.
+  const selected=command.meeting ? Math.max(0,rows.findLastIndex(r=>r.meeting<=command.meeting))
+    : rows.findIndex(r=>r.release===command.release);
+  return {kind:"fomcTone",document,title:statements?"FOMC Statement Tone":"FOMC Minutes Tone",
     subtitle:"By release date · Positive is hawkish, negative is dovish",
-    source:credit,note:"Hawkish minus dovish matches as a share of all matches, scaled from −100 to +100.",
+    source:credit,note:"Hawkish minus dovish matches as a share of all matches, scaled from −100 to +100."+
+      (statements?" Short statements can reach ±100 with very few matches. Gaps indicate no matches.":""),
     rows,date:dateKey,years,index:selected<0?rows.length-1:selected};
 }
 
 export function fomcRows(model) {
-  return [["Release date","Meeting date","Hawk-dove index","Hawkish matches","Dovish matches","Minutes"],
-    ...model.rows.map(r=>[r.release,r.meeting,Number(r.value.toFixed(6)),r.h,r.d,r.source])];
+  return [["Release date","Meeting date","Hawk-dove index","Hawkish matches","Dovish matches",model.document==="statements"?"Statement":"Minutes"],
+    ...model.rows.map(r=>[r.release,r.meeting,r.value===null?"":Number(r.value.toFixed(6)),r.h,r.d,r.source])];
 }
 
 export function fomcConfig(model,exporting=false) {
@@ -51,7 +59,11 @@ export function fomcConfig(model,exporting=false) {
   return {type:"line",data:{datasets:[{
     label:"Hawk–dove tone",data:points,borderColor:shade,borderWidth:exporting?4:2,
     fill:{target:"origin",above:"#ad4a4817",below:"#205d9117"},
-    pointHoverRadius:4,pointRadius:c=>c.dataIndex===model.index?(exporting?8:4):0,
+    spanGaps:false,pointHoverRadius:4,pointRadius:({dataIndex:i})=>{
+      if (i===model.index) return exporting?8:4;
+      // Keep a scored statement visible even between two unscored releases.
+      return rows[i-1]?.value==null && rows[i+1]?.value==null ? (exporting?4:2) : 0;
+    },
     pointBackgroundColor:c=>c.raw?.y>0?hawk:c.raw?.y<0?dove:ink,
     pointBorderColor:"#ffffff",pointBorderWidth:1,clip:false
   }]},plugins:[],options:{responsive:!exporting,maintainAspectRatio:false,animation:false,parsing:false,
@@ -74,7 +86,7 @@ export function fomcConfig(model,exporting=false) {
     },
     plugins:{briefingLabels:{enabled:false},legend:{display:false},tooltip:{enabled:!exporting,displayColors:false,callbacks:{
       title:items=>date(rows[items[0].dataIndex].release),
-      label:({dataIndex:i})=>{const r=rows[i];return [direction(r.value)+"  "+signed(r.value),r.h+" hawkish · "+r.d+" dovish"];}
+      label:({dataIndex:i})=>{const r=rows[i];return [reading(r.value),r.h+" hawkish · "+r.d+" dovish"];}
     }}}}};
 }
 
@@ -82,23 +94,45 @@ export function toneControls(view,change,save,getChart) {
   const el=id=>document.getElementById(id);
   const {model,command}=view, rows=model.rows;
   const picker=el("fomc-release"),span=el("fomc-range");
+  const statements=model.document==="statements";
+  for(const button of el("fomc-tools").querySelectorAll("[data-fomc-document]")) {
+    const document=button.dataset.fomcDocument;
+    button.setAttribute("aria-pressed",String(document===model.document));
+    button.onclick=()=>{
+      if (document===model.document) return;
+      // Keep an explicit selection across missing releases. The default follows the latest of each type.
+      const meeting=command.meeting || (command.release ? rows[model.index].meeting : undefined);
+      change({...command,document,release:undefined,meeting});
+    };
+  }
+  el("fomc-date-label").textContent=statements?"Statement date":"Release date";
+  el("fomc-caution").hidden=!statements;
+  el("fomc-scope").textContent=statements
+    ?"The same dictionary is applied to the policy statement, excluding voting records."
+    :"The minutes score covers the policymakers’ discussion.";
   picker.replaceChildren(...rows.slice().reverse().map(r=>new Option(date(r.release),r.release)));
   span.value=String(model.years);
-  span.onchange=()=>change({...command,years:Number(span.value),release:undefined});
+  span.onchange=()=>change({...command,years:Number(span.value),release:undefined,meeting:undefined});
   const render=()=>{
     const r=rows[model.index];
     picker.value=r.release;
     el("fomc-previous").disabled=model.index===0;
     el("fomc-next").disabled=model.index===rows.length-1;
     const output=el("fomc-value");
-    output.textContent=direction(r.value)+" "+signed(r.value);
+    output.textContent=reading(r.value);
     output.style.color=r.value>0?hawk:r.value<0?dove:ink;
     el("fomc-counts").textContent=r.h+" hawkish · "+r.d+" dovish";
     const link=el("fomc-source");
     link.href=r.source;
-    link.textContent=date(r.meeting)+" meeting ↗";
+    link.textContent=date(r.meeting)+(statements?" statement ↗":" meeting ↗");
+    if (statements && r.meeting!==r.release) link.textContent=date(r.meeting)+" meeting ↗";
+    const notice=el("fomc-unavailable");
+    notice.hidden=!command.meeting || command.meeting===r.meeting;
+    notice.textContent=notice.hidden?"":"No matching release in this range. Showing the "+date(r.meeting)+" meeting.";
     const body=el("fomc-pairs");
     body.replaceChildren();
+    body.closest("table").hidden=r.value===null;
+    el("fomc-no-matches").hidden=r.value!==null;
     for(const [term,modifier,count] of r.pairs) {
       const tr=body.insertRow();
       for(const v of [term,modifier,count>0?count:"",count<0?-count:""])tr.insertCell().textContent=v;
@@ -108,6 +142,7 @@ export function toneControls(view,change,save,getChart) {
   function pick(i) {
     if(!rows[i] || i===model.index) return;
     model.index=i;
+    command.meeting=undefined;
     command.release=i===rows.length-1?undefined:rows[i].release;
     render();
     getChart()?.update("none");
