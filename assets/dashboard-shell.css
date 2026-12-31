@@ -134,6 +134,8 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
   .dashboard-tabs { margin-inline: -8px; width: calc(100% + 16px); padding-inline: 8px; }
   .dashboard-tabs a {
     min-height: 44px;
+    /* Two lines of fallback text must fit before Source Sans loads. */
+    padding-block: 1px;
     padding-inline: 2px;
     font-size: clamp(13.5px, 4.23vw, 17px);
     font-weight: 600;

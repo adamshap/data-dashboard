@@ -10175,6 +10175,18 @@ def run_chart_case(page, case, url, *, live=False):
                 return "miss", "Expected both plotted recession paths", rows[:2]
     else:
         navigation = case.get("checkGenieNavigation")
+        if case.get("checkTabFontSwap") and page.viewport_size["width"] <= 640:
+            page.evaluate("document.fonts.ready")
+            heights = page.locator(".dashboard-tabs").evaluate("""tabs => {
+                const height = () => tabs.getBoundingClientRect().height;
+                const current = height(), family = tabs.style.fontFamily;
+                try {
+                    tabs.style.fontFamily = "sans-serif";
+                    return [current, height()];
+                } finally { tabs.style.fontFamily = family; }
+            }""")
+            if abs(heights[0] - heights[1]) >= 0.5:
+                return "miss", "Mobile tabs change height during font swap", heights
         if navigation:
             check_genie_navigation(page, case)
         already_run = case.get("toolButton") or case.get("helpButton") or navigation in ("charts", "calculators")
