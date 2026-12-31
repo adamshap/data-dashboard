@@ -1031,34 +1031,55 @@ function oilHistoryModel(command,extra) {
       oilDate(rows[0].day)+" – "+oilDate(date)};
 }
 
+// Trace each weekly mask once in image coordinates. A Path2D keeps the
+// drawing opaque. No settlements are created or stored in the chart.
+function traceBrentInk(mask,band,block,layer,y0,height) {
+  function center(x) {
+    const offset=(band*384*mask.width+x)*4+3,stride=mask.width*4;
+    let top=0,bottom=383;
+    while (top<384 && mask.data[offset+top*stride]<128) top++;
+    while (bottom>=0 && mask.data[offset+bottom*stride]<128) bottom--;
+    if (top>bottom) throw Error("Incomplete Brent display.");
+    return (top+bottom+1)/768;
+  }
+  for (let i=0;i<block.dates.length-1;i++) {
+    // Sessions are 24 pixels apart. Sample inside each straight segment
+    // to avoid the thicker joins, then extend to its two ends.
+    const a=center(1+i*24+6),b=center(1+i*24+18);
+    const start=y0+height*(a+(a-b)/2);
+    // Overlapping weeks share one vertex. Join the ink in the same
+    // coordinate system so rounding never leaves a seam at that session.
+    if (layer.end==null) layer.path.moveTo(block.index+i,start);
+    else layer.path.lineTo(block.index+i,(layer.end+start)/2);
+    layer.end=y0+height*(b+(b-a)/2);
+  }
+}
+
 async function prepareBrentHistory(model) {
-  // Keep just the small tinted masks and the caption strip in memory.
-  // Decoding one week at a time limits peak memory on phones.
+  const low=Math.min(...model.blocks.map(b=>b.low)),high=Math.max(...model.blocks.map(b=>b.high));
+  const layers=model.lines.map(()=>({path:new Path2D()}));
+  // Decode one week at a time to limit peak memory on phones.
   for (const block of model.blocks) {
     const picture=new Image();
     picture.src="data:image/png;base64,"+block.image;
     await picture.decode();
     if (picture.naturalWidth!==block.dates.length*128 || picture.naturalHeight!==1344)
       throw Error("Invalid Brent display.");
-    const layers=model.lines.map(({color},i)=>{
-      const layer=document.createElement("canvas");
-      layer.width=(block.dates.length-1)*24+2;layer.height=384;
-      const pen=layer.getContext("2d");
-      pen.drawImage(picture,0,i*384,layer.width,384,0,0,layer.width,384);
-      pen.globalCompositeOperation="source-in";
-      pen.fillStyle=color;pen.fillRect(0,0,layer.width,384);
-      const column=pen.getImageData(layer.width-1,0,1,384).data;
-      let first=0,last=383;
-      while (first<384 && column[first*4+3]<128) first++;
-      while (last>=0 && column[last*4+3]<128) last--;
-      return {layer,marker:(first+last+1)/768};
-    });
+    const tile=document.createElement("canvas");
+    tile.width=block.dates.length*24;tile.height=1152;
+    const pen=tile.getContext("2d");
+    pen.drawImage(picture,0,0);
+    const mask=pen.getImageData(0,0,tile.width,tile.height);
+    const top=(high-block.high)/(high-low),height=(block.high-block.low)/(high-low);
+    layers.forEach((layer,i)=>traceBrentInk(mask,i,block,layer,top,height));
     const captions=document.createElement("canvas");
     captions.width=picture.naturalWidth;captions.height=192;
     captions.getContext("2d").drawImage(picture,0,-1152);
-    brentImages.set(block,{captions,layers});
+    brentImages.set(block,{captions});
     picture.removeAttribute("src");
   }
+  for (const {path,end} of layers) path.lineTo(model.rows.length-1,end);
+  brentImages.set(model.blocks,{layers,low,high});
 }
 
 // The settlement lines and price readouts stay in image space, including
@@ -1074,15 +1095,21 @@ function brentHistoryLayer(model,exporting) {
     const {ctx,chartArea:area,scales:{x,y}}=chart,points=[];
     ctx.save();
     ctx.beginPath();ctx.rect(area.left,area.top,area.width,area.height);ctx.clip();
-    ctx.imageSmoothingQuality="high";
-    for (const b of model.blocks) {
-      const left=x.getPixelForValue(b.index),right=x.getPixelForValue(b.index+b.dates.length-1);
-      const top=y.getPixelForValue(b.high),height=y.getPixelForValue(b.low)-top;
-      for (const {layer,marker} of brentImages.get(b).layers) {
-        ctx.drawImage(layer,1,0,layer.width-2,384,left,top,right-left,height);
-        if (b===model.blocks.at(-1)) points.push({x:right,y:top+height*marker});
-      }
-    }
+    // Transform the geometry before stroking. Scaling a painted mask (or
+    // the pen) makes the line weight depend on the slope and the viewport.
+    const {layers,low,high}=brentImages.get(model.blocks);
+    const y0=y.getPixelForValue(high),height=y.getPixelForValue(low)-y0;
+    const x0=x.getPixelForValue(0),right=x.getPixelForValue(model.rows.length-1);
+    const transform=new DOMMatrix([(right-x0)/(model.rows.length-1),0,0,height,x0,y0]);
+    ctx.lineCap=ctx.lineJoin="round";
+    layers.forEach(({path,end},i)=>{
+      const line=new Path2D();
+      line.addPath(path,transform);
+      ctx.strokeStyle=model.lines[i].color;
+      ctx.lineWidth=chart.data.datasets[i].borderWidth;
+      ctx.stroke(line);
+      points.push({x:right,y:y0+height*end});
+    });
     ctx.restore();
     drawOilDates(chart,{directLabels:model.directLabels,curves},exporting,points);
     if (exporting || hover==null || !model.rows[hover]) return;

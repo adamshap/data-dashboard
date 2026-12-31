@@ -10693,6 +10693,35 @@ def run_chart_case(page, case, url, *, live=False):
                 page.wait_for_function("n=>briefingView.model.months===n",arg=months)
                 if page.evaluate(SNAPSHOT,None)["oilHistory"]!=view:
                     return "miss","Oil history range failed",[benchmark,months]
+                if benchmark=="brent" and case.get("checkBrentStroke"):
+                    # Observe the actual stroke transform. Stretching a raster or
+                    # the pen itself produces different widths at different slopes.
+                    widths=page.evaluate("""()=>{
+                        const {engine,model}=briefingView;
+                        const colors=model.lines.map(l=>l.color);
+                        function measure(target,paint){
+                            const ctx=target.getContext("2d"),stroke=ctx.stroke,seen=new Map();
+                            ctx.stroke=function(path){
+                                if (path instanceof Path2D && colors.includes(this.strokeStyle)){
+                                    const t=this.getTransform();
+                                    seen.set(this.strokeStyle,[Math.hypot(t.a,t.b),Math.hypot(t.c,t.d)]
+                                      .map(scale=>+(this.lineWidth*scale).toFixed(2)));
+                                }
+                                return stroke.apply(this,arguments);
+                            };
+                            try {paint();} finally {ctx.stroke=stroke;}
+                            return colors.map(color=>seen.get(color));
+                        }
+                        const png=document.createElement("canvas");
+                        png.width=2220;png.height=1000;
+                        const config=engine.configuration(model,true);
+                        config.options.devicePixelRatio=1;
+                        return [measure(chart.canvas,()=>chart.draw()),chart.currentDevicePixelRatio,
+                          measure(png,()=>new Chart(png,config).destroy())];
+                    }""")
+                    screen,ratio,png=widths
+                    if screen!=[[round(2*ratio,2)]*2]*3 or png!=[[4,4]]*3:
+                        return "miss","Brent line width depends on the image scale",widths
             page.locator("#oil-labels").evaluate("e=>e.click()")
             if not page.evaluate("chart.options.plugins.legend.display && !$('oil-labels').checked"):
                 return "miss","Oil history legend did not replace labels",benchmark
