@@ -1,6 +1,6 @@
 import {switchOutlook,forecastBars,forecastDifference,referenceIds,spfInflationRequest} from "./outlook-sources.mjs";
 import {expectationIds,expectationModel,expectationRows,expectationConfig} from "./inflation-expectations.mjs?v=12";
-import {fomcModel,fomcRows,fomcConfig,toneControls} from "./fomc-tone.mjs?v=8";
+import {fomcModel,fomcRows,fomcConfig,toneControls} from "./fomc-tone.mjs?v=9";
 export {switchOutlook,referenceIds,toneControls};
 
 const palette=["#29567c","#53802c","#a66813"];

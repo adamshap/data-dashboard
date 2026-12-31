@@ -11860,11 +11860,60 @@ def run_chart_case(page, case, url, *, live=False):
                 names = {"FOMC-Hawk-Dove/"+name for name in (
                     "README.md", "requirements.txt", "weights-future.csv", "tools/fomc_ai.py",
                     "assets/fomc-readers.json", "assets/fomc-ai-minutes.json",
-                    "assets/fomc-ai-statement.json", "assets/fomc-ai-press.json")}
+                    "assets/fomc-ai-statement.json", "assets/fomc-ai-press.json", "tools/fed_speeches.py",
+                    "assets/fomc-speeches.json","assets/fomc-ai-speeches.json")}
                 if not names.issubset(archive.namelist()) or archive.testzip() is not None:
                     return "miss","Incomplete FOMC replication ZIP",case["request"]
         if not was_open:
             summary.click()
+    if speech_check := case.get("checkSpeeches"):
+        expect(page.locator("#fomc-document")).to_have_value("speech")
+        expect(page.locator("#fomc-measure")).to_have_value("auto" if speech_check=="auto" else "apel")
+        expect(page.locator("#fomc-next-speaker")).to_be_visible()
+        if not page.evaluate("""()=>{
+            const m=briefingView.model, r=m.rows[m.index], speaker=$("fomc-next-speaker");
+            const picker=$("fomc-document");
+            return Array.from(picker.options,o=>o.value).join()==="minutes,press,statement,speech" &&
+                picker.selectedOptions[0].textContent==="Speeches" && m.speech && m.rows.length===30 &&
+                $("fomc-release").value===r.source && $("fomc-speech-title").textContent.includes(r.speaker) &&
+                (speaker.querySelector("a")?.href.startsWith("https://") || speaker.textContent.startsWith("No upcoming")) &&
+                document.documentElement.scrollWidth<=innerWidth+1;
+        }"""):
+            return "miss","Fed speech menu, attribution or calendar",case["request"]
+        if speech_check!="next":
+            # Exercise two different speakers on the same date, including a real bar hit.
+            page.locator("#fomc-range").select_option("0")
+            page.wait_for_function("briefingView.model.speech && briefingView.model.rows.length>3400")
+            ids=page.evaluate("""()=>briefingView.model.rows.filter(r=>r.meeting==='2026-11-19').map(r=>r.source)""")
+            if len(ids)<2:
+                return "miss","Missing same-day speeches",case["request"]
+            for url in ids[:2]:
+                page.locator("#fomc-release").select_option(url)
+                if not page.evaluate("""url=>{
+                    const m=briefingView.model, r=m.rows[m.index], c=chart.getDatasetMeta(0).data[m.index];
+                    const cb=chart.options.plugins.tooltip.callbacks;
+                    return r.source===url && $("fomc-source").href===(r.pdf||url) &&
+                        $("fomc-speech-title").textContent.includes(r.speaker) &&
+                        cb.title([{dataIndex:m.index}]).join(" ").includes(r.speaker) &&
+                        chart.getDatasetMeta(0).data[m.index-1].x<c.x &&
+                        briefingView.engine.csvRows(m)[m.index+1].at(-1)===url;
+                }""",url):
+                    return "miss","Same-day speech attribution or export",url
+            measure=page.locator("#fomc-measure")
+            measure.select_option("auto" if speech_check=="apel" else "apel")
+            page.wait_for_function("ai=>briefingView.model.ai===ai",arg=speech_check=="apel")
+            expect(page.locator("#fomc-release")).to_have_value(ids[1])
+            page.locator("#fomc-range").select_option("-1")
+            page.wait_for_function("briefingView.model.rows.length===30")
+            if not page.evaluate("""async ()=>{
+                const m=briefingView.model, png=await createBriefingPNG(briefingView,m.title);
+                return png.size>5000 && document.documentElement.scrollWidth<=innerWidth+1;
+            }"""):
+                return "miss","Speech PNG or width",case["request"]
+            page.locator("#fomc-document").select_option("statement")
+            page.wait_for_function("briefingView.model.statement")
+            expect(page.locator("#fomc-speech-title")).to_be_hidden()
+            expect(page.locator("#fomc-date-label")).to_have_text("Statement date")
     if case.get("checkMinutesTone"):
         if not page.evaluate("""async ()=>{
             const view=briefingView, m=view?.model, picker=$("fomc-release");

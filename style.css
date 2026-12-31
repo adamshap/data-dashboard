@@ -4781,6 +4781,20 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 #fomc-reading {align-self:center;display:grid;gap:2px;font-variant-numeric:tabular-nums;}
 #fomc-value {font-size:19px;}
 #fomc-detail:not([hidden]) {font-size:14px; margin:4px 0 8px; color:#285478;}
+#fomc-next-speaker {flex-basis:100%;grid-column:1/-1;line-height:1.4;font-size:14px;color:#496580;}
+#fomc-next-speaker a {display:inline-block;max-width:100%;overflow-wrap:anywhere;}
+#fomc-next-speaker span {display:inline-block;white-space:nowrap;margin-left:4px;}
+#fomc-tools[data-speech] .fomc-step {max-width:295px;}
+#fomc-tools[data-speech] #fomc-release {width:174px;text-overflow:ellipsis;}
+#fomc-speech-title {margin-bottom:6px;color:var(--dash-ink);overflow-wrap:anywhere;}
+@media(max-width:720px) {
+  #fomc-tools[data-speech] > div:has(.fomc-step) {grid-column:1/-1;grid-row:3;}
+  #fomc-tools[data-speech] .fomc-step {max-width:none;}
+  #fomc-tools[data-speech] #fomc-release {flex:1;width:0;}
+  #fomc-tools[data-speech] #fomc-reading {grid-column:2;display:grid;font-size:13px;justify-self:end;}
+  #fomc-next-speaker {font-size:13px;}
+  #fomc-next-speaker span {margin-left:0;}
+}
 #fomc-source {float:right;margin-left:10px;}
 #fomc-detail summary {cursor:pointer;min-height:32px;}
 #fomc-detail table {clear:both;width:100%;white-space:normal;max-width:680px;font-size:14px;border-collapse:collapse;}

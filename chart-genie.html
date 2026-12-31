@@ -632,7 +632,7 @@
           </div>
           <button id="briefing-exit" type="button">Back to time series</button>
           <div id="fomc-tools" hidden>
-            <label>Source<select id="fomc-document"><option value="minutes">FOMC minutes</option><option value="statement">FOMC statements</option><option value="press">Chair press conferences</option></select></label>
+            <label>Source<select id="fomc-document"><option value="minutes">FOMC minutes</option><option value="press">Chair press conferences</option><option value="statement">FOMC statements</option><option value="speech">Speeches</option></select></label>
             <label id="fomc-measure-label">Measure<select id="fomc-measure"><option value="apel">Apel et al.</option><option value="auto">AI Generated</option></select></label>
             <label>History<select id="fomc-range"><option value="5">5 years</option><option value="10">10 years</option><option value="20">20 years</option><option value="0">All years</option></select></label>
             <div><label id="fomc-date-label" for="fomc-release">Release date</label>
@@ -643,6 +643,7 @@
               </div>
             </div>
             <div id="fomc-reading" aria-live="polite"><strong id="fomc-value"></strong><span id="fomc-counts"></span></div>
+            <div id="fomc-next-speaker" aria-live="polite" hidden></div>
           </div>
           <div id="expectations-tools" hidden>
             <div class="expectations-views" role="group" aria-label="Inflation expectations view">
@@ -713,6 +714,7 @@
           <div id="chart-tooltip" class="chart-tooltip" hidden></div>
         </div>
         <div id="fomc-detail" hidden>
+          <div id="fomc-speech-title" hidden></div>
           <a id="fomc-source" target="_blank" rel="noopener"></a>
           <details><summary id="fomc-details-title">Dictionary matches</summary>
             <div id="fomc-excerpts" hidden>

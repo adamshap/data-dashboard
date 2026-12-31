@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {fomcConfig,fomcModel,fomcRows} from "../../assets/fomc-tone.mjs";
+import {fomcConfig,fomcModel,fomcRows,nextSpeaker} from "../../assets/fomc-tone.mjs";
 
 const raw=JSON.parse(readFileSync(new URL("../../assets/fomc-tone.json",import.meta.url)));
 const model=fomcModel({},raw);
@@ -129,4 +129,41 @@ for (const [request,history] of [[{},raw],[pressRequest,press],[statementRequest
     assert.deepEqual(stamps,visible.chairChanges.map(c=>Date.parse(c.start)));
   }
 }
+const speechDocs=JSON.parse(readFileSync(new URL("../../assets/fomc-speeches.json",import.meta.url)));
+const speechAI=JSON.parse(readFileSync(new URL("../../assets/fomc-ai-speeches.json",import.meta.url)));
+const speechRequest={toneSource:"speech"};
+const allSpeeches=fomcModel({...speechRequest,years:0},speechDocs);
+assert.equal(allSpeeches.rows.length,speechDocs.length);
+assert.equal(new Set(speechDocs.map(r=>r.bank)).size,13);
+assert.deepEqual(speechAI.map(key=>key.source),speechDocs.map(key=>key.source));
+for (const toneMethod of ["apel","auto"]) {
+  const history=toneMethod==="apel"?speechDocs:speechAI;
+  const recent=fomcModel({...speechRequest,toneMethod},history);
+  assert.equal(recent.rows.length,30);
+  assert.equal(recent.rows.at(-1).speaker,history.at(-1).speaker);
+  const config=fomcConfig(recent), data=config.data.datasets[0].data;
+  assert.equal(data.length,30);
+  const csv=fomcRows(recent);
+  recent.rows.forEach((r,i)=>{
+    assert.equal(csv[i+1].at(-1),r.source);
+    assert.equal(csv[i+1][1],r.speaker);
+    assert.equal(csv[i+1][4],r.value??"");
+    assert.ok(config.options.plugins.tooltip.callbacks.title([{dataIndex:i}]).join(" ").includes(r.speaker));
+    if (i) assert.ok(data[i].x>data[i-1].x);
+  });
+  const twins=history.filter(r=>r.meeting==="2026-11-19");
+  assert.ok(twins.length>=2);
+  for (const row of twins) {
+    const m=fomcModel({...speechRequest,toneMethod,years:0,release:row.source},history);
+    assert.equal(m.rows[m.index].source,row.source);
+  }
+  assert.throws(()=>fomcModel({...speechRequest,toneMethod},[history[0],history[0]]));
+  assert.throws(()=>fomcModel({...speechRequest,toneMethod},[{...history[0],bank:"Unknown"}]));
+}
+const event={bank:"Chicago",day:"2027-01-13",start:"2027-01-13T16:00:00Z",speaker:"Austan Goolsbee",
+  source:"https://www.chicagofed.org/publications/speeches/2027/jan-13-wba-midwest-economic",title:"Forum"};
+assert.equal(nextSpeaker([event],Date.parse(event.start)-1),event);
+assert.equal(nextSpeaker([event],Date.parse(event.start)),undefined);
+assert.equal(nextSpeaker([{...event,source:"https://www.chicagofed.org.example.org/"}],0),undefined);
+assert.equal(nextSpeaker([{...event,start:null}],Date.parse(event.start)),undefined);
 console.log("Verified FOMC dictionary, AI scores, quotes, Chair dates, bars, lines and exports.");

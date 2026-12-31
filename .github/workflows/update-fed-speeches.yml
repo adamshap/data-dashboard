@@ -1,0 +1,82 @@
+name: Update Fed speeches and upcoming speakers
+on:
+  schedule:
+    # Separate from meeting releases. Includes evenings and weekend conferences.
+    - cron: '12,42 7-20 * * 1-5'
+      timezone: America/New_York
+    - cron: '12 9,13,17,21 * * 0,6'
+      timezone: America/New_York
+    - cron: '12 1,5,22 * * 1-5'
+      timezone: America/New_York
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: genie-fed-speeches
+      cancel-in-progress: false
+    timeout-minutes: 20
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python -m pip install lxml==6.1.1 pypdf==6.14.2 numpy==2.4.6
+      - name: Check scheduled events and stored documents
+        run: python tools/test_fed_speeches.py
+      - name: Check the Board and all Reserve Banks
+        id: speeches
+        continue-on-error: true
+        run: python -u tools/update_fed_speeches.py
+      - name: Validate the candidate
+        run: |
+          python tools/test_fed_speeches.py
+          node automation/tests/test_fomc_tone.mjs
+      - name: Check for new releases
+        id: diff
+        run: git diff --quiet -- assets/fomc-speeches.json assets/fomc-ai-speeches.json assets/fomc-agenda.json || echo 'changed=true' >> "$GITHUB_OUTPUT"
+      - name: Restore authenticated dashboard inputs for publication checks
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs restore
+      - name: Save only validated changes
+        id: commit
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          git add assets/fomc-speeches.json assets/fomc-ai-speeches.json assets/fomc-agenda.json
+          if git diff --cached --quiet; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Update Fed speech scores and upcoming speakers'
+            python automation/push_updates.py
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Report partial coverage after saving verified releases
+        if: steps.speeches.outcome == 'failure'
+        run: |
+          echo "::error::At least one Fed speech source failed. See the individual archive checks."
+          exit 1
+
+  deploy:
+    needs: update
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && needs.update.outputs.changed == 'true'
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/publish.yml
+    secrets:
+      ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
