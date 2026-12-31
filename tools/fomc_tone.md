@@ -18,9 +18,17 @@ The conference series is an application of the same published dictionary. For ea
 
 Run `python -m pip install lxml==6.1.1 pypdf==6.14.2` and `python tools/update_fomc_press.py` to check for new transcripts. To reproduce all scores from the Board’s archive, run `python tools/update_fomc_press.py --rebuild`. The Board may revise past PDFs. The scheduled update preserves final vintages and rechecks preliminary transcripts. The original PDFs stay on the Board’s website.
 
+## AI Generated
+
+Apel et al. is the default measure for both sources. For minutes, the Measure menu also offers an archived average of six AI ratings. Two panels of three readers from the same model family each read the same five selected sentences per release. Selection favored discussion of future policy, timing and alternative actions. The readers assessed the policy outlook from just after the decision through the coming meetings to about a year ahead. They did not see subsequent decisions or market reactions.
+
+Each reader gave one rating per release. An explicit, broadly supported path of tightening scores +2 and a hawkish lean scores +1. A dovish lean scores −1 and a broadly supported easing path scores −2. Mixed views or no clear direction score 0. The action taken at the meeting alone earns no points. Readers gave priority to the expected rate path, using asset purchases or runoff when rate guidance was unclear.
+
+To reproduce a point, add the six integer ratings in the CSV or the `votes` array in [the archive](../assets/fomc-readers.json) and divide by six. Zero can reflect either agreement on neutral or offsetting views. The judgments depend on the chosen excerpts and can vary across readings. The 272 releases through December 30, 2026 are fixed. Extending this measure requires six new ratings per release. Only the dictionary series update automatically.
+
 ## Chair changes
 
-Both charts initially mark the [Board’s official Chair start dates](https://www.federalreserve.gov/aboutthefed/bios/board/boardmembership.htm) within the visible range. These dates are maintained in the `chairs` list in `assets/fomc-tone.mjs`. Add a new start date when the Board records a change of Chair. The lines use calendar time and never add observations to the score, chart hover targets or CSV. Minutes tooltips identify the Chair at the meeting even when the minutes came out after a transition.
+Both charts start with bars and mark the [Board’s official Chair start dates](https://www.federalreserve.gov/aboutthefed/bios/board/boardmembership.htm) within the visible range. Use Options to switch to a line or hide Chair changes. These dates are maintained in the `chairs` list in `assets/fomc-tone.mjs`. Add a new start date when the Board records a change of Chair. The lines use calendar time and never add observations to the score, chart hover targets or CSV. Minutes tooltips identify the Chair at the meeting even when the minutes came out after a transition.
 
 ## Updates
 

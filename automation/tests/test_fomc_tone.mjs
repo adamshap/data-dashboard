@@ -47,19 +47,53 @@ assert.equal(fomcModel({...pressRequest,years:5},press).date,talks.date);
 assert.throws(()=>fomcModel(pressRequest,raw));
 assert.throws(()=>fomcModel({},press));
 assert.throws(()=>fomcModel(pressRequest,[{...press[0],source:press[1].source}]));
+const ballots=JSON.parse(readFileSync(new URL("../../assets/fomc-readers.json",import.meta.url)));
+const readerRequest={toneMethod:"readers"};
+const panel=fomcModel(readerRequest,ballots);
+assert.ok(panel.ai && !panel.press);
+assert.equal(panel.rows.length,272);
+assert.equal(panel.date,"2026-12-30");
+assert.equal(panel.rows[4].release,"1993-09-24");
+assert.equal(panel.rows[4].value,5/6);
+assert.equal(panel.rows.at(-1).value,2);
+const panelCsv=fomcRows(panel);
+assert.equal(panelCsv.length,ballots.length+1);
+for (const [i,r] of ballots.entries()) {
+  const {meeting,release,source}=raw[i];
+  const score=r.votes.reduce((s,v)=>s+v,0)/6;
+  assert.equal(panel.rows[i].value,score);
+  assert.deepEqual(panelCsv[i+1],[release,meeting,score,...r.votes,source]);
+}
+assert.equal(fomcModel({...readerRequest,...pressRequest},press).ai,false);
+assert.throws(()=>fomcModel(readerRequest,raw));
+assert.throws(()=>fomcModel({},ballots));
+for(const votes of [[],[1,1,1,1,1],[0,0,0,0,0,3],[1,0,0,0,0,0.5]]) {
+  assert.throws(()=>fomcModel(readerRequest,[{...ballots[0],votes}]),/six AI ratings/);
+}
+const recent=fomcModel({...readerRequest,years:5},ballots);
+assert.ok(recent.rows.length<ballots.length && recent.date===panel.date);
+assert.deepEqual(fomcConfig(panel).options.plugins.tooltip.callbacks.label({dataIndex:4}),["Hawkish  +0.83","Average of 6 AI readers"]);
 assert.equal(model.showChairChanges,true);
 assert.deepEqual(model.chairChanges.map(c=>c.name),["Bernanke","Yellen","Powell","Warsh"]);
 assert.deepEqual(talks.chairChanges.map(c=>c.start),["2014-02-03","2018-02-05","2026-05-22"]);
 assert.deepEqual(fomcModel({...pressRequest,years:5},press.slice(0,97)).chairChanges,[{name:"Warsh",start:"2026-05-22"}]);
-for (const [request,history] of [[{},raw],[pressRequest,press]]) {
+for (const [request,history] of [[{},raw],[pressRequest,press],[readerRequest,ballots]]) {
   const visible=fomcModel(request,history);
+  assert.equal(visible.ai,request===readerRequest);
   const hidden=fomcModel({...request,showChairChanges:false},history);
   assert.deepEqual(fomcRows(visible),fomcRows(hidden));
   for (const exporting of [false,true]) {
     const config=fomcConfig(visible,exporting);
     const plain=fomcConfig(hidden,exporting);
     assert.deepEqual(config.data.datasets[0].data,plain.data.datasets[0].data);
-    assert.equal(plain.plugins.length,0);
+    assert.equal(config.type,"bar");
+    assert.deepEqual(plain.plugins.map(p=>p.id),["fomcBars"]);
+    assert.equal(config.options.scales.y.min,visible.ai?-2:-100);
+    assert.equal(config.options.scales.y.max,visible.ai?2:100);
+    const line=fomcConfig(fomcModel({...request,toneStyle:"line"},history),exporting);
+    assert.equal(line.type,"line");
+    assert.deepEqual(line.plugins.map(p=>p.id),["fomcChairs"]);
+    assert.deepEqual(line.data.datasets[0].data,config.data.datasets[0].data);
     assert.ok(config.options.layout.padding.top>plain.options.layout.padding.top);
     const stamps=[];
     const ctx={save(){},restore(){},measureText(){return {width:48}},fillText(){},
@@ -69,4 +103,4 @@ for (const [request,history] of [[{},raw],[pressRequest,press]]) {
     assert.deepEqual(stamps,visible.chairChanges.map(c=>Date.parse(c.start)));
   }
 }
-console.log("Verified FOMC scores, Chair dates, controls and exports.");
+console.log("Verified FOMC dictionary and six-reader scores, Chair dates, bars, lines and exports.");

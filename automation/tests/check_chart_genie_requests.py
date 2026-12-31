@@ -6430,7 +6430,7 @@ def check_command_box(page, case):
                     if (Math.abs(title.top+title.height/2-trigger.top-trigger.height/2)>3 ||
                         trigger.left<title.right-1 || trigger.height<44 || panel.right>innerWidth || panel.left<0 ||
                         Math.abs(panel.right-trigger.right)>2 || panel.top<trigger.bottom) return [];
-                    const items=[...menu.querySelectorAll("input,button")].filter(el=>el.checkVisibility());
+                    const items=[...menu.querySelectorAll("input,button,#fomc-style")].filter(el=>el.checkVisibility());
                     const visual=items.slice().sort((a,b)=>box(a).top-box(b).top || box(a).left-box(b).left);
                     if (items.some((el,i)=>el!==visual[i])) return "Tab order differs from the visible order";
                     return items.map(el=>el.id);
@@ -6441,6 +6441,8 @@ def check_command_box(page, case):
                     settings.append("stack-show")
                 if key in ("path","oil"):
                     settings.append("curve-labels" if key=="path" else "oil-labels")
+                elif key=="fomc-tone":
+                    settings.extend(case["toneOptionOrder"])
                 elif key not in case["historyOnly"]:
                     settings.append("recessions")
                     if key in ("inflation","custom-inflation","inflation-bands","inflation-timing","cyclical-pce","job-flows","labor-outcomes"):
@@ -11839,7 +11841,45 @@ def run_chart_case(page, case, url, *, live=False):
                 document.documentElement.scrollWidth<=innerWidth+1;
         }"""):
             return "miss","FOMC tone, date controls, match details or export",case["request"]
+    if initial := case.get("checkToneMeasure"):
+        measure = page.locator("#fomc-measure")
+        expect(measure).to_have_value(initial)
+        if initial == "apel":
+            page.locator("#fomc-previous").click()
+            selected = page.locator("#fomc-release").input_value()
+            measure.select_option("readers")
+            page.wait_for_function("briefingView.model.ai")
+            expect(page.locator("#fomc-release")).to_have_value(selected)
+        if not page.evaluate("""async ()=>{
+            const {model:m,engine}=briefingView, r=m.rows[m.index];
+            const csv=engine.csvRows(m), png=await createBriefingPNG(briefingView,m.title);
+            return m.ai && !m.press && r.votes.length===6 && r.value===r.votes.reduce((a,b)=>a+b)/6 &&
+                chart.scales.y.max===2 && chart.scales.y.min===-2 && $("fomc-votes").children.length===6 &&
+                $("fomc-pairs").closest("table").hidden && $("fomc-dictionary").hidden &&
+                csv[m.index+1][2]===r.value && csv[m.index+1].slice(3,9).join()===r.votes.join() &&
+                png.type==="image/png" && png.size>5000 && document.documentElement.scrollWidth<=innerWidth+1;
+        }"""):
+            return "miss","AI reader scores, scale, vote details or export",case["request"]
+        if initial=="apel":
+            measure.select_option("apel")
+            page.wait_for_function("!briefingView.model.ai && chart.scales.y.max===100")
+            expect(page.locator("#fomc-release")).to_have_value(selected)
+            page.locator("#fomc-next").click()
+    tone_menu = "details.control-menu:has(#fomc-style)"
+    if style := case.get("checkToneStyle"):
+        menu = open_chart_menu(page, tone_menu)
+        picker = menu.locator("#fomc-style")
+        expect(picker).to_have_value(style)
+        if not page.evaluate("""()=>chart.config.type==="bar" &&
+            chart.getDatasetMeta(0).data.every(b=>b.width>0 && Number.isFinite(b.x))"""):
+            return "miss","Default FOMC bars",case["request"]
+        picker.select_option("line")
+        page.wait_for_function("chart.config.type==='line'")
+        picker.select_option("bar")
+        page.wait_for_function("chart.config.type==='bar'")
+        page.keyboard.press("Escape")
     if dates := case.get("checkChairChanges"):
+        open_chart_menu(page, tone_menu)
         toggle = page.locator("#fomc-chair-changes")
         expect(toggle).to_be_visible()
         expect(toggle).to_be_checked()
@@ -11858,6 +11898,7 @@ def run_chart_case(page, case, url, *, live=False):
             return "miss","Fed Chair events did not turn off",case["request"]
         expect(page.locator("#fomc-release")).to_have_value(selected)
         toggle.check()
+        page.keyboard.press("Escape")
     if case.get("checkToneSources"):
         expect(page.locator("#fomc-document")).to_have_value("minutes")
         page.locator("#fomc-document").select_option("press")
@@ -11885,15 +11926,19 @@ def run_chart_case(page, case, url, *, live=False):
         }""", years):
             return "miss","Chair press conference source, date, transcript or export",case["request"]
     if case.get("checkToneSources"):
+        open_chart_menu(page, tone_menu)
         page.locator("#fomc-chair-changes").uncheck()
+        page.keyboard.press("Escape")
         page.locator("#fomc-range").select_option("5")
         page.wait_for_function("briefingView?.model?.press && briefingView.model.years===5")
         page.locator("#fomc-document").select_option("minutes")
         page.wait_for_function("briefingView?.model?.press===false && briefingView.model.years===5")
         expect(page.locator("#fomc-date-label")).to_have_text("Release date")
         expect(page.locator("#briefing-title")).to_have_text("FOMC Minutes Tone")
+        open_chart_menu(page, tone_menu)
         expect(page.locator("#fomc-chair-changes")).not_to_be_checked()
         page.locator("#fomc-chair-changes").check()
+        page.keyboard.press("Escape")
         if not page.evaluate("briefingView.model.showChairChanges && chart.config.plugins.some(p=>p.id==='fomcChairs')"):
             return "miss","Chair changes did not return after switching sources",case["request"]
     if spec := case.get("checkToolTransitions"):
