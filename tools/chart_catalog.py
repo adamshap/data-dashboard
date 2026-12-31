@@ -157,7 +157,8 @@ def bls_recent(ids, year, read):
                 period = record['period']
                 if period == 'M13' or record['value'] in ('-', ''):
                     continue
-                if not re.fullmatch('M(0[1-9]|1[0-2])', period) or not year-2 <= int(record['year']) <= year:
+                if (not re.fullmatch('M(0[1-9]|1[0-2])', period)
+                        or record['year'] not in (str(year-2), str(year-1), str(year))):
                     raise ValueError('Invalid JOLTS period')
                 day = record['year']+'-'+period[1:]+'-01'
                 value = float(record['value'])

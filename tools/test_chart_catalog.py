@@ -230,6 +230,16 @@ class PublicCatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 catalog.bls_recent(ids[:1],2026,lambda _:catalog.encode(response))
 
+    def test_bls_rejects_duplicate_month_with_malformed_date(self):
+        sid = 'JTS100000000000000JOL'
+        for year, period in [('2026 ', 'M05'), ('02026', 'M05'), ('2026', 'M5')]:
+            data = [dict(year='2026', period='M05', value='7'),
+                    dict(year=year, period=period, value='8')]
+            response = catalog.encode(dict(status='REQUEST_SUCCEEDED',
+                                           Results=dict(series=[dict(seriesID=sid, data=data)])))
+            with self.subTest(year=year, period=period), self.assertRaises(ValueError):
+                catalog.bls_recent([sid], 2026, lambda _: response)
+
     def test_jolts_blank_value_cannot_be_replaced_by_footnote(self):
         for kind in ('QUL', 'JOL'):
             sid = 'JTS100000000000000' + kind

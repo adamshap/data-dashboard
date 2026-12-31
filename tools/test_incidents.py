@@ -28,6 +28,26 @@ class Alerts(unittest.TestCase):
         issues[1]["user"]["login"] = "other"
         self.assertEqual(check(9, "success", "Check release"), [])
 
+    def test_standalone_build_is_separate_from_publication(self):
+        issues = []
+
+        def write(path, data):
+            if path == "issues":
+                issues.append(dict(number=len(issues)+1, user={"login": BOT}, **data))
+
+        def run(workflow, name, status, number):
+            return reconcile(workflow, [dict(name=name, conclusion=status)], issues,
+                             number, "owner/repo", write)
+
+        labor = "Validate new labor barometers"
+        publish = "Publish dashboard"
+        self.assertEqual(run(labor, "build", "timed_out", 10), ["opened"])
+        self.assertEqual(run(publish, "prepare / build", "success", 11), [])
+        self.assertEqual(run(labor, "build", "success", 12), ["resolved"])
+        self.assertEqual(run(publish, "prepare / build", "failure", 13), ["opened"])
+        self.assertEqual(run("Update labor market data", "deploy / prepare / build",
+                             "success", 14), ["resolved"])
+
     def test_shared_browser_incident(self):
         issues = []
 

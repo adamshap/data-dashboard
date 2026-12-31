@@ -28,7 +28,9 @@ def checks(workflow, jobs):
             continue
         name = job["name"].split(" / ")[-1]
         # A release check shared by several publishing workflows is the same incident.
-        scope = "publication" if name in ("build", "deploy") or name.startswith("check-live (") else workflow
+        publication_build = job["name"].split(" / ")[-2:] == ["prepare", "build"]
+        shared = publication_build or name == "deploy" or name.startswith("check-live (")
+        scope = "publication" if shared else workflow
         group = key(scope + "/" + name)
         broken = job["conclusion"] != "success"
         failures = [s for s in job.get("steps", []) if s["conclusion"] in ("failure", "timed_out")]

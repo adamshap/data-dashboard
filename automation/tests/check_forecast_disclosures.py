@@ -148,9 +148,15 @@ def validate_intervals(row, previous):
 
 def validate(rows, previous, require_intervals=False):
     failures = []
-    for _, _, keys in groups():
+    for _, measure, keys in groups():
+        periods = set()
         for key in keys:
             try:
+                period = rows[key]["period"]
+                require(isinstance(period, str) and period.strip(), "missing forecast period")
+                if measure:
+                    require(period not in periods, "duplicate forecast period across horizons")
+                    periods.add(period)
                 validate_row(key, rows[key], previous.get(key))
                 if require_intervals or "movements" in rows[key] or "movements" in previous.get(key, {}):
                     validate_intervals(rows[key], previous.get(key))

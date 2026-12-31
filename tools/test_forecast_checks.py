@@ -15,7 +15,28 @@ class ForecastChecks(unittest.TestCase):
         self.prior = {key: dict(period="2026-12", modelVersion="A", value=2.1,
                                 updates=[["2026-12-14T12:00:00Z", 2], ["2026-12-15T12:00:00Z", 2.1]],
                                 drivers=[["Oil prices", .1]]) for key in self.keys}
+        for key, row in self.prior.items():
+            if key.endswith("/3"):
+                row["period"] = "2027-02"
+            elif key.endswith("/12"):
+                row["period"] = "2027-11"
         self.current = copy.deepcopy(self.prior)
+
+    def test_horizon_coverage_with_unchanged_counts(self):
+        for _, measure, keys in groups():
+            if not measure:
+                continue
+            now, three, twelve = keys
+            for period in ("", None, self.current[three]["period"]):
+                with self.subTest(key=twelve, period=period):
+                    rows = dict(self.current)
+                    rows[twelve] = dict(rows[twelve], period=period)
+                    with self.assertRaisesRegex(ValueError, twelve):
+                        validate(rows, self.prior)
+            rows = dict(self.current)
+            rows[f"{measure}/6"] = rows.pop(now)
+            with self.assertRaisesRegex(ValueError, now):
+                validate(rows, self.prior)
 
     def test_unchanged_news_then_new_period(self):
         validate(self.current, self.prior)
@@ -23,8 +44,9 @@ class ForecastChecks(unittest.TestCase):
             row["updates"].append(["2026-12-16T12:00:00Z", 2.2])
             row["value"] = 2.2
         validate(self.current, self.prior)
+        next_period = {"2026-12": "2027-01", "2027-02": "2027-03", "2027-11": "2027-12"}
         for row in self.current.values():
-            row.update(period="2027-01", updates=row["updates"][-1:], drivers=[])
+            row.update(period=next_period[row["period"]], updates=row["updates"][-1:], drivers=[])
         validate(self.current, self.prior)
         validate(self.current, self.current)
 
