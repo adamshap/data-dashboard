@@ -10688,11 +10688,24 @@ def run_chart_case(page, case, url, *, live=False):
             if issue := check_export_png_file(page,stem):
                 return "miss",issue,stem
             ranges=page.evaluate("briefingView.model.ranges")
+            if benchmark=="brent" and case.get("checkBrentArchive"):
+                if not {1,3,6,12,0}.issubset(ranges):
+                    return "miss","Missing extended Brent ranges",ranges
             for index,months in enumerate(ranges):
                 page.locator("#oil-ranges button").nth(index).click()
                 page.wait_for_function("n=>briefingView.model.months===n",arg=months)
                 if page.evaluate(SNAPSHOT,None)["oilHistory"]!=view:
                     return "miss","Oil history range failed",[benchmark,months]
+                if benchmark=="brent" and not months and case.get("checkBrentArchive"):
+                    if not page.evaluate("""()=>{
+                        const {rows,blocks}=briefingView.model;
+                        const days=[...new Set(blocks.flatMap(b=>b.dates))];
+                        return rows.length===days.length && days.length>=250 &&
+                          days[0]<="2025-12-23" && days.at(-1)===briefingView.model.date &&
+                          days.every((day,i)=>day===rows[i].day && day===chart.data.labels[i]) &&
+                          blocks.every(b=>b.dates.every((d,i)=>days[b.index+i]===d));
+                    }"""):
+                        return "miss","All must show every available Brent session",None
                 if benchmark=="brent" and case.get("checkBrentStroke"):
                     # Observe the actual stroke transform. Stretching a raster or
                     # the pen itself produces different widths at different slopes.

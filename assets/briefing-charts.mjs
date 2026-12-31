@@ -978,25 +978,30 @@ function wtiSnapshots(extra) {
 }
 
 function brentSessions(extra) {
-  const rows=[];
+  const rows=[],offsets=[];
   for (const {dates,low,high,image} of extra.blocks) {
-    if (!Array.isArray(dates) || dates.length<2 || dates.length>6 || !Number.isInteger(low) ||
-        !Number.isInteger(high) || high<=low || !image?.startsWith("iVBOR") ||
-        (rows.length && rows.at(-1).day!==dates[0])) throw Error("Invalid Brent history.");
-    for (const day of dates.slice(rows.length?1:0)) {
+    if (!Array.isArray(dates) || !dates.length || dates.length>6 || !Number.isInteger(low) ||
+        !Number.isInteger(high) || high<=low || !image?.startsWith("iVBOR")) throw Error("Invalid Brent history.");
+    // Original weekly images overlap by one session. Newly verified days
+    // can also arrive on their own without changing a neighbor's image.
+    const shared=rows.at(-1)?.day===dates[0]?1:0;
+    if (shared===dates.length) throw Error("Duplicate Brent session.");
+    offsets.push(rows.length-shared);
+    for (const day of dates.slice(shared)) {
       if (!/^\d{4}-\d\d-\d\d$/.test(day) || day<=rows.at(-1)?.day) throw Error("Invalid Brent session.");
       rows.push({day});
     }
   }
   if (!rows.length || rows.at(-1).day!==extra.asOf) throw Error("Incomplete Brent history.");
-  return rows;
+  return {rows,offsets};
 }
 
 function oilHistoryModel(command,extra) {
   const {oilHistory}=command,brent=oilHistory==="brent",benchmark=brent?"Brent":"WTI";
   if (command.benchmark!==benchmark.toLowerCase() || (!brent && oilHistory!=="monthly"))
     throw Error("Choose an available oil history.");
-  const all=brent?brentSessions(extra):wtiSnapshots(extra);
+  const calendar=brent?brentSessions(extra):null;
+  const all=brent?calendar.rows:wtiSnapshots(extra);
   const date=all.at(-1).day;
   function start(months) {
     const end=new Date(date),d=new Date(Date.UTC(end.getUTCFullYear(),end.getUTCMonth()-months+(brent?0:1),1));
@@ -1006,7 +1011,7 @@ function oilHistoryModel(command,extra) {
     }
     return d.toISOString().slice(0,10);
   }
-  const ranges=(brent?[1,3,6,12,24]:[6,12,24,60]).filter(n=>start(n)>all[0].day);
+  const ranges=(brent?[1,3,6,12,24,60,120]:[6,12,24,60]).filter(n=>start(n)>all[0].day);
   ranges.push(0);
   const selected=command.oilRanges?.[oilHistory];
   const months=ranges.includes(selected)?selected:brent || !ranges.includes(12)?0:12;
@@ -1014,10 +1019,11 @@ function oilHistoryModel(command,extra) {
   if (!brent) while (rows.length && !rows[0].reported) rows.shift();
   const blocks=[];
   if (brent) {
-    let index=rows.length-all.length;
-    for (const b of extra.blocks) {
-      if (index+b.dates.length>1) blocks.push({...b,index});
-      index+=b.dates.length-1;
+    for (const [i,b] of extra.blocks.entries()) {
+      const index=calendar.offsets[i]+rows.length-all.length;
+      if (index+b.dates.length<1) continue;
+      const gap=index>0 && Date.parse(b.dates[0])-Date.parse(rows[index-1].day)>4*86400000;
+      blocks.push({...b,index,gap});
     }
   }
   const colors=["#125eb5","#008174","#bd531c"];
@@ -1025,7 +1031,7 @@ function oilHistoryModel(command,extra) {
   return {kind:"oilCurve",oilHistory,benchmark,displayOnly:brent,lines,rows,blocks,ranges,months,date,
     directLabels:command.directLabels!==false,title:benchmark+" futures by delivery horizon",
     note:"Each line tracks delivery 3, 6 or 12 calendar months after the price date."+
-      (brent?"":" Gaps mark missing releases. ≈ marks estimates from archived charts."),
+      (brent?" Only verified daily settlements are shown.":" Gaps mark missing releases. ≈ marks estimates from archived charts."),
     source:brent?"ICE Clear Europe":"EIA Short-Term Energy Outlook",url:brent?null:"https://www.eia.gov/outlooks/steo/",
     subtitle:(brent?"Daily settlements":"Monthly snapshots · Five-day averages")+" · USD per barrel · "+
       oilDate(rows[0].day)+" – "+oilDate(date)};
@@ -1042,16 +1048,25 @@ function traceBrentInk(mask,band,block,layer,y0,height) {
     if (top>bottom) throw Error("Incomplete Brent display.");
     return (top+bottom+1)/768;
   }
+  function point(index,position) {
+    const y=y0+height*position;
+    if (layer.last===index) {
+      // Each shared endpoint is drawn once, including at week boundaries.
+      layer.end=(layer.end+y)/2;
+      return;
+    }
+    if (layer.last!=null) layer.path.lineTo(layer.last,layer.end);
+    if (layer.last==null || (index===block.index && block.gap)) layer.path.moveTo(index,y);
+    layer.last=index;
+    layer.end=y;
+  }
+  if (block.dates.length===1) point(block.index,center(1));
   for (let i=0;i<block.dates.length-1;i++) {
     // Sessions are 24 pixels apart. Sample inside each straight segment
     // to avoid the thicker joins, then extend to its two ends.
     const a=center(1+i*24+6),b=center(1+i*24+18);
-    const start=y0+height*(a+(a-b)/2);
-    // Overlapping weeks share one vertex. Join the ink in the same
-    // coordinate system so rounding never leaves a seam at that session.
-    if (layer.end==null) layer.path.moveTo(block.index+i,start);
-    else layer.path.lineTo(block.index+i,(layer.end+start)/2);
-    layer.end=y0+height*(b+(b-a)/2);
+    point(block.index+i,a+(a-b)/2);
+    point(block.index+i+1,b+(b-a)/2);
   }
 }
 
@@ -1072,10 +1087,7 @@ async function prepareBrentHistory(model) {
     const mask=pen.getImageData(0,0,tile.width,tile.height);
     const top=(high-block.high)/(high-low),height=(block.high-block.low)/(high-low);
     layers.forEach((layer,i)=>traceBrentInk(mask,i,block,layer,top,height));
-    const captions=document.createElement("canvas");
-    captions.width=picture.naturalWidth;captions.height=192;
-    captions.getContext("2d").drawImage(picture,0,-1152);
-    brentImages.set(block,{captions});
+    // Keep at most the active tooltip image decoded, even for many years.
     picture.removeAttribute("src");
   }
   for (const {path,end} of layers) path.lineTo(model.rows.length-1,end);
@@ -1085,7 +1097,7 @@ async function prepareBrentHistory(model) {
 // The settlement lines and price readouts stay in image space, including
 // when clipping a week to a date range or producing a high-resolution PNG.
 function brentHistoryLayer(model,exporting) {
-  let hover=null;
+  let hover=null,activeBlock,caption;
   const curves=model.lines.map(l=>({caption:l.name,color:l.color}));
   return {id:"brentHistory",afterEvent(chart,args) {
     const {x,type}=args.event;
@@ -1114,7 +1126,13 @@ function brentHistoryLayer(model,exporting) {
     drawOilDates(chart,{directLabels:model.directLabels,curves},exporting,points);
     if (exporting || hover==null || !model.rows[hover]) return;
     const block=model.blocks.find(b=>b.dates[hover-b.index]);
-    const {captions}=brentImages.get(block);
+    if (activeBlock!==block) {
+      activeBlock=block;
+      caption=new Image();
+      caption.onload=()=>{if (activeBlock===block && chart.ctx) chart.draw();};
+      caption.src="data:image/png;base64,"+block.image;
+    }
+    if (!caption.complete || !caption.naturalWidth) return;
     const px=x.getPixelForValue(hover),width=136,top=area.top+5;
     const left=Math.max(area.left,px+width+10<area.right?px+8:px-width-8);
     ctx.save();
@@ -1126,7 +1144,7 @@ function brentHistoryLayer(model,exporting) {
     model.lines.forEach((l,i)=>{
       const cy=top+38+24*i;
       ctx.fillStyle=l.color;ctx.fillText(l.name,left+11,cy+4);
-      ctx.drawImage(captions,(hover-block.index)*128,64*i,128,64,left+65,cy-16,64,32);
+      ctx.drawImage(caption,(hover-block.index)*128,1152+64*i,128,64,left+65,cy-16,64,32);
     });
     ctx.restore();
   }};
@@ -1162,6 +1180,7 @@ function oilHistoryConfig(model,exporting) {
       scales:{x:{grid:{display:false},ticks:{font:{size},maxRotation:0,autoSkipPadding:14,maxTicksLimit:9,callback:i=>{
         const day=labels[i];
         const m=monthLabel(day.slice(0,7)).slice(0,3);
+        if (displayOnly && rows.length>1900) return day.slice(0,4);
         return displayOnly && rows.length<=175?m+" "+Number(day.slice(8)):m+" ’"+day.slice(2,4);
       }}},y:{...(displayOnly?{suggestedMin:Math.min(...model.blocks.map(b=>b.low)),
         suggestedMax:Math.max(...model.blocks.map(b=>b.high))}:{grace:"10%"}),

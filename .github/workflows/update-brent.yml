@@ -32,11 +32,32 @@ jobs:
           python-version: '3.13'
       - run: pip install pillow==12.3.0 requests==2.34.2
       - name: Check and refresh the latest final ICE session
+        id: latest
         run: |
           python -m unittest discover -s automation/tests -p test_brent_futures.py
           python -m unittest discover -s automation/tests -p test_brent_history.py
-          python automation/brent_futures.py
           python automation/brent_history.py
+          if git diff --quiet -- assets/brent-futures.json assets/brent-history.json; then
+            echo 'backfill=true' >> "$GITHUB_OUTPUT"
+          fi
+      # Give new closes priority. Only retry dates and cooldowns enter
+      # this cache, never source files, prices or rendered market data.
+      - name: Restore archive retry times
+        if: steps.latest.outputs.backfill == 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/ice-retry.json
+          key: ice-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ice-history-v1-
+      - name: Add verified older ICE sessions
+        if: steps.latest.outputs.backfill == 'true'
+        run: python -u automation/brent_history.py --backfill "$RUNNER_TEMP/ice-retry.json"
+      - name: Save archive retry times
+        if: steps.latest.outputs.backfill == 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/ice-retry.json
+          key: ice-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save only a new verified display
         id: commit
         run: |
@@ -46,7 +67,7 @@ jobs:
           else
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m 'Update the daily ICE Brent futures curve'
+            git commit -m 'Update ICE Brent futures displays'
             python automation/push_updates.py
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi

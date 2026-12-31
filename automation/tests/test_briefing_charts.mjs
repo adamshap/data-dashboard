@@ -205,7 +205,26 @@ for (const block of historical.blocks) {
 }
 const daily=makeModel({...brent,oilHistory:"brent"},null,historical);
 assert.deepEqual(csvRows(daily),[]);
-assert.ok(daily.rows.length>=40 && daily.rows.every(r=>Object.keys(r).join()==="day"));
+assert.ok(daily.rows.length>=250 && daily.rows.every(r=>Object.keys(r).join()==="day"));
+assert.ok(daily.rows[0].day<="2025-12-23");
+assert.deepEqual(daily.rows.map(r=>r.day),[...new Set(historical.blocks.flatMap(b=>b.dates))]);
+assert.ok(daily.ranges.includes(12));
+for (const n of daily.ranges) {
+  const clipped=makeModel({...brent,oilHistory:"brent",oilRanges:{brent:n}},null,historical);
+  assert.equal(clipped.rows.at(-1).day,historical.asOf);
+  assert.deepEqual(csvRows(clipped),[]);
+  for (const b of clipped.blocks) b.dates.forEach((day,i)=>{
+    if (b.index+i>=0) assert.equal(clipped.rows[b.index+i].day,day);
+  });
+}
+const mixed=makeModel({...brent,oilHistory:"brent"},null,{asOf:"2026-01-20",
+  blocks:[["02","05"],["05","06"],["07"],["19","20"]].map(days=>({
+    ...historical.blocks[0],dates:days.map(d=>"2026-01-"+d)
+  }))});
+assert.deepEqual(mixed.blocks.map(b=>b.index),[0,1,3,4]);
+assert.equal(mixed.blocks.at(-1).gap,true);
+assert.equal(mixed.rows.length,6);
+assert.deepEqual(csvRows(mixed),[]);
 assert.equal(daily.rows.at(-1).day,historical.asOf);
 assert.deepEqual(configuration(daily).data.datasets.map(l=>l.data),[[],[],[]]);
 assert.throws(()=>makeModel({...brent,oilHistory:"brent"},null,{...historical,blocks:historical.blocks.toReversed()}));
