@@ -336,6 +336,26 @@ for (const [file,spendingView,laborView] of [["data.json",false,false],["spendin
   assert.deepEqual(ctx.valuesFor(b,"series"),b.rates.year);
  }
  if (spendingView) {
+  // Fernald's provider convention is annualized log growth, including
+  // when a custom window is requested after a different rate was plotted.
+  vm.runInContext(source.slice(source.indexOf("const growthMonths="),source.indexOf("function quarterlyFrequencyNotice(")),ctx);
+  for (const id of ["tfp","tfp_util"]) {
+   const row=data.series.find(s=>s.id===id);
+   const quarterly=ctx.quarterGrowthValues(row,"quarter",[id]);
+   assert.ok(quarterly.some(Number.isFinite));
+   for (const [i,v] of row.rates.three.entries())
+    if (Number.isFinite(v)) assert.equal(quarterly[i],v/4);
+   for (const window of [1,2,3,4]) {
+    const {values}=ctx.periodGrowthValues({ids:[id],window,frequency:"quarter",annualize:true});
+    const published=row.rates[({1:"three",2:"six",4:"year"})[window]];
+    if (published) assert.deepEqual(values,published);
+    for (const [i,v] of values.entries()) {
+     if (!Number.isFinite(v) || !row.levels[i-window*3]) continue;
+     const expected=400/window*Math.log(row.levels[i]/row.levels[i-window*3]);
+     assert.ok(Math.abs(v-expected)<.0001,id+" "+data.dates[i]+" "+window);
+    }
+   }
+  }
   const pce=data.series.find(s=>s.id==="real_pce"),gdp=data.series.find(s=>s.id==="real_gdp");
   ctx.selected=["real_pce","real_gdp"];ctx.chartRates.real_pce="monthly";ctx.chartRates.real_gdp="year";
   const q=ctx.asQuarterlySeries(pce,data.dates);

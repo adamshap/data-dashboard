@@ -3024,6 +3024,8 @@ function quarterGrowthValues(series,rate,ids) {
   return native.map((value,i)=>{
     if (!Number.isFinite(value) || +data.dates[i]?.slice(5)%3!==0) return null;
     if (rate==="quarterAnnualized") return value;
+    // Fernald reports 400 times the quarterly log difference.
+    if (source.id==="tfp" || source.id==="tfp_util") return value/4;
     const aggregate=scope ? total?.rates.three?.[i] : value;
     if (!Number.isFinite(aggregate) || aggregate<-100) return null;
     const factor=Math.exp(Math.log1p(aggregate/100)/4);
@@ -11057,6 +11059,14 @@ function periodGrowthValues(command) {
   if (!quarterly && command.frequency==="month" && lag===3 && command.annualize &&
       !command.seriesInput && item.unit!=="pp" && item.rates.three?.some(Number.isFinite))
     return {input,values:item.rates.three};
+  const logGrowth=!command.seriesInput && (source.id==="tfp" || source.id==="tfp_util");
+  if (logGrowth) {
+    const native=item.rates[({3:"three",6:"six",12:"year"})[lag]];
+    if (native?.some(Number.isFinite)) {
+      if (command.annualize || lag===12) return {input,values:native};
+      return {input,values:native.map(v=>Number.isFinite(v) ? v*lag/12 : null)};
+    }
+  }
   const months=dates.map(d=>Number(d.slice(0,4))*12+Number(d.slice(5)));
   let levels;
   if (command.seriesInput) {
@@ -11092,7 +11102,8 @@ function periodGrowthValues(command) {
     const previous=byMonth.get(months[i]-lag);
     if (!Number.isFinite(value) || !Number.isFinite(previous) || previous<=0) return null;
     const ratio=value/previous;
-    const change=command.annualize ? Math.expm1(Math.log(ratio)*12/lag) : ratio-1;
+    const change=logGrowth ? Math.log(ratio)*(command.annualize ? 12/lag : 1) :
+      command.annualize ? Math.expm1(Math.log(ratio)*12/lag) : ratio-1;
     return Number.isFinite(100*change) ? 100*change : null;
   });
   return {input,values};
