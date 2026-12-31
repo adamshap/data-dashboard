@@ -10,6 +10,7 @@ from pathlib import Path
 from statistics import fmean
 from zoneinfo import ZoneInfo
 
+from release_comparison import attach
 from gdp_release import EASTERN, PACKETS, folder, validate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -254,6 +255,7 @@ def build(site):
         else:
             series = "cpi" if tab == "cpi" else "empsit"
             packet["source"] = f"https://www.bls.gov/news.release/archives/{series}_{published:%m%d%Y}.htm"
+    attach(reports, timestamps, prices, EASTERN)
     template = (ROOT / "tools/release-day.html").read_text(encoding="utf-8-sig")
     payload = json.dumps(reports, allow_nan=False, separators=(",", ":")).replace("<", r"\u003c")
     assert template.count("RELEASE_DATA") == 1 and template.count("PDF_VERSION") == 1

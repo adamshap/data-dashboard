@@ -753,7 +753,25 @@
       }
       @media print {
         .share-chart, #chart-preview, #chart-preview::backdrop { display: none; }
+        #comparison { display:none }
         /* RELEASE_PRINT */
+      }
+
+      #comparison { margin: 15px 0 24px; }
+      #comparison table { border-collapse: collapse; width: 100%; font: inherit; }
+      #comparison th, #comparison td { padding: 7px 0; text-align: right; border-bottom: 1px solid #dfe7ef; }
+      #comparison th { color: var(--muted); font-size: 15px; font-weight: 500; }
+      #comparison th:first-child { text-align: left; }
+      #comparison tbody th { color:var(--ink); font-size: 17px; font-weight: 600; }
+      #comparison td { font-size: 18px; }
+      #comparison td:first-of-type { font-weight: 680; }
+      #comparison td:last-child { color: #165d91; font-weight: 600; }
+      #comparison .basis { font-size: 14px; color: var(--muted); margin-top: 7px; }
+      @media(max-width:600px) {
+        #comparison { margin: 7px 0 17px; }
+        #comparison th { font-size: clamp(11px,3.2vw,14px); }
+        #comparison tbody th, #comparison td { font-size: clamp(12px,3.65vw,16px); }
+        #comparison .basis { font-size: 12.5px; line-height: 1.3; }
       }
     </style>
   </head>
@@ -803,6 +821,14 @@
       </div>
       <div class="citation"><span class="date"></span><span id="publication"></span></div>
       <p></p>
+      <section id="comparison" aria-label="Release surprises" hidden>
+        <table>
+          <thead><tr><th scope="col"></th><th scope="col">Actual</th><th scope="col">Consensus</th>
+            <th scope="col">EconHeatmap</th><th scope="col">Surprise</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="basis"></div>
+      </section>
       <div id="charts"></div>
       <footer></footer>
     </main>
@@ -1989,6 +2015,7 @@
         $("#charts").dataset.report = tabs[page];
         if (gdp) gdpHighlights(current, !packet && slug !== "gdp");
         else monthlyHighlights(groups);
+        renderComparison(current);
         drawGroups(groups, gdp ? gdpLabel(current) : $(".date").textContent);
         if (gdp) {
           $("footer").innerHTML =
@@ -2053,6 +2080,41 @@
           }
         });
         charts.replaceChildren(...sheets);
+      }
+      function renderComparison(current) {
+        const box = $("#comparison"), body = $("#comparison tbody");
+        body.replaceChildren();
+        box.hidden = !current.comparison?.length;
+        if (box.hidden) return;
+        const jobs = page === 2, gdp = page === 3;
+        const labels = jobs ? ["Payrolls", "Jobless rate"] : gdp ? ["Real GDP"] : ["Headline", "Core"];
+        const dash = "—";
+        current.comparison.forEach(({actual, consensus, forecast, ticker}, i) => {
+          const payroll = ticker === "USNFP";
+          const row = body.insertRow();
+          const label = document.createElement("th");
+          label.scope = "row";
+          label.textContent = labels[i];
+          row.append(label);
+          function show(value, digits, suffix) {
+            if (!Number.isFinite(value)) return dash;
+            const v = value.toFixed(digits);
+            return (Number(v) === 0 ? (0).toFixed(digits) : v.replace("-", "−")) + suffix;
+          }
+          for (const [index, value] of [actual, consensus, forecast].entries())
+            row.insertCell().textContent = show(value, payroll ? 0 : index === 2 ? 2 : 1, payroll ? "k" : "%");
+          // Subtract at reported precision, including when the printed result is zero.
+          const scale = payroll ? 1 : 10;
+          const delta = Number.isFinite(actual) && Number.isFinite(consensus)
+            ? Math.round(actual * scale) - Math.round(consensus * scale) : null;
+          row.insertCell().textContent = delta === null ? dash :
+            (delta > 0 ? "+" : "") + show(delta / scale, payroll ? 0 : 1, payroll ? "k" : "");
+        });
+        $("#comparison .basis").textContent =
+          (jobs ? "" : gdp ? "Annualized quarterly growth. " : "Official monthly figures use one decimal. Charts use index data. ") +
+          "Surprise = actual − consensus (TradingView), in " +
+          (jobs ? "thousands for payrolls and percentage points for unemployment." : "percentage points.") +
+          (body.textContent.includes(dash) ? " — No verified figure." : "");
       }
       function monthlyHighlights(groups) {
         const items = Object.values(groups)[0],
