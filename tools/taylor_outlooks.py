@@ -60,6 +60,11 @@ def _sep_table(content, day):
         cells = matches[0][1:1+n]
         if any(cell.get("colspan", "1") != "1" for cell in cells):
             raise ValueError(f"Unexpected merged SEP {name} median")
+        # A numeric footnote must not become another decimal digit.
+        for cell in cells:
+            for note in cell.xpath(".//sup"):
+                if note.text_content().strip().isdigit():
+                    note.drop_tree()
         return [_number(cell.text_content(), name, lo, hi) for cell in cells]
 
     medians = {

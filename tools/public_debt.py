@@ -118,13 +118,22 @@ def _tables(raw, historical=False):
     with closing(openpyxl.load_workbook(BytesIO(raw), read_only=True, data_only=True,
                                         keep_links=False)) as book:
         for sheet in book:
-            rows = sheet.values
+            rows = sheet.iter_rows()
             heading = next(rows, ())
-            title = wanted.get(str(heading[0]).strip().casefold()) if heading else None
+            title = wanted.get(str(heading[0].value).strip().casefold()) if heading else None
             if title:
                 if title in tables:
                     raise ValueError(f'Duplicate household debt table: {title}')
-                tables[title] = list(rows)
+                # Excel stores percentage-formatted cells as fractions. Plain
+                # numbers already express percentage points, even below one.
+                def reading(cell):
+                    value = cell.value
+                    if (title != BALANCE and type(value) in (int, float)
+                            and re.fullmatch(r'0(?:\.0+)?%', cell.number_format or '')):
+                        return value * 100
+                    return value
+
+                tables[title] = [tuple(reading(cell) for cell in row) for row in rows]
     return tables
 
 

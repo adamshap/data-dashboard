@@ -129,6 +129,19 @@ class TestStars(unittest.TestCase):
         urls = {stars.CLE_PAGE: page, "https://www.clevelandfed.org/moved/policy_rules_spreadsheet.xlsx?hash=new": f}
         self.assertEqual(stars.zaman(urls.__getitem__), {"date": "2026-11-20", "value": 1.45566145})
 
+    def test_zaman_repeated_as_of_dates(self):
+        rows = [
+            ["ralt*, Saeed Zaman's smoothed mean estimate, most recent value (%)", 1.45566145],
+            ["Based on data and forecasts available as of December 31, 2026."],
+        ]
+        def read(note):
+            book = workbook("Parameters", rows + [[note]])
+            return stars.zaman({stars.CLE_XLSX: book}.__getitem__)
+
+        self.assertEqual(read("Available as of December 31, 2026.")["date"], "2026-12-31")
+        with self.assertRaisesRegex(ValueError, "Conflicting as-of dates"):
+            read("Available as of January 1, 2027.")
+
     def test_dsge_mean_forecast_excludes_overlapping_history(self):
         data = (b"dates,mean_history,mean_forecast,90.0%_ub\n"
                 b"2026-06-30,2.5,,3.3\n2026-09-30,2.78,2.78,3.45\n"

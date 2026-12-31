@@ -41,6 +41,17 @@ class CompanionTiming(unittest.TestCase):
             row["through"] = "2026-11"
         self.assertFalse(should_refresh(self.data, lambda repo: self.fail(repo)))
 
+    def test_local_month_mismatch_requires_matching_publication(self):
+        for row in self.data["series"]:
+            row["through"] = "2026-11"
+        for month in ("2026-00", "2026-13", "2026-12"):
+            with self.subTest(month=month):
+                self.data["series"][0]["through"] = month
+                for available in ("2026-00", "2026-13", "2026-12"):
+                    self.assertFalse(should_refresh(self.data, lambda repo: available))
+                self.assertTrue(should_refresh(
+                    self.data, lambda repo: "2026-11" if repo == "ismi-webapp" else self.fail(repo)))
+
     def test_current_label_with_empty_or_missing_series(self):
         for row in self.data["series"]:
             row["through"] = "2026-11"

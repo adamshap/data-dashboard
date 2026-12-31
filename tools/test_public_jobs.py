@@ -139,6 +139,29 @@ class StatePayrollTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 jobs._validate({'2025-02-01': value}, '2025-02-01', '2025-02-01')
 
+    def test_duplicate_bls_series_cannot_combine_disjoint_months(self):
+        def fetch(request, timeout):
+            if isinstance(request, str):
+                return index(TX, CONS)
+            if request.data is None:
+                return b'DATE\n2025-01-01\n2025-02-01\n'
+
+            def point(period, value):
+                return dict(year='2025', period=period, value=value)
+
+            series = [
+                {'seriesID': CONS, 'data': [point('M01', '901')]},
+                {'seriesID': TX, 'data': [point('M02', '14100'), point('M01', '14000')]},
+                {'seriesID': CONS, 'data': [point('M02', '14100')]},
+            ]
+            return json.dumps({'status': 'REQUEST_SUCCEEDED', 'Results': {'series': series}}).encode()
+
+        result, errors = self.collect({'TX': 'Texas'}, fetch)
+        self.assertEqual(set(errors), {'state_payroll_tx_construction'})
+        self.assertEqual(set(result), {'state_payroll_tx'})
+        self.assertEqual(result['state_payroll_tx'][1:3], (TX, 'thousands'))
+        self.assertEqual(result['state_payroll_tx'][6]['2025-02-01'], 14100)
+
     def test_duplicate_bls_month_rejects_only_affected_series(self):
         self.check_bad_bls_month(dict(year='2025', period='M02', value='14101'))
 

@@ -180,6 +180,20 @@ class RegionalTests(unittest.TestCase):
         self.assertEqual(set(self.errors), {'state_gdp_tx', 'state_gdp_oh'})
         self.assertEqual({k for k in self.entries if 'gdp' in k}, {'state_rgdp_tx', 'state_rgdp_oh'})
 
+    def test_territory_fips_collision_with_reordered_metadata(self):
+        raw = BytesIO()
+        with ZipFile(raw, 'w') as z:
+            z.writestr('SQGDP1__ALL_AREAS_2005_2005.csv',
+                       'LineCode,GeoName,GeoFIPS,TableName,Unit,2005:Q1\n'
+                       '3,United States,00000,SQGDP1,Millions of current dollars,12800000\n'
+                       '3,Puerto Rico,72000,SQGDP1,Millions of current dollars,82000\n'
+                       '3,Texas,72000,SQGDP1,Millions of current dollars,82000\n'
+                       '3,Ohio,39000,SQGDP1,Millions of current dollars,450000\n')
+        dates, rows = regional._read_table(raw.getvalue(), 'SQGDP1')
+        self.assertEqual(set(rows), {('Ohio', '3')})
+        self.assertEqual(regional._points(rows['Ohio', '3'][0], dates, 'gdp', 'OH'),
+                         {'2005-01-01': 450000})
+
     def test_no_interpolation_or_nonfinite_levels(self):
         dates = {'2005:Q1': '2005-01-01', '2005:Q2': '2005-04-01', '2005:Q3': '2005-07-01'}
         for bad in ('(NA)', '', 'nan', 'inf', '0'):

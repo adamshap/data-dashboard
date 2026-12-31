@@ -129,6 +129,25 @@ class PublicJoltsTests(unittest.TestCase):
         self.assertEqual(len(self.entries), 106)
         self.assertEqual(self.entries['jts2300hir']['points']['2025-12-01'], 0)
 
+    def test_future_month_does_not_set_release_for_other_industries(self):
+        def read(request, timeout=30):
+            raw = self.fetch(request, timeout)
+            if isinstance(request, str):
+                if request.endswith('6.LayoffsDischarges'):
+                    raw += f'\n{LAYOFFS} 2026 M12 999'.encode()
+                return raw
+            response = json.loads(raw)
+            for row in response['Results']['series']:
+                if row['seriesID'] == HIRES:
+                    row['data'].insert(0, dict(year='2026', period='M12', value='999'))
+            return json.dumps(response).encode()
+
+        self.collect(date(2026, 11, 30), read)
+        self.assertEqual(set(self.errors), {'jts2300hil', 'jts3000ldl'})
+        self.assertEqual(len(self.entries), 106)
+        self.assertTrue(all(max(entry['points']) == '2026-10-01'
+                            for entry in self.entries.values()))
+
     def test_failed_api_batch_does_not_publish_frozen_data(self):
         def read(request, timeout=30):
             if not isinstance(request, str) and HIRES in json.loads(request.data)['seriesid']:

@@ -161,11 +161,13 @@ def _zaman(body):
     value = next(r[1] for r in rows if "zaman" in str(r[0]).lower()
                  and "smoothed mean" in str(r[0]).lower())
     text = " ".join(str(r[0]) for r in rows)
-    stamp = re.search(r"available as of\s+([A-Za-z]+ \d{1,2}, \d{4})", text, re.I)
-    if not stamp:
+    stamps = re.findall(r"available as of\s+([A-Za-z]+ \d{1,2}, \d{4})", text, re.I)
+    if not stamps:
         raise ValueError("Missing as-of date for Cleveland Fed parameters")
-    return {"date": datetime.strptime(stamp[1], "%B %d, %Y").date().isoformat(),
-            "value": _value(value)}
+    dates = {datetime.strptime(stamp, "%B %d, %Y").date() for stamp in stamps}
+    if len(dates) != 1:
+        raise ValueError("Conflicting as-of dates for Cleveland Fed parameters")
+    return {"date": dates.pop().isoformat(), "value": _value(value)}
 
 
 def zaman(fetch):

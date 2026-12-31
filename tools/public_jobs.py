@@ -184,8 +184,14 @@ def _bls_history(ids, first, last):
         response = json.loads(fetch(request, timeout=45))
         if response['status'] != 'REQUEST_SUCCEEDED':
             raise ValueError('BLS payroll request failed')
+        seen = set()
         for item in response['Results']['series']:
-            points = data[item['seriesID']]
+            sid = item['seriesID']
+            if sid in seen:
+                invalid.add(sid)
+                continue
+            seen.add(sid)
+            points = data[sid]
             try:
                 for row in item['data']:
                     if row['period'] == 'M13':

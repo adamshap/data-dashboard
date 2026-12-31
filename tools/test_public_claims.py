@@ -85,6 +85,21 @@ class ClaimsTests(unittest.TestCase):
         self.assertIn('MSICLAIMS', warnings.getvalue())
         self.assertIn('2026-12-19', warnings.getvalue())
 
+    def test_padded_state_at_53rd_saturday_keeps_zero_and_detects_duplicate(self):
+        raw = (HEADER + 'MS,2022-12-24,2022-12-17,5,0,0,0,6,0,0,0\n'
+               ' MS ,2022-12-31,2022-12-24,0,0,0,0,7,0,0,0\n'
+               'MS,2023-01-07,2022-12-31,8,0,0,0,9,0,0,0\n')
+        rows, check = claims._reports(raw.encode())
+        self.assertEqual(check, {'MSICLAIMS'})
+        published = {'2022-12-31': 0}
+        self.assertEqual(claims._points(rows['MS'], 'initial', 'MSICLAIMS', published),
+                         {'2022-12-24': 5, '2022-12-31': 0, '2023-01-07': 8})
+
+        duplicate = 'MS,2022-12-31,2022-12-24,4,0,0,0,6,0,0,0\n'
+        rows, _ = claims._reports((raw + duplicate).encode())
+        with self.assertRaisesRegex(ValueError, 'duplicate Saturday 2022-12-31'):
+            claims._points(rows['MS'], 'initial', 'MSICLAIMS', published)
+
     def test_duplicate_continued_week_after_unconfirmed_zero_at_year_end(self):
         raw = (HEADER + 'MS,2026-01-03,2025-12-27,5,0,0,0,0,0,0,0\n'
                'MS,2026-01-03,2025-12-27,5,0,0,0,6,0,0,0\n')

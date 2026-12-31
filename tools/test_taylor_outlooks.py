@@ -62,6 +62,16 @@ class SEPTests(unittest.TestCase):
             self.assertEqual(s["years"]["2027"], dict(core=3.3, headline=3.7, u=4.1, dot=4.1))
             self.assertEqual((s["target"], s["longU"], s["longRate"]), (2, 4.2, 3.4))
 
+    def test_median_footnote_and_invalid_columns(self):
+        day = date(2026, 12, 9)
+        data = table(4).replace(b"3.3", b"3.1<sup><a href='#fn2'>2</a></sup>", 1)
+        years = t._sep_table(data, day)["years"]
+        self.assertEqual((years["2026"]["core"], years["2027"]["core"]), (3.1, 3.3))
+        for old, new in [(b"2026</th><th>2027", b"2027</th><th>2026"),
+                         (b"PCE inflation", b"CPI inflation"), (b"3.3", b"3.1&ndash;3.5")]:
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                t._sep_table(table(4).replace(old, new, 1), day)
+
     def test_reject_malformed_or_shifted_medians(self):
         for cell in [b'<td>3_3</td>', b'<td colspan="2">3.3</td>']:
             with self.subTest(cell=cell), self.assertRaises(ValueError):

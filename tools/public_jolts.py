@@ -74,7 +74,10 @@ def collect(add, run):
 
     today = date.today()
     last = {sid: max(rows)[0] for sid, rows in bulk.items() if rows}
-    expected = max(last.values(), default='')[:7]
+    # A future observation must not set the release month for other industries.
+    cutoff = today.isoformat()
+    future = {sid for sid, day in last.items() if day > cutoff}
+    expected = max((day for day in last.values() if day <= cutoff), default='')[:7]
     # As in chart_catalog, probe the API when bulk lags the normal release window.
     probe = max(expected, label(idx(today.isoformat()) - 2))
     pending = [sid for sid in series if sid in last and last[sid][:7] < probe]
@@ -83,13 +86,23 @@ def collect(add, run):
         batch = pending[offset:offset + 25]
         run(f'jolts_recent_{offset // 25 + 1}',
             lambda: recent.update(jolts_updates(batch, today.year, last, fetch)))
-    if recent:
-        expected = max(expected, max(max(p) for p in recent.values())[:7])
+    for sid, points in recent.items():
+        latest = max(points)
+        if latest > cutoff:
+            future.add(sid)
+        else:
+            expected = max(expected, latest[:7])
+
+    def reject_future(sid):
+        raise ValueError('Future JOLTS observation for ' + sid)
 
     for sid, (code, name) in series.items():
         # A failed download or API batch was reported by run. Do not publish
         # a stale subset or drop observations from a previous successful build.
         if sid not in bulk or (sid in pending and sid not in recent):
+            continue
+        if sid in future:
+            run(code.lower(), partial(reject_future, sid))
             continue
         run(code.lower(), partial(_publish, add, code, name, sid, bulk[sid],
                                   recent.get(sid, {}), expected))

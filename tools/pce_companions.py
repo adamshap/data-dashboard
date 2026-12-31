@@ -51,15 +51,15 @@ def should_refresh(data, read=published):
     series = {s["id"]: s for s in data["series"]}
     refresh = False
     for repo, ids in GROUPS.items():
-        oldest = min(series.get(key, {}).get("through") or "" for key in ids)
-        if oldest >= month and all(complete(series[key], i) for key in ids):
+        months = [series.get(key, {}).get("through") for key in ids]
+        if all(value == month for value in months) and all(complete(series[key], i) for key in ids):
             continue
         try:
             available = release_month(read(repo))
         except (OSError, HTTPException, KeyError, ValueError, TypeError) as exc:
             print(f"::warning::{repo} unavailable ({type(exc).__name__}), retry next check")
             continue
-        print(f"{repo}: heat map {oldest}, published {available}, BEA {month}")
+        print(f"{repo}: heat map {months}, published {available}, BEA {month}")
         if available == month:
             refresh = True
     return refresh

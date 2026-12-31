@@ -60,12 +60,12 @@ def _read_table(raw, table):
     for row in reader:
         # BEA marks Alaska and Hawaii with an asterisk in the income file.
         state = (row['GeoName'] or '').strip().rstrip(' *')
+        line = (row['LineCode'] or '').strip().lstrip('0')
         if state in STATES.values():
-            line = (row['LineCode'] or '').strip().lstrip('0')
             rows.setdefault((state, line), []).append(row)
-            fips = (row.get('GeoFIPS') or '').strip()
-            if fips:
-                geographies.setdefault((fips, line), set()).add(state)
+        fips = (row.get('GeoFIPS') or '').strip()
+        if state and fips:
+            geographies.setdefault((fips, line), set()).add(state)
     # A repeated geographic code makes both names ambiguous for this line.
     for (_, line), states in geographies.items():
         if len(states) > 1:

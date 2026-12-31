@@ -15,8 +15,12 @@ import public_energy as energy
 def _sheet(codes, units, *rows, datemode=0):
     """Model the xlrd data sheet, including Excel dates and EIA's two header rows."""
     epoch = date(1904, 1, 1) if datemode else date(1899, 12, 30)
+    labels = {'WCESTUS1': 'Crude Oil Stocks Excluding SPR', 'WCSSTUS1': 'Crude Oil Stocks in SPR',
+              'WGTSTUS1': 'Total Motor Gasoline Stocks', 'WDISTUS1': 'Distillate Fuel Oil Stocks',
+              'W_EPC0_SAX_YCUOK_MBBL': 'Cushing, OK Crude Oil Stocks'}
     cells = [['Back to Contents'], ['Sourcekey', *codes],
-             ['Date', *[f'Weekly U.S. Series  ({unit})' for unit in units]]]
+             ['Date', *[f"Weekly U.S. {labels.get(code, 'Series')}  ({unit})"
+                        for code, unit in zip(codes, units)]]]
     for day, *values in rows:
         cells.append([(date.fromisoformat(day) - epoch).days, *values])
 
@@ -123,6 +127,33 @@ class WeeklyPetroleumTests(unittest.TestCase):
             '1991-02-08': 5653, '1991-02-22': 0, '1991-03-15': -125,
             '1991-03-22': -0.001, '1991-04-12': 0.001,
         })
+
+    def test_reserve_and_commercial_stocks_are_not_interchangeable(self):
+        sheet = _sheet(['WCESTUS1', 'WCSSTUS1'], [_STOCK, _STOCK],
+                       ('1982-08-20', 338764, 270455))
+        row = sheet.row_values(2)
+        row[1], row[2] = row[2], row[1]
+        keys = {'eia_crude_stocks', 'eia_spr_stocks'}
+        _, errors, _ = _collect(_book(sheet), self.cushing, keys)
+        self.assertEqual(set(errors), keys)
+        self.assertTrue(all('heading' in str(error) for error in errors.values()))
+
+    def test_shifted_same_unit_heading_does_not_publish_wrong_inventory(self):
+        sheet = _sheet(['WCESTUS1', 'WCSSTUS1'], [_STOCK] * 2, ('1982-08-20', 149415, 0))
+        sheet.row_values(2)[1] = 'Weekly U.S. Ending Stocks of Distillate Fuel Oil (Thousand Barrels)'
+        entries, errors, _ = _collect(_book(sheet), self.cushing, ['eia_crude_stocks', 'eia_spr_stocks'])
+        self.assertNotIn('eia_crude_stocks', entries)
+        self.assertIn('heading', str(errors['eia_crude_stocks']))
+        self.assertEqual(entries['eia_spr_stocks']['points'], {'1982-08-20': 0})
+
+    def test_duplicate_week_with_one_missing_product_measurement(self):
+        key = 'eia_product_exports'
+        for values in [('', 0), (0, '')]:
+            with self.subTest(values=values):
+                sheet = _sheet(['WRPEXUS2'], [_FLOW], *(('1991-02-08', v) for v in values))
+                entries, errors, _ = _collect(_book(sheet), self.cushing, [key])
+                self.assertNotIn(key, entries)
+                self.assertIn('duplicate', str(errors[key]))
 
     def test_bad_columns_do_not_block_other_series(self):
         sheet = _sheet(['WCESTUS1', 'WCSSTUS1', 'WDISTUS1', 'WDISTUS1'], [_FLOW] + [_STOCK] * 3,

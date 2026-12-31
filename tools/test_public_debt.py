@@ -166,6 +166,16 @@ class DebtTests(unittest.TestCase):
         for days in (30, 90):
             self.assertEqual(min(points[f'student_loan_transition_{days}']), '2004-01-01')
 
+    def test_excel_percentage_and_plain_percentage_points(self):
+        book = report()
+        book['status']['B6'] = .9525
+        book['status']['B6'].number_format = '0.00%'
+        book['stock']['B6'] = .15
+        entries, errors = self.collect(book)
+        self.assertFalse(errors)
+        self.assertAlmostEqual(entries['hhdebt_total_delinquency_30']['points']['2003-04-01'], 4.75)
+        self.assertEqual(entries['hhdebt_mortgage_delinquency']['points']['2003-04-01'], .15)
+
     def test_bad_cells_are_isolated_and_history_is_never_truncated(self):
         book = report()
         book['stock']['D6'] = 101

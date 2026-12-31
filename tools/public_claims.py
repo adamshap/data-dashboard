@@ -44,7 +44,7 @@ def _reports(raw):
     rows = {abbr: [] for abbr in STATES}
     check = set()
     for row in table:
-        abbr = row['st']
+        abbr = (row['st'] or '').strip()
         if abbr not in rows:  # PR and VI
             continue
         rows[abbr].append({col: row[col] for col in required})

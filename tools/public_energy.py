@@ -181,6 +181,25 @@ def _columns(url):
     return columns
 
 
+# Adjacent inventory columns share units, so a shifted source key can look valid.
+_STOCK_TERMS = {
+    'WGTSTUS1': 'gasoline', 'WDISTUS1': 'distillate', 'WKJSTUS1': 'jet',
+    'WTESTUS1': 'petroleum', _CUSHING.code: 'cushing',
+}
+
+
+def _matches_inventory(code, title):
+    if code not in ('WCESTUS1', 'WCSSTUS1', 'WCRSTUS1'):
+        return _STOCK_TERMS.get(code, '') in title
+    if 'crude oil' not in title or 'petroleum products' in title or 'cushing' in title:
+        return False
+    if code == 'WCESTUS1':
+        return 'excluding spr' in title
+    if code == 'WCSSTUS1':
+        return 'in spr' in title
+    return 'spr' not in title or 'including spr' in title
+
+
 def _points(columns, series):
     matches = columns.get(series.code, [])
     if len(matches) != 1:
@@ -188,23 +207,29 @@ def _points(columns, series):
     sheet, col = matches[0]
     title = ' '.join(sheet.cell_value(2, col).lower().split())
     units = 'Number of days' if series.units == _DAYS else series.units[1]
-    if not title.startswith('weekly ') or not title.endswith(f'({units.lower()})'):
+    if (not title.startswith('weekly ') or not title.endswith(f'({units.lower()})')
+            or not _matches_inventory(series.code, title)):
         raise ValueError(f'Unexpected EIA heading for {series.code}: {title}')
 
     points = {}
+    seen = set()
     for row in range(3, sheet.nrows):
         value = sheet.cell_value(row, col)
         # Preserve gaps in the original history, including weeks without a row.
-        if isinstance(value, str) and value.strip() in ('', '-', '--', 'NA', 'W'):
-            continue
-        if sheet.cell_type(row, col) != xlrd.XL_CELL_NUMBER or not math.isfinite(value):
-            raise ValueError(f'Invalid {series.code} value at row {row + 1}')
+        missing = isinstance(value, str) and value.strip() in ('', '-', '--', 'NA', 'W')
         if sheet.cell_type(row, 0) != xlrd.XL_CELL_DATE:
+            if missing:
+                continue
             raise ValueError(f'Invalid {series.code} date at row {row + 1}')
         stamp = xlrd.xldate_as_datetime(sheet.cell_value(row, 0), sheet.book.datemode)
         day = stamp.date().isoformat()
-        if stamp.weekday() != 4 or day in points:
+        if stamp.weekday() != 4 or day in seen:
             raise ValueError(f'Unexpected or duplicate EIA week ending {day}')
+        seen.add(day)
+        if missing:
+            continue
+        if sheet.cell_type(row, col) != xlrd.XL_CELL_NUMBER or not math.isfinite(value):
+            raise ValueError(f'Invalid {series.code} value at row {row + 1}')
         points[day] = value
     if not points or min(points) > series.first:
         raise ValueError(f'Incomplete EIA history for {series.code}')
