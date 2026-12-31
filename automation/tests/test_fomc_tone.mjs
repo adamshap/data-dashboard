@@ -28,4 +28,23 @@ for(const years of [5,10,20]) {
 assert.throws(()=>fomcModel({},[]));
 assert.throws(()=>fomcModel({},[raw[1],raw[0]]));
 assert.throws(()=>fomcModel({},[{...raw[0],h:999}]));
-console.log("Verified FOMC minutes scores, date ranges and exports.");
+const press=JSON.parse(readFileSync(new URL("../../assets/fomc-press.json",import.meta.url)));
+const pressRequest={toneSource:"press"};
+const talks=fomcModel(pressRequest,press);
+assert.ok(talks.press && talks.rows.length>=97);
+assert.equal(talks.title,"Press Conference Tone");
+const transcriptRows=fomcRows(talks);
+assert.deepEqual(transcriptRows[1].slice(0,5),["2011-04-27","Bernanke",-30,21,39]);
+assert.deepEqual(transcriptRows[97].slice(0,5),["2026-12-09","Warsh",0,11,11]);
+for (const [i,r] of press.entries()) {
+  const [date,chair,value,h,d,url]=transcriptRows[i+1];
+  assert.deepEqual([date,chair,h,d,url],[r.meeting,r.chair,r.h,r.d,r.source]);
+  assert.equal(talks.rows[i].release,r.meeting);
+  assert.ok(Math.abs(value-100*(h-d)/(h+d))<1e-6);
+}
+assert.equal(fomcConfig(talks,true).data.datasets[0].data[0].x,Date.parse("2011-04-27"));
+assert.equal(fomcModel({...pressRequest,years:5},press).date,talks.date);
+assert.throws(()=>fomcModel(pressRequest,raw));
+assert.throws(()=>fomcModel({},press));
+assert.throws(()=>fomcModel(pressRequest,[{...press[0],source:press[1].source}]));
+console.log("Verified FOMC minutes and Chair conference scores, date ranges and exports.");

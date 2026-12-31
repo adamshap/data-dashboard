@@ -1,4 +1,4 @@
-# Hawk–dove tone of FOMC minutes
+# Hawk–dove tone of FOMC minutes and Chair press conferences
 
 The [FOMC calendar](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm) links to the minutes. The [Board’s monetary policy feed](https://www.federalreserve.gov/feeds/press_monetary.xml) provides a second way to find newly published minutes before the calendar updates. Each row in `assets/fomc-tone.json` records the meeting end date, publication date, minutes URL, counts and all matched term and modifier combinations. Use the publication date on the chart. The archived series starts with the February 1993 meeting.
 
@@ -10,8 +10,16 @@ For each term in `fomc_dictionary.json`, the first list contains hawkish modifie
 
 For H hawkish and D dovish matches, the score is 100 × (H − D) / (H + D). That centers equation (1) at zero and scales it to ±100. A score of +60 means 80% of matches were hawkish. The score measures language, without using prices, market expectations, votes or AI judgments. The first 272 releases were verified against the research history using all 6,738 matches.
 
+## Chair press conferences
+
+The source selector opens a separate series from the [Fed’s press conferences](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm), beginning with [April 27, 2011](https://www.federalreserve.gov/mediacenter/files/FOMCpresconf20110427.pdf). Points use the conference date. The source link for each point opens the transcript PDF. The two histories have different frequencies and cover different speakers. Do not interpret the difference as a policy surprise.
+
+The conference series is an application of the same published dictionary. For each PDF, check the date, header and page numbering. Strip headers and footers, repair known split or misspelled Chair labels, and split on speaker labels at the start of a paragraph. Keep the Chair’s opening remarks and responses. Drop questions and all other speakers, including moderators. Run the sentence matcher separately on each turn and sum counts over the whole conference before computing the balance. A small number of matches can produce a large change. The stored data contain dates, Chair names, URLs and match counts. The initial 97 PDFs yielded 3,472 matches through December 9, 2026.
+
+Run `python -m pip install lxml==6.1.1 pypdf==6.14.2` and `python tools/update_fomc_press.py` to check for new transcripts. To reproduce all scores from the Board’s archive, run `python tools/update_fomc_press.py --rebuild`. The Board may revise past PDFs. The scheduled update preserves final vintages and rechecks preliminary transcripts. The original PDFs stay on the Board’s website.
+
 ## Updates
 
-The weekday release clock dispatches `update-fomc-tone.yml` at 2 pm New York time. Independent scheduled checks at 9:23 am, 2:09 pm, 2:34 pm, 4:23 pm and 7:23 pm pick up late or missed postings. The updater rechecks the last stored release, reads missing meetings in order and validates all new documents before writing. If parsing or validation fails the last good snapshot stays in place. A change triggers the standard protected publication and browser checks. GitHub runner and publication latency can delay the public update.
+The weekday release clock dispatches `update-fomc-tone.yml` at 2 pm New York time. Scheduled checks at 9:23 am, 2:09 pm, 2:34 pm, 3:39 pm, 4:23 pm and 7:23 pm pick up late or missed postings. A conference appears only after the Board posts a readable transcript. Each reader validates its full update before replacing the previous snapshot. If one source fails, the other can still publish and the workflow reports the failed reader. A change triggers the standard protected publication and browser checks. GitHub runner and publication latency can delay the public update.
 
 Run `python -m pip install lxml==6.1.1`, `python tools/test_fomc_tone.py`, `python tools/update_fomc_tone.py` and `node automation/tests/test_fomc_tone.mjs` from the repository root. To audit a historical row with its original HTML bytes, call `observation(meeting, release, source, raw, load())` from `tools.update_fomc_tone`. The linked historical sources may change. The updater preserves previously recorded vintages.

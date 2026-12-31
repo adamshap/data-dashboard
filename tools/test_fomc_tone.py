@@ -5,6 +5,81 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import update_fomc_tone as tone
+import update_fomc_press as press
+
+
+class ConferenceTest(unittest.TestCase):
+    def setUp(self):
+        self.history = json.loads(press.OUT.read_bytes())
+        self.day = datetime(2026, 12, 9).date()
+        self.page = tone.FED + "/monetarypolicy/fomcpresconf20261209.htm"
+        self.url = tone.FED + "/mediacenter/files/FOMCpresconf20261209.pdf"
+        self.files = {
+            tone.CALENDAR: b'<a href="/monetarypolicy/fomcpressconf20261028.htm">Previous</a>'
+                           b'<a href="/monetarypolicy/fomcpresconf20261209.htm">Press conference</a>',
+            self.page: b'<a href="/mediacenter/files/FOMCpresconf20261209.pdf">Transcript</a>',
+            self.url: b"test PDF"
+        }
+        header = "December 9, 2026 Chair Example's Press Conference FINAL\nPage "
+        filler = "A discussion of the outlook. " * 100
+        self.pages = [
+            header + "1 of 2\nCHAIR EXAMPLE. Higher inflation. " + filler + "Lower",
+            header + "2 of 2\ninflation. " + filler +
+            "\nREPORTER SMITH. Higher inflation. Higher inflation.\nCHAIR EXAMPLE. Lower inflation.\n"
+            "QUESTION. Higher inflation.\nCHAIR EXAMPLE. Thank you.\n"
+            "VICTORIA McGRANE. Higher inflation.\nCHAIR EXAMPLE. Thank you.\n"
+            "MODERATOR. Higher inflation.\nCHAIR EXAMPLE. Thank you."
+        ]
+
+    def test_archive(self):
+        press.validate(self.history)
+        self.assertGreaterEqual(len(self.history), 97)
+        self.assertEqual(self.history[0]["meeting"], "2011-04-27")
+        self.assertEqual(self.history[96]["meeting"], "2026-12-09")
+        self.assertEqual(sum(r["h"]+r["d"] for r in self.history[:97]), 3472)
+
+    def test_only_chair_including_opening_and_answer(self):
+        row = press.observation(self.day, self.url, self.pages, tone.load())
+        self.assertEqual((row["chair"], row["h"], row["d"]), ("Example", 1, 2))
+        self.assertEqual(press.transcript_url(self.day, b"<p>Video player</p>"), self.url)
+        with self.assertRaises(ValueError):
+            press.transcript_url(self.day, self.files[self.page].replace(b"1209",b"1028"))
+
+    def test_wrong_date_truncated_or_unrecognized_pdf(self):
+        for pages in [self.pages[:1], [p.replace("December 9","December 8") for p in self.pages],
+                      [p.replace("CHAIR EXAMPLE.", "CHAIR EXAMPLE") for p in self.pages]]:
+            with self.assertRaises(ValueError):
+                press.chair_turns(pages, self.day)
+        with self.assertRaises(ValueError):
+            press.observation(self.day, self.url, [p.replace("inflation", "weather") for p in self.pages], tone.load())
+
+    def test_incremental_and_preliminary_transcript(self):
+        rows = self.history[:96]
+        update = lambda old: press.refresh(old, self.files.__getitem__, self.day, lambda raw: self.pages)
+        pending = press.refresh(rows, self.files.__getitem__, self.day,
+                                lambda raw: [p.replace("FINAL", "PRELIMINARY") for p in self.pages])
+        self.assertTrue(pending[-1]["preliminary"])
+        final = update(pending)
+        self.assertEqual(final[:-1], rows)
+        self.assertNotIn("preliminary", final[-1])
+        self.assertEqual(final, update(final))
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "history.json"
+            press.save(final, path)
+            with self.assertRaises(ValueError):
+                press.save(final + final[-1:], path)
+            self.assertEqual(final, json.loads(path.read_bytes()))
+
+    def test_late_transcript_retries_then_alerts(self):
+        def delayed(url):
+            if url == self.url:
+                raise press.HTTPError(url, 404, "Not yet posted", {}, None)
+            return self.files[url]
+        rows = self.history[:96]
+        self.assertEqual(press.refresh(rows, delayed, self.day), rows)
+        with self.assertRaises(press.HTTPError) as caught:
+            press.refresh(rows, delayed, self.day + press.timedelta(days=3))
+        caught.exception.close()
 
 
 class MinutesTest(unittest.TestCase):

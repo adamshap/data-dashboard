@@ -1,5 +1,11 @@
 [
-  {"group":"FOMC minutes tone","request":"FOMC Hawk/Dove","result":{"briefingKind":"fomcTone"},"checkMinutesTone":true,"setup":["show unemployment rate"],"toolButton":"FOMC Hawk/Dove","toolSection":"Interactive charts","checkDirectPreset":true},
+  {"group":"FOMC minutes tone","request":"FOMC Hawk/Dove","result":{"briefingKind":"fomcTone"},"checkMinutesTone":true,"setup":["show unemployment rate"],"toolButton":"FOMC Hawk/Dove","toolSection":"Interactive charts","checkDirectPreset":true,"checkToneSources":true},
+  {"group":"FOMC minutes tone","request":"Chair press conferences","setup":["FOMC minutes tone"],"result":{"briefingKind":"fomcTone"},"checkPressTone":"all"},
+  {"group":"FOMC minutes tone","request":"show FOMC press conference tone","result":{"briefingKind":"fomcTone"},"checkPressTone":"all"},
+  {"group":"FOMC minutes tone","request":"Fed chair's press conference hawk/dove index","result":{"briefingKind":"fomcTone"},"checkPressTone":"all"},
+  {"group":"FOMC minutes tone","request":"FOMC presser last 5 years","result":{"briefingKind":"fomcTone"},"checkPressTone":5},
+  {"group":"FOMC minutes tone","request":"how hawkish was the Fed chair at the press conference?","result":{"briefingKind":"fomcTone"},"checkPressTone":"all"},
+  {"group":"FOMC minutes tone","request":"tone of Fed press conferences","result":{"briefingKind":"fomcTone"},"checkPressTone":"all"},
   {"group":"FOMC minutes tone","request":"show FOMC minutes hawk/dove index","result":{"briefingKind":"fomcTone"},"checkMinutesTone":true},
   {"group":"FOMC minutes tone","request":"Tell me about the FOMC minutes","checkRecommendation":{"key":"fomc-tone","afterRun":true},"result":{"briefingKind":"fomcTone"}},
   {"group":"FOMC minutes tone","request":"hawk dove index","setup":["show unemployment rate"],"result":{"briefingKind":"fomcTone"},"checkMinutesTone":true},

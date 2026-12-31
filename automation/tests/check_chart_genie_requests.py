@@ -11839,6 +11839,39 @@ def run_chart_case(page, case, url, *, live=False):
                 document.documentElement.scrollWidth<=innerWidth+1;
         }"""):
             return "miss","FOMC tone, date controls, match details or export",case["request"]
+    if case.get("checkToneSources"):
+        expect(page.locator("#fomc-document")).to_have_value("minutes")
+        page.locator("#fomc-document").select_option("press")
+        page.wait_for_function("briefingView?.model?.press === true")
+    if case.get("checkPressTone") or case.get("checkToneSources"):
+        years = 5 if case.get("checkPressTone") == 5 else 0
+        if not page.evaluate("""async years=>{
+            const {model:m,engine}=briefingView, picker=$("fomc-release");
+            if (!m?.press || m.years!==years || m.title!=="Press Conference Tone" ||
+                $("fomc-document").value!=="press" || $("fomc-date-label").textContent!=="Conference date" ||
+                !picker.offsetWidth || picker.options.length!==m.rows.length ||
+                (!years && (m.rows.length<97 || m.rows[0].release!=="2011-04-27")) ||
+                picker.value!==m.date || m.rows.some(r=>r.meeting!==r.release || !r.chair) ||
+                chart.data.datasets[0].data.length!==m.rows.length) return false;
+            $("fomc-previous").click();
+            const prior=m.rows.at(-2), link=$("fomc-source");
+            if (picker.value!==prior.meeting || link.href!==prior.source ||
+                !link.textContent.includes(prior.chair) || $("fomc-pairs").rows.length!==prior.pairs.length) return false;
+            $("fomc-next").click();
+            const csv=engine.csvRows(m), png=await createBriefingPNG(briefingView,m.title);
+            return picker.value===m.date && csv[0][0]==="Conference date" && csv.at(-1)[0]===m.date &&
+                csv.at(-1)[1]===m.rows.at(-1).chair && csv.at(-1).at(-1)===link.href &&
+                link.href.endsWith(".pdf") && png.type==="image/png" && png.size>5000 &&
+                document.documentElement.scrollWidth<=innerWidth+1;
+        }""", years):
+            return "miss","Chair press conference source, date, transcript or export",case["request"]
+    if case.get("checkToneSources"):
+        page.locator("#fomc-range").select_option("5")
+        page.wait_for_function("briefingView?.model?.press && briefingView.model.years===5")
+        page.locator("#fomc-document").select_option("minutes")
+        page.wait_for_function("briefingView?.model?.press===false && briefingView.model.years===5")
+        expect(page.locator("#fomc-date-label")).to_have_text("Release date")
+        expect(page.locator("#briefing-title")).to_have_text("FOMC Minutes Tone")
     if spec := case.get("checkToolTransitions"):
         if problem := check_tool_transitions(page,spec,prior_series):
             return "miss", problem, case["request"]

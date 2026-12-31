@@ -623,8 +623,9 @@
           </div>
           <button id="briefing-exit" type="button">Back to time series</button>
           <div id="fomc-tools" hidden>
+            <label>Source<select id="fomc-document"><option value="minutes">FOMC minutes</option><option value="press">Chair press conferences</option></select></label>
             <label>History<select id="fomc-range"><option value="5">5 years</option><option value="10">10 years</option><option value="20">20 years</option><option value="0">All years</option></select></label>
-            <div><label for="fomc-release">Release date</label>
+            <div><label id="fomc-date-label" for="fomc-release">Release date</label>
               <div class="fomc-step">
                 <button type="button" aria-label="Previous release" id="fomc-previous">‹</button>
                 <select id="fomc-release"></select>
@@ -760,7 +761,7 @@
             <dl></dl>
             <p>SPF forecasts cover the next four quarters, or the current calendar year and the next four or nine years. Market-based readings use Treasury breakevens, which include inflation risk and liquidity premiums.</p>
           </div>
-          <p id="fomc-method" class="note" hidden>Each score counts terms and modifiers in the same sentence, up to seven words apart in the policymakers’ discussion. Zero means an equal number of hawkish and dovish matches. <a href="https://www.riksbank.se/globalassets/media/rapporter/working-papers/2019/no.-381--how-much-information-do-monetary-policy-committees-disclose-evidence-from-the-fomcs-minutes-and-transcripts.pdf" target="_blank" rel="noopener">Apel, Blix Grimaldi &amp; Hull, Tables 4–6 ↗</a></p>
+          <p id="fomc-method" class="note" hidden><span id="fomc-scope"></span> The dictionary pairs terms and modifiers in one sentence with up to seven words between them. Zero means equal hawkish and dovish counts. <a href="https://www.riksbank.se/globalassets/media/rapporter/working-papers/2019/no.-381--how-much-information-do-monetary-policy-committees-disclose-evidence-from-the-fomcs-minutes-and-transcripts.pdf" target="_blank" rel="noopener">Apel, Blix Grimaldi &amp; Hull, Tables 4–6 ↗</a></p>
           <p id="chart-context-note" class="note" hidden></p>
           <p id="chart-note" hidden></p>
           <p id="spf-outlook-source" hidden>
