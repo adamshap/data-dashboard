@@ -60,6 +60,15 @@ class CompanionTiming(unittest.TestCase):
         self.data["series"].pop()
         self.assertTrue(should_refresh(self.data, lambda repo: "2026-11"))
 
+    def test_invalid_current_rates_require_matching_publication(self):
+        for row in self.data["series"]:
+            row["through"] = "2026-11"
+        for rates in (None, {"year": None}, {"year": [1, "NA"]}, {"year": [1, False]}):
+            with self.subTest(rates=rates):
+                self.data["series"][-1]["rates"] = None if rates is None else {"monthly": [1, 0], **rates}
+                self.assertFalse(should_refresh(self.data, lambda repo: "2026-10"))
+                self.assertTrue(should_refresh(self.data, lambda repo: "2026-11"))
+
     def test_core_pce_ismi_alone_can_trigger_a_retry(self):
         for row in self.data["series"]:
             if row["id"] != "ismi_core_pce":

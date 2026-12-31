@@ -34,9 +34,15 @@ def published(repo):
 
 def complete(row, i):
     fields = ("reported",) if row["id"] in GROUPS["ismi-webapp"] else ("monthly", "year")
+    rates = row.get("rates")
+    if not isinstance(rates, dict):
+        return False
     for field in fields:
-        values = row.get("rates", {}).get(field, [])
-        if i >= len(values) or values[i] is None or not math.isfinite(values[i]):
+        values = rates.get(field)
+        if not isinstance(values, list) or i >= len(values):
+            return False
+        value = values[i]
+        if type(value) not in (int, float) or not math.isfinite(value):
             return False
     return True
 
