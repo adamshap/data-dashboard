@@ -39,7 +39,7 @@ SNAPSHOT = """() => ({
   dials:[...document.querySelectorAll('.barometer-instrument')].map(n=>!n.hidden),
   emptyHeatmapFrames:window.emptyHeatmapFrames,
   pageFade:window.pageFade,
-  navigation:[...document.querySelectorAll('.dashboard-brand, .dashboard-tabs a, #dashboard-more, .dashboard-related a, #about-toggle')]
+  navigation:[...document.querySelectorAll('.dashboard-brand, .dashboard-tabs a, .dashboard-related a, #about-toggle')]
     .filter(n=>n.getClientRects().length)
     .map(n=>{ const r=n.getBoundingClientRect(); return [r.x,r.y,r.width,r.height]; }),
   controls:['#heat-filters > summary',innerWidth<=640 ? '#heatmap-heading .method-toggle' : '.heatmap-method > summary']
@@ -1122,7 +1122,7 @@ def main():
                 assert not final['pageFade'], (label, view, 'whole-page transition')
                 if baseline is None:
                     baseline = final
-                assert len(final['navigation']) == (6 if view == 'desktop' else 8)
+                assert len(final['navigation']) == 8
                 for a, b in zip(baseline['navigation'], final['navigation'], strict=True):
                     assert all(abs(x-y)<0.5 for x,y in zip(a,b)), (label, view, 'navigation', a, b)
                 if label == 'Inflation':

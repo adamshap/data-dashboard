@@ -34,23 +34,22 @@ async () => {
   }
   if (!nav) return {errors, anchors};
   const bounds = rect(nav);
-  const desktopMenu = matchMedia('(min-width:851px) and (hover:hover) and (pointer:fine)').matches;
-  const links = group('.dashboard-brand, .dashboard-tabs a, #dashboard-more, .dashboard-related a, #about-toggle','navigation');
-  const more = visible('#dashboard-more');
-  const openMenu = more[0]?.getAttribute('aria-expanded') === 'true';
+  const desktop = matchMedia('(min-width:851px) and (hover:hover) and (pointer:fine)').matches;
+  const links = group('.dashboard-brand, .dashboard-tabs a, .dashboard-related a, #about-toggle','navigation');
   const secondary = visible('.dashboard-related a, #about-toggle');
-  if (more.length !== Number(desktopMenu) || visible('.dashboard-tabs a').length !== 4 ||
-      secondary.length !== (desktopMenu && !openMenu ? 0 : 3) ||
-      links.length !== 5 + more.length + secondary.length) errors.push('missing navigation items');
+  if (visible('#dashboard-more').length || visible('.dashboard-tabs a').length !== 4 ||
+      secondary.length !== 3 || links.length !== 8) errors.push('expected all navigation items in the header');
   const tabs = visible('.dashboard-tabs a');
   if (tabs.some(tab => !near(rect(tab).top,rect(tabs[0]).top))) errors.push('wrapped dashboard tabs');
-  if (desktopMenu && tabs.some(tab => getComputedStyle(tab).fontSize !== '20px'))
+  if (desktop && tabs.some(tab => getComputedStyle(tab).fontSize !== '20px'))
     errors.push('desktop navigation size');
+  if (desktop && secondary.some(el => Math.abs(rect(el).top + rect(el).height/2 - (bounds.top + bounds.height/2)) > 2))
+    errors.push('desktop links must stay in one row');
   const active = nav.querySelector('.dashboard-tabs a[aria-current=page]');
   if (active && getComputedStyle(active).color !== 'rgb(0, 99, 193)') errors.push('missing blue selection');
   if (innerWidth <= 640 && secondary.length && tabs.some(tab => rect(tab).height < 44 || rect(tab).top < rect(secondary[0]).bottom))
     errors.push('compact tabs must keep a separate row and 44px touch targets');
-  anchors.navigation = links.filter(el => !desktopMenu || !el.closest(".dashboard-related")).flatMap(el => {
+  anchors.navigation = links.flatMap(el => {
     const r = rect(el);
     if (r.x < bounds.x-1 || r.right > bounds.right+1) errors.push('link outside header: '+identify(el));
     return [r.x,r.y,r.width,r.height];

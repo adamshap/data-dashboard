@@ -9895,6 +9895,9 @@ def run_chart_case(page, case, url, *, live=False):
                         if not menu.evaluate("""async menu=>{
                             await document.fonts.ready;
                             await new Promise(requestAnimationFrame);
+                            const links=document.querySelectorAll('.dashboard-related a, #about-toggle');
+                            if (links.length!==3 || [...links].some(el=>!el.offsetWidth || el.getBoundingClientRect().right>innerWidth+1))
+                                return false;
                             const panel=menu.querySelector(".command-tools-panel");
                             const box=panel.getBoundingClientRect();
                             const lists=[panel,...menu.querySelectorAll(".topic-charts")];

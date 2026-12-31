@@ -1,5 +1,4 @@
 .dashboard-navigation { position: relative; }
-#dashboard-more { display: none; }
 #about-toggle, #econ-about button {
   appearance: none; border: 0; box-shadow: none; cursor: pointer;
   background: transparent; color: #506477; font-family: inherit;
@@ -58,34 +57,4 @@
   .dashboard-navigation .dashboard-related a, #about-toggle { padding-inline: 5px; font-size: 13px; }
 }
 
-@media screen and (min-width: 851px) and (hover: hover) and (pointer: fine) {
-  #dashboard-more {
-    display: grid; place-items: center; cursor: pointer;
-    width: 36px; height: 36px; min-height: 0; padding: 0;
-    background: #f1f3f6; color: #344357; border: 0; border-radius: 50%; box-shadow: none;
-  }
-  #dashboard-more:hover, #dashboard-more[aria-expanded=true] { background: #e7ebf1; }
-  #dashboard-more:has(+ .dashboard-related [aria-current=page]) { background: #eef5ff; color: var(--tab-active); }
-  #dashboard-more:focus-visible, #about-toggle:focus-visible {
-    outline: 2px solid var(--dash-accent); outline-offset: 2px;
-  }
-  #dashboard-more[aria-expanded=true] + .dashboard-related {
-    display: grid; gap: 1px; position: absolute; z-index: 1000; top: calc(100% + 6px); right: 0;
-    min-width: 205px; padding: 6px; background: #fff; border: 1px solid #10294112;
-    border-radius: 15px; box-shadow: 0 8px 26px #12385916, 0 2px 5px #142c4010;
-  }
-  .dashboard-navigation .dashboard-related :is(a, #about-toggle) {
-    display: flex; align-items: center; justify-content: flex-start; gap: 9px;
-    width: 100%; padding: 9px 12px; border-radius: 9px;
-    color: #182532; font: 500 16px/1.3 "Source Sans", sans-serif; letter-spacing: -.01em;
-  }
-  .dashboard-navigation .dashboard-related :is(a, #about-toggle):is(:hover, [aria-current=page]) {
-    background: #eef5ff; color: var(--tab-active);
-  }
-  .dashboard-navigation .dashboard-related :is(a, #about-toggle)::before {
-    content: ""; width: 18px; height: 18px; background: currentColor; mask: var(--link-icon) center/contain no-repeat;
-  }
-  .dashboard-related a[href*="/ismi/"] { --link-icon: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%20fill=%22none%22%20stroke=%22black%22%20stroke-width=%221.75%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22%3E%3Cpath%20d=%22M4%2020h16M6%2016V9m6%207V4m6%2012v-5%22/%3E%3C/svg%3E"); }
-  .dashboard-related a[href*="/supply-demand/"] { --link-icon: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%20fill=%22none%22%20stroke=%22black%22%20stroke-width=%221.75%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22%3E%3Cpath%20d=%22m4%205%2016%2014M4%2019%2020%205M4%2014v5h5m11-9V5h-5%22/%3E%3C/svg%3E"); }
-  .dashboard-related #about-toggle { --link-icon: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%20fill=%22none%22%20stroke=%22black%22%20stroke-width=%221.75%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22%3E%3Ccircle%20cx=%2212%22%20cy=%2212%22%20r=%229%22/%3E%3Cpath%20d=%22M12%2011v5M12%208h.01%22/%3E%3C/svg%3E"); }
-}
+#about-toggle:focus-visible { outline: 2px solid var(--dash-accent); outline-offset: 2px; }

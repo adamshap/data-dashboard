@@ -14,7 +14,7 @@ PAGES = ("", "spending.html", "labor.html", "chart-genie.html", "ismi/", "supply
          "analytics-preferences.html", "ismi/analytics-preferences.html")
 # Both sides of the navigation, compact laptop and phone layout breakpoints.
 VIEWS = {
-    "desktop": [1920, 1801, 1707, 1366, 1100, 1099, 1050, 1049, 1024, 851, 850, 768, 641],
+    "desktop": [1920, 1801, 1707, 1366, 1100, 1099, 1050, 1049, 1024, 981, 980, 851, 850, 768, 641],
     "mobile": [390, 320, 360, 375, 430, 640, 768, 820, 1024],
 }
 MEASURE = Path(__file__).with_name("site_alignment.js").read_text(encoding="utf-8")
@@ -107,21 +107,22 @@ def audit(browser, args, view, results):
             check("default")
             if utility or width not in (320, 390, 768, 1024, 1366):
                 continue
-            menu = page.locator("#dashboard-more")
+            about = page.locator("#about-toggle")
             if not mobile and width >= 851:
-                menu.press("ArrowDown")
-                page.locator(".dashboard-related a:focus").wait_for()
-                check("more")
-                page.keyboard.press("Escape")
-                assert menu.evaluate("el => el === document.activeElement")
-                menu.click()
-            page.locator("#about-toggle").click()
+                # The secondary links and About follow the four tabs directly.
+                page.locator(".dashboard-tabs a").last.focus()
+                for target in ('.dashboard-related a[href*="/ismi/"]',
+                               '.dashboard-related a[href*="/supply-demand/"]', '#about-toggle'):
+                    page.keyboard.press("Tab")
+                    assert page.locator(target).evaluate("el => el === document.activeElement"), (slug, target)
+                page.keyboard.press("Enter")
+            else:
+                about.click()
             page.locator("#econ-about").wait_for()
             check("about")
             page.keyboard.press("Escape")
             page.locator("#econ-about").wait_for(state="hidden")
-            if not mobile and width >= 851:
-                assert menu.evaluate("el => el === document.activeElement")
+            assert about.evaluate("el => el === document.activeElement")
             if overview:
                 page.locator("#heat-filters summary").click()
                 page.wait_for_function("""() => {
