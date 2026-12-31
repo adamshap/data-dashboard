@@ -11841,6 +11841,43 @@ def run_chart_case(page, case, url, *, live=False):
                 document.documentElement.scrollWidth<=innerWidth+1;
         }"""):
             return "miss","FOMC tone, date controls, match details or export",case["request"]
+    if case.get("checkStatementTone"):
+        expect(page.locator("#fomc-document")).to_have_value("statement")
+        expect(page.locator("#fomc-measure")).to_have_value("apel")
+        expect(page.locator("#briefing-title")).to_have_text("FOMC Statement Tone")
+        if not page.evaluate("""()=>{
+            const {model:m,engine}=briefingView, csv=engine.csvRows(m);
+            return m.statement && m.rows.length>=176 && m.rows[0].meeting==="2006-01-31" &&
+                csv[0][0]==="Statement date" && csv.some(r=>r[0]==="2020-03-03" && r[1]==="") &&
+                m.rows.every(r=>r.meeting===r.release) && $("fomc-source").href===m.rows.at(-1).source;
+        }"""):
+            return "miss","FOMC statement dates or CSV",case["request"]
+        page.locator("#fomc-release").select_option("2020-03-03")
+        expect(page.locator("#fomc-value")).to_have_text("No matches")
+        page.locator("#fomc-measure").select_option("auto")
+        page.wait_for_function("briefingView.model.automated && briefingView.model.statement")
+        expect(page.locator("#fomc-release")).to_have_value("2020-03-03")
+        if not page.evaluate("Number.isFinite(briefingView.model.rows[briefingView.model.index].value)"):
+            return "miss","Statement AI score unavailable when the dictionary has no matches",case["request"]
+    if source := case.get("checkAutoTone"):
+        expect(page.locator("#fomc-document")).to_have_value(source)
+        expect(page.locator("#fomc-measure")).to_have_value("auto")
+        if not page.evaluate("""async source=>{
+            const {model:m,engine}=briefingView, r=m.rows[m.index];
+            const csv=engine.csvRows(m), png=await createBriefingPNG(briefingView,m.title);
+            return m.documentType===source && m.automated && !m.archive && m.rows.length>=97 &&
+                r.excerpts.length===$("fomc-excerpts").children.length && $("fomc-votes").children.length===3 &&
+                $("fomc-measure").querySelector('[value="readers"]').disabled===(source!=="minutes") &&
+                $("fomc-dictionary").hidden && !$("fomc-replication").hidden && $("fomc-source").href===r.source &&
+                chart.scales.y.max===2 && csv[m.index+1][2]===r.value && csv[m.index+1].slice(3,6).join()===r.parts.join() &&
+                png.type==="image/png" && png.size>5000 && document.documentElement.scrollWidth<=innerWidth+1;
+        }""",source):
+            return "miss","AI model source, excerpts, formula, scale or export",case["request"]
+        if source=="statement":
+            for other in ("press","minutes","statement"):
+                page.locator("#fomc-document").select_option(other)
+                page.wait_for_function("s=>briefingView.model.documentType===s && briefingView.model.automated",arg=other)
+                expect(page.locator("#fomc-measure")).to_have_value("auto")
     if initial := case.get("checkToneMeasure"):
         measure = page.locator("#fomc-measure")
         expect(measure).to_have_value(initial)

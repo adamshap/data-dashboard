@@ -176,7 +176,7 @@ function linkedDefinitionView() {
   return {fromDefinition:true,selected:valid ? [id] : [],rates:valid ? {[id]:rate} : {}};
 }
 const linkedChart=chartGenie && window.location?.search && new URLSearchParams(window.location.search).get("chart");
-const linkedPreset=["cyclical-pce","implied-path","expectations","job-flows","fomc-tone","fomc-press"].includes(linkedChart) && linkedChart;
+const linkedPreset=["cyclical-pce","implied-path","expectations","job-flows","fomc-tone","fomc-press","fomc-statement"].includes(linkedChart) && linkedChart;
 const savedView=linkedDefinitionView() || readViewPreferences();
 if(savedView) {
   const original=savedView.seriesOrigin;
@@ -4713,8 +4713,8 @@ function drawBriefing() {
       if (outcome.cancelled) return;
       if (outcome.error) {
         $("fomc-range").value=String(model.years);
-        $("fomc-document").value=model.press?"press":"minutes";
-        $("fomc-measure").value=model.ai?"readers":"apel";
+        $("fomc-document").value=model.documentType;
+        $("fomc-measure").value=model.method;
         document.querySelector(".chart-commands .command-result").textContent=outcome.error;
       } else {
         rememberChartEdit(before);
@@ -8339,7 +8339,7 @@ function interactiveExportSuffix() {
   if (kind) return kind.toLowerCase().replace(/[^a-z0-9-]+/g,"-")+"-"+$("start").value+"-to-"+$("end").value;
 }
 function briefingExportSuffix(model) {
-  if (model?.kind==="fomcTone") return (model.press?"fomc-press-tone-":model.ai?"fomc-ai-tone-":"fomc-minutes-tone-")+model.rows[0].release+"-to-"+model.date;
+  if (model?.kind==="fomcTone") return ("fomc-"+model.documentType+"-"+model.method+"-tone-")+model.rows[0].release+"-to-"+model.date;
   if (model?.kind==="line" && model.dates?.length) {
     const start=model.dates[0];
     return "real-labor-income-"+start+(start===model.date?"":"-to-"+model.date);
@@ -20340,8 +20340,11 @@ async function runChartPreset(key,request) {
       return executeBriefing({kind:"headline",family:"pce",end:null,years:["2016","2019"],only:null},
         await briefingModule(),{newChart:true});
     case "fomc-press":
+    case "fomc-statement":
     case "fomc-tone":
-      return executeBriefing({kind:"fomcTone",toneSource:key==="fomc-press"?"press":"minutes",toneMethod:request?.toneMethod==="readers"?"readers":"apel",years:request?.years || 0},await briefingModule(),{newChart:true});
+      return executeBriefing({kind:"fomcTone",toneSource:key==="fomc-press"?"press":key==="fomc-statement"?"statement":"minutes",
+        toneMethod:["auto","readers"].includes(request?.toneMethod)?request.toneMethod:"apel",
+        years:request?.years || 0},await briefingModule(),{newChart:true});
     case "expectations":
       return executeBriefing({kind:"expectations"},await briefingModule(),{newChart:true});
     case "forecast":
@@ -20413,7 +20416,11 @@ async function runCalculator(input,command) {
   }
 }
 function fomcDataFile(command) {
-  return command.toneSource==="press"?"fomc-press":command.toneMethod==="readers"?"fomc-readers":"fomc-tone";
+  const source=["press","statement"].includes(command.toneSource)?command.toneSource:"minutes";
+  if (command.toneMethod==="auto") return "fomc-ai-"+source;
+  if (source==="statement") return "fomc-statements";
+  if (source==="press") return "fomc-press";
+  return command.toneMethod==="readers"?"fomc-readers":"fomc-tone";
 }
 // Resolve only explicit names for this local interactive tool. Broader requests
 // about rates, speakers or surprises still go through the normal parser.
@@ -20421,14 +20428,21 @@ function fomcToneShortcut(text) {
   const q=String(text).toLowerCase().replace(/[–—\/-]/g," ").replace(/[.!?]+$/,"").trim().replace(/\s+/g," ")
     .replace(/^(?:(?:show|open|plot|chart|graph|display)(?: me)? |what (?:is|was) )?(?:the )?/,"");
   const range=q.match(/ (?:for )?(?:the )?(?:last |past )?(5|10|20) (?:years|yrs)$/);
-  const base=range?q.slice(0,range.index):q;
-  if (/^(?:ai(?: generated| readers?)? (?:fomc|fed) minutes(?: tone| hawk dove)?|(?:fomc|fed) minutes(?: tone)? (?:using |with )?ai(?: generated| readers?)?)$/.test(base))
-    return {action:"preset",key:"fomc-tone",toneMethod:"readers",years:Number(range?.[1]||0)};
+  const raw=range?q.slice(0,range.index):q;
+  const years=Number(range?.[1]||0);
+  if (/^(?:fomc|fed) minutes (?:six|6|ai) readers?(?: archive)?$/.test(raw))
+    return {action:"preset",key:"fomc-tone",toneMethod:"readers",years};
+  const base=raw.replace(/^ai(?: generated)? | (?:using |with )?ai(?: generated)?$/g,"");
+  const toneMethod=raw===base?"apel":"auto";
   const subject=base.replace(/’/g,"'")
     .replace(/^(?:how (?:hawkish|dovish) (?:was|were|is|are) (?:the )?|(?:tone|sentiment|hawk dove|hawkish dovish)(?: index)? (?:of |in |from )(?:the )?)/,"")
     .replace(/ (?:tone|sentiment|hawk dove|hawkish dovish)(?: tone)?(?: index| chart)?$/,"");
   if (/^(?:(?:fomc|fed|federal reserve)(?: meeting)?(?: chair(?:man)?(?:'s)?)?|chair(?:man)?(?:'s)?)(?: (?:at|in|during) (?:the )?)? ?(?:press conferences?|pressers?)$/.test(subject))
-    return {action:"preset",key:"fomc-press",years:Number(range?.[1]||0)};
+    return {action:"preset",key:"fomc-press",years,toneMethod};
+  if (/^(?:fomc|fed|federal reserve)(?: monetary policy| policy)? statements?$/.test(subject))
+    return {action:"preset",key:"fomc-statement",years,toneMethod};
+  if (toneMethod==="auto" && /^(?:fomc|fed|federal reserve)(?: meeting)? minutes$/.test(subject))
+    return {action:"preset",key:"fomc-tone",years,toneMethod};
   const name=/^(?:(?:(?:fomc|fed|federal reserve)(?: meeting)? minutes?|fomc|fed) (?:hawk(?:ish)?(?: dove| dovish)?|dovish|hawkishness|dovishness|tone|sentiment)(?: tone)?(?: index| chart)?|(?:hawk dove|hawkish dovish|hawkishness|tone|sentiment)(?: index)? (?:of |in |from )?(?:the )?(?:fed|fomc|federal reserve) minutes|hawk dove(?: tone)?(?: index)?|how (?:hawkish|dovish) (?:are|were) (?:the )?(?:fomc|fed) minutes)(?: (?:for )?(?:the )?(?:last |past )?(5|10|20) (?:years|yrs))?$/;
   const match=q.match(name);
   return match ? {action:"preset",key:"fomc-tone",years:Number(match[1]||0)} : null;

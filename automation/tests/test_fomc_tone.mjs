@@ -72,7 +72,40 @@ for(const votes of [[],[1,1,1,1,1],[0,0,0,0,0,3],[1,0,0,0,0,0.5]]) {
 }
 const recent=fomcModel({...readerRequest,years:5},ballots);
 assert.ok(recent.rows.length<ballots.length && recent.date===panel.date);
-assert.deepEqual(fomcConfig(panel).options.plugins.tooltip.callbacks.label({dataIndex:4}),["Hawkish  +0.83","Average of 6 AI readers"]);
+assert.deepEqual(fomcConfig(panel).options.plugins.tooltip.callbacks.label({dataIndex:4}),["Hawkish +0.83","Average of 6 AI readers"]);
+const statements=JSON.parse(readFileSync(new URL("../../assets/fomc-statements.json",import.meta.url)));
+const statementRequest={toneSource:"statement"};
+const releases=fomcModel(statementRequest,statements);
+assert.equal(releases.statement,true);
+assert.ok(releases.rows.length>=176);
+assert.equal(releases.title,"FOMC Statement Tone");
+assert.equal(releases.rows[0].release,"2006-01-31");
+assert.equal(releases.rows.find(r=>r.meeting==="2020-03-03").value,null);
+assert.equal(fomcRows(releases).find(r=>r[0]==="2020-03-03")[1],"");
+assert.throws(()=>fomcModel(statementRequest,press));
+assert.throws(()=>fomcModel(statementRequest,[{...statements[0],source:statements[1].source}]));
+for (const [source,docs,expected] of [["minutes",raw,272],["press",press,97],["statement",statements,176]]) {
+  const rows=JSON.parse(readFileSync(new URL("../../assets/fomc-ai-"+source+".json",import.meta.url)));
+  const request={toneSource:source,toneMethod:"auto"};
+  const ai=fomcModel(request,rows);
+  assert.ok(ai.automated && !ai.archive && ai.ai);
+  assert.equal(ai.documentType,source);
+  assert.ok(ai.rows.length>=expected);
+  const csv=fomcRows(ai);
+  assert.equal(csv.length,rows.length+1);
+  for (const [i,r] of rows.entries()) {
+    const ref=docs.find(d=>d.meeting===r.meeting);
+    assert.equal(ref.source,r.source);
+    assert.deepEqual(csv[i+1],[ref.release || ref.meeting,ref.chair || ref.meeting,r.value,...r.parts,r.source]);
+    assert.ok(Math.abs(r.value-Math.max(-2,Math.min(2,r.parts.reduce((a,b)=>a+b,0))))<1e-6);
+  }
+  assert.equal(fomcConfig(ai,true).options.scales.y.max,2);
+  assert.equal(fomcModel({...request,years:5},rows).date,ai.date);
+  assert.throws(()=>fomcModel(request,docs));
+  assert.throws(()=>fomcModel(request,[{...rows[0],parts:[]}]));
+  assert.throws(()=>fomcModel(request,[{...rows[0],value:3}]));
+  assert.throws(()=>fomcModel(request,[{...rows[0],excerpts:[]}]));
+}
 assert.equal(model.showChairChanges,true);
 assert.deepEqual(model.chairChanges.map(c=>c.name),["Bernanke","Yellen","Powell","Warsh"]);
 assert.deepEqual(talks.chairChanges.map(c=>c.start),["2014-02-03","2018-02-05","2026-05-22"]);

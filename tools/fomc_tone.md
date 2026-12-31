@@ -1,4 +1,4 @@
-# Hawk–dove tone of FOMC minutes and Chair press conferences
+# Hawk–dove tone of FOMC minutes, statements and Chair press conferences
 
 The [FOMC calendar](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm) links to the minutes. The [Board’s monetary policy feed](https://www.federalreserve.gov/feeds/press_monetary.xml) provides a second way to find newly published minutes before the calendar updates. Each row in `assets/fomc-tone.json` records the meeting end date, publication date, minutes URL, counts and all matched term and modifier combinations. Use the publication date on the chart. The archived series starts with the February 1993 meeting.
 
@@ -10,6 +10,12 @@ For each term in `fomc_dictionary.json`, the first list contains hawkish modifie
 
 For H hawkish and D dovish matches, the score is 100 × (H − D) / (H + D). That centers equation (1) at zero and scales it to ±100. A score of +60 means 80% of matches were hawkish. The score measures language, without using prices, market expectations, votes or AI judgments. The first 272 releases were verified against the research history using all 6,738 matches.
 
+## Statements
+
+The [Board calendar](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm) and monetary policy feed identify releases, including unscheduled statements. The series starts in January 2006 and uses the published statement date. We check the title and date, remove the release header and stop before voting records, implementation notes and press contacts. Strategy documents and the October 2019 implementation-only notice are excluded. The Board’s June 28, 2007 statement has 20070618 in its file name. Its printed date determines its position.
+
+Run `python tools/update_fomc_statements.py --rebuild` to read the archive. Seven of the first 176 statements have no matches in the Apel dictionary. These have blank scores in the chart and CSV. The AI model can still score the text.
+
 ## Chair press conferences
 
 The source selector opens a separate series from the [Fed’s press conferences](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm), beginning with [April 27, 2011](https://www.federalreserve.gov/mediacenter/files/FOMCpresconf20110427.pdf). Points use the conference date. The source link for each point opens the transcript PDF. The two histories have different frequencies and cover different speakers. Do not interpret the difference as a policy surprise.
@@ -20,18 +26,46 @@ Run `python -m pip install lxml==6.1.1 pypdf==6.14.2` and `python tools/update_f
 
 ## AI Generated
 
-Apel et al. is the default measure for both sources. For minutes, the Measure menu also offers an archived average of six AI ratings. Two panels of three readers from the same model family each read the same five selected sentences per release. Selection favored discussion of future policy, timing and alternative actions. The readers assessed the policy outlook from just after the decision through the coming meetings to about a year ahead. They did not see subsequent decisions or market reactions.
+Apel et al. is the default for all three sources. AI Generated estimates the policy outlook from −2 (strongly dovish) to +2 (strongly hawkish). A ridge regression learns from the average scores of six AI readers of FOMC minutes. It uses only the chosen document when scoring a release. No market response, subsequent policy decision or other document from the meeting is an input.
+
+### Replicate the scores
+
+From a checkout of this repository, run the following commands with Python 3.13. After installing the dependencies, replication works offline without a model account or API key.
+
+```sh
+python -m pip install numpy==2.4.6 lxml==6.1.1
+python tools/fomc_ai.py
+python tools/test_fomc_ai.py
+python tools/fomc_ai.py --weights 2026 > weights-2026.csv
+python tools/fomc_ai.py --weights full > weights-future.csv
+```
+
+The [replication script](fomc_ai.py) refits each model and checks every published score and component. Inputs include the [original ratings](../assets/fomc-readers.json) and the exact excerpts alongside the results for [minutes](../assets/fomc-ai-minutes.json), [statements](../assets/fomc-ai-statement.json) and [press conferences](../assets/fomc-ai-press.json). Each observation includes a link to the official document. The **Score details** panel shows the excerpts in the chart. CSV exports include the three signed contributions. The two optional commands show how to export the coefficients of a historical model or the model used for new releases.
+
+### Calculation
+
+1. The [sentence selector](fomc_features.py) ranks sentences of 35 to 650 characters by discussion of future policy, rates, asset purchases, timing, breadth of support and alternatives. It penalizes references to markets, staff and technical operations. It retains up to five unique sentences in their original order, using the same five as the original panels for minutes. Conference excerpts include only the Chair’s words.
+2. Count lowercase English words and adjacent word pairs within each sentence. Keep terms appearing in at least three training documents and at most 80% of them. Multiply log(1 + count) by log((1 + training sample size) / (1 + document frequency)). Scale this vector to unit length.
+3. The guidance rules recognize tightening and easing language, with discounts for conditional views and limited support. Take twice the difference between the strongest tightening and easing signals for rates. With no rate signal, take 1.5 times that difference for asset policy. An absence of both signals gives zero for this feature.
+4. Fit ridge regression against the six-reader means. The design matrix X contains the normalized word features, the guidance feature and a constant. The coefficient vector is Xᵀ(XXᵀ + I)⁻¹y. The unit penalty applies to every coefficient. Add the contributions of words, guidance and the intercept, each rounded to six decimals. Bound the sum to [−2, +2].
+5. For the historical comparison, leave out every training example from the document’s meeting year across all three sources. Subsequent documents use all 272 training meetings through December 9, 2026. The panel stays fixed. New releases never change an older reading.
+
+The correlation with the six-reader mean was 0.716 across the 272 held-out minutes. This is a retrospective agreement check. Training for older meetings includes later years. Model design used the historical panel. This exercise does not establish forecasting accuracy or independent validation on statements or press conferences.
+
+### Six-reader minutes archive
+
+The minutes menu retains the original judgments as a separate series. Two panels of three readers from the same model family each read the same five selected sentences per release. Selection favored discussion of future policy, timing and alternative actions. The readers assessed the policy outlook from just after the decision through the coming meetings to about a year ahead. They did not see subsequent decisions or market reactions.
 
 Each reader gave one rating per release. An explicit, broadly supported path of tightening scores +2 and a hawkish lean scores +1. A dovish lean scores −1 and a broadly supported easing path scores −2. Mixed views or no clear direction score 0. The action taken at the meeting alone earns no points. Readers gave priority to the expected rate path, using asset purchases or runoff when rate guidance was unclear.
 
-To reproduce a point, add the six integer ratings in the CSV or the `votes` array in [the archive](../assets/fomc-readers.json) and divide by six. Zero can reflect either agreement on neutral or offsetting views. The judgments depend on the chosen excerpts and can vary across readings. The 272 releases through December 30, 2026 are fixed. Extending this measure requires six new ratings per release. Only the dictionary series update automatically.
+To reproduce a point, add the six integer ratings in the CSV or the `votes` array in [the archive](../assets/fomc-readers.json) and divide by six. Zero can reflect either agreement on neutral or offsetting views. The judgments depend on the chosen excerpts and can vary across readings. The 272 releases through December 30, 2026 are fixed. Replaying the arithmetic reproduces the saved judgments. New AI reading sessions could produce different judgments.
 
 ## Chair changes
 
-Both charts start with bars and mark the [Board’s official Chair start dates](https://www.federalreserve.gov/aboutthefed/bios/board/boardmembership.htm) within the visible range. Use Options to switch to a line or hide Chair changes. These dates are maintained in the `chairs` list in `assets/fomc-tone.mjs`. Add a new start date when the Board records a change of Chair. The lines use calendar time and never add observations to the score, chart hover targets or CSV. Minutes tooltips identify the Chair at the meeting even when the minutes came out after a transition.
+All three sources start with bars and mark the [Board’s official Chair start dates](https://www.federalreserve.gov/aboutthefed/bios/board/boardmembership.htm) within the visible range. Use Options to switch to a line or hide Chair changes. These dates are maintained in the `chairs` list in `assets/fomc-tone.mjs`. Add a new start date when the Board records a change of Chair. The lines use calendar time and never add observations to the score, chart hover targets or CSV. Minutes tooltips identify the Chair at the meeting even when the minutes came out after a transition.
 
 ## Updates
 
-The weekday release clock dispatches `update-fomc-tone.yml` at 2 pm New York time. Scheduled checks at 9:23 am, 2:09 pm, 2:34 pm, 3:39 pm, 4:23 pm and 7:23 pm pick up late or missed postings. A conference appears only after the Board posts a readable transcript. Each reader validates its full update before replacing the previous snapshot. If one source fails, the other can still publish and the workflow reports the failed reader. A change triggers the standard protected publication and browser checks. GitHub runner and publication latency can delay the public update.
+The weekday release clock dispatches `update-fomc-tone.yml` at 2 pm New York time. Weekday checks at 2:09 and 2:34 pm and every 15 minutes from 3:09 to 3:54 pm follow the main window. Additional checks run every day at 9:23 am, 11:23 am, 1:23 pm, 4:23 pm, 5:23 pm, 7:23 pm and 9:23 pm New York time. A conference appears only after the Board posts a readable transcript. The workflow runs the three Fed adapters and then runs `python tools/fomc_ai.py --refresh`. This reads newly available texts, confirms the document against its dictionary record and recomputes the AI scores. It retries missing readings and checks preliminary transcripts again. Each reader validates its update before replacing the previous snapshot. If one source fails, the others can still publish and the workflow reports the failure. A change triggers the standard protected publication and browser checks. GitHub runner and publication latency can delay the public update.
 
 Run `python -m pip install lxml==6.1.1`, `python tools/test_fomc_tone.py`, `python tools/update_fomc_tone.py` and `node automation/tests/test_fomc_tone.mjs` from the repository root. To audit a historical row with its original HTML bytes, call `observation(meeting, release, source, raw, load())` from `tools.update_fomc_tone`. The linked historical sources may change. The updater preserves previously recorded vintages.

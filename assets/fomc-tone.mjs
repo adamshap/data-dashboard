@@ -1,4 +1,4 @@
-// Both Board documents use the same dictionary. See tools/fomc_tone.md.
+// Board documents share the Apel dictionary and the fitted tone model. See tools/fomc_tone.md.
 const hawk="#ad4a48", dove="#205d91", ink="#193f5c";
 const fmt=new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
 const date=d=>fmt.format(new Date(d));
@@ -66,38 +66,54 @@ function chairMarkers(changes,exporting) {
 }
 
 export function fomcModel(command,history) {
-  const press=command.toneSource==="press";
-  const ai=!press && command.toneMethod==="readers";
+  const press=command.toneSource==="press", statement=command.toneSource==="statement";
+  const documentType=press?"press":statement?"statement":"minutes";
+  const archive=documentType==="minutes" && command.toneMethod==="readers";
+  const automated=command.toneMethod==="auto", ai=archive || automated;
+  const method=archive?"readers":automated?"auto":"apel";
   if (!Array.isArray(history) || !history.length) throw Error("FOMC history is unavailable. Try again shortly.");
-  // Use the date of the conference, never the publication date of the related minutes.
-  if (press) history=history.map(r=>({...r,release:r.meeting}));
+  if (press || statement) history=history.map(r=>({...r,release:r.meeting}));
   const years=[5,10,20].includes(command.years)?command.years:0;
   const dateKey=history.at(-1).release, start=new Date(dateKey);
   start.setUTCFullYear(start.getUTCFullYear()-years);
   const rows=history.filter(r=>!years || Date.parse(r.release)>=start.getTime()).map(r=>{
-    if (!/^https:\/\/www\.federalreserve\.gov\//.test(r.source) || !Number.isFinite(Date.parse(r.release)) ||
-        !Number.isFinite(Date.parse(r.meeting)) || (press
-          ? !r.chair || r.source.toLowerCase()!=="https://www.federalreserve.gov/mediacenter/files/fomcpresconf"+r.meeting.replaceAll("-","")+".pdf"
-          : r.meeting>=r.release)) throw Error("Could not verify this FOMC observation.");
-    if (ai) {
+    const stamp=r.meeting.replaceAll("-","");
+    const validSource=press ? r.chair && r.source.toLowerCase()==="https://www.federalreserve.gov/mediacenter/files/fomcpresconf"+stamp+".pdf"
+      : statement ? /^https:\/\/www\.federalreserve\.gov\/newsevents\/(?:pressreleases\/monetary|press\/monetary\/)\d{8}[a-z]\.htm$/.test(r.source)
+        && r.source.slice(-13,-5)===(stamp==="20070628"?"20070618":stamp)
+      : r.meeting<r.release && /^https:\/\/www\.federalreserve\.gov\//.test(r.source);
+    if (!validSource || !Number.isFinite(Date.parse(r.release)) || !Number.isFinite(Date.parse(r.meeting)))
+      throw Error("Could not verify this FOMC observation.");
+    if (automated) {
+      if (!Array.isArray(r.excerpts) || !r.excerpts.length || r.excerpts.length>5 ||
+          r.excerpts.some(s=>typeof s!=="string" || s.length<35) ||
+          !Number.isFinite(r.value) || Math.abs(r.value)>2 ||
+          !Array.isArray(r.parts) || r.parts.length!==3 || !r.parts.every(Number.isFinite) ||
+          Math.abs(r.value-Math.max(-2,Math.min(2,r.parts.reduce((a,b)=>a+b,0))))>1e-6)
+        throw Error("The model score is incomplete.");
+      return r;
+    }
+    if (archive) {
       if (!Array.isArray(r.votes) || r.votes.length!==6 || r.votes.some(v=>!Number.isInteger(v)||Math.abs(v)>2))
         throw Error("The six AI ratings are incomplete.");
       return {...r,value:r.votes.reduce((sum,v)=>sum+v,0)/6};
     }
-    if (!Number.isInteger(r.h) || !Number.isInteger(r.d) || Math.min(r.h,r.d)<0 || !r.pairs?.length ||
+    if (!Number.isInteger(r.h) || !Number.isInteger(r.d) || Math.min(r.h,r.d)<0 || !Array.isArray(r.pairs) ||
         r.h!==r.pairs.reduce((n,p)=>n+Math.max(p[2],0),0) || r.d!==r.pairs.reduce((n,p)=>n-Math.min(p[2],0),0) ||
-        !(r.h+r.d)) throw Error("Could not verify this FOMC observation.");
-    return {...r,value:100*(r.h-r.d)/(r.h+r.d)};
+        (!statement && !(r.h+r.d))) throw Error("Could not verify this FOMC observation.");
+    return {...r,value:r.h+r.d?100*(r.h-r.d)/(r.h+r.d):null};
   });
   if (!rows.length || rows.some((r,i)=>i && rows[i-1].release>=r.release))
     throw Error("The FOMC release history is incomplete.");
   const selected=rows.findIndex(r=>r.release===command.release);
-  return {kind:"fomcTone",press,ai,style:command.toneStyle==="line"?"line":"bar",
-    title:press?"Press Conference Tone":"FOMC Minutes Tone",
-    subtitle:ai?"AI Generated · Archived through "+date(dateKey)+" · −2 dovish to +2 hawkish":
+  return {kind:"fomcTone",press,statement,documentType,ai,automated,archive,method,style:command.toneStyle==="line"?"line":"bar",
+    title:press?"Press Conference Tone":statement?"FOMC Statement Tone":"FOMC Minutes Tone",
+    subtitle:archive?"6 readers · Archived through "+date(dateKey)+" · −2 dovish to +2 hawkish":
+      automated?"AI Generated · −2 dovish to +2 hawkish":
       (press?"Chair’s remarks and answers":"Apel et al. · By release date")+" · Positive is hawkish, negative is dovish",
-    source:ai?"Federal Reserve Board · EconHeatmap AI ratings":credit,
-    note:ai?"Average of six AI ratings of the policy outlook in the minutes.":
+    source:ai?"Federal Reserve Board · EconHeatmap "+(automated?"AI model":"AI reader ratings"):credit,
+    note:archive?"Average of six AI ratings of the policy outlook in the minutes.":
+      automated?"Policy outlook estimated from up to five excerpts. Trained on six AI readers’ ratings of the minutes.":
       "Hawkish minus dovish matches as a share of all matches, scaled from −100 to +100.",
     showChairChanges:command.showChairChanges!==false,
     chairChanges:chairs.filter(c=>c.start>=rows[0].release && c.start<=dateKey),
@@ -105,12 +121,23 @@ export function fomcModel(command,history) {
 }
 
 export function fomcRows(model) {
-  if (model.ai) return [["Release date","Meeting date","AI Generated",...model.rows[0].votes.map((_,i)=>"Reader "+(i+1)),"Minutes"],
+  if (model.automated) return [[model.press?"Conference date":"Release date",model.press?"Chair":"Meeting date","AI Generated","Words","Policy guidance","Intercept","Source"],
+    ...model.rows.map(r=>[r.release,r.chair || r.meeting,r.value,...r.parts,r.source])];
+  if (model.archive) return [["Release date","Meeting date","6 readers · archive",...model.rows[0].votes.map((_,i)=>"Reader "+(i+1)),"Minutes"],
     ...model.rows.map(r=>[r.release,r.meeting,r.value,...r.votes,r.source])];
+  if (model.statement) return [["Statement date","Hawk-dove index","Hawkish matches","Dovish matches","Statement"],
+    ...model.rows.map(r=>[r.meeting,r.value===null?"":Number(r.value.toFixed(6)),r.h,r.d,r.source])];
   if (model.press) return [["Conference date","Chair","Hawk-dove index","Hawkish matches","Dovish matches","Transcript"],
     ...model.rows.map(r=>[r.meeting,r.chair,Number(r.value.toFixed(6)),r.h,r.d,r.source])];
   return [["Release date","Meeting date","Hawk-dove index","Hawkish matches","Dovish matches","Minutes"],
     ...model.rows.map(r=>[r.release,r.meeting,Number(r.value.toFixed(6)),r.h,r.d,r.source])];
+}
+
+function displayValue(model,r) {
+  if (r.value===null) return "No matches";
+  const digits=model.ai?2:1;
+  const n=Number(r.value.toFixed(digits));
+  return direction(n)+" "+signed(n,digits);
 }
 
 // Use actual dates, including the unscheduled meetings. A short gap should
@@ -130,7 +157,7 @@ function toneBars(model,exporting) {
       if (model.rows[i].value===0) ctx.fillRect(bar.x-bar.width/2,bar.y-scale,bar.width,2*scale);
     }
     const selected=bars[model.index];
-    if (selected) {
+    if (selected && model.rows[model.index].value!==null) {
       ctx.fillStyle=ink;
       ctx.strokeStyle="#fff";
       ctx.lineWidth=scale;
@@ -163,7 +190,7 @@ export function fomcConfig(model,exporting=false) {
     gradient.addColorStop(1,dove);
     return gradient;
   }
-  const label=model.ai?"AI Generated":"Hawk–dove tone";
+  const label=model.archive?"6 readers · archive":model.ai?"AI Generated":"Hawk–dove tone";
   const colors=points.map(p=>p.y>0?hawk:p.y<0?dove:ink);
   const dataset=bar?{label,data:points,backgroundColor:colors,hoverBackgroundColor:colors,
     borderWidth:0,grouped:false,inflateAmount:0,clip:false}:{
@@ -198,8 +225,8 @@ export function fomcConfig(model,exporting=false) {
         const chair=r.chair || (model.showChairChanges && chairs.findLast(c=>c.start<=r.meeting)?.name);
         return date(r.release)+(chair?" · "+chair:"");
       },
-      label:({dataIndex:i})=>{const r=rows[i];return [direction(r.value)+"  "+signed(r.value,model.ai?2:1),
-        model.ai?"Average of 6 AI readers":r.h+" hawkish · "+r.d+" dovish"];}
+      label:({dataIndex:i})=>{const r=rows[i];return [displayValue(model,r),
+        model.automated?"AI Generated":model.archive?"Average of 6 AI readers":r.h+" hawkish · "+r.d+" dovish"];}
     }}}}};
 }
 
@@ -211,26 +238,32 @@ export function toneControls(view,change,save,getChart) {
   const style=el("fomc-style"),measure=el("fomc-measure");
   style.value=model.style;
   style.onchange=()=>change({...command,toneStyle:style.value});
-  el("fomc-measure-label").hidden=model.press;
-  measure.value=model.ai?"readers":"apel";
+  const archiveOption=measure.querySelector('[value="readers"]');
+  archiveOption.disabled=archiveOption.hidden=model.documentType!=="minutes";
+  measure.value=model.method;
   measure.onchange=()=>change({...command,toneMethod:measure.value});
   const changes=el("fomc-chair-changes");
   changes.checked=model.showChairChanges;
   changes.onchange=()=>change({...command,showChairChanges:changes.checked});
-  documentType.value=model.press?"press":"minutes";
-  documentType.onchange=()=>change({...command,toneSource:documentType.value,release:undefined});
-  el("fomc-date-label").textContent=model.press?"Conference date":"Release date";
+  documentType.value=model.documentType;
+  documentType.onchange=()=>change({...command,toneSource:documentType.value,
+    toneMethod:model.archive?"auto":model.method,release:undefined});
+  el("fomc-date-label").textContent=model.press?"Conference date":model.statement?"Statement date":"Release date";
   for(const step of ["previous","next"])
-    el("fomc-"+step).setAttribute("aria-label",(step==="previous"?"Previous":"Next")+(model.press?" conference":" release"));
+    el("fomc-"+step).setAttribute("aria-label",(step==="previous"?"Previous":"Next")+(model.press?" conference":model.statement?" statement":" release"));
   el("fomc-dictionary").hidden=model.ai;
-  el("fomc-details-title").textContent=model.ai?"Reader ratings":"Dictionary matches";
+  el("fomc-replication").hidden=!model.ai;
+  el("fomc-excerpts").hidden=!model.automated;
+  el("fomc-details-title").textContent=model.automated?"Score details":model.archive?"Reader ratings":"Dictionary matches";
   el("fomc-pairs").closest("table").hidden=model.ai;
   el("fomc-votes").hidden=!model.ai;
-  el("fomc-scope").textContent=model.ai?
+  el("fomc-scope").textContent=model.automated?
+    "A ridge regression trained on six AI readers’ ratings of FOMC minutes scores policy guidance and wording in up to five excerpts. Positive is hawkish, negative is dovish."+(model.press?" Only the Chair’s remarks and answers count.":""):
+    model.archive?
     "Six AI readers each rated the policy outlook in five excerpts from the minutes. The chart averages their ratings from −2 (strongly dovish) to +2 (strongly hawkish). Zero indicates no net tilt.":
     model.press?
     "Only the Chair’s opening remarks and answers count. Reporters’ questions are excluded.":
-    "Scores use the policymakers’ discussion in the minutes.";
+    model.statement?"Statements with no matching phrases have no score.":"Scores use the policymakers’ discussion in the minutes.";
   picker.replaceChildren(...rows.slice().reverse().map(r=>new Option(date(r.release),r.release)));
   span.value=String(model.years);
   span.onchange=()=>change({...command,years:Number(span.value),release:undefined});
@@ -240,18 +273,24 @@ export function toneControls(view,change,save,getChart) {
     el("fomc-previous").disabled=model.index===0;
     el("fomc-next").disabled=model.index===rows.length-1;
     const output=el("fomc-value");
-    output.textContent=direction(r.value)+" "+signed(r.value,model.ai?2:1);
-    output.style.color=r.value>0?hawk:r.value<0?dove:ink;
-    el("fomc-counts").textContent=model.ai?"6 AI readers":r.h+" hawkish · "+r.d+" dovish";
+    output.textContent=displayValue(model,r);
+    output.style.color=output.textContent.startsWith("Hawkish")?hawk:output.textContent.startsWith("Dovish")?dove:ink;
+    el("fomc-counts").textContent=model.automated?r.excerpts.length+" excerpts":model.archive?"6 AI readers":r.h+" hawkish · "+r.d+" dovish";
     const link=el("fomc-source");
     link.href=r.source;
-    link.textContent=model.press?r.chair+(r.preliminary?" · Preliminary":"")+" PDF ↗":date(r.meeting)+" meeting ↗";
-    link.setAttribute("aria-label",model.press?"Chair "+r.chair+" transcript, "+date(r.meeting)+" (PDF)":date(r.meeting)+" meeting minutes");
+    link.textContent=model.press?r.chair+(r.preliminary?" · Preliminary":"")+" PDF ↗":model.statement?"Statement ↗":date(r.meeting)+" meeting ↗";
+    link.setAttribute("aria-label",model.press?"Chair "+r.chair+" transcript, "+date(r.meeting)+" (PDF)":date(r.meeting)+(model.statement?" FOMC statement":" meeting minutes"));
     const body=el("fomc-pairs");
     body.replaceChildren();
-    el("fomc-votes").replaceChildren(...(r.votes || []).map((n,i)=>{
+    el("fomc-excerpts").replaceChildren(...(r.excerpts || []).map(text=>{
+      const li=document.createElement("li");
+      li.textContent=text;
+      return li;
+    }));
+    el("fomc-pairs").closest("table").hidden=model.ai || r.value===null;
+    el("fomc-votes").replaceChildren(...(r.votes || r.parts || []).map((n,i)=>{
       const span=document.createElement("span");
-      span.textContent="Reader "+(i+1)+" · "+signed(n,0);
+      span.textContent=model.automated?["Words","Policy guidance","Intercept"][i]+" "+signed(n,3):"Reader "+(i+1)+" · "+signed(n,0);
       return span;
     }));
     for(const [term,modifier,count] of r.pairs || []) {
