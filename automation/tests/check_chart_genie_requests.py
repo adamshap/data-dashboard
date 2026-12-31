@@ -1428,7 +1428,7 @@ def check_tool_transitions(page, spec, initial):
         page.wait_for_selector("body:not([data-chart-loading])",timeout=20000)
     return page.evaluate("""async ([spec,initial])=>{
         const controls={
-            expectations:"expectations-month",
+            expectations:"expectations-month","fomc-tone":"fomc-release",
             inflation:"contribution-basket","inflation-timing":"contribution-basket","inflation-bands":"band-index",
             "custom-inflation":"basket-rate",waterfall:"waterfall-measure",trend:"trend-category",
             "job-flows":"fd-month","labor-outcomes":"labor-measure","cyclical-pce":"cyclical-pce",path:"treasury-curve-canvas",oil:"oil-months"
@@ -11794,6 +11794,24 @@ def run_chart_case(page, case, url, *, live=False):
                     return "miss","Expectations PNG or width",mode
             if not page.evaluate(SNAPSHOT,None)["expectations"]:
                 return "miss","Could not restore expectations bars",current
+    if case.get("checkMinutesTone"):
+        if not page.evaluate("""async ()=>{
+            const view=briefingView, m=view?.model, picker=$("fomc-release");
+            if (m?.kind!=="fomcTone" || !picker.offsetWidth || picker.options.length!==m.rows.length ||
+                m.rows.length<272 || m.rows[0].release!=="1993-03-26" ||
+                picker.value!==m.date || m.rows.find(r=>r.release==="2026-12-30")?.value!==60 ||
+                chart.data.datasets[0].data.length!==m.rows.length) return false;
+            $("fomc-previous").click();
+            const prior=m.rows.at(-2);
+            if (picker.value!==prior.release || $("fomc-source").href!==prior.source ||
+                $("fomc-pairs").rows.length!==prior.pairs.length) return false;
+            $("fomc-next").click();
+            const csv=view.engine.csvRows(m), png=await createBriefingPNG(view,m.title);
+            return picker.value===m.date && csv.length===m.rows.length+1 &&
+                csv.at(-1)[0]===m.date && png.type==="image/png" && png.size>5000 &&
+                document.documentElement.scrollWidth<=innerWidth+1;
+        }"""):
+            return "miss","FOMC tone, date controls, match details or export",case["request"]
     if spec := case.get("checkToolTransitions"):
         if problem := check_tool_transitions(page,spec,prior_series):
             return "miss", problem, case["request"]

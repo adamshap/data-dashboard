@@ -35,7 +35,7 @@ SLOTS = {
     "12:05": (MARKETS, ACTIVITY),
     "12:45": (ACTIVITY, RECOVERY),
     "13:17": (PRICES, "update-pce-detail.yml", RECOVERY),
-    "14:00": (ACTIVITY, PUBLIC),
+    "14:00": (ACTIVITY, PUBLIC, "update-fomc-tone.yml"),
     "16:47": (MARKETS, RECOVERY),
     "17:17": (PUBLIC,),
     "18:33": (CURVES,),

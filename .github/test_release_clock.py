@@ -6,6 +6,19 @@ import release_clock as clock
 
 
 class ClockTest(unittest.TestCase):
+    def test_fomc_minutes_dispatch_in_winter_and_summer(self):
+        for day,hour in (("2026-12-30",19),("2027-06-23",18)):
+            label = day + " 14:00"
+            target = clock.parse_target("data-dashboard", label)
+            self.assertEqual(target.hour, hour)
+            with patch.object(clock.time, "time", return_value=target.timestamp()), \
+                    patch.object(clock, "runs", return_value=[]), \
+                    patch.object(clock, "dispatch") as start:
+                clock.fire("data-dashboard", label)
+                start.assert_any_call("update-fomc-tone.yml")
+                start.assert_any_call(clock.ACTIVITY)
+                start.assert_any_call(clock.PUBLIC, origin="clock")
+
     def test_brent_evening_checks(self):
         for label in ["2026-12-23 18:43", "2027-06-23 19:43"]:
             target = clock.parse_target("data-dashboard", label)

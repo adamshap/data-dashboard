@@ -1,6 +1,7 @@
 import {switchOutlook,forecastBars,forecastDifference,referenceIds,spfInflationRequest} from "./outlook-sources.mjs";
 import {expectationIds,expectationModel,expectationRows,expectationConfig} from "./inflation-expectations.mjs?v=12";
-export {switchOutlook,referenceIds};
+import {fomcModel,fomcRows,fomcConfig,toneControls} from "./fomc-tone.mjs?v=1";
+export {switchOutlook,referenceIds,toneControls};
 
 const palette=["#29567c","#53802c","#a66813"];
 const linePalette=["#29567c","#b94f41","#00849a"];
@@ -179,7 +180,7 @@ export function edit(text,previous) {
   const q=normalizedRequest(text);
   const measure=switchMeasure(text,previous);
   if (measure) return measure;
-  if (previous.kind==="oilCurve") return null;
+  if (previous.kind==="oilCurve" || previous.kind==="fomcTone") return null;
   if (previous.kind==="spfOutlook") return switchOutlook(q,previous);
   if (previous.kind==="waterfall") {
     const range=q.match(new RegExp("^(?:from|since) ("+dateText+")(?: (?:to|through) ("+dateText+"|latest))?$"));
@@ -219,6 +220,7 @@ const outlookMeasures={
   core:{label:"Core PCE",source:"BEA",color:"#c05a34"}
 };
 export function seriesIds(command) {
+  if (command.kind==="fomcTone") return [];
   if (command.kind==="expectations") return expectationIds;
   if (command.kind==="waterfall") {
     const core=command.only==="core", cpi=command.family==="cpi";
@@ -339,6 +341,7 @@ function signedPoints(value) {
   return (Math.abs(value)<.005?"":value>0?"+":"−")+Math.abs(value).toFixed(2);
 }
 export function makeModel(command,snapshot,extra,recessions) {
+  if (command.kind==="fomcTone") return fomcModel(command,extra);
   if (command.kind==="expectations") return expectationModel(command,snapshot);
   if (command.kind==="waterfall") return inflationWaterfall(command,snapshot,extra);
   if (command.kind==="oilCurve" && command.oilHistory) return oilHistoryModel(command,extra);
@@ -497,6 +500,7 @@ function laborModel(command,{dates},series,{compensation,payrolls},recessions) {
 }
 
 export function csvRows(model) {
+  if (model.kind==="fomcTone") return fomcRows(model);
   if (model.kind==="expectations") return expectationRows(model);
   if (model.displayOnly) return [];
   if (model.kind==="waterfall") return [["Category",model.from,model.to,"Change (percentage points)"],
@@ -1326,6 +1330,7 @@ function brentConfig(model,exporting) {
 }
 
 export function configuration(model,exporting=false) {
+  if (model.kind==="fomcTone") return fomcConfig(model,exporting);
   if (model.kind==="expectations") return expectationConfig(model,exporting,SFFedFormat.palette);
   if (model.oilHistory) return oilHistoryConfig(model,exporting);
   if (model.displayOnly) return brentConfig(model,exporting);
