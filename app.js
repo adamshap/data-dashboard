@@ -176,7 +176,7 @@ function linkedDefinitionView() {
   return {fromDefinition:true,selected:valid ? [id] : [],rates:valid ? {[id]:rate} : {}};
 }
 const linkedChart=chartGenie && window.location?.search && new URLSearchParams(window.location.search).get("chart");
-const linkedPreset=["cyclical-pce","implied-path","expectations","job-flows","fomc-tone","fomc-press","fomc-statement"].includes(linkedChart) && linkedChart;
+const linkedPreset=["cyclical-pce","implied-path","expectations","job-flows","fomc-tone","fomc-press","fomc-statement","fomc-speeches"].includes(linkedChart) && linkedChart;
 const savedView=linkedDefinitionView() || readViewPreferences();
 if(savedView) {
   const original=savedView.seriesOrigin;
@@ -4814,7 +4814,7 @@ async function executeBriefing(command,engine,{newChart=false,origin,unlock}={})
     if (command.kind==="oilCurve")
       return {message:oilSummary(model),keepChart:true};
     if (command.kind==="waterfall") return {message:model.summary,keepChart:true};
-    if (command.kind==="fomcTone") return {message:"Select a release to see its score details.",keepChart:true};
+    if (command.kind==="fomcTone") return {message:model.speech?"Select a speech to see the speaker and score.":"Select a release to see its score details.",keepChart:true};
     if (command.kind==="expectations") return {message:expectationCaption(model),keepChart:true};
     const reading=model.sourceKey && model.sourceKey!=="spf" ? model.barTitle : model.date;
     return {message:model.title+" · "+reading+".",keepChart:true};
@@ -20339,12 +20339,13 @@ async function runChartPreset(key,request) {
     case "trend":
       return executeBriefing({kind:"headline",family:"pce",end:null,years:["2016","2019"],only:null},
         await briefingModule(),{newChart:true});
+    case "fomc-speeches":
     case "fomc-press":
     case "fomc-statement":
     case "fomc-tone":
-      return executeBriefing({kind:"fomcTone",toneSource:key==="fomc-press"?"press":key==="fomc-statement"?"statement":"minutes",
+      return executeBriefing({kind:"fomcTone",toneSource:key==="fomc-speeches"?"speech":key==="fomc-press"?"press":key==="fomc-statement"?"statement":"minutes",
         toneMethod:request?.toneMethod==="auto"?"auto":"apel",
-        years:request?.years || 0},await briefingModule(),{newChart:true});
+        years:request?.years || (key==="fomc-speeches"?-1:0)},await briefingModule(),{newChart:true});
     case "expectations":
       return executeBriefing({kind:"expectations"},await briefingModule(),{newChart:true});
     case "forecast":
@@ -20416,6 +20417,7 @@ async function runCalculator(input,command) {
   }
 }
 function fomcDataFile(command) {
+  if (command.toneSource==="speech") return command.toneMethod==="auto"?"fomc-ai-speeches":"fomc-speeches";
   const source=["press","statement"].includes(command.toneSource)?command.toneSource:"minutes";
   if (command.toneMethod==="auto") return "fomc-ai-"+source;
   if (source==="statement") return "fomc-statements";
@@ -20435,6 +20437,9 @@ function fomcToneShortcut(text) {
   const subject=base.replace(/’/g,"'")
     .replace(/^(?:how (?:hawkish|dovish) (?:was|were|is|are) (?:the )?|(?:tone|sentiment|hawk dove|hawkish dovish)(?: index)? (?:of |in |from )(?:the )?)/,"")
     .replace(/ (?:tone|sentiment|hawk dove|hawkish dovish)(?: tone)?(?: index| chart)?$/,"");
+  if (/^(?:(?:fomc|fed|federal reserve)(?: (?:bank )?(?:governors?|presidents?)(?:'s|')?)? )?speeches$/.test(subject) ||
+      /^(?:next (?:fed|fomc) (?:speech|speaker)|(?:fed|fomc) speakers?(?: calendar| schedule)?|who(?:'s| is)? (?:speaks|speaking) next (?:at|from) (?:the )?fed|who(?:'s| is) (?:the )?next fed speaker)$/.test(subject))
+    return {action:"preset",key:"fomc-speeches",years,toneMethod};
   if (/^(?:(?:fomc|fed|federal reserve)(?: meeting)?(?: chair(?:man)?(?:'s)?)?|chair(?:man)?(?:'s)?)(?: (?:at|in|during) (?:the )?)? ?(?:press conferences?|pressers?)$/.test(subject))
     return {action:"preset",key:"fomc-press",years,toneMethod};
   if (/^(?:fomc|fed|federal reserve)(?: monetary policy| policy)? statements?$/.test(subject))

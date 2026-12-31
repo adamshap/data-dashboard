@@ -56,6 +56,7 @@ jobs:
           python tools/test_fomc_tone.py
           python -m pip install numpy==2.4.6
           python tools/test_fomc_ai.py
+          python tools/test_fed_speeches.py
           python tools/fomc_ai.py
           python tools/test_chart_catalog.py
           python -m unittest discover -s tools -p 'test_public_*.py'

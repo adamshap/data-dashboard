@@ -24,7 +24,7 @@ ASSETS = Path(__file__).resolve().parents[1] / "assets"
 SOURCES = {"minutes": (minutes, "M"), "statement": (statements, "S"), "press": (press, "C")}
 READERS = ASSETS / "fomc-readers.json"
 FILES = {source: ASSETS / f"fomc-ai-{source}.json" for source in SOURCES}
-LABEL_KEYS = ("meeting", "release", "source", "chair", "preliminary")
+LABEL_KEYS = ("meeting", "release", "source", "chair", "preliminary", "speaker", "bank", "title", "pdf")
 END = "2026-12-09"
 
 
@@ -233,6 +233,11 @@ def run(refresh=False):
         except Exception:
             traceback.print_exc()
             errors.append(src)
+    # Run the full historical check during replication and CI. New speeches
+    # are collected separately so this cannot delay a meeting-day refresh.
+    if not refresh:
+        import fed_speeches
+        fed_speeches.replay(model)
     if errors:
         raise RuntimeError("AI scoring failed for " + ", ".join(errors))
 
