@@ -67,6 +67,9 @@ jobs:
         run: node automation/tests/stress_chart_genie.mjs "$REQUESTS" chart-genie-generated.json
       - run: python .github/display_repairs.py check
         if: always()
+      - name: Verify guarded repairs and rollback against the current renderer
+        run: python .github/test_guarded_repairs.py
+        if: always()
       - uses: actions/upload-artifact@v7
         if: always()
         with:

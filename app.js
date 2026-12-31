@@ -14899,7 +14899,7 @@ function pathStyleButtons() {
   });
   const visible=datasets.filter(d=>!d.hidden);
   const sources=[];
-  const acm='<a href="https://www.newyorkfed.org/research/data-indicators/term-premia-tabs" target="_blank" rel="noopener">New York Fed ACM model</a>';
+  const acm='<a href="https://www.newyorkfed.org/research/data_indicators/term-premia-tabs" target="_blank" rel="noopener">New York Fed ACM model</a>';
   if (treasuryCurveQuery.mode==="nominal") {
     sources.push('<a href="https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve" target="_blank" rel="noopener">U.S. Treasury</a> daily par yields at constant maturities. Gaps indicate unavailable yields.');
   } else if (timeline || visible.some(d=>d.billRates)) {

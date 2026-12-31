@@ -12499,6 +12499,13 @@ def run_chart_case(page, case, url, *, live=False):
             page.wait_for_function("!document.querySelector('#contribution-index').disabled")
             if menu.input_value()!="Headline" or measure in menu.locator("option").all_text_contents() or not page.evaluate("selected.includes('cpi')"):
                 return "miss","Expected headline CPI after leaving market-based PCE",menu.input_value()
+    if case.get("checkAcmCitation"):
+        citation = page.locator("#treasury-curve-source a").evaluate_all("""links => links.filter(a =>
+            a.textContent.trim() === "New York Fed ACM model" &&
+            a.href === "https://www.newyorkfed.org/research/data_indicators/term-premia-tabs" &&
+            a.target === "_blank" && a.relList.contains("noopener")).length""")
+        if citation != 1:
+            return "miss", "Missing or duplicate New York Fed ACM citation", citation
     if case.get("checkMultiplePaths"):
         open_path_dates(page)
         links = page.locator("#treasury-curve-source a").evaluate_all("items=>items.map(item=>item.href)")
@@ -13319,6 +13326,13 @@ def run_chart_case(page, case, url, *, live=False):
             page.evaluate(SNAPSHOT,"undo")
             if buttons.evaluate_all("buttons=>buttons.map(b=>b.title)")!=original:
                 return "miss","Undo did not restore removed path label",buttons.all_text_contents()
+    if not problem and case.get("checkDateTicks"):
+        limits = page.evaluate("""() => [
+            chart.scales.x.options.ticks.maxTicksLimit,
+            ...[375, 380, 390, 639, 640, 1280].map(width => responsiveTickLimit(width))
+        ]""")
+        if limits != [4 if page.viewport_size["width"] == 390 else 7, 3, 4, 4, 4, 7, 7]:
+            return "miss", "wrong date tick limits", limits
     if not problem and case.get("checkObservation"):
         matches = page.evaluate("""kind => {
             const line=chart.data.datasets[0], dates=visibleDates();

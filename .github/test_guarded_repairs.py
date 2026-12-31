@@ -22,6 +22,7 @@ class Repairs(unittest.TestCase):
         row = next(r for r in json.loads(cases) if rules.family(r) == "jobless" and rules.eligible(r))
         name, line, good, bad, _, _, digest = display.RULES[0]
         broken = original.replace(line, line.replace(good, bad))
+        self.assertNotEqual(broken, original, name)
         for ticket, source in [(rules.key(row), original), ("display-" + digest, broken)]:
             with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), patch.dict(
                     os.environ, CASE_KEY=ticket, GITHUB_OUTPUT="result"):
@@ -59,6 +60,28 @@ class Repairs(unittest.TestCase):
                 self.assertIsNone(rollback.previous())
                 git("commit", "-am", "new edit")
                 self.assertIsNone(rollback.previous())
+
+    def test_display_repairs(self):
+        original = rules.APP.read_text(encoding="utf8")
+        self.assertEqual(list(display.matches(original)), [])
+        self.assertEqual(len({rule[-1] for rule in display.RULES}), len(display.RULES))
+        for name, line, good, bad, _, _, digest in display.RULES:
+            with self.subTest(rule=name):
+                self.assertEqual(original.splitlines().count(line), 1)
+                self.assertEqual(line.count(good), 1)
+                fault = line.replace(good, bad)
+                broken = original.replace("\n" + line + "\n", "\n" + fault + "\n")
+                ticket = "display-" + digest
+                self.assertEqual(display.select(broken), ticket)
+                self.assertEqual(display.restore(broken, ticket), original)
+                with self.assertRaises(ValueError):
+                    display.restore(broken, "display-" + "0" * 64)
+                # Unreviewed edits nearby or a second matching site must block repair.
+                changed = broken.replace("\n" + fault + "\n", "\n" + fault + "\n// changed\n")
+                for unsafe in (changed, broken + "\n" + broken):
+                    self.assertIsNone(display.select(unsafe))
+                    with self.assertRaises(ValueError):
+                        display.restore(unsafe, ticket)
 
     def test_evidence(self):
         event = dict(id=12, run_attempt=1, name="Publish dashboard", head_sha="abc")
