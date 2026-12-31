@@ -261,6 +261,16 @@ SNAPSHOT = """async text => {
             const lines=treasuryCurveChart.data.datasets.filter(d=>d.stepped);
             const bills=new Map(source.bills.map(r=>[r[0],r]));
             const latest=source.daily.findLast(r=>bills.has(r[0]));
+            if (treasuryCurveQuery.history==="daily") {
+                const {labels,datasets}=treasuryCurveChart.data;
+                const cutoff=pathCutoff({months:12},latest[0]);
+                const dates=source.daily.filter(r=>r[0]>=cutoff && bills.has(r[0]));
+                return labels.length===dates.length && datasets.length===3 && labels.every((day,i)=>{
+                    const [,a,b]=bills.get(day) || [];
+                    const c=dates[i][1];
+                    return dates[i][0]===day && [a,2*b-a,2*c-b].every((v,j)=>Math.abs(datasets[j].data[i]-v)<1e-9);
+                }) ? "daily" : null;
+            }
             if (treasuryCurveQuery.history) return !document.querySelector("#path-dates input") && treasuryCurveChart.data.labels[0].startsWith("1961") &&
                 treasuryCurveChart.data.datasets.length===2 &&
                 treasuryCurveChart.data.datasets.every((line,i)=>line.data.length===source.monthly.length &&
@@ -7914,6 +7924,98 @@ def check_review_curves(page, scenario):
             page.evaluate(SNAPSHOT, "undo")
             if comparisons() != [expected, expected]:
                 return f"Undo did not restore the date fields and plotted paths to {expected}"
+    elif scenario == "yieldHistory":
+        before=page.evaluate("treasuryCurveChart.curveDates")
+        page.locator("#path-views [data-history=daily]").click()
+        page.wait_for_function("treasuryCurveQuery.history==='daily' && !$('path-views').inert")
+        if not page.evaluate("""() => {
+            const c=treasuryCurveChart, d=c.data.datasets;
+            return c.data.labels.length>200 && c.data.labels.length<270 &&
+                d.map(line=>line.label).join()==='3-month,6-month,1-year' &&
+                c.options.interaction.mode==='index' && !$('curve-dates').offsetWidth &&
+                $('treasury-curve-source').textContent.includes('U.S. Treasury') &&
+                !$('treasury-curve-source').textContent.includes('ACM');
+        }"""):
+            return "Expected daily Treasury par yields, with nominal rates from the curve"
+        page.locator('#path-ranges [data-months="0"]').click()
+        page.wait_for_function("treasuryCurveQuery.dailyMonths===0")
+        page.locator("#yield-picker").click()
+        for term in ["10 yr","30 yr"]:
+            page.locator(f'#yield-tenors [data-tenor="{term}"]').click()
+            page.wait_for_function("k=>treasuryCurveQuery.terms?.includes(k)",arg=term)
+        error = page.evaluate("""async () => {
+            const {nominal:{rows,tenors}}=await treasuryCurveData;
+            const c=treasuryCurveChart,{labels,datasets}=c.data;
+            if (labels.length!==rows.length || labels[0]!=='1990-01-02' || datasets.length!==5) return 'Incomplete Treasury yield history';
+            for (const [j,term] of ['3 mo','6 mo','1 yr','10 yr','30 yr'].entries()) {
+                const k=tenors.indexOf(term)+1;
+                if (!k || !rows.every(([day,...y],i)=>labels[i]===day && datasets[j].data[i]===y[k-1]))
+                    return 'Wrong Treasury yield for '+term;
+            }
+            if (document.documentElement.scrollWidth>innerWidth+2) return 'Treasury yield history overflows the screen';
+            const csv=pathCSVRows(c,'daily'), png=await createChartPNG();
+            if (!png?.size || csv.length!==1+5*rows.length || csv.at(-1)[1]!==rows.at(-1)[0] ||
+                !csv.some(r=>r[0]==='30-year' && r[2]==='')) return 'Daily Treasury export lost maturities, dates or gaps';
+            return '';
+        }""")
+        if error:
+            return error
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector("body:not([data-chart-loading])",timeout=20000)
+        if not page.evaluate("""treasuryCurveQuery?.history==='daily' && treasuryCurveQuery.dailyMonths===0 &&
+                treasuryCurveChart.data.datasets.length===5"""):
+            return "Reload lost the selected Treasury maturities"
+        page.locator("#path-views [data-history=path]").click()
+        page.wait_for_function("!treasuryCurveQuery.history && !$('path-views').inert")
+        if page.evaluate("treasuryCurveChart.curveDates")!=before:
+            return "Switching back from history lost Treasury curve dates"
+    elif scenario == "dailyHistory":
+        previous=page.evaluate("treasuryCurveChart.data.datasets.map(d=>d.label)")
+        page.locator("#path-views [data-history=daily]").click()
+        page.wait_for_function("treasuryCurveQuery.history==='daily' && !$('path-views').inert")
+        if not page.evaluate("""() => {
+            const c=treasuryCurveChart, d=c.data.datasets, rows=pathCSVRows(c,'daily');
+            return c.data.labels.length>200 && c.data.labels.length<270 &&
+                d.map(line=>line.label).join()==='Months 1–3,Months 4–6,Months 7–12' &&
+                c.options.interaction.mode==='index' && c.options.interaction.axis==='x' &&
+                rows[0][1]==='Date' && rows.length===1+3*c.data.labels.length &&
+                rows.at(-1)[1]===c.data.labels.at(-1) && !$('path-compare').offsetWidth &&
+                !$('treasury-curve-source').textContent.includes('fed funds') &&
+                $('treasury-curve-source').textContent.includes('Months 1–6') &&
+                $('treasury-curve-source').textContent.includes('SF Fed term premiums') &&
+                $('treasury-curve-source').textContent.includes('Months 7–12') &&
+                $('treasury-curve-source').textContent.includes('New York Fed ACM model') &&
+                !!$('path-ranges').querySelector('[data-months="12"][aria-pressed="true"]');
+        }"""):
+            return "Daily history controls, source, tooltip or CSV disagree with the selected chart"
+        for months in [3,24,60,120,0]:
+            page.locator(f'#path-ranges [data-months="{months}"]').click()
+            page.wait_for_function("n=>treasuryCurveQuery.dailyMonths===n && !$('path-ranges').inert",arg=months)
+        error = page.evaluate("""async () => {
+            const {daily,bills}=await presetFile('implied-path'), quotes=new Map(bills.map(row=>[row[0],row]));
+            const rows=daily.filter(r=>quotes.has(r[0])), {labels,datasets}=treasuryCurveChart.data;
+            if (rows.length!==labels.length || labels[0]!=='2002-01-02') return 'Incomplete history';
+            for(const [i,[date,annual]] of rows.entries()){
+                const [,three,six]=quotes.get(date), [a,b,c]=datasets.map(line=>line.data[i]);
+                if (labels[i]!==date || a!==three || Math.abs((a+b)/2-six)>1e-9 ||
+                    Math.abs((a+b+2*c)/4-annual)>1e-9) return 'Wrong daily rate on '+date;
+            }
+            if (document.documentElement.scrollWidth>innerWidth+2) return 'History overflows the screen';
+            const png=await createChartPNG();
+            if (!png?.size) return 'No daily PNG';
+            return '';
+        }""")
+        if error:
+            return error
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector("body:not([data-chart-loading])",timeout=20000)
+        if not page.evaluate("""treasuryCurveQuery?.history==='daily' && treasuryCurveQuery.dailyMonths===0 &&
+                document.querySelector('#path-ranges [data-months="0"][aria-pressed="true"]')?.offsetWidth>0"""):
+            return "Reload lost the daily rate chart or date range"
+        page.locator("#path-views [data-history=path]").click()
+        page.wait_for_function("!treasuryCurveQuery.history && !$('path-views').inert")
+        if page.evaluate("treasuryCurveChart.data.datasets.map(d=>d.label)") != previous:
+            return "History lost comparison dates on return to the path"
     elif scenario == "historyYears":
         original = page.viewport_size
         try:

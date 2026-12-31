@@ -2384,6 +2384,44 @@ body[data-dashboard="genie"] .chart-commands {
 #treasury-view-help:is(:hover,[aria-expanded=true]) span {background:#174f7c; color:white; border-color:#174f7c}
 #treasury-view-note {margin:0 0 10px; padding:10px 12px; background:#f3f7fc; color:#193f5f; border-radius:8px; font-size:14px; line-height:1.5}
 #treasury-view-note div + div {margin-top:4px}
+#treasury-curve :is(#path-views,#daily-heading,#yield-picker,#yield-tenors)[hidden] {display:none}
+#treasury-curve #yield-picker {border:0; background:transparent; color:#14588f; font:600 14px "Source Sans",sans-serif; min-height:36px; cursor:pointer}
+#yield-picker::after {content:""; display:inline-block; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; margin:0 4px 3px 9px; transform:rotate(45deg)}
+#yield-picker[aria-expanded=true]::after {transform:rotate(225deg); margin-bottom:0}
+#yield-tenors {display:flex; flex-wrap:wrap; gap:6px; flex-basis:100%; padding:4px 0 7px}
+#yield-tenors button {flex:auto; min-width:48px; min-height:34px; border:1px solid #d8e3ee; background:white; color:#405870; border-radius:9px; font:600 14px "Source Sans",sans-serif; cursor:pointer}
+#yield-tenors button[aria-pressed=true] {background:#155f9e; border-color:#155f9e; color:white}
+#yield-tenors button:disabled {cursor:default}
+#treasury-curve :is(#path-views,#path-ranges) {
+  display:inline-flex; align-items:center; gap:2px; padding:3px; background:#eef3f8; border-radius:11px;
+}
+#treasury-curve #path-views {align-self:flex-end; margin-bottom:2px}
+#treasury-curve :is(#path-views,#path-ranges) button {
+  background:transparent; border:none; box-shadow:none; color:#52677a; font:600 14px/1.25 "Source Sans",sans-serif;
+  padding:6px 14px; border-radius:8px; min-height:32px; cursor:pointer; white-space:nowrap;
+}
+#treasury-curve #path-ranges button {padding-inline:11px; min-width:40px}
+#treasury-curve :is(#path-views,#path-ranges) button:hover {color:#135893; background:#e4edf6}
+#treasury-curve :is(#path-views,#path-ranges) button[aria-pressed=true] {
+  background:#fff; color:#143b5c; box-shadow:0 1px 4px #153c6126;
+}
+#treasury-curve #daily-heading {display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:space-between; margin:0 0 6px}
+#daily-date {font-size:14px; color:#566d81}
+#treasury-curve.daily-rates #treasury-curve-title {margin:10px 0 0}
+#treasury-curve.daily-rates #path-styles {gap:6px 24px}
+#treasury-curve.daily-rates #path-styles strong {font-variant-numeric:tabular-nums; color:var(--path-color); font-weight:600; font-size:16px}
+@media(max-width:800px) {
+  #treasury-curve:has(#path-views:not([hidden])) .recession-comparison-header {flex-wrap:wrap; gap:6px}
+  #treasury-curve #yield-tenors {display:grid; grid-template-columns:repeat(4,1fr)}
+  #treasury-curve #yield-tenors button {min-height:40px}
+  #treasury-curve #path-views {order:3; flex-basis:100%; margin:0}
+  #treasury-curve :is(#path-views,#path-ranges) button {flex:1; min-height:36px}
+  #treasury-curve #path-ranges {flex-basis:100%}
+  #treasury-curve #path-ranges button {padding-inline:4px}
+  #treasury-curve.daily-rates #path-styles {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px}
+  #treasury-curve.daily-rates #path-styles button {display:grid; grid-template-columns:auto 1fr; gap:1px 5px; text-align:left}
+  #treasury-curve.daily-rates #path-styles strong {grid-column:2; font-size:17px}
+}
 #treasury-curve:not(.implied-path) .path-controls, .path-style .style-chart-types {display:none}
 .path-controls {display:flex; align-items:center; flex-wrap:wrap; gap:4px 16px; margin-bottom:6px}
 .path-controls label {display:inline-flex; align-items:center; min-height:36px; gap:6px; font-size:14px; cursor:pointer}

@@ -104,6 +104,74 @@ function testQuarterlySelectors() {
  assert.equal(ctx.chartRates.cpi,"three");
  assert.equal(status.textContent,"Tool caption");
 }
+function testDailyShortRates() {
+ const ctx=vm.createContext({});
+ vm.runInContext(section("function pathCutoff(","function rateViewControls(")+
+   section("function impliedPathData(","function pathTooltipTitle(")+
+   section("function rateTimeline(","async function pathCommand("),ctx);
+ const source=JSON.parse(fs.readFileSync(path.join(root,"assets/implied-path.json"),"utf8"));
+ const pathData=ctx.impliedPathData(source);
+ const rows=ctx.dailyShortRates(pathData,0);
+ const dates=new Map(source.daily.map(r=>[r[0],r]));
+ assert.equal(rows.length,source.bills.filter(r=>dates.has(r[0])).length);
+ assert.equal(rows[0][0],"2002-01-02");
+ let previous="";
+ for(const [day,a,b,c] of rows){
+  assert.ok(day>previous);
+  previous=day;
+  const r=dates.get(day),[,three,six]=pathData.quotes.get(day);
+  const points=pathData.points(r);
+  assert.equal(a,three);
+  assert.ok(Math.abs((a+b)/2-six)<1e-10);
+  assert.ok(Math.abs((a+b+2*c)/4-r[1])<1e-10);
+  [a,b,c].forEach((v,i)=>assert.equal(v,points[i].y));
+ }
+ // Never borrow a bill quote from another day or treat a missing value as zero.
+ const sparse=ctx.impliedPathData({
+  daily:[["2024-02-28",4],["2024-02-29",4],["2024-03-01",4],["2025-02-28",3],["2025-03-03",2]],
+  bills:[["2024-02-28",1,2],["2024-02-29",2,3],["2024-03-01",null,4],["2025-02-28",0,-.5]]
+ });
+ assert.equal(JSON.stringify(ctx.dailyShortRates(sparse,0)),JSON.stringify([
+  ["2024-02-28",1,3,6],["2024-02-29",2,4,5],["2025-02-28",0,-1,6.5]
+ ]));
+ assert.equal(ctx.dailyShortRates(sparse,3).length,1);
+ assert.equal(ctx.dailyShortRates(sparse,12).length,3);
+ assert.equal(ctx.dailyShortRates(ctx.impliedPathData({daily:source.daily.slice(0,5)}),12).length,0);
+ const nominal=JSON.parse(require("node:zlib").gunzipSync(fs.readFileSync(path.join(root,"treasury-curves.json.gz")))).nominal;
+ const history=ctx.dailyParYields(nominal,nominal.tenors,0);
+ assert.equal(history.terms.length,nominal.tenors.length);
+ assert.equal(history.observations.length,nominal.rows.length);
+ assert.equal(history.observations[0][0],"1990-01-02");
+ assert.equal(new Set(history.lines.map(l=>l.pathKey)).size,nominal.tenors.length);
+ history.lines.forEach((line,i)=>{
+  assert.equal(line.data.length,nominal.rows.length);
+  assert.ok(line.data.every((v,j)=>v===nominal.rows[j][i+1]),line.label);
+ });
+ const thirty=history.lines.find(l=>l.caption==="30 yr");
+ assert.equal(thirty.data[nominal.rows.findIndex(r=>r[0]==="2004-06-01")],null);
+ const recent=ctx.dailyParYields(nominal,undefined,12);
+ assert.equal(recent.lines.map(l=>l.caption).join(),"3 mo,6 mo,1 yr");
+ assert.ok(recent.observations.length>200 && recent.observations.length<270);
+ const selected=ctx.dailyParYields(nominal,["10 yr","30 yr"],3);
+ assert.equal(selected.lines.length,2);
+ assert.equal(selected.lines[1].color,thirty.color);
+ assert.equal(selected.lines[1].data.at(-1),thirty.data.at(-1));
+ console.log(history.terms.length+" maturities match "+history.observations.length+" dates in the published Treasury archive");
+ const pathView={mode:"impliedPath",history:false,styles:{2:{hidden:true}},title:"My path",bounds:{min:3},directLabels:false,comparisons:[{months:4,key:1}]};
+ const daily=ctx.rateTimeline(pathView,true);
+ assert.equal(daily.styles,undefined);
+ const back=ctx.rateTimeline({...daily,dailyMonths:60,title:"Past estimates",styles:{window2:{hidden:true}}},false);
+ assert.equal(back.title,pathView.title);
+ assert.equal(back.styles,pathView.styles);
+ assert.equal(back.bounds,pathView.bounds);
+ assert.equal(back.directLabels,false);
+ assert.equal(back.comparisons,pathView.comparisons);
+ const again=ctx.rateTimeline(back,true);
+ assert.equal(again.title,"Past estimates");
+ assert.equal(again.dailyMonths,60);
+ assert.equal(again.styles.window2.hidden,true);
+ console.log(rows.length+" daily observations match the first three steps of the Treasury path");
+}
 async function testTreasuryCurves() {
  const friday="2024-01-05",monday="2024-01-08",caption="U.S. Treasury par yield curves";
  // Still December 25 in New York, even though UTC has rolled over.
@@ -240,6 +308,7 @@ async function testTreasuryCurves() {
 (async()=>{
  testCumulativeReadings();
  testQuarterlySelectors();
+ testDailyShortRates();
  await testTreasuryCurves();
  let cases=0;
  for (const [file,spendingView,laborView] of [["data.json",false,false],["spending-data.json",true,false],["labor-data.json",false,true]]) {
