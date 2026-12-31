@@ -1960,9 +1960,9 @@ body[data-dashboard="genie"] .chart-commands {
        (min-width: 661px) and (max-width: 850px) and (max-height: 640px) and (hover: hover) and (pointer: fine) {
   #menu-interactive .command-tools-panel { padding-block: 4px; }
 }
-/* Fit the eight rows in the longest column below the page and topic headings. */
-#menu-interactive [data-preset] {
-  min-height: clamp(30px, (100dvh - 260px) / 8, 44px);
+/* Keep the full dashboards and the presets on the same row grid. */
+#menu-interactive .topic-charts > :is(button, a) {
+  min-height: clamp(30px, (100dvh - 260px) / 10, 44px);
   padding-block: 3px;
 }
 .chart-topic:first-child { grid-row: span 2; border-right: 1px solid #d6e4f0; padding-right: 16px; }
@@ -1992,7 +1992,7 @@ body[data-dashboard="genie"] .chart-commands {
 }
 @media (max-width: 660px) {
   #menu-interactive .command-tools-panel { display: flex; flex-direction: column; gap: 0; padding: 6px 10px; }
-  #menu-interactive .tool-group button { min-height: 44px; }
+  #menu-interactive .tool-group :is(button, a) { min-height: 44px; }
   .chart-topic { display: flex; flex-direction: column; flex: none; }
   .chart-topic:has(.topic-toggle[aria-expanded=true]) { flex-shrink: 1; min-height: 0; }
   .chart-topic .topic-toggle { flex: none; }
@@ -2025,7 +2025,9 @@ body[data-dashboard="genie"] .chart-commands {
 @media (max-width: 370px) {
   .command-heading .menu-long { display: none; }
 }
-.tool-group button {
+.tool-group :is(button, a) {
+  box-sizing: border-box;
+  text-decoration: none;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -2040,10 +2042,10 @@ body[data-dashboard="genie"] .chart-commands {
   color: #065c99;
   font-size: 14px;
 }
-.tool-group button svg { width: 42px; height: 24px; flex: none; pointer-events: none; }
-.tool-group button + button { position: relative; }
-.tool-group button + button::before { content: ""; position: absolute; inset: 0 3px auto; height: 1px; background: #ebf1f7; }
-.tool-group button:is(:hover,:focus-visible) { background: #edf5fc; }
+.tool-group :is(button, a) svg { width: 42px; height: 24px; flex: none; pointer-events: none; }
+.tool-group :is(button, a) + :is(button, a) { position: relative; }
+.tool-group :is(button, a) + :is(button, a)::before { content: ""; position: absolute; inset: 0 3px auto; height: 1px; background: #ebf1f7; }
+.tool-group :is(button, a):is(:hover,:focus-visible) { background: #edf5fc; }
 .command-guide-panel { padding: 12px 16px 16px; border-radius: 12px; width: min(100%, 43rem); }
 .help-tabs {
   position: sticky;

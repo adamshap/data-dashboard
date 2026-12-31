@@ -40,6 +40,15 @@
     <path stroke="#21a491" d="M6 24V7M22 24V5M38 24V15"/>
     <path stroke="#7b71bc" d="M10 24V11M26 24V2M42 24V17"/>
   </symbol>
+  <symbol id="ismi" viewBox="0 0 44 26" fill="none">
+    <path stroke="#a1b9ce" stroke-dasharray="3 2" d="M0 13H44"/>
+    <path stroke="#126ac0" stroke-width="2" stroke-linejoin="round" d="M1 16L6 11 10 14 15 4 19 9 24 6 29 19 33 16 37 23 43 10"/>
+  </symbol>
+  <symbol id="supply-demand" viewBox="0 0 44 26" fill="none" stroke-width="5">
+    <path stroke="#126ac0" d="M4 25V22M11 25V18M18 25V12M25 25V10M32 25V13M39 25V17"/>
+    <path stroke="#21a491" d="M4 22V14M11 18V8M18 12V5M25 10V6M32 13V9M39 17V10"/>
+    <path stroke="#153451" stroke-width="1.6" d="M1 15L11 8 18 5 25 6 32 9 43 10"/>
+  </symbol>
   <symbol id="cyclical-pce" viewBox="0 0 44 26" fill="none" stroke-width="2.8" stroke-linecap="round">
     <path stroke="#126ac0" d="M2 15Q7 15 11 7T21 9T30 19T42 4"/>
     <path stroke="#128474" d="M2 21Q9 16 15 18T27 14T42 14"/>

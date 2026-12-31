@@ -23554,6 +23554,12 @@ function initGenieSections(phone,panel,input,guide) {
   const ask=$("genie-ask"), askTitle=$("genie-ask-title"), title=$("mobile-chart-title");
   const charts=$("menu-interactive"), calculators=$("menu-calculators");
   const tabs={ask,charts:charts.querySelector("summary"),calculators:calculators.querySelector("summary")};
+  // A shorter window or a second row of navigation can push the last
+  // dashboard out of view after the picker has already opened.
+  window.addEventListener("resize",()=>{
+    if (charts.open && innerWidth>660)
+      charts.querySelector(".command-tools-panel").scrollIntoView({block:"nearest"});
+  });
   // When the finder changes between columns and an accordion, keep the
   // keyboard on the same topic so Tab and Escape still work inside the menu.
   matchMedia("(max-width: 660px)").addEventListener("change",({matches})=>{

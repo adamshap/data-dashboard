@@ -9854,6 +9854,16 @@ def run_chart_case(page, case, url, *, live=False):
             ]))""")
             if actual!=topics or menu.locator("input").count() or menu.locator("[data-preset] svg use").count()!=sum(map(len,topics.values())):
                 return "miss", "Expected all charts grouped by topic with thumbnails and no search field", actual
+            if links := case.get("chartDashboardLinks"):
+                inflation = menu.locator("#topic-inflation")
+                dashboards = inflation.locator("a").evaluate_all("""links=>links.map(a=>[
+                    a.textContent.trim(),a.href,!!a.offsetWidth && !!a.querySelector("svg use")
+                ])""")
+                if dashboards != [[name,url,True] for name,url in links.items()]:
+                    return "miss", "Expected links to both full inflation dashboards with thumbnails", dashboards
+                count = menu.locator('[aria-controls="topic-inflation"] span').text_content()
+                if count != str(len(topics["Inflation"])+len(links)):
+                    return "miss", "Inflation chart count must include the full dashboards", count
             if not menu.evaluate("""menu=>{
                 const topics=[...menu.querySelectorAll(".chart-topic")];
                 const [a,b,c]=topics.map(t=>t.getBoundingClientRect());
@@ -9872,10 +9882,11 @@ def run_chart_case(page, case, url, *, live=False):
                             page.set_viewport_size({"width": width, "height": height})
                         if not menu.evaluate("""async menu=>{
                             await document.fonts.ready;
+                            await new Promise(requestAnimationFrame);
                             const panel=menu.querySelector(".command-tools-panel");
                             const box=panel.getBoundingClientRect();
                             const lists=[panel,...menu.querySelectorAll(".topic-charts")];
-                            const buttons=[...menu.querySelectorAll("[data-preset]")].filter(b=>b.offsetWidth);
+                            const buttons=[...menu.querySelectorAll("[data-preset],.topic-charts a")].filter(b=>b.offsetWidth);
                             return box.top>=0 && box.bottom<=innerHeight+1 &&
                                 lists.every(el=>el.scrollHeight<=el.clientHeight && el.scrollWidth<=el.clientWidth) &&
                                 buttons.every(b=>{
