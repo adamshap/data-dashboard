@@ -1,4 +1,4 @@
-import {setup} from './okun-entry.mjs?v=9';
+import {setup,forecastRows,gdpUnitError,unemploymentChange} from './okun-entry.mjs?v=10';
 // A scenario lives only in the open calculator. Published rates come from
 // the dashboard, and no scenario inputs leave the browser.
 // Two monotone cubic segments join the starting, halfway and terminal values.
@@ -329,25 +329,32 @@ export function switchGrowthDraft(draft,annualized) {
 
 // Accept two Excel columns, one series at a time, or two horizontal paths.
 // Never silently skip a missing quarter or align two paths of unequal length.
+function gridNumber(text) {
+  const negative=/^\(.*\)$/.test(text);
+  const value=negative?text.slice(1,-1).trim():text;
+  if ((negative && /^[+−-]/.test(value)) || /^[+−-]?\d{1,3},\d{3}\s*%?$/.test(value)) return NaN;
+  return number(value.replace(",","."))*(negative?-1:1);
+}
+
 export function pastedCells(text) {
-  const lines=text.replace(/\r\n?/g,"\n").replace(/\n+$/,"").split("\n");
-  const sep=text.includes("\t")?"\t":text.includes(",")?",":/\s+/;
-  let rows=lines.map(line=>line.split(sep).map(x=>x.trim()));
-  const header=(g,u)=>/\bgdp\b/i.test(g) && /\b(?:unemp\w*|ur|u-?3)\b/i.test(u);
+  if (/^[+−-]?\d{1,3}(?:,\d{3})+\.\d+\s*%?$/.test(text.trim())) return null;
+  let rows=forecastRows(text,true);
+  if (!rows || rows.some(row=>row.length>=2 && /^(?:19|20|21)\d\d$/.test(row[0]))) return null;
+  const header=(g,u)=>!unemploymentChange(u) && /\bgdp\b/i.test(g) && /\b(?:unemp\w*|ur|u-?3)\b/i.test(u);
   const across=rows.length===2 && header(rows[0][0],rows[1][0]);
   if (across) rows=rows.map(row=>row.slice(1));
   else if (rows[0].length===2 && header(...rows[0])) rows.shift();
   if (!rows.length || !rows[0].length || rows.some(row=>row.length!==rows[0].length)) return null;
   if (across || rows[0].length>2 && rows.length<=2) rows=rows[0].map((_,i)=>rows.map(r=>r[i]));
-  if (rows[0].length>2 || rows.some(row=>row.some(x=>!Number.isFinite(number(x))))) return null;
-  return rows.map(row=>row.map(x=>number(x)));
+  if (rows[0].length>2 || rows.some(row=>row.some(x=>!Number.isFinite(gridNumber(x))))) return null;
+  return rows.map(row=>row.map(gridNumber));
 }
 
 // In a single rate cell, treat a compact decimal comma as one rate.
 // Use a tab for an unambiguous pair of integer rates.
 export function pastedRates(text) {
-  if (/^[+-−]?\d+,\d+ *%?$/.test(text.trim()) && !text.includes("\t"))
-    return pastedCells(text.trim().replace(",","."));
+  if (/^[+-−]?\d+,\d+[ \u00a0\u202f]*%?$/.test(text.trim()) && !text.includes("\t"))
+    return pastedCells(text.trim().replace(",",".").replace(/\s+%$/,"%"));
   return pastedCells(text);
 }
 
@@ -368,17 +375,25 @@ function readQuarter(text) {
 // Undefined means this is a legacy numeric paste. Null means the dated
 // block is invalid and must not fall through to positional pasting.
 export function pastedForecast(text) {
-  const separator=text.includes("\t")?"\t":",";
-  const rows=text.trimEnd().split(/\r\n?|\n/).map(line=>line.split(separator).map(cell=>cell.trim()));
-  const header=/^(quarter|date|period)$/i.test(rows[0][0]);
-  if (!header && !rows.some(row=>row.length>=3 && readQuarter(row[0])!==null)) return undefined;
-  if (header) rows.shift();
+  const rows=forecastRows(text);
+  if (!rows) return null;
+  const header=/^(quarter|date|period|qtr)$/i.test(rows[0][0]) || rows[0][0]==="" && rows.length>1 && readQuarter(rows[1][0])!==null;
+  if (!header && !rows.some(row=>row.length>=2 && readQuarter(row[0])!==null)) return undefined;
+  if (header) {
+    const fields=rows.shift().slice(1);
+    const gdp=x=>/\b(?:gdp|rgdp|real growth)\b/i.test(x);
+    const unemployment=x=>!unemploymentChange(x) && /\b(?:unemp\w*|ur|u-?3|unrate|jobless)\b/i.test(x);
+    if (!fields.length || fields.length>2 || rows.some(row=>row.length>fields.length+1)) return null;
+    if (unemployment(fields[0]) && fields.length===2 && gdp(fields[1])) {
+      for (const row of rows) [row[1],row[2]]=[row[2]??"",row[1]??""];
+    } else if (!gdp(fields[0]) || fields.length===2 && !unemployment(fields[1])) return null;
+  }
   if (!rows.length) return null;
   const forecast=new Map();
   for (const row of rows) {
     const q=readQuarter(row[0]);
     if (row.length<2 || row.length>3 || q===null || forecast.has(q)) return null;
-    const rates=[row[1],row[2]??""].map(value=>value===""?null:number(value));
+    const rates=[row[1],row[2]??""].map(value=>value===""?null:gridNumber(value));
     if (rates.some(value=>value!==null && !Number.isFinite(value))) return null;
     forecast.set(q,rates);
   }
@@ -1447,9 +1462,13 @@ export function mount(container,snapshot,request,onClose,preferences) {
     const input=event.target;
     if (!input.matches("input") || input.readOnly || input.disabled) return;
     const text=event.clipboardData?.getData("text/plain") || "";
-    if (!/[\t\r\n,]/.test(text)) return;
+    if (!/[\t\r\n,;]/.test(text)) return;
     event.preventDefault();
     if (!input.matches(".ok-rate")) {
+      const headings=forecastRows(text)?.[0] || [];
+      const growth=headings.find(x=>/\b(?:gdp|rgdp)\b/i.test(x));
+      const unitError=growth && gdpUnitError(growth,"Quarterly",get("unit").value);
+      if (unitError) { update(unitError); return; }
       const forecast=pastedForecast(text);
       if (forecast!==undefined) {
         const error=importForecast(forecast);
@@ -1477,6 +1496,10 @@ export function mount(container,snapshot,request,onClose,preferences) {
     }
     if (!block || column+block[0].length>2 || first+block.length>400) {
       update("Paste one numeric column, or start both columns in Real GDP growth. Limit 400 quarters.");
+      return;
+    }
+    if (block.some(row=>row.some((v,i)=>column+i===0?v<=-100:v<0 || v>100))) {
+      update("GDP growth must exceed −100% and unemployment must be between 0 and 100%.");
       return;
     }
     // Pasting a new two-column forecast from the first cell replaces the

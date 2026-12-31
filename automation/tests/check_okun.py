@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-from check_chart_genie_requests import SITE, open_chart, route_site
+from check_chart_genie_requests import SITE, open_chart, route_site, return_to_series
 
 
 def check(browser, root, width, screenshots):
@@ -26,6 +26,11 @@ def check(browser, root, width, screenshots):
     panel=page.locator("#okun-calibrator")
     expect(panel).to_be_visible()
     expect(page.locator("#chart")).to_be_hidden()
+    if width<=920:
+        expect(panel.locator("#annual")).to_be_visible()
+        panel.locator("#quarterly").click()
+        if panel.locator("#allq").is_visible():
+            panel.locator("#allq").click()
     gap=panel.locator("#ok-gap")
     gap_period=panel.locator("#ok-gap-period")
     expect(gap_period).to_be_visible()
@@ -136,6 +141,8 @@ def check(browser, root, width, screenshots):
     g_target=round(sep["longG"]+0.4,2)
     long_u=panel.locator("#ok-long-u")
     long_g=panel.locator("#ok-long-g")
+    if not long_u.is_visible():
+        panel.locator("#advanced > summary").click()
     long_u.fill(str(u_target))
     adjusted=forecast_values()
     assert [r[0] for r in adjusted]==[r[0] for r in original]
@@ -173,28 +180,34 @@ def check(browser, root, width, screenshots):
     expect(panel.locator("#ok-check-title")).to_contain_text("Unemployment gap remains open")
     panel.locator("#ok-load-sep").click()
     assert forecast_values()==original
-    # Closing the calculator discards the scenario, even within the same tab.
+    # Reopening restores the saved scenario until the user resets to SEP.
     long_u.fill(str(u_target))
     long_g.fill(str(g_target))
-    panel.locator("#ok-close").click()
+    return_to_series(page, panel.locator("#ok-close"))
     command.fill("okun calc")
     command.press("Enter")
     expect(panel).to_be_visible()
+    expect(long_u).to_have_value(str(u_target))
+    expect(long_g).to_have_value(str(g_target))
+    panel.locator("#quarterly").click()
+    if panel.locator("#allq").is_visible() and panel.locator("#allq").text_content()=="All quarters":
+        panel.locator("#allq").click()
+    panel.locator("#ok-load-sep").click()
     expect(long_u).to_have_value(str(sep["longU"]))
     expect(long_g).to_have_value(str(sep["longG"]))
     assert forecast_values()==original
     if base==2026*4+2 and sep["date"]=="2026-12-09":
-        expect(first_rate).to_have_value("2.62")
+        expect(first_rate).to_have_value(initial)
         expect(panel.locator("#ok-rows tr").first.locator("input").nth(1)).to_have_value("4.10")
         expect(panel.locator("#ok-rows tr").nth(4).locator("input").nth(1)).to_have_value("4.20")
         expect(panel.locator("#ok-check-title")).to_contain_text("Both gaps close")
     panel.locator("#ok-unit").select_option("quarterly")
-    if initial=="2.62":expect(first_rate).to_have_value("0.65")
+    assert abs(float(first_rate.input_value())-100*((1+float(initial)/100)**.25-1))<.01
     panel.locator("#ok-unit").select_option("annualized")
     expect(first_rate).to_have_value(initial)
     first_rate.fill("3.55")
     panel.locator("#ok-unit").select_option("quarterly")
-    assert abs(float(first_rate.input_value())-100*((1.0355)**.25-1))<1e-8
+    assert float(first_rate.input_value())==float(format(100*((1.0355)**.25-1),".4g"))
     panel.locator("#ok-unit").select_option("annualized")
     assert abs(float(first_rate.input_value())-3.55)<1e-8
     first_rate.fill("3.55")
@@ -203,6 +216,8 @@ def check(browser, root, width, screenshots):
     expect(panel.locator("#ok-rows tr")).to_have_count(6)
     closing.select_option("12")
     expect(first_rate).to_have_value("3.55")
+    if not long_u.is_visible():
+        panel.locator("#advanced > summary").click()
     panel.locator("#ok-long-u").fill("4.7")
     panel.locator("#ok-load-sep").click()
     expect(first_rate).to_have_value(initial)
@@ -237,12 +252,34 @@ def check(browser, root, width, screenshots):
     start.select_option(str(base))
     first=panel.locator("#ok-rows input:not([readonly])").first
     assert first.bounding_box()["height"]>=36
-    def paste(text):
+    def paste(text, apply=True):
         first.evaluate("""(el,text)=>{
           const clipboardData=new DataTransfer();
           clipboardData.setData('text/plain',text);
           el.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
         }""",text)
+        expect(panel.locator("#ok-import")).to_have_attribute("open","")
+        if apply:
+            if panel.locator("#ack").is_visible():
+                panel.locator("#agree").check()
+            panel.locator("#commit").click()
+    # Import preview must not change a forecast until the user accepts it.
+    prior=forecast_values()
+    for data,reason in [
+        ("GDP\tUnemployment\n2\t4\n\n3\t5","empty rows"),
+        ("GDP\tChange in unemployment rate\n2\t0.2","unemployment rate"),
+        ("GDP\tUnemployment\n2\t101","between 0 and 100"),
+        ("GDP growth (q/q, not annualized)\tUR\n1\t4","Q/Q"),
+        ("Quarter\tGDP\tScenario ID\n"+quarter(base+1)+"\t1\t7","Choose the matching forecast"),
+    ]:
+        paste(data,apply=False)
+        expect(panel.locator("#notice")).to_contain_text(reason)
+        expect(panel.locator("#commit")).to_be_disabled()
+        assert forecast_values()==prior
+    paste(';"Unemployment";"GDP\ngrowth"\n'+quarter(base+1)+';4,2;(1,5)',apply=False)
+    expect(panel.locator("#sample tbody td")).to_have_text([quarter(base+1),"-1.5","4.2"])
+    assert forecast_values()==prior
+    panel.locator("#ok-clear").click()
     paste("GDP\tUR\n2.0%\t4.2%\n2\t4.2\n2\t4.2")
     expect(us).to_have_text("—")
     gap.fill("0")
@@ -476,7 +513,8 @@ def check(browser, root, width, screenshots):
     expect(panel.locator("#ok-check-title")).to_contain_text(quarter(base+8))
     expect(panel.locator("#ok-timing-label")).to_have_count(0)
     expect(closing.locator("option").first).to_have_attribute("value","2")
-    paste("2\t4\n2\t4")
+    panel.locator("#ok-clear").click()
+    paste("GDP\tUR\n2\t4\n2\t4")
     expect(panel.locator("#ok-rows tr")).to_have_count(base-current+8+8)
     expect(us).to_have_text("—")
     expect(panel.locator("#ok-check")).to_be_hidden()
@@ -499,8 +537,8 @@ def check(browser, root, width, screenshots):
     closing.select_option("12")
     panel.locator("#ok-load-sep").click()
     original_excel=forecast_values()
-    paste(f"Quarter\tGDP\tUnemployment\n{quarter(base+1)}\t2.1\t4.1\n{quarter(base+3)}\t2.1\t4.1")
-    expect(panel.locator("#ok-status")).to_have_text("Include GDP growth for "+quarter(base+2)+".")
+    paste(f"Quarter\tGDP\tUnemployment\n{quarter(base+1)}\t2.1\t4.1\n{quarter(base+3)}\t2.1\t4.1",apply=False)
+    expect(panel.locator("#notice")).to_contain_text("Missing "+quarter(base+2)+".")
     assert original_excel==forecast_values()
     dated=[f"{quarter(base+i)}\t2.13\t{3.5 if i==12 else 4.15}" for i in range(1,13)]
     paste("Quarter\tGDP growth\tUnemployment\n"+"\n".join(reversed(dated)))
@@ -517,9 +555,9 @@ def check(browser, root, width, screenshots):
     if screenshots:
         panel.screenshot(path=screenshots/f"okun-excel-{width}.png")
     lock=forecasts.first.locator(".ok-lock").last
-    undo=panel.locator("#ok-undo")
+    undo=panel.locator("#back")
     expect(lock).to_be_hidden()
-    expect(undo).to_be_hidden()
+    expect(undo).to_be_enabled()
     original_g=rate(0,1).input_value()
     rate(0,1).focus()
     rate(0,1).press_sequentially("3.25")
@@ -536,7 +574,7 @@ def check(browser, root, width, screenshots):
     undo.click()
     expect(rate(0,1)).to_have_value("3.25%")
     undo.click()
-    expect(undo).to_be_hidden()
+    expect(undo).to_be_enabled()
     expect(lock).to_be_hidden()
     assert float(rate(0,1).input_value().strip("%"))==float(original_g.strip("%"))
     # A block of pasted short-run rates is one edit.
@@ -552,9 +590,9 @@ def check(browser, root, width, screenshots):
     expect(panel.locator(".ok-lock:visible")).to_have_count(4)
     undo.click()
     expect(panel.locator(".ok-lock:visible")).to_have_count(0)
-    expect(undo).to_be_hidden()
+    expect(undo).to_be_enabled()
     assert not posts,posts
-    panel.locator("#ok-close").click()
+    return_to_series(page, panel.locator("#ok-close"))
     expect(page.locator("#chart")).to_be_visible()
     assert chart_before==page.evaluate("JSON.stringify([selected, chart.data.datasets.map(d=>d.data)])")
     assert not errors,errors
