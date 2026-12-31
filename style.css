@@ -1947,18 +1947,19 @@ body[data-dashboard="genie"] .chart-commands {
 .command-tools-panel { padding: 10px 14px; border-radius: 12px; }
 .command-heading details { position: static; }
 #menu-interactive .command-tools-panel {
+  --topic-pad: 10px;
   display: grid;
   width: min(100%, 43rem);
   max-height: calc(100dvh - 60px);
   grid-template-columns: minmax(0,1.08fr) minmax(0,1fr);
   grid-template-rows: auto 1fr;
   gap: 16px;
-  padding: 10px 16px;
+  padding: var(--topic-pad) 16px;
 }
 /* Narrow desktop windows have a second row of dashboard links above the menu. */
 @media (min-width: 720px) and (max-height: 530px),
        (min-width: 661px) and (max-width: 850px) and (max-height: 640px) and (hover: hover) and (pointer: fine) {
-  #menu-interactive .command-tools-panel { padding-block: 4px; }
+  #menu-interactive .command-tools-panel { --topic-pad: 4px; }
 }
 /* Keep the full dashboards and the presets on the same row grid. */
 #menu-interactive .topic-charts > :is(button, a) {
@@ -1968,9 +1969,20 @@ body[data-dashboard="genie"] .chart-commands {
 .chart-topic:first-child { grid-row: span 2; border-right: 1px solid #d6e4f0; padding-right: 16px; }
 .chart-topic h3 { margin: 0 0 4px; color: #103657; font-size: 15px; line-height: 24px; padding: 0 4px; }
 .chart-topic .topic-toggle { display: none; }
-/* Direct dashboard links show one desktop group until the picker closes.
-   On phones the normal accordion opens to the requested group. */
+/* Keep both columns on desktop. Extend the linked topic's tint into the
+   panel padding without moving any chart rows or tinting its neighbors. */
 @media (min-width: 661px) {
+  .chart-commands:not([data-mobile-section]) .chart-topic[data-linked] {
+    margin: calc(-1 * var(--topic-pad)) -16px;
+    padding: var(--topic-pad) 16px;
+    background: #edf6ff;
+  }
+  .chart-commands:not([data-mobile-section]) .chart-topic[data-linked]:first-child { margin-right: 0; }
+  .chart-commands:not([data-mobile-section]) .chart-topic[data-linked] .topic-charts > :is(button, a) + :is(button, a)::before { background: #dceaf7; }
+  .chart-commands:not([data-mobile-section]) .chart-topic[data-linked] .topic-charts > :is(button, a):is(:hover, :focus-visible) { background: #dbeeff; }
+}
+/* Landscape phones above the accordion breakpoint still open one group. */
+@media (min-width: 661px) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
   #menu-interactive .command-tools-panel:has([data-linked]) {
     display: block;
     width: min(100%, 23rem);

@@ -9429,7 +9429,19 @@ def run_chart_case(page, case, url, *, live=False):
     if topic:
         menu = page.locator("#menu-interactive")
         expect(menu).to_have_js_property("open", True)
-        expect(menu.locator(".topic-charts:visible")).to_have_count(1)
+        linked = menu.locator(".chart-topic[data-linked]")
+        expect(linked.locator(".topic-charts")).to_have_id("topic-" + topic)
+        if page.evaluate("matchMedia('(max-width: 660px), (max-width: 960px) and (max-height: 500px) and (pointer: coarse)').matches"):
+            expect(menu.locator(".topic-charts:visible")).to_have_count(1)
+        else:
+            expect(menu.locator(".chart-topic h3:visible")).to_have_text(case["desktopChartTopics"])
+            expect(menu.locator(".topic-charts:visible")).to_have_count(len(case["desktopChartTopics"]))
+            if not linked.evaluate("""group => {
+                const highlight = getComputedStyle(group).backgroundColor;
+                return highlight !== "rgba(0, 0, 0, 0)" && [...group.parentElement.children].every(
+                    other => other === group || getComputedStyle(other).backgroundColor !== highlight);
+            }"""):
+                return "miss", "Expected only the originating chart topic to be highlighted", topic
         expect(menu.locator("#topic-" + topic).get_by_role("button", name=case["toolButton"], exact=True)).to_be_visible()
         if preset := case.get("checkTopicReload"):
             menu.locator(f'[data-preset="{preset}"]').click()
