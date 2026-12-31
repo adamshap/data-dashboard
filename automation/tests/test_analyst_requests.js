@@ -74,6 +74,11 @@ assert.equal(index.find("OER inflation"), undefined);
 
 assert.deepEqual(Analyst.window("the S&P 2012-2014"), { period: ["2012", "2014"] });
 assert.deepEqual(Analyst.window("show Nasdaq since Sep 2015"), { period: ["Sep 2015", null] });
+for (const start of ["2020.5", "202"]) {
+  assert.deepEqual(Analyst.window("show Nasdaq from " + start + " through 2021"),
+    { error: "Which start date should I use?", clarification: true, keepChart: true });
+}
+assert.deepEqual(Analyst.window("show Nasdaq through 2021"), { period: [null, "2021"] });
 assert.deepEqual(Analyst.window("Russell 2000 last 20 years"), { months: 240 });
 assert.equal(Analyst.window("show the S&P 500"), null);
 // A request with one unrecognized name: what is missing, and the request once it is chosen.
@@ -103,4 +108,4 @@ for (const [id, list] of Object.entries(Analyst.aliases)) for (const name of lis
   assert.ok(!owners.has(key) || owners.get(key) === id, `"${name}" is listed under ${owners.get(key)} and ${id}`);
   owners.set(key, id);
 }
-console.log("analyst request checks passed:", cases.length + 8 + 15);
+console.log("analyst request checks passed:", cases.length + 8 + 18);

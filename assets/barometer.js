@@ -1079,6 +1079,7 @@
       const expectedModel = forwardBlend || panelEmployment || panelTightness ? "blend" : labor && !wage && !unemployment ? "xgboost" : "ridge";
       if (result.model !== expectedModel) throw Error("Barometer model updating");
       if (!gdp && !labor && result.target_rate !== (horizon === 12 ? "forward_twelve_month" : "forward_three_month_annualized")) throw Error("Forecast rate unavailable");
+      if (gdp && result.units !== "percent") throw Error("GDP units unavailable");
       if (labor && result.units !== (employment ? "thousands" : tightness ? "ratio" : "percent")) throw Error("Labor units unavailable");
       if (employment && ((!panelEmployment && result.estimator_method !== "xgboost-payroll-consensus-residual-v2") || result.kind !== "employment")) throw Error("Employment model updating");
       if (unemployment && (result.estimator_method !== "ridge-unemployment-consensus-v1" || result.kind !== "unemployment")) throw Error("Unemployment rate model updating");

@@ -65,6 +65,7 @@ class PlanTests(unittest.TestCase):
             ("Cumulative chart readings", 2),
             ("Interrupt add series before calculator", 2),
             ("Real GDP per person", 2),
+            ("OMB debt units", 2), ("Scatter equality switch", 2),
             ("Employment direction", 3),
             ("Custom CPI core goods", 1),
             ("Mobile Options transitions", 1),

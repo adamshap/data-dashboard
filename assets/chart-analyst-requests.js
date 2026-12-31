@@ -600,6 +600,9 @@ const ChartAnalystRequests=(()=>{
       const match=body.match(pattern);
       if (!match || !match.index) continue;
       const tail=format(match), past=tail.match(/^ for the past (\d+) (years|months)$/), range=tail.match(/^ from (.+) to (.+)$/);
+      // A malformed start must not turn a two-sided range into an end-only window.
+      if (tail.startsWith(" through ") && /\b(?:from|between) \d+(?:\.\d+)?$/i.test(body.slice(0,match.index)))
+        return {error:"Which start date should I use?",clarification:true,keepChart:true};
       return past ? {months:Number(past[1])*(past[2]==="years" ? 12 : 1)} :
         range ? {period:[range[1],range[2]]} : tail.startsWith(" through ") ? {period:[null,tail.slice(9)]} :
         {period:[tail.replace(/^ since /,""),null]};

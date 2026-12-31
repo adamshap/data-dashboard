@@ -405,6 +405,16 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   await check({[root.id]:'incomplete'});
   assert.deepEqual(snapshot(),before,'Incomplete revision must leave the entire verified dial intact');
  }
+ // GDP readings are displayed as percentages, even when another dial uses ratios.
+ for (const kind of ['activity','gdp-forecast','gdp-year-forecast']) {
+  const root=roots[kinds.indexOf(kind)], reading=root.querySelector('.barometer-reading');
+  const before=reading.textContent, broken={...payload(kind),units:'ratio',revision:'wrong-units'};
+  broken.history.at(-1).value=broken.value=1.2;
+  broken.consensus=1.6;
+  ctx.fetch=async()=>({ok:true,json:async()=>broken});
+  await check({[root.id]:broken.revision});
+  assert.equal(reading.textContent,before,kind+' must reject ratio readings');
+ }
  // Reject invalid calendar months before replacing a verified needle or chart.
  for (const kind of ['activity','gdp-forecast','gdp-year-forecast','employment','wage','tightness']) {
   const root=roots[kinds.indexOf(kind)], svg=root.querySelector('.barometer-history-chart');

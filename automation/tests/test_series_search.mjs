@@ -30,6 +30,28 @@ import {resolve as resolveProjection} from "../../assets/budget-projections.mjs"
   }
 }
 
+{
+  const originalFetch=globalThis.fetch;
+  const nominal={name:"GDP, percentage change (annual rate)",unit:"Percent",aliases:["gdp_pct_change"],
+    frequency:"Annual",basis:"Calendar year",code:"economic_projections_calendar_gdp_pct_change",
+    key:"6b4592380518cab4",dates:[["2025",4]],source:"CBO Economic Projections"};
+  const real={...nominal,name:"Real GDP, percentage change (annual rate)",aliases:["real_gdp_pct_change"],
+    code:"economic_projections_calendar_real_gdp_pct_change",key:"0123456789abcdef"};
+  const files={"feb.json":JSON.stringify([real,nominal]),"jun.json":JSON.stringify([real])};
+  const entry=file=>({file,version:createHash("sha256").update(files[file]).digest("hex").slice(0,16)});
+  const index={"cbo-2024-02":entry("feb.json"),"cbo-2024-06":entry("jun.json")};
+  try {
+    globalThis.fetch=async url=>url.pathname.endsWith("/index.json") ? Response.json(index) :
+      new Response(files[url.pathname.split("/").pop()]);
+    for (const query of ["CBO 2024-02 nominal GDP growth","CBO nominal GDP growth"])
+      assert.deepEqual((await resolveProjection(query)).items,[{...nominal,vintage:"cbo-2024-02"}]);
+    assert.equal((await resolveProjection("CBO 2024-06 nominal GDP growth")).keepChart,true);
+    assert.deepEqual((await resolveProjection("CBO 2024-02 real GDP growth")).items,[{...real,vintage:"cbo-2024-02"}]);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+}
+
 const rows=[
   {id:"unemploy",name:"Unemployment Level"},
   {id:"unrate",name:"Unemployment Rate"},
@@ -150,6 +172,20 @@ const typed=choiceLabels([{name:"Agricultural equipment",code:"IB001103"},{name:
 for (const [query,expected] of [["IB00110",[0,1]],["IB001104",[1]],["IB00110",[0,1]],["agr\u00edcultural, IB00110",[0]],["mining IB001103",[]]])
   assert.deepEqual(matchingIndexes(typed,query),expected,query);
 assert.deepEqual(matchingIndexes(labels,"unrelated"),[]);
+{
+  const cities=prefix=>choiceLabels(["Caf\u00e9 \u6771\u4eac","Caf\u00e9 \u5927\u962a"]
+    .map((name,i)=>({name,code:prefix+i})));
+  const first=cities("EXP");
+  assert.deepEqual(matchingIndexes(first,"EXP0"),[0]);
+  const second=cities("IMP");
+  assert.deepEqual(second,first);
+  assert.deepEqual(matchingIndexes(second,"EXP0"),[]);
+  assert.deepEqual(matchingIndexes(second,"IMP1"),[1]);
+  assert.deepEqual(matchingIndexes(first,"IMP1"),[]);
+  assert.deepEqual(matchingIndexes(second,"cafe \u6771\u4eac"),[0]);
+  assert.deepEqual(matchingIndexes(second,"\u5927\u962a"),[1]);
+  assert.deepEqual(matchingIndexes(second,"\u4eac\u90fd"),[]);
+}
 console.log("Short series lookup, units, price baskets, archive dates and choice filters passed.");
 
 const apparel=[

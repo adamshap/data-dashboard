@@ -71,9 +71,18 @@
   function withGoods(ids) {
     return ids.length>1 && ids.includes(goods) && ids.every(id=>id===goods || separate.has(id));
   }
+  // Only these broad categories have compatible weights with the core-goods residual.
+  function goodsExclusions(text) {
+    const ids=new Map([["core goods",goods],["food","cpi_detail_saf1"],
+      ["energy","cpi_detail_sa0e"],["shelter","cpi_detail_sah1"]]);
+    const labels=text.toLowerCase().trim().split(/\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+/);
+    const parts=[...new Set(labels.map(label=>ids.get(label)))];
+    return withGoods(parts) ? parts : null;
+  }
   function lessGoodsRates(dates,rows,weights,rate) {
     if (!weights || rows.some(row=>!row?.rates || (row.id!==goods && !row.exclusion_weights))) return null;
     const inputs=rows.find(s=>s.id===goods)?.rates;
+    rows=[...new Map(rows.map(row=>[row.id,row])).values()];
     if (!inputs) return null;
     const levels=[];
     // Overlapping published horizons can bridge a missing monthly release.
@@ -95,7 +104,7 @@
         [year,w/(1-weights[year]?.core_goods/100)]))
     })),rate);
   }
-  const api={totalId,official,components,plan,rates,withGoods,lessGoodsRates};
+  const api={totalId,official,components,plan,rates,withGoods,goodsExclusions,lessGoodsRates};
   if (typeof module==="object") module.exports=api;
   else root.CpiBasket=api;
 })(globalThis);

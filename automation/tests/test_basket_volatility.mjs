@@ -47,11 +47,16 @@ const groups=[fixed("saf1",.15),fixed("sa0e",.05),fixed("sah1",.30),
   {id:"cpi_detail_sacl1e",rates:{exclusion_monthly:[null,.375,null,null],
     exclusion_three:[null,null,null,100*(1.01125**4-1)]}}];
 const weights={2024:{core_goods:20}};
+assert.deepEqual(CpiBasket.goodsExclusions("Core goods, food, and food"),["cpi_detail_sacl1e","cpi_detail_saf1"]);
+assert.deepEqual(CpiBasket.goodsExclusions("energy & core goods and shelter"),["cpi_detail_sa0e","cpi_detail_sacl1e","cpi_detail_sah1"]);
+assert.equal(CpiBasket.goodsExclusions("core goods and medical care"),null);
+assert.equal(CpiBasket.goodsExclusions("food and energy"),null);
 assert.equal(CpiBasket.withGoods(groups.map(row=>row.id)),true);
 assert.equal(CpiBasket.withGoods(["cpi_detail_sacl1e","cpi_detail_seta02"]),false);
 const monthly=CpiBasket.lessGoodsRates(months,groups,weights,"monthly");
 assert.ok(Math.abs(monthly[1]-1)<1e-9);
 assert.deepEqual(monthly.slice(2),[null,null]);
+assert.deepEqual(CpiBasket.lessGoodsRates(months,[...groups,groups[0]],weights,"monthly"),monthly);
 assert.ok(Math.abs(CpiBasket.lessGoodsRates(months,groups,weights,"three")[3]-100*(1.03**4-1))<1e-9);
 assert.deepEqual(CpiBasket.lessGoodsRates(months,groups,{},"three"),months.map(()=>null));
 console.log("CPI Supercore preserves weights, horizons and missing observations.");

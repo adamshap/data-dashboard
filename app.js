@@ -6983,11 +6983,12 @@ function heatmapImportance(rows) {
 }
 
 function heatmapPeriod(s,date,current,value) {
+  // Growth may lag the latest published level when its comparison is missing.
+  if (current && s.source_period && !(s.frequency==="Quarterly" && s.through && date!==s.through)) return s.source_period;
   if (current && (s.observation_schedule==="weekly" || (s.unit==="commodity_price" && s.frequency==="Daily")))
     return observationLabel(s);
   if (!date) return "no observation";
   if (s.frequency==="Quarterly" && Number.isFinite(value)) {
-    if (current && s.source_period) return s.source_period;
     return `${date.slice(0,4)} Q${Math.ceil(Number(date.slice(5,7))/3)}`;
   }
   return month(date);
@@ -7164,8 +7165,7 @@ function renderHeatmap(dateSide) {
       const rate=heatmapRowRate(row.series,monthly);
       const stats=heatmapSeries(row.series,data.dates,rate);
       const full=heatHistory?.[row.series.id]?.[rate];
-      const currentPeriod=row.series.source_period ||
-        heatmapPeriod(row.series,data.dates[stats.latestIndex],true,heatmapCurrent(stats));
+      const currentPeriod=heatmapPeriod(row.series,data.dates[stats.latestIndex],true,heatmapCurrent(stats));
       return {...row,rate,currentPeriod,stats:full?{...stats,values:full}:stats};
     });
     return [{group,manufacturing,rows}];
@@ -13544,7 +13544,10 @@ async function showCpiBasket(command,edit) {
   const snapshot=data, cpi= snapshot.series.filter(s=>s.measure_type==="cpi_detail");
   const available=cpi.filter(item=>item.exclusion_category);
   if (!available.length) return {error:"Weighted CPI category histories are temporarily unavailable."};
-  const groups=command.categoryGroups || [{text:command.exclude,ids:command.categoryId ? [command.categoryId] : command.categoryChoices}];
+  const goodsIds=!edit && !command.categoryGroups && !command.categoryId && !command.categoryChoices?.length &&
+    command.exclude && CpiBasket.goodsExclusions(command.exclude);
+  const groups=command.categoryGroups || (goodsIds ? goodsIds.map(id=>({text:id,ids:[id]})) :
+    [{text:command.exclude,ids:command.categoryId ? [command.categoryId] : command.categoryChoices}]);
   const chosen=[];
   for (const {text,ids} of groups) {
     const query=cpiCategoryKey(text);
@@ -13552,7 +13555,7 @@ async function showCpiBasket(command,edit) {
       : available.filter(item=>[item.exclusion_category,item.price_category,item.code,item.id].some(name=>cpiCategoryKey(name)===query));
     const key="cpi-basket:"+query;
     const row=matches.length===1 ? matches[0] : matches.find(item=>item.id===commandChoiceOverrides?.get(key));
-    if (row) {chosen.push(row.id);continue;}
+    if (row) {if (!chosen.includes(row.id)) chosen.push(row.id);continue;}
     if (matches.length>1) return {error:"Which CPI category should I exclude?",candidates:matches,choiceKey:key,
       choiceLabels:matches.map(item=>item.exclusion_category+" · "+item.code)};
     const unweighted=ids?.length===1 && cpi.find(item=>item.id===ids[0]);
@@ -13565,7 +13568,7 @@ async function showCpiBasket(command,edit) {
   }
   const catalog=new Map(cpi.map(item=>[item.id,item]));
   // Use the same unadjusted CPI-U index before and after the first exclusion.
-  const lessCoreGoods=command.customInflation && CpiBasket.withGoods(chosen);
+  const lessCoreGoods=!!(command.customInflation || goodsIds) && CpiBasket.withGoods(chosen);
   const plan=lessCoreGoods ? {ids:chosen,categoryIds:chosen} : command.customInflation && !chosen.length
     ? {ids:[CpiBasket.totalId],categoryIds:[],official:true}
     : CpiBasket.plan(catalog,[...(edit?.categoryIds || []),...chosen]);
@@ -14008,7 +14011,10 @@ function applyAnalysisSeriesCommand(command,index) {
     const {value,indices}=chartStatistic(next.kind,input.sample,undefined,next.percentile);
     if (!Number.isFinite(value)) return {error:"The series has too few usable observations in that period."};
     const measure=next.kind==="percentile" ? "Percentile "+next.percentile : next.kind[0].toUpperCase()+next.kind.slice(1);
-    return {message:measure+" of "+(gap ? "the gap" : name)+" = "+formatAnalysisValue(value)+" · "+analysisObservationCount(indices.length)+"."};
+    const unit=["mean","average"].includes(next.kind) ? pngAnalysisUnits(series,{unit:series.sourceUnit}).unit : "";
+    const suffix=unit==="%" ? unit : unit ? " "+unit : "";
+    const period=indices.length ? analysisPeriod(input.dates[indices[0]],input.dates[indices.at(-1)]) : "No observations in the requested period";
+    return {message:measure+" of "+(gap ? "the gap" : name)+" = "+formatAnalysisValue(value)+suffix+" · "+period+" · "+analysisObservationCount(indices.length)+"."};
   }
   if (["benchmark","relative","standardize"].includes(next.kind)) next.period ||= input.period;
   if (next.kind==="rebase") {
@@ -20979,6 +20985,12 @@ async function editInteractiveControl(input,prepared) {
   }
 }
 
+function recommendationAlreadyOpen(key) {
+  if (key==="path") return !!treasuryCurveQuery;
+  if (key==="expectations") return briefingView?.command.kind==="expectations";
+  return key==="job-flows" && !briefingView && !treasuryCurveQuery && !scatterView && !recessionQuery && !$("job-flows").hidden;
+}
+
 async function runChartRequest(input,prepared) {
   if (!chartGenie || typeof input!=="string") return dispatchChartRequest(input,prepared);
   if (treasuryCurveQuery) {
@@ -21011,7 +21023,8 @@ async function runChartRequest(input,prepared) {
   const recommendation=chartRecommendation(text,selected);
   if (!agePlan && recommendation?.broad && !prepared?.analysis && !prepared?.addToChart &&
       document.querySelector('[data-preset="'+recommendation.key+'"]'))
-    return {message:"Try this interactive chart.",keepChart:true};
+    return {message:recommendationAlreadyOpen(recommendation.key) ?
+      "This interactive chart is already open." : "Try this interactive chart.",keepChart:true};
   if (agePlan && data && !prepared?.addToChart && !prepared?.analysis)
     return runChartCommandOnce("",agePlan);
   if (data && !scatterView && !briefingView && !treasuryCurveQuery && !recessionQuery) {
@@ -24313,9 +24326,8 @@ function initChartCommands() {
       if (recommendation && !showHelp && !styleOutcome && !referencePrompt && !completion &&
           !(recommendation.key==="labor-outcomes" && !$("labor-outcomes").hidden) &&
           !(recommendation.key==="custom-inflation" && !$("inflation-builder").hidden) &&
-          !(recommendation.key==="path" && treasuryCurveQuery) &&
-          !(recommendation.key==="forecast" && briefingView?.model.sourceKey==="sep") &&
-          !(recommendation.key==="expectations" && briefingView?.command.kind==="expectations")) {
+          !recommendationAlreadyOpen(recommendation.key) &&
+          !(recommendation.key==="forecast" && briefingView?.model.sourceKey==="sep")) {
         const shortcut=chartShortcut(recommendation);
         if (shortcut) result.append(" ",shortcut);
       }

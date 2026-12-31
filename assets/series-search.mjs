@@ -21,7 +21,7 @@ for (const group of [
   const variants=group.split(" ");
   for (const term of variants) words.set(term,variants[0]);
 }
-function normalize(text) {
+function normalize(text,separators=/[^a-z0-9]+/g) {
   return text.toLowerCase().replace(/['’]/g,"").replace(/≥/g," at least ").replace(/≤/g," at most ")
     .replace(/\b(?:united states|u\.?\s*s\.?)\b/g,"us")
     .replace(/\bc\s*&\s*i\b/g,"commercial and industrial")
@@ -32,7 +32,7 @@ function normalize(text) {
     .replace(/>/g," above ").replace(/</g," below ").replace(/%/g," percent ")
     .replace(/\bgross domestic product\b/g,"gdp").replace(/\bpersonal consumption expenditures\b/g,"pce")
     .replace(/\bconsumer price index\b/g,"cpi")
-    .replace(/[^a-z0-9]+/g," ").trim();
+    .replace(separators," ").trim();
 }
 const canonical = word => words.get(word) || word;
 const aliasKey = phrase => phrase.split(" ").map(canonical).join(" ");
@@ -532,7 +532,9 @@ export function choiceLabels(items) {
 
 // Large matches stay searchable. Only render the current page of buttons.
 export function matchingIndexes(labels,filter) {
-  const filterKey=value=>normalize(String(value ?? "").normalize("NFD").replace(/\p{M}/gu,""));
+  // Fold Latin accents without discarding other scripts or their vowel marks.
+  const filterKey=value=>normalize(String(value ?? "").normalize("NFD")
+    .replace(/(\p{Script=Latin})\p{M}+/gu,"$1").normalize("NFC"),/[^\p{L}\p{M}\p{N}]+/gu);
   const query=filterKey(filter), choices=choiceItems.get(labels);
   const terms=query.split(" ").filter(Boolean);
   const indexes=[];

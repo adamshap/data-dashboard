@@ -137,6 +137,10 @@ function score(item, subject) {
   const searchable = [name, ...aliases, code].join(" ");
   const words = subject.split(" ");
   const percent = /percent/i.test(item.unit) && !/% of gdp/i.test(item.unit);
+  // CBO labels nominal growth simply "GDP, percentage change (annual rate)".
+  if (/^nominal (?:gdp|gross domestic product) growth$/.test(subject) && percent &&
+      /^economic_projections_(calendar|fiscal)_gdp_pct_change$/.test(item.code))
+    return 150 + (item.basis==="Calendar year" ? 5 : 0);
   const gdpGrowth = percent && /\bgdp\b|gross domestic product/.test(searchable) &&
     /\bgrowth\b|\bchange\b/.test(searchable) && !/\b(?:potential|nominal|price|deflator|per person|per capita)\b/.test(searchable);
   if (/^(?:real )?(?:gdp|gross domestic product)(?: growth)?$/.test(subject) && gdpGrowth)

@@ -36,11 +36,12 @@ onmessage = async ({ data }) => {
           if (v === "" || c.t === "z") v = "#NO SAVED RESULT";
         }
         if (c?.t === "e") v = c.w || "#ERROR";
-        if (c?.t === "d")
+        // SheetJS represents date cells in UTC. The calendar day determines the quarter.
+        if (c?.t === "d" && v instanceof Date)
           v = [
-            v.getFullYear(),
-            String(v.getMonth() + 1).padStart(2, "0"),
-            String(v.getDate()).padStart(2, "0"),
+            v.getUTCFullYear(),
+            String(v.getUTCMonth() + 1).padStart(2, "0"),
+            String(v.getUTCDate()).padStart(2, "0"),
           ].join("-");
         if (c?.t === "n" && c.z?.includes("%")) v = +(v * 100).toFixed(9) + "%";
         row.push(String(v).replace(/[\t\r\n]/g, " "));

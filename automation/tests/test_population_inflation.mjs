@@ -116,6 +116,24 @@ const reviewed=JSON.parse(read("automation/tests/chart_genie_requests.json")).fi
 const presets=new Set([...read("chart-genie.html").matchAll(/data-preset="([^"]+)"/g)].map(m=>m[1]));
 assert.deepEqual(new Set(reviewed.map(c=>c.checkRecommendation.key)),presets);
 for (const c of reviewed) assert.equal(ctx.chartRecommendation(ctx.requestWording(c.request))?.key,c.checkRecommendation.key,c.request);
+// A broad follow-up should not recommend reopening the current interactive chart.
+Object.assign(ctx,{briefingView:null,treasuryCurveQuery:null,scatterView:null,recessionQuery:null,
+  $:id=>({hidden:id!=="job-flows"})});
+for (const [question,key] of [["tell me about labor market flows","job-flows"],
+    ["What do people expect for inflation?","expectations"],["how is the yield curve?","path"]]) {
+  const plan=ctx.chartRecommendation(ctx.requestWording(question));
+  assert.equal(plan.key,key);
+  assert.ok(plan.broad);
+  assert.equal(ctx.recommendationAlreadyOpen(key),key==="job-flows");
+}
+ctx.briefingView={command:{kind:"expectations"}};
+assert.ok(ctx.recommendationAlreadyOpen("expectations"));
+assert.ok(!ctx.recommendationAlreadyOpen("job-flows"));
+ctx.briefingView=null;
+ctx.treasuryCurveQuery={mode:"nominal"};
+assert.ok(ctx.recommendationAlreadyOpen("path"));
+assert.ok(!ctx.recommendationAlreadyOpen("job-flows"));
+ctx.treasuryCurveQuery=null;
 // A topic inside an explicit chart edit should not hijack it.
 for (const verb of ["add","remove","hide","rename","overlay","subtract","label","set title to"]) {
   for (const {request} of reviewed) {

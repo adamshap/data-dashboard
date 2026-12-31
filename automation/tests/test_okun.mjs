@@ -1,7 +1,33 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
+import {createRequire} from "node:module";
 import {annualDraft,gdpHeaderUnits,gdpUnitError,importReviewChanged} from "../../assets/okun-entry.mjs";
 import {fit,balanceFit,pastedCells,pastedRates,pastedForecast,forecastDraft,forecastEnd,convertGrowthDraft,switchGrowthDraft,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap,gdpGrowthAdjustment} from "../../assets/okun.mjs";
+
+// Excel stores calendar dates as serials, even on computers west of UTC.
+{
+  const XLSX=createRequire(import.meta.url)("../../assets/sheetjs-0.20.3.js");
+  const book=XLSX.utils.book_new(),sheet=XLSX.utils.aoa_to_sheet([[46388,2],[46478,3]]);
+  sheet.A1.z=sheet.A2.z="yyyy-mm-dd";
+  XLSX.utils.book_append_sheet(book,sheet,"Forecast");
+  const buffer=XLSX.write(book,{type:"array",bookType:"xlsx"});
+  const previous=process.env.TZ;
+  try {
+    for (const zone of ["America/Los_Angeles","UTC","Asia/Tokyo"]) {
+      process.env.TZ=zone;
+      let result;
+      const worker={XLSX,Date,importScripts(){},postMessage(data){result=data;}};
+      runInNewContext(readFileSync(new URL("../../assets/okun-workbook.js",import.meta.url),"utf8"),worker);
+      await worker.onmessage({data:{file:{arrayBuffer:async()=>buffer}}});
+      await worker.onmessage({data:{name:"Forecast"}});
+      assert.equal(result.text,"2027-01-01\t2\n2027-04-01\t3",zone);
+    }
+  } finally {
+    if (previous===undefined) delete process.env.TZ;
+    else process.env.TZ=previous;
+  }
+}
 
 // Added SEP rows have no individual drafts. Undo and older snapshots have no extension.
 {

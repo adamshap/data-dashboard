@@ -9391,6 +9391,11 @@ def run_chart_case(page, case, url, *, live=False):
         problem = result.get("renderProblem") or check_result(result, case["result"])
         if problem:
             return "miss", problem, [result.get("message"), result.get("selected"), result.get("laborChoice")]
+        if case.get("repeatRecommendation"):
+            again = page.evaluate(SNAPSHOT, case["request"])
+            if (again["message"] != "This interactive chart is already open." or
+                    check_result(again, case["result"]) or page.locator('button[data-recommendation]:visible').count()):
+                return "miss", "Redundant shortcut to active chart", again["message"]
         if case.get("checkPopulationSlideshow"):
             before = page.evaluate("selected.join()")
             page.locator(".slideshow-launch:visible").click()
@@ -12250,9 +12255,10 @@ def run_chart_case(page, case, url, *, live=False):
                 choices = page.locator(".command-series-choices")
                 if query := choice.get("filter"):
                     search = choices.get_by_placeholder("Filter series")
-                    search.fill("unmatched99999")
-                    if choices.get_by_role("status").inner_text() != "No matches" or choices.get_by_role("button").count():
-                        return "miss", "incorrect empty series filter", choice
+                    for missing in ["unmatched99999", *choice.get("unmatched", [])]:
+                        search.fill(missing)
+                        if choices.get_by_role("status").inner_text() != "No matches" or choices.get_by_role("button").count():
+                            return "miss", "incorrect empty series filter", missing
                     search.fill(query)
                 if series_id := choice.get("id"):
                     choices.locator(f'button[data-series-id="{series_id}"]').click()
@@ -13281,6 +13287,22 @@ def run_chart_case(page, case, url, *, live=False):
         box.locator("#ok-load-sep").click()
         if inputs.evaluate_all(read)!=original:
             return "miss", "Reset should restore the original SEP", reopened["error"]
+    if not problem and case.get("checkWorkbookCalendar"):
+        box = page.locator("#okun-calibrator")
+        page.add_script_tag(url="assets/sheetjs-0.20.3.js")
+        box.locator("#upload").evaluate("""el => {
+            const book=XLSX.utils.book_new(),sheet=XLSX.utils.aoa_to_sheet([[46388,2],[46478,3]]);
+            sheet.A1.z=sheet.A2.z="yyyy-mm-dd";
+            XLSX.utils.book_append_sheet(book,sheet,"Forecast");
+            const transfer=new DataTransfer();
+            transfer.items.add(new File([XLSX.write(book,{type:"array",bookType:"xlsx"})],"forecast.xlsx"));
+            el.files=transfer.files;
+            el.dispatchEvent(new Event("change",{bubbles:true}));
+        }""")
+        raw = box.locator("#raw")
+        raw.evaluate("el=>new Promise((resolve)=>{let n=0; const timer=setInterval(()=>{if(el.value||++n>100){clearInterval(timer);resolve()}},100)})")
+        if raw.input_value() != "2027-01-01\t2\n2027-04-01\t3":
+            return "miss", "Excel quarter boundary changed", raw.input_value()
     if not problem and case.get("checkOkunExcel"):
         box=page.locator("#okun-calibrator")
         first=box.locator("#ok-rows input:not([readonly])").first

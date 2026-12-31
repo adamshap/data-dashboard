@@ -32,7 +32,8 @@
     if(/^(?:make|set|change|move) (?:the )?target\b/i.test(text))return null;
     const dots=parseDotColor(text);
     if(dots)return dots;
-    const line=/^(?:(add|show|draw|overlay|plot|include|insert|put in|put|give me|display|turn on|hide|remove|drop|delete|turn off|take out) )?(?:(?:a|an|the) )?(?:45[ -]?(?:degree|deg|°)s?(?:[ -](?:reference|equality))?(?: line)?|(?:y\s*=\s*x|1\s*:\s*1|one.to.one|identity|equality|parity|line of equality|slope.one)(?: (?:reference )?line)?)(?: (on|off))?$/i.exec(text);
+    const toggle=/^(?:switch|set|change|turn) (.+?) (?:to )?(on|off)$/i.exec(text);
+    const line=/^(?:(add|show|draw|overlay|plot|include|insert|put in|put|give me|display|turn on|hide|remove|drop|delete|turn off|take out) )?(?:(?:a|an|the) )?(?:45[ -]?(?:degree|deg|°)s?(?:[ -](?:reference|equality))?(?: line)?|(?:y\s*=\s*x|1\s*:\s*1|one.to.one|identity|equality|equivalence|parity|line of (?:equality|equivalence)|slope.one)(?: (?:reference )?line)?)(?: (on|off))?$/i.exec(toggle ? toggle[1]+" "+toggle[2] : text);
     if(line)return {action:"scatterEquality",enabled:!(/^(hide|remove|drop|delete|turn off|take out)$/i.test(line[1])||line[2]?.toLowerCase()==="off")};
     if (/^(?:swap|switch|reverse) (?:the )?(?:(?:x|y|horizontal|vertical)(?:[ -]ax(?:is|es))? (?:and|with|for) (?:the )?(?:x|y|horizontal|vertical)(?:[ -]ax(?:is|es))?|axes)(?: around| please)?$/i.test(text)) return null;
     if (/^(?:what(?:'s| is) on|identify) (?:the )?(?:axes|x and y(?: axes)?)$/i.test(text)) return {action:"scatterAxisInfo",axis:"both"};
@@ -42,6 +43,7 @@
     if(missing)return {action:"scatterAxisEdit",axis:slot(missing[1])};
     const forward=assign.exec(text)||change.exec(text);
     const reverse=forward?null:put.exec(text);
+    if(reverse && /^(?:hide|remove|drop|delete|turn off|take out) .*\bline$/i.test(reverse[1]))return null;
     if(forward||reverse){
       const series=(forward?forward[2]:reverse[1]).trim();
       if(/^(?:the )?(?:log|linear|axis|axes|title|label|limits?|scale|range)\b/i.test(series))return null;

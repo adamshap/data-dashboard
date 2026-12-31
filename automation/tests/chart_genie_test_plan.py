@@ -44,6 +44,7 @@ def select_cases(cases, previous=None, groups=(), quick=False, affected=()):
         "Loan delinquency scope", "JOLTS follow-up units", "Cumulative chart readings",
         "Interrupt add series before calculator",
         "Real GDP per person",
+        "OMB debt units", "Scatter equality switch",
         "Employment direction",
     }
     selected.update(index for index, case in enumerate(cases)

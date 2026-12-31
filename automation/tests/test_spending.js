@@ -67,6 +67,20 @@ for(const s of data.series){
   const saved=ctx.selected;ctx.selected=[s.id];assert.equal(ctx.seriesAxis(s),"y");ctx.selected=saved;
  } else assert.equal(ctx.seriesAxis(s),"y");
 }
+{
+ const investment=structuredClone(data.series.find(s=>s.id==="real_residential"));
+ const i=data.dates.indexOf(investment.through);
+ investment.levels[i-12]=null;
+ investment.rates.year[i]=null;
+ ctx.chartRates[investment.id]="level";
+ assert.equal(ctx.valuesFor(investment,"series")[i],investment.levels[i]);
+ const stats=ctx.heatmapSeries(investment,data.dates,ctx.heatmapRowRate(investment,true));
+ assert.equal(stats.values[i],null,"Missing year-ago investment leaves quarterly growth blank");
+ assert.equal(stats.latestIndex,i-3);
+ assert.equal(ctx.heatmapPeriod(investment,data.dates[stats.latestIndex],true,ctx.heatmapCurrent(stats)),
+   ctx.heatmapPeriod(investment,data.dates[i-3],false,investment.rates.year[i-3]),"Date the latest growth by its own quarter");
+ delete ctx.chartRates[investment.id];
+}
 const kept=ctx.selected;ctx.selected=["real_pce","housing_starts","vehicle_assemblies"];
 const housing=data.series.find(s=>s.id==="housing_starts"),vehicles=data.series.find(s=>s.id==="vehicle_assemblies");
 assert.equal(ctx.seriesAxis(housing),"y");assert.equal(ctx.seriesAxis(vehicles),"right");

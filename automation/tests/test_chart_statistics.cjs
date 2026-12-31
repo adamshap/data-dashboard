@@ -31,3 +31,21 @@ assert.equal(fit(pairs([1e8,1e8+1,1e8+2],[1,3,5])).equation,"ŷ = 3 + 2 × (x �
 assert.ok(fit(pairs([-1,0,1],[1.0001,0,-1.0001])).equation.includes("1.0001"));
 assert.equal(stat("median",[-Number.MAX_VALUE,Number.MAX_VALUE]).value,0);
 assert.equal(stat("percentile",[-Number.MAX_VALUE,Number.MAX_VALUE],[],25).value,-Number.MAX_VALUE/2);
+
+{
+  const dates=["2025-01","2025-02","2025-03","2025-04","2025-05"];
+  const gap={kind:"subtract",ids:["headline","core"],selectedGap:true,sourceUnit:"percent",sourceRates:["year","year"]};
+  const series=gap.ids.map(id=>({id}));
+  const slice=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf(start)));
+  const context={data:{dates,series},chartAnalysis:[gap],chartSeries:()=>series,quarterlyChart:()=>false,
+    $:id=>({value:id==="start"?dates[0]:dates.at(-1)}),pngHorizon:()=>"y/y",
+    deriveChartValues:()=>({input:{dates},values:[null,-0.2,null,0.6,null]})};
+  vm.runInNewContext(read("assets/chart-commands.js")+"\n"+
+    slice("function analysisInput(","const growthMonths")+
+    slice("function pngAnalysisUnits(","function pngDatasetUnits(")+
+    slice("function applyAnalysisSeriesCommand(","function showPlottedStatistic(")+
+    slice("const formatAnalysisValue =","const analysisObservationCount =")+
+    app.match(/const analysisObservationCount = .*/)[0],context);
+  assert.equal(context.applyAnalysisSeriesCommand({action:"stat",kind:"mean"},0).message,
+    "Mean of the gap = 0.2 pp · 2025-02 to 2025-04 · 2 observations.");
+}
