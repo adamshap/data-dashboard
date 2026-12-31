@@ -128,6 +128,8 @@ function projectionSubject(text) {
     .replace(/\b(?:can you|please|show(?: me)?|plot|graph|chart|compare(?:d to)?|add|latest|current|old|older|prior|the|vs|versus|against|between|with|for|and|in|forecast(?:s|ed)?|projection(?:s)?|baseline|budget estimate(?:s)?)\b/gi," "));
 }
 
+const debtLevel = /^(?:public debt|debt held by (?:the )?public|federal debt|national debt)$/;
+
 function score(item, subject) {
   const name = normalize(item.name);
   const aliases = item.aliases.map(normalize);
@@ -155,12 +157,12 @@ function score(item, subject) {
   if (/^(?:federal |budget )*deficit$/.test(subject) && /billions/i.test(item.unit)) {
     if (item.code.endsWith("_proj_deficit_total") || item.code==="summary_budget_deficit_0") return 165;
   }
-  if (/^(?:debt to gdp|debt gdp ratio|debt as (?:a )?share of gdp)$/.test(subject) &&
+  if (/^(?:debt to gdp|debt gdp ratio|debt(?: held by (?:the )?public)? as (?:a )?(?:share|percent|percentage) of gdp)$/.test(subject) &&
       /% of GDP/i.test(item.unit) && /debt held by the public/.test(name) && !/net of|beginning/.test(name)) {
     return 145+(/10-year budget/i.test(item.source) ? 8 : 0) +
       (item.code.endsWith("_proj_debt_held_by_public_gdp_share") ? 4 : 0);
   }
-  if (/^(?:public debt|debt held by (?:the )?public|federal debt|national debt)$/.test(subject)) {
+  if (debtLevel.test(subject)) {
     if (!/\bdebt held by (?:the )?public\b/.test(searchable) ||
         /change|gdp share|beginning|net of|gross/.test(searchable) || !/billions/i.test(item.unit)) return 0;
     return 148 + (/10-year budget/i.test(item.source) ? 12 : 0) + (/projected debt held/i.test(item.name) ? 6 : 0);
@@ -239,6 +241,9 @@ export async function resolve(text, choices) {
         const matches=search.lookup(text,items,vintage);
         if (matches?.length) found=matches.map(item=>({...item,vintage}));
       }
+      // OMB can publish the same title in dollars and as a GDP share.
+      if (request.label.startsWith("omb ") && !query.code && debtLevel.test(subject))
+        found=found.filter(item=>score(item,subject)>0);
       if (!found.length && subject) found=candidates(items,vintage,subject);
       if (found.length) break;
     }

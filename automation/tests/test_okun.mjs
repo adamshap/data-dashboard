@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {annualDraft,gdpHeaderUnits,gdpUnitError,importReviewChanged} from "../../assets/okun-entry.mjs";
-import {fit,balanceFit,pastedCells,pastedForecast,forecastDraft,forecastEnd,convertGrowthDraft,switchGrowthDraft,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap,gdpGrowthAdjustment} from "../../assets/okun.mjs";
+import {fit,balanceFit,pastedCells,pastedRates,pastedForecast,forecastDraft,forecastEnd,convertGrowthDraft,switchGrowthDraft,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap,gdpGrowthAdjustment} from "../../assets/okun.mjs";
 
 // Added SEP rows have no individual drafts. Undo and older snapshots have no extension.
 {
@@ -497,6 +497,12 @@ assert.deepEqual(actuals.get(2025*4+3),[2,null]);
 assert.equal(actuals.get(2026*4)[0],undefined);
 close(actuals.get(2026*4)[1],4.3);
 assert.equal(actuals.get(2026*4+1),undefined);
+// A single u* correction must not also lock g*.
+for (const rate of ["4,25%","4,25","4.25%\r\n"])
+  assert.deepEqual(pastedRates(rate),[[4.25]]);
+assert.deepEqual(pastedRates("4\t2"),[[4,2]]);
+assert.deepEqual(pastedRates("4.25,2.1"),[[4.25,2.1]]);
+assert.equal(pastedRates("4.25%\n\n4.5%"),null);
 const expected=[[2,4.2],[-1,4.3],[2.5,4.4]];
 assert.deepEqual(pastedCells("Real GDP\tUR\r\n2%\t4.2%\r\n−1%\t4.3%\r\n2.5%\t4.4%\r\n"),expected);
 assert.deepEqual(pastedCells("2\t-1\t2.5\n4.2\t4.3\t4.4"),expected);

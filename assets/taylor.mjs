@@ -25,7 +25,7 @@ function dailyMean(values,q){
  return sum/n;
 }
 function point(rows,key){
- const keys=Object.keys(rows).sort();
+ const keys=Object.keys(rows).filter(k=>rows[k]!=null).sort();
  return rows[key]??rows[keys.findLast(k=>k<=key)??keys[0]];
 }
 const liveKeys=['sep','lw','hlw','lm','zaman','taylor','dsge','custom'];

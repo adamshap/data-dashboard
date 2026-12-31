@@ -13195,6 +13195,25 @@ def run_chart_case(page, case, url, *, live=False):
         }""")
         if not baseline:
             return "miss", "Okun SEP forecast at launch", baseline
+    if not problem and case.get("checkOkunDecimalComma"):
+        values = page.evaluate("""() => {
+            const cells=()=>Array.from(document.querySelectorAll('#ok-rows input.ok-rate:not([readonly]):not([disabled])'));
+            const [input,neighbor]=cells();
+            if (!input || !neighbor) return null;
+            const paste=text=>{
+                const transfer=new DataTransfer();
+                transfer.setData("text/plain",text);
+                cells()[0].dispatchEvent(new ClipboardEvent("paste",{clipboardData:transfer,bubbles:true,cancelable:true}));
+            };
+            // The fitted neighbor can legitimately move. First give it a fixed value.
+            paste("4\\t2.5");
+            const read=()=>cells().slice(0,2).map(field=>parseFloat(field.value));
+            const before=read();
+            paste("4,25%");
+            return [...before,...read()];
+        }""")
+        if values != [4, 2.5, 4.25, 2.5]:
+            return "miss", "Decimal comma changed the neighboring rate", values
     if not problem and case.get("checkOkunGapConversion"):
         box=page.locator("#okun-calibrator")
         gap=box.locator("#ok-gap")

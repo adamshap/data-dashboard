@@ -3,6 +3,33 @@ import assert from "node:assert/strict";
 import {lookup, everyday, subject, choiceLabels, matchingIndexes, priceChoices, release, collapseSeriesChoices, describedLevel, lookupDescription}
   from "../../assets/series-search.mjs";
 
+import {createHash} from "node:crypto";
+import {resolve as resolveProjection} from "../../assets/budget-projections.mjs";
+
+{
+  const originalFetch=globalThis.fetch;
+  const share={name:"Debt held by the public",unit:"% of GDP",aliases:[],frequency:"Annual",
+    basis:"Fiscal year",code:"summary_budget_debt held by the public_1",key:"0123456789abcdef",
+    source:"OMB",dates:[["2025",98]]};
+  const body=JSON.stringify([share]);
+  const version=createHash("sha256").update(body).digest("hex").slice(0,16);
+  const index={"omb-2025":{file:"share.json",version},"omb-2026":{file:"newer.json",version}};
+  try {
+    globalThis.fetch=async url=>{
+      if (url.pathname.endsWith("/index.json")) return Response.json(index);
+      assert.ok(url.pathname.endsWith("/share.json"));
+      return new Response(body);
+    };
+    const level=await resolveProjection("OMB FY2025 debt held by the public");
+    assert.equal(level.keepChart,true);
+    assert.match(level.error,/OMB 2025/);
+    const ratio=await resolveProjection("OMB FY2025 debt as a percentage of GDP");
+    assert.deepEqual(ratio.items,[{...share,vintage:"omb-2025"}]);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+}
+
 const rows=[
   {id:"unemploy",name:"Unemployment Level"},
   {id:"unrate",name:"Unemployment Rate"},

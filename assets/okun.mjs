@@ -343,6 +343,14 @@ export function pastedCells(text) {
   return rows.map(row=>row.map(x=>number(x)));
 }
 
+// In a single rate cell, treat a compact decimal comma as one rate.
+// Use a tab for an unambiguous pair of integer rates.
+export function pastedRates(text) {
+  if (/^[+-−]?\d+,\d+ *%?$/.test(text.trim()) && !text.includes("\t"))
+    return pastedCells(text.trim().replace(",","."));
+  return pastedCells(text);
+}
+
 function readQuarter(text) {
   const yearFirst=text.match(/^(\d{4})[ -]?Q([1-4])$/i);
   if (yearFirst) return Number(yearFirst[1])*4+Number(yearFirst[2])-1;
@@ -1449,7 +1457,7 @@ export function mount(container,snapshot,request,onClose,preferences) {
         return;
       }
     }
-    const block=pastedCells(text);
+    const block=input.matches(".ok-rate")?pastedRates(text):pastedCells(text);
     const first=input.closest("tr").sectionRowIndex;
     const column=input.closest("td").cellIndex-1;
     if (input.matches(".ok-rate")) {
