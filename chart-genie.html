@@ -46,16 +46,16 @@
       #flow-drivers { position: relative; }
       #flow-drivers .fd-switch {
         display: flex; width: fit-content; padding: 3px; gap: 2px;
-        border-radius: 13px; background: var(--dash-fill);
+        border-radius: 99px; background: var(--tab-silver) var(--dash-fill);
       }
       #flow-drivers .fd-switch button {
-        flex: 1 0 auto; padding: 5px 15px; min-height: 34px; border-radius: 10px;
+        flex: 1 0 auto; padding: 5px 15px; min-height: 34px; border-radius: 99px;
         color: var(--dash-muted); font-size: 17px; font-weight: 550; line-height: 1.2;
         letter-spacing: -.015em; text-align: center; white-space: nowrap;
       }
       #flow-drivers .fd-switch button:hover { background: #e7edf5; color: var(--dash-ink); }
       #flow-drivers .fd-switch button[aria-selected="true"] {
-        background: white; color: var(--dash-ink); box-shadow: var(--dash-selection);
+        background: white; color: var(--tab-active); box-shadow: var(--tab-shadow);
       }
       #flow-drivers .fd-switch button:focus-visible { outline: 2px solid var(--dash-accent); outline-offset: 2px; }
       #fd-month { position: absolute; top: 0; right: 0; width: 113px; min-width: 0; margin-top: 0; padding: 3px 7px; }

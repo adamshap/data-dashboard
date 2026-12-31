@@ -1955,8 +1955,10 @@ body[data-dashboard="genie"] .chart-commands {
   gap: 16px;
   padding: 10px 16px;
 }
-@media(min-width:720px) and (max-height:530px) {
-  #menu-interactive .command-tools-panel {padding-block:4px;}
+/* Narrow desktop windows have a second row of dashboard links above the menu. */
+@media (min-width: 720px) and (max-height: 530px),
+       (min-width: 661px) and (max-width: 850px) and (max-height: 640px) and (hover: hover) and (pointer: fine) {
+  #menu-interactive .command-tools-panel { padding-block: 4px; }
 }
 /* Fit the eight rows in the longest column below the page and topic headings. */
 #menu-interactive [data-preset] {
@@ -4322,17 +4324,40 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   flex-wrap: wrap;
   row-gap: 0;
   align-items: center;
-  column-gap: clamp(12px, 1.7vw, 20px);
+  column-gap: clamp(12px, 1.7vw, 22px);
   white-space: nowrap;
 }
 .release-head .release-links a {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #085fae;
-  font: 600 16px 'Source Sans', sans-serif;
+  color: #4c5b69;
+  font: 510 15.5px/1.3 'Source Sans', sans-serif;
+  letter-spacing: -.008em;
   text-decoration: none;
   min-height: var(--dashboard-control-height);
+}
+.release-links a[href^="chart-genie.html"] {
+  color: #0066cc;
+  background: #eef5ff;
+  border-radius: 99px;
+  font-weight: 575;
+  padding-inline: 14px;
+  gap: 7px;
+}
+.release-links a[href^="chart-genie.html"]:hover { background: #e2eeff; text-decoration: none; }
+@media screen and (min-width: 851px) and (hover: hover) and (pointer: fine) {
+  .inflation-barometer-header.release-head, body[data-dashboard="genie"] .heading {
+    min-height: 36px; margin-bottom: 16px;
+  }
+  .inflation-barometer-header h2, body[data-dashboard="genie"] .heading h1 {
+    color: #182532; font-size: 25px; font-weight: 635; letter-spacing: -.038em; line-height: 1.14;
+  }
+  .release-head .release-links a { min-height: 34px; }
+}
+@media (max-width: 850px) {
+  .release-links a[href^="chart-genie.html"] { padding-inline: 9px; gap: 5px; }
+  .release-links a[href^="chart-genie.html"] svg { width: 14px; height: 14px; }
 }
 .release-links span { font-weight: 600; color: #16755d; font-size: 12px; }
 .release-head .release-links a:hover { text-decoration: underline; }
@@ -4350,6 +4375,8 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   }
   .release-head h2 { line-height: 21px; font-size: clamp(15px, 4.5vw, 19px); }
   .release-head .release-links { grid-column: 1 / -1; grid-row: 2; }
+  .release-head .release-links a[href^="chart-genie.html"] { padding-inline: 8px; gap: 4px; }
+  .release-head .release-links:has(span:not([hidden])) a[href^="chart-genie.html"] svg { display: none; }
   .release-head .release-links a { min-height: 24px; }
   .release-head h2 { grid-column: 1 / -1; }
 }
@@ -4365,7 +4392,7 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 .outlook-heading {
   display: flex;
   align-items: center;
-  gap: 15px;
+  gap: 16px;
 }
 .outlook-heading h2 {
   display: flex;
@@ -4374,19 +4401,19 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 }
 .outlook-heading h2::after {
   content: "";
-  height: 18px;
-  border-right: 1px solid #c6d2dd;
+  height: 17px;
+  border-right: 1px solid #dce1e8;
 }
 #inflation-measure {
   appearance: none;
   field-sizing: content;
-  padding: 0 21px 0 0;
-  color: #085fae;
-  font: 600 17px 'Source Sans', sans-serif;
+  padding: 0 19px 0 0;
+  color: #4d5f72;
+  font: 540 16px 'Source Sans', sans-serif;
   letter-spacing: normal;
   border: 0;
   border-radius: 4px;
-  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='8'%3E%3Cpath d='M1.5 1.5l5 5 5-5' stroke='%23085fae' fill='none' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right center;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='8'%3E%3Cpath d='M1.5 1.5l5 5 5-5' stroke='%23607086' fill='none' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right center;
 }
 #inflation-measure:focus-visible { outline: 2px solid #085fae; outline-offset: 2px; }
 @media (max-width: 760px) {

@@ -11,6 +11,9 @@
   --dash-fill: #f1f4f8;
   --dash-line: #dce4ed;
   --dash-selection: 0 1px 4px #1029421a, 0 0 0 1px #10294208;
+  --tab-silver: linear-gradient(180deg, #edf0f4, #f3f5f8);
+  --tab-shadow: 0 1px 2px #12233a1b, 0 3px 7px #12233a0b, 0 0 0 .5px #162c4d0d;
+  --tab-active: #0063c1;
 }
 .dashboard-navigation, .dashboard-tabs, .dashboard-related,
 .dashboard-navigation a { display: flex; align-items: center; }
@@ -28,21 +31,44 @@
 .dashboard-tabs {
   padding: 4px;
   gap: 2px;
-  border-radius: 14px;
-  background: var(--dash-fill);
+  border-radius: 99px;
+  background: var(--tab-silver) var(--dash-fill);
+  box-shadow: inset 0 1px 2px #16293b09, inset 0 0 0 1px #16293b05;
+  position: relative;
+  isolation: isolate;
 }
-.dashboard-tabs a { min-height: 38px; padding: 6px 14px; font-size: 17px; }
+.dashboard-tabs a {
+  min-height: 38px; padding: 6px 14px; font-size: 17px;
+  border-radius: 99px; color: #475669; font-weight: 520; letter-spacing: -.025em;
+}
 .dashboard-related { gap: 4px; }
 .dashboard-related a { min-height: 36px; padding: 4px 12px; font-size: 15px; }
 .dashboard-navigation a:hover { background: #e7edf5; color: var(--dash-ink); }
 /* Change the highlight without moving the text as the selected tab changes. */
 .dashboard-tabs a[aria-current="page"] {
   background: white;
-  color: var(--dash-ink);
-  box-shadow: var(--dash-selection);
+  color: var(--tab-active);
+  box-shadow: var(--tab-shadow);
 }
 .dashboard-related a[aria-current="page"] { background: #e9f2fc; color: var(--dash-accent); }
 .dashboard-navigation a:focus-visible { outline: 2px solid var(--dash-accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-tabs.switching a[aria-current="page"] {
+    position: relative;
+    background: transparent;
+    box-shadow: none;
+  }
+  .dashboard-tabs.switching a[aria-current="page"]::before {
+    content: "";
+    position: absolute; inset: 0; z-index: -1;
+    border-radius: inherit; background: white; box-shadow: var(--tab-shadow);
+    animation: slide-tab 235ms cubic-bezier(.25,.86,.32,1);
+  }
+  @keyframes slide-tab {
+    from { transform: translateX(var(--tab-shift)); width: var(--tab-start-width); }
+    to { transform: translateX(0); width: 100%; }
+  }
+}
 @media (max-width: 850px) {
   .dashboard-navigation { display: block; margin-bottom: 12px; }
   .dashboard-tabs a { flex: 1 0 auto; padding-inline: 4px; }
@@ -107,16 +133,17 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
   flex: none;
   min-height: 38px;
   padding: 0;
-  color: var(--dash-muted);
+  color: #182532;
   font-size: 17px;
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: -.04em;
 }
 .dashboard-navigation > .dashboard-brand::before {
   content: "";
   flex: 0 0 calc(1em - 1px);
   height: calc(1em - 1px);
-  margin-right: .35em;
+  margin-right: .4em;
+  border-radius: 3px;
   background: url("favicon.svg?v=thin4") center / contain no-repeat;
 }
 .dashboard-navigation > .dashboard-brand:hover { background: transparent; color: var(--dash-accent); }
@@ -156,30 +183,33 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
   .dashboard-tabs a { padding-inline: 1px; font-size: 12.5px; }
 }
 @media screen and (min-width: 641px) and (hover: hover) and (pointer: fine) {
-  /* The outlook panels have 6px of top padding. Align Chart Genie with them. */
-  body[data-overview] main .dashboard-navigation, .dashboard-shell .dashboard-navigation { margin-bottom: 24px; }
-  body[data-dashboard="genie"] main .dashboard-navigation { margin-bottom: 30px; }
-  .dashboard-navigation { column-gap: clamp(8px, 8vw - 60px, 12px); }
+  /* Reserve the same space before the outlook and Chart Genie toolbars. */
+  body[data-overview] main .dashboard-navigation, .dashboard-shell .dashboard-navigation { margin-bottom: 28px; }
+  body[data-dashboard="genie"] main .dashboard-navigation { margin-bottom: 34px; }
   .dashboard-navigation > .dashboard-brand, .dashboard-tabs a { font-size: 20px; }
-  .dashboard-tabs a { font-weight: 600; padding-inline: clamp(3px, 7vw - 57px, 14px); }
-  .dashboard-related :is(a, #about-toggle) { font-size: clamp(14px, 2vw - 3px, 16px); }
+  .dashboard-tabs { display: grid; grid-template-columns: 108fr 138fr 149fr 134fr; width: 100%; }
+  .dashboard-tabs a { min-height: 36px; padding: 0; }
+  .dashboard-tabs a[aria-current="page"] { font-weight: 620; }
+}
+@media screen and (min-width: 851px) and (hover: hover) and (pointer: fine) {
+  .dashboard-navigation { display: grid; grid-template-columns: 140px 543px 36px; padding-top: 2px; }
+  .dashboard-navigation > .dashboard-brand { justify-content: flex-start; }
+  .dashboard-tabs { margin-right: 0; }
+  .dashboard-related { display: none; }
+  /* Without scripting the two secondary destinations stay visible in the same row. */
+  @media (scripting: none) {
+    .dashboard-navigation { grid-template-columns: 140px minmax(0, 543px) auto; }
+    .dashboard-related { display: flex; }
+    .dashboard-related a { padding-inline: 5px; font-size: 14px; }
+    #about-toggle { display: none; }
+    .dashboard-tabs a { font-size: 17px; }
+  }
 }
 @media screen and (min-width: 1100px) and (hover: hover) and (pointer: fine) {
   /* Keep positions stable even when browser zoom crosses the compact breakpoint. */
   html { scrollbar-gutter: stable both-edges; }
-  .dashboard-navigation > .dashboard-brand { width: 7.15em; justify-content: flex-start; }
-  .dashboard-tabs { display: grid; grid-template-columns: 109px 136px 145px 135px; }
-  .dashboard-tabs a { padding-inline: 0; }
-  .dashboard-related { display: grid; grid-template-columns: 56px 148px 68px; }
-  .dashboard-related :is(a, #about-toggle) { font-size: 18px; padding-inline: 0; }
 }
-
 @media screen and (min-width: 1100px) and (max-width: 1800px) and (min-height: 650px) and (max-height: 1100px) and (hover: hover) and (pointer: fine) {
-  .dashboard-tabs { grid-template-columns: 96px 122px 132px 120px; padding: 3px; border-radius: 12px; }
-  .dashboard-tabs a { min-height: 36px; }
-  .dashboard-related { grid-template-columns: 48px 132px 60px; }
-  .dashboard-related :is(a, #about-toggle) { min-height: 34px; padding-block: 3px; font-size: 16px; }
-
   body.dashboard-companion { font-size: 13px; }
   .dashboard-shell, body.dashboard-companion .container {
     max-width: 960px;

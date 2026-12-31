@@ -107,11 +107,21 @@ def audit(browser, args, view, results):
             check("default")
             if utility or width not in (320, 390, 768, 1024, 1366):
                 continue
-            page.evaluate("document.querySelector('#about-toggle').click()")
+            menu = page.locator("#dashboard-more")
+            if not mobile and width >= 851:
+                menu.press("ArrowDown")
+                page.locator(".dashboard-related a:focus").wait_for()
+                check("more")
+                page.keyboard.press("Escape")
+                assert menu.evaluate("el => el === document.activeElement")
+                menu.click()
+            page.locator("#about-toggle").click()
             page.locator("#econ-about").wait_for()
             check("about")
-            page.evaluate("document.querySelector('#about-toggle').click()")
+            page.keyboard.press("Escape")
             page.locator("#econ-about").wait_for(state="hidden")
+            if not mobile and width >= 851:
+                assert menu.evaluate("el => el === document.activeElement")
             if overview:
                 page.locator("#heat-filters summary").click()
                 page.wait_for_function("""() => {
