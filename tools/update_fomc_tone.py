@@ -97,7 +97,7 @@ NOTICE = re.compile(re.escape(FED) + r"/newsevents/pressreleases/monetary(\d{8})
 
 
 def fetch(url):
-    request = Request(url, headers={"User-Agent":"EconHeatmap.org FOMC minutes reader", "Cache-Control":"no-cache"})
+    request = Request(url, headers={"User-Agent":"EconHeatmap.org FOMC reader", "Cache-Control":"no-cache"})
     with urlopen(request, timeout=25) as response:
         if not response.geturl().startswith(FED + "/"):
             raise ValueError("Unexpected redirect for Fed document")
@@ -157,15 +157,20 @@ def check_feed(fetcher, releases, latest, now):
             raise ValueError("Conflicting dates for announced minutes")
 
 
-def observation(meeting, release, source, raw, dictionary):
-    _, h, d, matches = score(minutes(raw), dictionary)
+def scored_row(meeting, release, source, body, dictionary):
+    _, h, d, matches = score(body, dictionary)
     counts = Counter((x["side"], x["term"], x["modifier"]) for x in matches)
-    if not counts:
-        raise ValueError("No matches in FOMC minutes " + meeting)
     # Store pair counts once. The browser computes the exact balance from these counts.
     pairs = [[k[1], k[2], count if k[0]=="hawk" else -count]
              for k, count in counts.most_common()]
     return dict(meeting=meeting, release=release, source=source, h=h, d=d, pairs=pairs)
+
+
+def observation(meeting, release, source, raw, dictionary):
+    row = scored_row(meeting, release, source, minutes(raw), dictionary)
+    if not row["pairs"]:
+        raise ValueError("No matches in FOMC minutes " + meeting)
+    return row
 
 
 def validate(rows):
@@ -219,8 +224,8 @@ def refresh(rows, fetcher=fetch, now=None):
     return result
 
 
-def save(rows, path=OUT):
-    validate(rows)
+def save(rows, path=OUT, validator=validate):
+    validator(rows)
     tmp = path.with_suffix(".json.tmp")
     lines = (json.dumps(row, separators=(",",":")) for row in rows)
     tmp.write_bytes(("[\n" + ",\n".join(lines) + "\n]\n").encode())

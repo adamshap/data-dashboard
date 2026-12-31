@@ -11,6 +11,8 @@ const root=path.resolve(process.argv[2]);
 const file=name=>path.join(root,name);
 const read=name=>fs.readFileSync(file(name),"utf8");
 const json=name=>JSON.parse(read(name));
+// Only the reviewed counts and public Fed links belong in the site.
+fs.copyFileSync(new URL("../assets/fomc-statements.json",import.meta.url),file("assets/fomc-statements.json"));
 const page="chart-genie.html",html=read(page);
 const manifests=JSON.parse(html.match(/id="packaged-dashboard-manifests">([^<]+)<\/script>/)[1]);
 const {ids,inputs,measures}=await import(pathToFileURL(file("assets/core-pce-path.mjs")));
