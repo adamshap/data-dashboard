@@ -4696,6 +4696,14 @@ function drawBriefing() {
     const view=briefingView;
     pickTone=engine.toneControls(view,async command=>{
       const before=captureChartEdit();
+      if (command.showChairChanges!==view.command.showChairChanges) {
+        view.command=command;
+        model.showChairChanges=command.showChairChanges;
+        drawBriefing();
+        rememberChartEdit(before);
+        rememberViewPreferences();
+        return;
+      }
       const outcome=await executeBriefing(command,engine,{origin:view});
       if (outcome.cancelled) return;
       if (outcome.error) {
@@ -4800,7 +4808,7 @@ async function executeBriefing(command,engine,{newChart=false,origin,unlock}={})
     if (command.kind==="oilCurve")
       return {message:oilSummary(model),keepChart:true};
     if (command.kind==="waterfall") return {message:model.summary,keepChart:true};
-    if (command.kind==="fomcTone") return {message:"Select a point to inspect that release’s dictionary matches.",keepChart:true};
+    if (command.kind==="fomcTone") return {message:"Select a point to see dictionary matches.",keepChart:true};
     if (command.kind==="expectations") return {message:expectationCaption(model),keepChart:true};
     const reading=model.sourceKey && model.sourceKey!=="spf" ? model.barTitle : model.date;
     return {message:model.title+" · "+reading+".",keepChart:true};
@@ -23597,7 +23605,7 @@ function initGenieSections(phone,panel,input,guide) {
   function chartCaption() {
     if (treasuryCurveQuery) return treasuryCurveChart?.curveDates ? yieldCurveCaption() : treasuryCurveChart?.pathSummary || "";
     const model=briefingView?.model;
-    if (model?.kind==="fomcTone") return "Select a point to inspect that release’s dictionary matches.";
+    if (model?.kind==="fomcTone") return "Select a point to see dictionary matches.";
     if (model?.kind==="expectations") return expectationCaption(model);
     if (model?.kind==="oilCurve") return oilSummary(model);
     if (model?.kind==="waterfall") return model.summary;

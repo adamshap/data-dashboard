@@ -18,6 +18,10 @@ The conference series is an application of the same published dictionary. For ea
 
 Run `python -m pip install lxml==6.1.1 pypdf==6.14.2` and `python tools/update_fomc_press.py` to check for new transcripts. To reproduce all scores from the Board’s archive, run `python tools/update_fomc_press.py --rebuild`. The Board may revise past PDFs. The scheduled update preserves final vintages and rechecks preliminary transcripts. The original PDFs stay on the Board’s website.
 
+## Chair changes
+
+Both charts initially mark the [Board’s official Chair start dates](https://www.federalreserve.gov/aboutthefed/bios/board/boardmembership.htm) within the visible range. These dates are maintained in the `chairs` list in `assets/fomc-tone.mjs`. Add a new start date when the Board records a change of Chair. The lines use calendar time and never add observations to the score, chart hover targets or CSV. Minutes tooltips identify the Chair at the meeting even when the minutes came out after a transition.
+
 ## Updates
 
 The weekday release clock dispatches `update-fomc-tone.yml` at 2 pm New York time. Scheduled checks at 9:23 am, 2:09 pm, 2:34 pm, 3:39 pm, 4:23 pm and 7:23 pm pick up late or missed postings. A conference appears only after the Board posts a readable transcript. Each reader validates its full update before replacing the previous snapshot. If one source fails, the other can still publish and the workflow reports the failed reader. A change triggers the standard protected publication and browser checks. GitHub runner and publication latency can delay the public update.

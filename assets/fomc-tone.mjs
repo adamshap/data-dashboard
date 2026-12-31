@@ -5,6 +5,65 @@ const date=d=>fmt.format(new Date(d));
 const signed=n=>(n>0?"+":n<0?"−":"")+Math.abs(n).toFixed(1);
 const direction=n=>n>0?"Hawkish":n<0?"Dovish":"Balanced";
 const credit="Federal Reserve Board · Apel, Blix Grimaldi & Hull (2022)";
+// Board service dates, not the next conference or minutes publication.
+// https://www.federalreserve.gov/aboutthefed/bios/board/boardmembership.htm
+const chairs=[
+  ["1987-08-11","Greenspan"],["2006-02-01","Bernanke"],["2014-02-03","Yellen"],
+  ["2018-02-05","Powell"],["2026-05-22","Warsh"]
+].map(([start,name])=>({start,name}));
+
+// These events fall between observations. Draw on the continuous date axis
+// without adding synthetic scores or moving the hover targets.
+function chairMarkers(changes,exporting) {
+  return {id:"fomcChairs",beforeDatasetsDraw({ctx,chartArea:area,scales,width}) {
+    const scale=exporting?2.5:1;
+    const size=width<460?11:12;
+    const font=weight=>weight+" "+size*scale+"px Source Sans, sans-serif";
+    const gap=5*scale;
+    ctx.save();
+    ctx.textAlign="center";
+    ctx.textBaseline="middle";
+    const labels=changes.map(({name,start})=>{
+      const x=scales.x.getPixelForValue(Date.parse(start));
+      const when=date(start);
+      ctx.font=font(600);
+      const nameWidth=ctx.measureText(name).width;
+      ctx.font=font(400);
+      return {name,when,x,w:Math.max(nameWidth,ctx.measureText(when).width)};
+    });
+    // Keep adjacent names and dates readable even on the smallest phones.
+    let right=width-gap;
+    for(let i=labels.length-1;i>=0;i--) {
+      const item=labels[i];
+      item.center=Math.min(item.x,right-item.w/2);
+      right=item.center-item.w/2-gap;
+    }
+    let left=gap;
+    for(const item of labels) {
+      item.center=Math.max(item.center,left+item.w/2);
+      left=item.center+item.w/2+gap;
+      ctx.fillStyle=ink;
+      ctx.font=font(600);
+      ctx.fillText(item.name,item.center,area.top-32*scale);
+      ctx.fillStyle="#486681";
+      ctx.font=font(400);
+      ctx.fillText(item.when,item.center,area.top-18*scale);
+      ctx.strokeStyle="#8ba5bb";
+      ctx.lineWidth=scale;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(item.center,area.top-10*scale);
+      ctx.lineTo(item.x,area.top);
+      ctx.stroke();
+      ctx.setLineDash([4*scale,4*scale]);
+      ctx.beginPath();
+      ctx.moveTo(item.x,area.top);
+      ctx.lineTo(item.x,area.bottom);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }};
+}
 
 export function fomcModel(command,history) {
   const press=command.toneSource==="press";
@@ -30,6 +89,8 @@ export function fomcModel(command,history) {
   return {kind:"fomcTone",press,title:press?"Press Conference Tone":"FOMC Minutes Tone",
     subtitle:(press?"Chair’s remarks and answers":"By release date")+" · Positive is hawkish, negative is dovish",
     source:credit,note:"Hawkish minus dovish matches as a share of all matches, scaled from −100 to +100.",
+    showChairChanges:command.showChairChanges!==false,
+    chairChanges:chairs.filter(c=>c.start>=rows[0].release && c.start<=dateKey),
     rows,date:dateKey,years,index:selected<0?rows.length-1:selected};
 }
 
@@ -44,6 +105,7 @@ export function fomcConfig(model,exporting=false) {
   const rows=model.rows, font={size:exporting?28:12,family:"Source Sans, sans-serif"};
   const points=rows.map(r=>({x:Date.parse(r.release),y:r.value}));
   const min=points[0].x,max=points.at(-1).x;
+  const markChairs=model.showChairChanges && model.chairChanges.length>0;
   const grid={color:"#dce6ee",drawTicks:false};
   function shade({chart}) {
     const y=chart.scales.y;
@@ -61,8 +123,9 @@ export function fomcConfig(model,exporting=false) {
     pointHoverRadius:4,pointRadius:c=>c.dataIndex===model.index?(exporting?8:4):0,
     pointBackgroundColor:c=>c.raw?.y>0?hawk:c.raw?.y<0?dove:ink,
     pointBorderColor:"#ffffff",pointBorderWidth:1,clip:false
-  }]},plugins:[],options:{responsive:!exporting,maintainAspectRatio:false,animation:false,parsing:false,
-    layout:{padding:{right:exporting?42:15,top:6}},interaction:{mode:"nearest",axis:"x",intersect:false},
+  }]},plugins:markChairs?[chairMarkers(model.chairChanges,exporting)]:[],
+  options:{responsive:!exporting,maintainAspectRatio:false,animation:false,parsing:false,
+    layout:{padding:{right:exporting?42:15,top:markChairs?(exporting?108:44):6}},interaction:{mode:"nearest",axis:"x",intersect:false},
     scales:{
       x:{type:"linear",min,max,grid:{display:false},border:{display:false},
         afterBuildTicks(scale) {
@@ -80,7 +143,11 @@ export function fomcConfig(model,exporting=false) {
         ticks:{color:ink,font,padding:8,stepSize:50,callback:v=>(v>0?"+":"")+v}}
     },
     plugins:{briefingLabels:{enabled:false},legend:{display:false},tooltip:{enabled:!exporting,displayColors:false,callbacks:{
-      title:items=>{const r=rows[items[0].dataIndex];return date(r.release)+(model.press?" · "+r.chair:"");},
+      title:items=>{
+        const r=rows[items[0].dataIndex];
+        const chair=r.chair || (model.showChairChanges && chairs.findLast(c=>c.start<=r.meeting)?.name);
+        return date(r.release)+(chair?" · "+chair:"");
+      },
       label:({dataIndex:i})=>{const r=rows[i];return [direction(r.value)+"  "+signed(r.value),r.h+" hawkish · "+r.d+" dovish"];}
     }}}}};
 }
@@ -90,6 +157,9 @@ export function toneControls(view,change,save,getChart) {
   const {model,command}=view, rows=model.rows;
   const picker=el("fomc-release"),span=el("fomc-range");
   const documentType=el("fomc-document");
+  const changes=el("fomc-chair-changes");
+  changes.checked=model.showChairChanges;
+  changes.onchange=()=>change({...command,showChairChanges:changes.checked});
   documentType.value=model.press?"press":"minutes";
   documentType.onchange=()=>change({...command,toneSource:documentType.value,release:undefined});
   el("fomc-date-label").textContent=model.press?"Conference date":"Release date";
@@ -120,7 +190,9 @@ export function toneControls(view,change,save,getChart) {
       const tr=body.insertRow();
       for(const v of [term,modifier,count>0?count:"",count<0?-count:""])tr.insertCell().textContent=v;
     }
-    el("chart").setAttribute("aria-label",model.title+". "+(model.press?"Chair "+r.chair+". ":"")+date(r.release)+". "+output.textContent+". "+el("fomc-counts").textContent);
+    const dates=model.showChairChanges?model.chairChanges.map(c=>c.name+" took office "+date(c.start)):[];
+    el("chart").setAttribute("aria-label",[model.title,...(model.press?["Chair "+r.chair]:[]),date(r.release),
+      output.textContent,el("fomc-counts").textContent,...dates].join(". "));
   };
   function pick(i) {
     if(!rows[i] || i===model.index) return;

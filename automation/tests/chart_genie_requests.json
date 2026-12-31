@@ -1,6 +1,6 @@
 [
-  {"group":"FOMC minutes tone","request":"FOMC Hawk/Dove","result":{"briefingKind":"fomcTone"},"checkMinutesTone":true,"setup":["show unemployment rate"],"toolButton":"FOMC Hawk/Dove","toolSection":"Interactive charts","checkDirectPreset":true,"checkToneSources":true},
-  {"group":"FOMC minutes tone","request":"Chair press conferences","setup":["FOMC minutes tone"],"result":{"briefingKind":"fomcTone"},"checkPressTone":"all"},
+  {"group":"FOMC minutes tone","request":"FOMC Hawk/Dove","result":{"briefingKind":"fomcTone"},"checkMinutesTone":true,"setup":["show unemployment rate"],"toolButton":"FOMC Hawk/Dove","toolSection":"Interactive charts","checkDirectPreset":true,"checkToneSources":true,"checkChairChanges":["2006-02-01","2014-02-03","2018-02-05","2026-05-22"]},
+  {"group":"FOMC minutes tone","request":"Chair press conferences","setup":["FOMC minutes tone"],"result":{"briefingKind":"fomcTone"},"checkPressTone":"all","checkChairChanges":["2014-02-03","2018-02-05","2026-05-22"]},
   {"group":"FOMC minutes tone","request":"show FOMC press conference tone","result":{"briefingKind":"fomcTone"},"checkPressTone":"all"},
   {"group":"FOMC minutes tone","request":"Fed chair's press conference hawk/dove index","result":{"briefingKind":"fomcTone"},"checkPressTone":"all"},
   {"group":"FOMC minutes tone","request":"FOMC presser last 5 years","result":{"briefingKind":"fomcTone"},"checkPressTone":5},

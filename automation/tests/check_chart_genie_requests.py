@@ -11839,6 +11839,25 @@ def run_chart_case(page, case, url, *, live=False):
                 document.documentElement.scrollWidth<=innerWidth+1;
         }"""):
             return "miss","FOMC tone, date controls, match details or export",case["request"]
+    if dates := case.get("checkChairChanges"):
+        toggle = page.locator("#fomc-chair-changes")
+        expect(toggle).to_be_visible()
+        expect(toggle).to_be_checked()
+        if not page.evaluate("""dates=>{
+            const m=briefingView.model;
+            return m.showChairChanges && m.chairChanges.map(c=>c.start).join()===dates.join() &&
+                chart.config.plugins.some(p=>p.id==="fomcChairs") &&
+                $("chart").getAttribute("aria-label").includes("Warsh took office May 22, 2026");
+        }""",dates):
+            return "miss","Missing Fed Chair event dates",case["request"]
+        selected = page.locator("#fomc-release").input_value()
+        toggle.uncheck()
+        if not page.evaluate("""()=>!briefingView.model.showChairChanges &&
+            !chart.config.plugins.some(p=>p.id==="fomcChairs") &&
+            !$("chart").getAttribute("aria-label").includes("took office")"""):
+            return "miss","Fed Chair events did not turn off",case["request"]
+        expect(page.locator("#fomc-release")).to_have_value(selected)
+        toggle.check()
     if case.get("checkToneSources"):
         expect(page.locator("#fomc-document")).to_have_value("minutes")
         page.locator("#fomc-document").select_option("press")
@@ -11866,12 +11885,17 @@ def run_chart_case(page, case, url, *, live=False):
         }""", years):
             return "miss","Chair press conference source, date, transcript or export",case["request"]
     if case.get("checkToneSources"):
+        page.locator("#fomc-chair-changes").uncheck()
         page.locator("#fomc-range").select_option("5")
         page.wait_for_function("briefingView?.model?.press && briefingView.model.years===5")
         page.locator("#fomc-document").select_option("minutes")
         page.wait_for_function("briefingView?.model?.press===false && briefingView.model.years===5")
         expect(page.locator("#fomc-date-label")).to_have_text("Release date")
         expect(page.locator("#briefing-title")).to_have_text("FOMC Minutes Tone")
+        expect(page.locator("#fomc-chair-changes")).not_to_be_checked()
+        page.locator("#fomc-chair-changes").check()
+        if not page.evaluate("briefingView.model.showChairChanges && chart.config.plugins.some(p=>p.id==='fomcChairs')"):
+            return "miss","Chair changes did not return after switching sources",case["request"]
     if spec := case.get("checkToolTransitions"):
         if problem := check_tool_transitions(page,spec,prior_series):
             return "miss", problem, case["request"]

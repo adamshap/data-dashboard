@@ -632,7 +632,10 @@
                 <button type="button" aria-label="Next release" id="fomc-next">›</button>
               </div>
             </div>
-            <div id="fomc-reading" aria-live="polite"><strong id="fomc-value"></strong><span id="fomc-counts"></span></div>
+            <div class="fomc-summary">
+              <div id="fomc-reading" aria-live="polite"><strong id="fomc-value"></strong><span id="fomc-counts"></span></div>
+              <label class="fomc-chair-toggle"><input type="checkbox" id="fomc-chair-changes" checked>Chair changes</label>
+            </div>
           </div>
           <div id="expectations-tools" hidden>
             <div class="expectations-views" role="group" aria-label="Inflation expectations view">
@@ -761,7 +764,7 @@
             <dl></dl>
             <p>SPF forecasts cover the next four quarters, or the current calendar year and the next four or nine years. Market-based readings use Treasury breakevens, which include inflation risk and liquidity premiums.</p>
           </div>
-          <p id="fomc-method" class="note" hidden><span id="fomc-scope"></span> The dictionary pairs terms and modifiers in one sentence with up to seven words between them. Zero means equal hawkish and dovish counts. <a href="https://www.riksbank.se/globalassets/media/rapporter/working-papers/2019/no.-381--how-much-information-do-monetary-policy-committees-disclose-evidence-from-the-fomcs-minutes-and-transcripts.pdf" target="_blank" rel="noopener">Apel, Blix Grimaldi &amp; Hull, Tables 4–6 ↗</a></p>
+          <p id="fomc-method" class="note" hidden><span id="fomc-scope"></span> The dictionary pairs terms and modifiers in one sentence with up to seven words between them. Zero means equal hawkish and dovish counts. <a href="https://www.riksbank.se/globalassets/media/rapporter/working-papers/2019/no.-381--how-much-information-do-monetary-policy-committees-disclose-evidence-from-the-fomcs-minutes-and-transcripts.pdf" target="_blank" rel="noopener">Apel, Blix Grimaldi &amp; Hull, Tables 4–6 ↗</a> · <a href="https://www.federalreserve.gov/aboutthefed/bios/board/boardmembership.htm" target="_blank" rel="noopener">Fed Chair start dates ↗</a></p>
           <p id="chart-context-note" class="note" hidden></p>
           <p id="chart-note" hidden></p>
           <p id="spf-outlook-source" hidden>

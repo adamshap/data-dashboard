@@ -47,4 +47,26 @@ assert.equal(fomcModel({...pressRequest,years:5},press).date,talks.date);
 assert.throws(()=>fomcModel(pressRequest,raw));
 assert.throws(()=>fomcModel({},press));
 assert.throws(()=>fomcModel(pressRequest,[{...press[0],source:press[1].source}]));
-console.log("Verified FOMC minutes and Chair conference scores, date ranges and exports.");
+assert.equal(model.showChairChanges,true);
+assert.deepEqual(model.chairChanges.map(c=>c.name),["Bernanke","Yellen","Powell","Warsh"]);
+assert.deepEqual(talks.chairChanges.map(c=>c.start),["2014-02-03","2018-02-05","2026-05-22"]);
+assert.deepEqual(fomcModel({...pressRequest,years:5},press.slice(0,97)).chairChanges,[{name:"Warsh",start:"2026-05-22"}]);
+for (const [request,history] of [[{},raw],[pressRequest,press]]) {
+  const visible=fomcModel(request,history);
+  const hidden=fomcModel({...request,showChairChanges:false},history);
+  assert.deepEqual(fomcRows(visible),fomcRows(hidden));
+  for (const exporting of [false,true]) {
+    const config=fomcConfig(visible,exporting);
+    const plain=fomcConfig(hidden,exporting);
+    assert.deepEqual(config.data.datasets[0].data,plain.data.datasets[0].data);
+    assert.equal(plain.plugins.length,0);
+    assert.ok(config.options.layout.padding.top>plain.options.layout.padding.top);
+    const stamps=[];
+    const ctx={save(){},restore(){},measureText(){return {width:48}},fillText(){},
+      setLineDash(){},beginPath(){},moveTo(){},lineTo(){},stroke(){}};
+    config.plugins[0].beforeDatasetsDraw({ctx,width:300,chartArea:{top:50,bottom:200},
+      scales:{x:{getPixelForValue(ms){stamps.push(ms);return stamps.length*60;}}}});
+    assert.deepEqual(stamps,visible.chairChanges.map(c=>Date.parse(c.start)));
+  }
+}
+console.log("Verified FOMC scores, Chair dates, controls and exports.");
