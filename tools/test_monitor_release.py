@@ -48,6 +48,19 @@ class ReleaseChecks(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "mobile"):
             self.check_release()
 
+    def test_live_prerequisite_failed_before_summary(self):
+        for job in self.jobs:
+            job.update(status="queued", conclusion=None)
+        for name in ("replay-live (mobile, 1)", "inspect-live (desktop)", "check-pce"):
+            self.jobs.append({"name": "publish / " + name, "conclusion": "success"})
+        for job in self.jobs[2:]:
+            for result in ("failure", "cancelled"):
+                with self.subTest(job=job["name"], result=result):
+                    job["conclusion"] = result
+                    with self.assertRaisesRegex(RuntimeError, result):
+                        self.check_release()
+            job["conclusion"] = "success"
+
     def test_pending_then_stalled(self):
         self.jobs.pop()
         self.check_release()

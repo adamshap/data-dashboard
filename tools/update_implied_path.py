@@ -71,15 +71,20 @@ def treasury_bills(raw):
     reader = csv.DictReader(raw.decode("utf-8-sig").splitlines())
     fields = reader.fieldnames or []
     # DictReader silently uses the final occurrence of a repeated column.
-    for name in ["Date", *(f"{weeks} WEEKS {kind}" for weeks in (13, 26)
-                            for kind in ("COUPON EQUIVALENT", "BANK DISCOUNT"))]:
+    required = ["Date", *(f"{weeks} WEEKS {kind}" for weeks in (13, 26)
+                          for kind in ("COUPON EQUIVALENT", "BANK DISCOUNT"))]
+    for name in required:
+        if name not in fields:
+            raise ValueError(f"Missing Treasury bill column: {name}")
         if fields.count(name) > 1:
             raise ValueError(f"Duplicate Treasury bill column: {name}")
     for row in reader:
+        if any(row[name] is None for name in required):
+            raise ValueError(f"Truncated Treasury bill row {reader.line_num}")
         stamp = row["Date"].strip()
         day = datetime.strptime(stamp, "%m/%d/%Y" if len(stamp.split("/")[-1]) == 4 else "%m/%d/%y")
         values = [row[f"{term} WEEKS COUPON EQUIVALENT"].strip() for term in (13, 26)]
-        if not any(values):
+        if not any(values) and not any(row[f"{term} WEEKS BANK DISCOUNT"].strip() for term in (13, 26)):
             continue  # No quotation on some holidays in the archive.
         if not all(values) or day.date().isoformat() in quotes:
             raise ValueError(f"Missing or duplicate Treasury bill quotes on {stamp}")

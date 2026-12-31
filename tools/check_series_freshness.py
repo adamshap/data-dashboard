@@ -270,6 +270,14 @@ PROVIDER_ERRORS = (OSError, HTTPException, ValueError, KeyError)
 CALENDAR_ERRORS = PROVIDER_ERRORS + (RuntimeError,)
 
 
+def valid_weekly_date(stamp, due, today):
+    try:
+        observed = date.fromisoformat(stamp)
+    except (TypeError, ValueError):
+        return False
+    return observed.isoformat() == stamp and due <= observed <= today
+
+
 def mortgage_release_issues(cutoff, read=live):
     # A monthly average can be in the right month and still miss a weekly release.
     local = cutoff.astimezone(ZoneInfo("America/New_York"))
@@ -282,7 +290,7 @@ def mortgage_release_issues(cutoff, read=live):
     issues = []
     for key in ("mortgage_rate_30y", "mortgage_rate_15y"):
         observed = rows.get(key, {}).get("source_as_of")
-        if not observed or observed < day.isoformat():
+        if not valid_weekly_date(observed, day, local.date()):
             issues.append(f"Live release late: {key} through {observed or 'missing'}, expected {day}")
     return issues
 
@@ -302,7 +310,8 @@ def claims_issues(cutoff, rows, records):
         stamp = records.get(key) or {}
         # The two weekly series can refer to different months. A Thursday
         # FRED update of a Wednesday DOL release is not a missing week.
-        if ((stamp.get("date") or "") < day.isoformat() or (stamp.get("period") or "") < expected or
+        if (not valid_weekly_date(stamp.get("date"), day, local.date()) or
+                (stamp.get("period") or "") < expected or
                 (rows.get(key, {}).get("through") or "") < expected):
             issues.append(f"{key}: missing weekly claims for {day}")
     return issues

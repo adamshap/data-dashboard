@@ -55,6 +55,10 @@ class ImpliedPath(unittest.TestCase):
 
     def test_reject_invalid_bill_quotes(self):
         row = b"12/23/2026,4.34,4.45,4.50,4.67\n"
+        with self.assertRaisesRegex(ValueError, "Missing Treasury bill column"):
+            treasury_bills(HEADERS.replace(b"13 WEEKS BANK DISCOUNT", b"Other") + row)
+        with self.assertRaisesRegex(ValueError, "Truncated Treasury bill row"):
+            treasury_bills(HEADERS + row + b"12/24/2026,4.34,4.45\n")
         with self.assertRaisesRegex(ValueError, "Duplicate Treasury bill column"):
             treasury_bills(HEADERS.rstrip() + b",13 WEEKS COUPON EQUIVALENT\n"
                            b"12/23/2026,4.34,1.01,4.50,4.67,4.45\n")
@@ -62,6 +66,12 @@ class ImpliedPath(unittest.TestCase):
                     row.replace(b"4.45", b"4.76"), row.replace(b"4.67", b"NaN")):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 treasury_bills(HEADERS+bad)
+
+    def test_only_skip_fully_blank_bill_quotes(self):
+        valid = HEADERS + b'"12/23/2026",4.34,4.45,4.50,4.67\n'
+        self.assertEqual(list(treasury_bills(valid + b'"12/25/2026",,,,\n')), ["2026-12-23"])
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            treasury_bills(valid + b'"12/24/2026",4.34,,4.50,\n')
 
     def test_new_calendar_year(self):
         rates = {"2002-01-02": (0, 0), "2027-01-04": (0, 0)}

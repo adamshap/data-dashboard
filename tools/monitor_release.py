@@ -47,6 +47,13 @@ def audit(run, attempt, sha, now):
             raise RuntimeError(f"{path} has unpublished changes older than six hours")
     prefix = f"actions/runs/{run}/attempts/{attempt}"
     jobs = api(prefix + "/jobs?per_page=100")["jobs"]
+    # A failed prerequisite is definitive even while check-live is queued.
+    for job in jobs:
+        name = job["name"].split(" / ")[-1]
+        if name == "check-pce" or name.startswith(("replay-live (", "inspect-live (")):
+            result = job["conclusion"]
+            if result and result != "success":
+                raise RuntimeError(f"{name}: {result} at https://github.com/{REPO}/actions/runs/{run}")
     for viewport in ("desktop", "mobile"):
         name = f"check-live ({viewport})"
         matches = [j for j in jobs if j["name"].split(" / ")[-1] == name]

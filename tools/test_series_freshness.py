@@ -122,6 +122,10 @@ class Freshness(unittest.TestCase):
         self.assertEqual(len(check("2026-11-25T17:05:00Z", "2026-11-19")), 2)
         self.assertFalse(check("2026-11-26T17:05:00Z", "2026-11-25"))
 
+        for stamp in ("", "2026-02-30", "2026-03-05"):
+            with self.subTest(stamp=stamp):
+                self.assertEqual(len(check("2026-02-26T18:00:00Z", stamp)), 2)
+
     def test_labor_release_deadline_and_lagging_publication(self):
         from stage_release_days import JOBS
 
@@ -244,6 +248,16 @@ class Freshness(unittest.TestCase):
         self.assertEqual(len(check("2026-12-24T17:00:00Z")), 1)
         records["ccsa"]["date"] = "2026-12-24"
         self.assertFalse(check("2026-12-24T17:00:00Z"))
+
+    def test_weekly_claims_invalid_release_dates(self):
+        rows = {key: dict(through="2026-02") for key in ("icsa", "ccsa")}
+        cutoff = datetime.fromisoformat("2026-02-26T18:00Z")
+        for stamp in ("", "2026-02-30", "2026-03-05"):
+            with self.subTest(stamp=stamp):
+                records = {key: dict(period="2026-02", date="2026-02-26") for key in rows}
+                records["icsa"]["date"] = stamp
+                self.assertEqual(freshness.claims_issues(cutoff, rows, records),
+                                 ["icsa: missing weekly claims for 2026-02-26"])
 
     def test_previous_year_end_close_due_in_january(self):
         old = date(2024, 12, 31)
