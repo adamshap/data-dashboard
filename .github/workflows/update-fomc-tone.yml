@@ -1,10 +1,12 @@
-name: Update FOMC minutes tone
+name: Update FOMC minutes, statements and Chair press conference tone
 on:
   # The shared release clock also triggers this at 2 pm Eastern on weekdays.
   schedule:
     - cron: '9,34 14 * * 1-5'
       timezone: America/New_York
-    - cron: '23 9,16,19 * * 1-5'
+    - cron: '9,24,39,54 15 * * 1-5'
+      timezone: America/New_York
+    - cron: '23 9,11,13,16,17,19,21 * * *'
       timezone: America/New_York
   workflow_dispatch:
 permissions:
@@ -33,12 +35,30 @@ jobs:
       - name: Test the reader and check the stored history
         run: python -m unittest discover -s tools -p 'test_fomc_tone.py'
       - name: Read new minutes from the Board calendar and press feed
+        id: minutes
+        continue-on-error: true
         run: python -u tools/update_fomc_tone.py
+      - name: Read new FOMC statements from the calendar and press feed
+        id: statements
+        continue-on-error: true
+        run: python -u tools/update_fomc_statements.py
+      - name: Read new Chair press conference transcripts
+        id: conferences
+        continue-on-error: true
+        run: |
+          python -m pip install pypdf==6.14.2
+          python -u tools/update_fomc_press.py
+      - name: Score new documents and retry missing AI results
+        id: ai
+        continue-on-error: true
+        run: |
+          python -m pip install numpy==2.4.6
+          python -u tools/fomc_ai.py --refresh
       - name: Check scores and exported dates
         run: node automation/tests/test_fomc_tone.mjs
       - name: Check for new releases
         id: diff
-        run: git diff --quiet -- assets/fomc-tone.json || echo 'changed=true' >> "$GITHUB_OUTPUT"
+        run: git diff --quiet -- assets/fomc-tone.json assets/fomc-press.json assets/fomc-statements.json assets/fomc-ai-minutes.json assets/fomc-ai-statement.json assets/fomc-ai-press.json || echo 'changed=true' >> "$GITHUB_OUTPUT"
       - name: Restore authenticated dashboard inputs for publication checks
         if: steps.diff.outputs.changed == 'true'
         env:
@@ -48,16 +68,22 @@ jobs:
         id: commit
         if: steps.diff.outputs.changed == 'true'
         run: |
-          git add assets/fomc-tone.json
+          git add assets/fomc-tone.json assets/fomc-press.json assets/fomc-statements.json assets/fomc-ai-minutes.json assets/fomc-ai-statement.json assets/fomc-ai-press.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m 'Update FOMC minutes hawk-dove index'
+            git commit -m 'Update FOMC hawk-dove tone histories'
             python automation/push_updates.py
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
+      # Allow an independently validated release to publish, then surface any reader failure.
+      - name: Report a failed Fed reader
+        if: steps.minutes.outcome == 'failure' || steps.statements.outcome == 'failure' || steps.conferences.outcome == 'failure' || steps.ai.outcome == 'failure'
+        run: |
+          echo "::error::Minutes reader ${{ steps.minutes.outcome }}, statement reader ${{ steps.statements.outcome }}, conference reader ${{ steps.conferences.outcome }}, AI scorer ${{ steps.ai.outcome }}"
+          exit 1
 
   deploy:
     needs: update

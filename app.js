@@ -37,8 +37,8 @@ async function parserCall(method,...args) {
   return parser[method](...args);
 }
 async function interpretChartGenie(text) {
-  const minutes=minutesToneShortcut(text);
-  if (minutes) return minutes;
+  const tone=fomcToneShortcut(text);
+  if (tone) return tone;
   if (!text.trim()) return null;
   return parserCall("parse",text);
 }
@@ -176,7 +176,7 @@ function linkedDefinitionView() {
   return {fromDefinition:true,selected:valid ? [id] : [],rates:valid ? {[id]:rate} : {}};
 }
 const linkedChart=chartGenie && window.location?.search && new URLSearchParams(window.location.search).get("chart");
-const linkedPreset=["cyclical-pce","implied-path","expectations","job-flows","fomc-tone"].includes(linkedChart) && linkedChart;
+const linkedPreset=["cyclical-pce","implied-path","expectations","job-flows","fomc-tone","fomc-press","fomc-statement"].includes(linkedChart) && linkedChart;
 const savedView=linkedDefinitionView() || readViewPreferences();
 if(savedView) {
   const original=savedView.seriesOrigin;
@@ -4592,7 +4592,11 @@ function drawBriefing() {
   showExpectationControls(briefingView);
   const tone=briefingView?.model.kind==="fomcTone";
   $("fomc-tools").hidden=$("fomc-detail").hidden=$("fomc-method").hidden=!tone;
-  if (!tone) $("fomc-detail").querySelector("details").open=false;
+  $("fomc-options").hidden=!tone;
+  if (!tone) {
+    $("fomc-options").open=false;
+    $("fomc-detail").querySelector("details").open=false;
+  }
   const trend=$("trend-category");
   if (trend) updateTrendMenu(trend);
   const plot=$("chart");
@@ -4696,10 +4700,21 @@ function drawBriefing() {
     const view=briefingView;
     pickTone=engine.toneControls(view,async command=>{
       const before=captureChartEdit();
+      if (command.showChairChanges!==view.command.showChairChanges || command.toneStyle!==view.command.toneStyle) {
+        view.command=command;
+        model.showChairChanges=command.showChairChanges!==false;
+        model.style=command.toneStyle==="line"?"line":"bar";
+        drawBriefing();
+        rememberChartEdit(before);
+        rememberViewPreferences();
+        return;
+      }
       const outcome=await executeBriefing(command,engine,{origin:view});
       if (outcome.cancelled) return;
       if (outcome.error) {
         $("fomc-range").value=String(model.years);
+        $("fomc-document").value=model.documentType;
+        $("fomc-measure").value=model.method;
         document.querySelector(".chart-commands .command-result").textContent=outcome.error;
       } else {
         rememberChartEdit(before);
@@ -4752,7 +4767,7 @@ async function executeBriefing(command,engine,{newChart=false,origin,unlock}={})
     if (command.error) return {error:command.error,keepChart:true,clarification:true};
     const references=command.kind==="spfOutlook" ? engine.referenceIds(command) : [];
     const needsCpiWeights=command.family==="cpi" && ["components","waterfall"].includes(command.kind);
-    const source=command.kind==="fomcTone"?"fomc-tone":command.source==="sep"?"taylor-data":command.kind==="oilCurve"?(command.oilHistory?engine.oilHistoryFile(command.oilHistory):command.benchmark==="brent"?"brent-futures":"wti-futures"):needsCpiWeights?"briefing-cpi-weights":command.kind==="labor"?"briefing-labor":"";
+    const source=command.kind==="fomcTone"?fomcDataFile(command):command.source==="sep"?"taylor-data":command.kind==="oilCurve"?(command.oilHistory?engine.oilHistoryFile(command.oilHistory):command.benchmark==="brent"?"brent-futures":"wti-futures"):needsCpiWeights?"briefing-cpi-weights":command.kind==="labor"?"briefing-labor":"";
     const [,extra]=await Promise.all([
       DashboardData.ensure(snapshot,[...engine.seriesIds(command),...references]),
       needsCpiWeights ? inflationPathInputs()?.cpiWeights ?? presetFile(source) : source ? presetFile(source) : null
@@ -4799,7 +4814,7 @@ async function executeBriefing(command,engine,{newChart=false,origin,unlock}={})
     if (command.kind==="oilCurve")
       return {message:oilSummary(model),keepChart:true};
     if (command.kind==="waterfall") return {message:model.summary,keepChart:true};
-    if (command.kind==="fomcTone") return {message:"Select a point to inspect that release’s dictionary matches.",keepChart:true};
+    if (command.kind==="fomcTone") return {message:"Select a release to see its score details.",keepChart:true};
     if (command.kind==="expectations") return {message:expectationCaption(model),keepChart:true};
     const reading=model.sourceKey && model.sourceKey!=="spf" ? model.barTitle : model.date;
     return {message:model.title+" · "+reading+".",keepChart:true};
@@ -7845,7 +7860,7 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   const followLatest = !data || $("end").value === latest();
   if (chartGenie && ["spfOutlook","expectations","fomcTone"].includes(briefingView?.command.kind)) {
     const {engine,command}=briefingView;
-    const extra=command.kind==="fomcTone" ? await DashboardData.download("assets/fomc-tone.json","no-store") :
+    const extra=command.kind==="fomcTone" ? await DashboardData.download("assets/"+fomcDataFile(command)+".json","no-store") :
       command.source==="sep" ? await DashboardData.download("assets/taylor-data.json","no-store") : null;
     if (request!==loadRequest) return;
     if (briefingView?.command===command) briefingView.model=engine.makeModel(command,next,extra,date=>Boolean(next.recessions?.periods.some(
@@ -8324,7 +8339,7 @@ function interactiveExportSuffix() {
   if (kind) return kind.toLowerCase().replace(/[^a-z0-9-]+/g,"-")+"-"+$("start").value+"-to-"+$("end").value;
 }
 function briefingExportSuffix(model) {
-  if (model?.kind==="fomcTone") return "fomc-minutes-tone-"+model.rows[0].release+"-to-"+model.date;
+  if (model?.kind==="fomcTone") return ("fomc-"+model.documentType+"-"+model.method+"-tone-")+model.rows[0].release+"-to-"+model.date;
   if (model?.kind==="line" && model.dates?.length) {
     const start=model.dates[0];
     return "real-labor-income-"+start+(start===model.date?"":"-to-"+model.date);
@@ -20324,8 +20339,12 @@ async function runChartPreset(key,request) {
     case "trend":
       return executeBriefing({kind:"headline",family:"pce",end:null,years:["2016","2019"],only:null},
         await briefingModule(),{newChart:true});
+    case "fomc-press":
+    case "fomc-statement":
     case "fomc-tone":
-      return executeBriefing({kind:"fomcTone",years:request?.years || 0},await briefingModule(),{newChart:true});
+      return executeBriefing({kind:"fomcTone",toneSource:key==="fomc-press"?"press":key==="fomc-statement"?"statement":"minutes",
+        toneMethod:["auto","readers"].includes(request?.toneMethod)?request.toneMethod:"apel",
+        years:request?.years || 0},await briefingModule(),{newChart:true});
     case "expectations":
       return executeBriefing({kind:"expectations"},await briefingModule(),{newChart:true});
     case "forecast":
@@ -20396,17 +20415,40 @@ async function runCalculator(input,command) {
     return {error:"Unable to load the calculator. Please try again.",keepChart:true};
   }
 }
+function fomcDataFile(command) {
+  const source=["press","statement"].includes(command.toneSource)?command.toneSource:"minutes";
+  if (command.toneMethod==="auto") return "fomc-ai-"+source;
+  if (source==="statement") return "fomc-statements";
+  if (source==="press") return "fomc-press";
+  return command.toneMethod==="readers"?"fomc-readers":"fomc-tone";
+}
 // Resolve only explicit names for this local interactive tool. Broader requests
 // about rates, speakers or surprises still go through the normal parser.
-function minutesToneShortcut(text) {
+function fomcToneShortcut(text) {
   const q=String(text).toLowerCase().replace(/[–—\/-]/g," ").replace(/[.!?]+$/,"").trim().replace(/\s+/g," ")
     .replace(/^(?:(?:show|open|plot|chart|graph|display)(?: me)? |what (?:is|was) )?(?:the )?/,"");
+  const range=q.match(/ (?:for )?(?:the )?(?:last |past )?(5|10|20) (?:years|yrs)$/);
+  const raw=range?q.slice(0,range.index):q;
+  const years=Number(range?.[1]||0);
+  if (/^(?:fomc|fed) minutes (?:six|6|ai) readers?(?: archive)?$/.test(raw))
+    return {action:"preset",key:"fomc-tone",toneMethod:"readers",years};
+  const base=raw.replace(/^ai(?: generated)? | (?:using |with )?ai(?: generated)?$/g,"");
+  const toneMethod=raw===base?"apel":"auto";
+  const subject=base.replace(/’/g,"'")
+    .replace(/^(?:how (?:hawkish|dovish) (?:was|were|is|are) (?:the )?|(?:tone|sentiment|hawk dove|hawkish dovish)(?: index)? (?:of |in |from )(?:the )?)/,"")
+    .replace(/ (?:tone|sentiment|hawk dove|hawkish dovish)(?: tone)?(?: index| chart)?$/,"");
+  if (/^(?:(?:fomc|fed|federal reserve)(?: meeting)?(?: chair(?:man)?(?:'s)?)?|chair(?:man)?(?:'s)?)(?: (?:at|in|during) (?:the )?)? ?(?:press conferences?|pressers?)$/.test(subject))
+    return {action:"preset",key:"fomc-press",years,toneMethod};
+  if (/^(?:fomc|fed|federal reserve)(?: monetary policy| policy)? statements?$/.test(subject))
+    return {action:"preset",key:"fomc-statement",years,toneMethod};
+  if (toneMethod==="auto" && /^(?:fomc|fed|federal reserve)(?: meeting)? minutes$/.test(subject))
+    return {action:"preset",key:"fomc-tone",years,toneMethod};
   const name=/^(?:(?:(?:fomc|fed|federal reserve)(?: meeting)? minutes?|fomc|fed) (?:hawk(?:ish)?(?: dove| dovish)?|dovish|hawkishness|dovishness|tone|sentiment)(?: tone)?(?: index| chart)?|(?:hawk dove|hawkish dovish|hawkishness|tone|sentiment)(?: index)? (?:of |in |from )?(?:the )?(?:fed|fomc|federal reserve) minutes|hawk dove(?: tone)?(?: index)?|how (?:hawkish|dovish) (?:are|were) (?:the )?(?:fomc|fed) minutes)(?: (?:for )?(?:the )?(?:last |past )?(5|10|20) (?:years|yrs))?$/;
   const match=q.match(name);
   return match ? {action:"preset",key:"fomc-tone",years:Number(match[1]||0)} : null;
 }
 async function runChartCommand(input,prepared) {
-  if (chartGenie && prepared==null) prepared=minutesToneShortcut(input) || prepared;
+  if (chartGenie && prepared==null) prepared=fomcToneShortcut(input) || prepared;
   // Direct commands can arrive without the form's parsed action. Resolve a named
   // breadth chart before a generic series lookup or an edit to the current view.
   if (chartGenie && prepared===undefined && /\b(?:inflation|cpi|pce)\b/i.test(input) &&
@@ -23495,6 +23537,11 @@ function initChartHistoryLayout(mobile,edit) {
     // Share the actual switch with the menu. Keep inactive and desktop
     // switches beside their own view's controls.
     const market=onCurve?.history==="daily" ? "impliedPath" : onCurve?.mode || (inTitle && briefingView?.command.kind);
+    const appearance=$("fomc-appearance"), host=market==="fomcTone"?fallback:$("fomc-options");
+    if (!host.contains(appearance)) {
+      $("fomc-options").open=false;
+      host.querySelector(".control-panel").prepend(appearance);
+    }
     for (const [id,anchor,mode] of [["curve-labels","treasury-curve-close","nominal"],
           ["path-labels","path-compare","impliedPath"],["oil-labels","oil-months","oilCurve"]]) {
       const labels=$(id)?.parentElement, inside=market===mode;
@@ -23586,7 +23633,7 @@ function initGenieSections(phone,panel,input,guide) {
   function chartCaption() {
     if (treasuryCurveQuery) return treasuryCurveChart?.curveDates ? yieldCurveCaption() : treasuryCurveChart?.pathSummary || "";
     const model=briefingView?.model;
-    if (model?.kind==="fomcTone") return "Select a point to inspect that release’s dictionary matches.";
+    if (model?.kind==="fomcTone") return "Select a release to see its score details.";
     if (model?.kind==="expectations") return expectationCaption(model);
     if (model?.kind==="oilCurve") return oilSummary(model);
     if (model?.kind==="waterfall") return model.summary;

@@ -1,0 +1,106 @@
+import copy
+from datetime import datetime, timezone
+import unittest
+from unittest.mock import patch
+
+import fomc_ai as ai
+import update_fomc_statements as st
+
+
+class StatementTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = ai.read(st.OUT)[:176]
+        self.now = datetime(2026, 12, 9, 20, tzinfo=timezone.utc)
+        self.url = self.rows[-1]["source"]
+        calendar = b"""<div>Statement: <a href="/newsevents/pressreleases/monetary20261028a.htm">HTML</a></div>
+            <div><a href="/newsevents/pressreleases/monetary20261102b.htm">Statement on Longer-Run Goals</a></div>"""
+        feed = f"""<rss><channel><item><title>Federal Reserve issues FOMC statement</title>
+            <link>{self.url}</link><pubDate>Wed, 09 Dec 2026 19:00:00 GMT</pubDate></item></channel></rss>""".encode()
+        text = b"""<title>Federal Reserve issues FOMC statement</title><div class="col-sm-8">
+            <p>December 09, 2026</p><p>For release at 2:00 p.m. EST</p>
+            <p>The Committee expects to raise interest rates at the next meeting. Economic activity has been strong.
+            The Committee will assess incoming data and the evolving outlook in determining the appropriate path
+            of the target range for the federal funds rate. The Committee is strongly committed to returning
+            inflation to its two percent objective over time.</p>
+            <p>Voting for this action. Lower inflation. Lower inflation.</p>
+            <p>Implementation Note issued December 9, 2026.</p></div>"""
+        self.files = {st.tone.CALENDAR:calendar, st.tone.FEED:feed, self.url:text}
+
+    def test_calendar_and_feed(self):
+        st.validate(self.rows)
+        self.assertEqual(self.rows[0]["meeting"], "2006-01-31")
+        self.assertEqual(sum(not r["pairs"] for r in self.rows), 7)
+        self.assertEqual(len(st.calendar(self.files[st.tone.CALENDAR])), 1)
+        rows = st.refresh(self.rows[:-1], self.files.__getitem__, self.now)
+        self.assertEqual(rows[-1]["meeting"], "2026-12-09")
+        self.assertNotIn("Voting", st.statement(self.files[self.url], self.now.date()))
+        self.assertEqual(rows, st.refresh(rows, self.files.__getitem__, self.now))
+        self.assertEqual(self.rows[:-1], st.refresh(self.rows[:-1], self.files.__getitem__, self.now.replace(hour=18)))
+        pending = ai.evidence("statement", rows[-1:], [], self.files.__getitem__)
+        self.assertNotIn("Voting", " ".join(pending[0]["excerpts"]))
+        self.assertEqual(pending, ai.evidence("statement", rows[-1:], pending, lambda url:self.fail(url)))
+
+    def test_ignore_stale_pages_and_invalid_metadata(self):
+        for fragment in (b"unavailable", self.files[self.url].replace(b"2026", b"2025"),
+                         self.files[self.url].replace(b"FOMC statement", b"Implementation note")):
+            with self.assertRaises(ValueError):
+                st.statement(fragment, self.now.date())
+        with self.assertRaises(ValueError):
+            st.validate(self.rows+[self.rows[0]])
+        with self.assertRaises(ValueError):
+            st.released("https://invalid.example/newsevents/pressreleases/monetary20261209a.htm")
+        with self.assertRaises(ValueError):
+            ai.extract("statement", self.rows[-1], self.files[self.url])
+
+
+class ModelTests(unittest.TestCase):
+    def test_retained_training_data(self):
+        labels = ai.read(ai.READERS)
+        inputs = ai.read(ai.FILES["minutes"])
+        sample = ai.training(inputs, labels)
+        self.assertEqual(len(sample), 272)
+        bad = copy.deepcopy(labels)
+        bad[0]["votes"].pop()
+        with self.assertRaises(ValueError):
+            ai.training(inputs, bad)
+        with self.assertRaises(ValueError):
+            ai.predictors("minutes", ())
+        # Changing the excluded year's ratings cannot affect that year's model.
+        changed = dict(sample)
+        changed[ai.END] = (sample[ai.END][0], -2)
+        a = ai.train(sample, "2026")
+        b = ai.train(changed, "2026")
+        self.assertTrue(ai.np.array_equal(a[2], b[2]))
+        self.assertEqual(a[0], b[0])
+
+    def test_future_releases_use_frozen_model(self):
+        minutes = ai.read(ai.FILES["minutes"])
+        sample = ai.training(minutes, ai.read(ai.READERS))
+        fits = []
+        def model(year):
+            fits.append(year)
+            return ai.train(sample, year)
+        for src, path in ai.FILES.items():
+            fresh = dict(ai.read(path)[-1], meeting="2027-01-27")
+            result = ai.score(src, [fresh], model)[0]
+            self.assertTrue(-2 <= result["value"] <= 2)
+            self.assertAlmostEqual(result["value"], max(-2,min(2,sum(result["parts"]))), places=6)
+        self.assertEqual(fits, [None]*3)
+
+    def test_final_transcript_replaces_preliminary_reading(self):
+        row = ai.read(ai.press.OUT)[0]
+        prior = dict(ai.read(ai.FILES["press"])[0], preliminary=True)
+        with patch.object(ai, "extract", return_value=["An official revised excerpt."]) as reader:
+            final = ai.evidence("press", [row], [prior], lambda url:b"final")
+            reader.assert_called_once_with("press",row,b"final")
+            self.assertNotIn("preliminary",final[0])
+
+    def test_policy_direction(self):
+        for source in ai.SOURCES:
+            for verb, direction in (("raise",1), ("lower",-1)):
+                signal = ai.predictors(source, (f"The Committee expects to {verb} rates next year.",))[1]
+                self.assertGreater(signal*direction,0)
+
+
+if __name__=="__main__":
+    unittest.main()

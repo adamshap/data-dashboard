@@ -1,42 +1,184 @@
-// The scoring dictionary and source checks live in tools/update_fomc_tone.py.
+// Board documents share the Apel dictionary and the fitted tone model. See tools/fomc_tone.md.
 const hawk="#ad4a48", dove="#205d91", ink="#193f5c";
 const fmt=new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
 const date=d=>fmt.format(new Date(d));
-const signed=n=>(n>0?"+":n<0?"−":"")+Math.abs(n).toFixed(1);
+const signed=(n,digits=1)=>(n>0?"+":n<0?"−":"")+Math.abs(n).toFixed(digits);
 const direction=n=>n>0?"Hawkish":n<0?"Dovish":"Balanced";
 const credit="Federal Reserve Board · Apel, Blix Grimaldi & Hull (2022)";
+// Board service dates, not the next conference or minutes publication.
+// https://www.federalreserve.gov/aboutthefed/bios/board/boardmembership.htm
+const chairs=[
+  ["1987-08-11","Greenspan"],["2006-02-01","Bernanke"],["2014-02-03","Yellen"],
+  ["2018-02-05","Powell"],["2026-05-22","Warsh"]
+].map(([start,name])=>({start,name}));
+
+// These events fall between observations. Draw on the continuous date axis
+// without adding synthetic scores or moving the hover targets.
+function chairMarkers(changes,exporting) {
+  return {id:"fomcChairs",beforeDatasetsDraw({ctx,chartArea:area,scales,width}) {
+    const scale=exporting?2.5:1;
+    const size=width<460?11:12;
+    const font=weight=>weight+" "+size*scale+"px Source Sans, sans-serif";
+    const gap=5*scale;
+    ctx.save();
+    ctx.textAlign="center";
+    ctx.textBaseline="middle";
+    const labels=changes.map(({name,start})=>{
+      const x=scales.x.getPixelForValue(Date.parse(start));
+      const when=date(start);
+      ctx.font=font(600);
+      const nameWidth=ctx.measureText(name).width;
+      ctx.font=font(400);
+      return {name,when,x,w:Math.max(nameWidth,ctx.measureText(when).width)};
+    });
+    // Keep adjacent names and dates readable even on the smallest phones.
+    let right=width-gap;
+    for(let i=labels.length-1;i>=0;i--) {
+      const item=labels[i];
+      item.center=Math.min(item.x,right-item.w/2);
+      right=item.center-item.w/2-gap;
+    }
+    let left=gap;
+    for(const item of labels) {
+      item.center=Math.max(item.center,left+item.w/2);
+      left=item.center+item.w/2+gap;
+      ctx.fillStyle=ink;
+      ctx.font=font(600);
+      ctx.fillText(item.name,item.center,area.top-32*scale);
+      ctx.fillStyle="#486681";
+      ctx.font=font(400);
+      ctx.fillText(item.when,item.center,area.top-18*scale);
+      ctx.strokeStyle="#8ba5bb";
+      ctx.lineWidth=scale;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(item.center,area.top-10*scale);
+      ctx.lineTo(item.x,area.top);
+      ctx.stroke();
+      ctx.setLineDash([4*scale,4*scale]);
+      ctx.beginPath();
+      ctx.moveTo(item.x,area.top);
+      ctx.lineTo(item.x,area.bottom);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }};
+}
 
 export function fomcModel(command,history) {
-  if (!Array.isArray(history) || !history.length) throw Error("FOMC minutes are unavailable. Try again shortly.");
+  const press=command.toneSource==="press", statement=command.toneSource==="statement";
+  const documentType=press?"press":statement?"statement":"minutes";
+  const archive=documentType==="minutes" && command.toneMethod==="readers";
+  const automated=command.toneMethod==="auto", ai=archive || automated;
+  const method=archive?"readers":automated?"auto":"apel";
+  if (!Array.isArray(history) || !history.length) throw Error("FOMC history is unavailable. Try again shortly.");
+  if (press || statement) history=history.map(r=>({...r,release:r.meeting}));
   const years=[5,10,20].includes(command.years)?command.years:0;
   const dateKey=history.at(-1).release, start=new Date(dateKey);
   start.setUTCFullYear(start.getUTCFullYear()-years);
   const rows=history.filter(r=>!years || Date.parse(r.release)>=start.getTime()).map(r=>{
-    if (!Number.isInteger(r.h) || !Number.isInteger(r.d) || Math.min(r.h,r.d)<0 || !r.pairs?.length ||
-        !/^https:\/\/www\.federalreserve\.gov\//.test(r.source) || !Number.isFinite(Date.parse(r.release)) ||
-        !Number.isFinite(Date.parse(r.meeting)) || r.meeting>=r.release ||
+    const stamp=r.meeting.replaceAll("-","");
+    const validSource=press ? r.chair && r.source.toLowerCase()==="https://www.federalreserve.gov/mediacenter/files/fomcpresconf"+stamp+".pdf"
+      : statement ? /^https:\/\/www\.federalreserve\.gov\/newsevents\/(?:pressreleases\/monetary|press\/monetary\/)\d{8}[a-z]\.htm$/.test(r.source)
+        && r.source.slice(-13,-5)===(stamp==="20070628"?"20070618":stamp)
+      : r.meeting<r.release && /^https:\/\/www\.federalreserve\.gov\//.test(r.source);
+    if (!validSource || !Number.isFinite(Date.parse(r.release)) || !Number.isFinite(Date.parse(r.meeting)))
+      throw Error("Could not verify this FOMC observation.");
+    if (automated) {
+      if (!Array.isArray(r.excerpts) || !r.excerpts.length || r.excerpts.length>5 ||
+          r.excerpts.some(s=>typeof s!=="string" || s.length<35) ||
+          !Number.isFinite(r.value) || Math.abs(r.value)>2 ||
+          !Array.isArray(r.parts) || r.parts.length!==3 || !r.parts.every(Number.isFinite) ||
+          Math.abs(r.value-Math.max(-2,Math.min(2,r.parts.reduce((a,b)=>a+b,0))))>1e-6)
+        throw Error("The model score is incomplete.");
+      return r;
+    }
+    if (archive) {
+      if (!Array.isArray(r.votes) || r.votes.length!==6 || r.votes.some(v=>!Number.isInteger(v)||Math.abs(v)>2))
+        throw Error("The six AI ratings are incomplete.");
+      return {...r,value:r.votes.reduce((sum,v)=>sum+v,0)/6};
+    }
+    if (!Number.isInteger(r.h) || !Number.isInteger(r.d) || Math.min(r.h,r.d)<0 || !Array.isArray(r.pairs) ||
         r.h!==r.pairs.reduce((n,p)=>n+Math.max(p[2],0),0) || r.d!==r.pairs.reduce((n,p)=>n-Math.min(p[2],0),0) ||
-        !(r.h+r.d)) throw Error("Could not verify this FOMC minutes release.");
-    return {...r,value:100*(r.h-r.d)/(r.h+r.d)};
+        (!statement && !(r.h+r.d))) throw Error("Could not verify this FOMC observation.");
+    return {...r,value:r.h+r.d?100*(r.h-r.d)/(r.h+r.d):null};
   });
   if (!rows.length || rows.some((r,i)=>i && rows[i-1].release>=r.release))
     throw Error("The FOMC release history is incomplete.");
   const selected=rows.findIndex(r=>r.release===command.release);
-  return {kind:"fomcTone",title:"FOMC Minutes Tone",
-    subtitle:"By release date · Positive is hawkish, negative is dovish",
-    source:credit,note:"Hawkish minus dovish matches as a share of all matches, scaled from −100 to +100.",
+  return {kind:"fomcTone",press,statement,documentType,ai,automated,archive,method,style:command.toneStyle==="line"?"line":"bar",
+    title:press?"Press Conference Tone":statement?"FOMC Statement Tone":"FOMC Minutes Tone",
+    subtitle:archive?"6 readers · Archived through "+date(dateKey)+" · −2 dovish to +2 hawkish":
+      automated?"AI Generated · −2 dovish to +2 hawkish":
+      (press?"Chair’s remarks and answers":"Apel et al. · By release date")+" · Positive is hawkish, negative is dovish",
+    source:ai?"Federal Reserve Board · EconHeatmap "+(automated?"AI model":"AI reader ratings"):credit,
+    note:archive?"Average of six AI ratings of the policy outlook in the minutes.":
+      automated?"Policy outlook estimated from up to five excerpts. Trained on six AI readers’ ratings of the minutes.":
+      "Hawkish minus dovish matches as a share of all matches, scaled from −100 to +100.",
+    showChairChanges:command.showChairChanges!==false,
+    chairChanges:chairs.filter(c=>c.start>=rows[0].release && c.start<=dateKey),
     rows,date:dateKey,years,index:selected<0?rows.length-1:selected};
 }
 
 export function fomcRows(model) {
+  if (model.automated) return [[model.press?"Conference date":"Release date",model.press?"Chair":"Meeting date","AI Generated","Words","Policy guidance","Intercept","Source"],
+    ...model.rows.map(r=>[r.release,r.chair || r.meeting,r.value,...r.parts,r.source])];
+  if (model.archive) return [["Release date","Meeting date","6 readers · archive",...model.rows[0].votes.map((_,i)=>"Reader "+(i+1)),"Minutes"],
+    ...model.rows.map(r=>[r.release,r.meeting,r.value,...r.votes,r.source])];
+  if (model.statement) return [["Statement date","Hawk-dove index","Hawkish matches","Dovish matches","Statement"],
+    ...model.rows.map(r=>[r.meeting,r.value===null?"":Number(r.value.toFixed(6)),r.h,r.d,r.source])];
+  if (model.press) return [["Conference date","Chair","Hawk-dove index","Hawkish matches","Dovish matches","Transcript"],
+    ...model.rows.map(r=>[r.meeting,r.chair,Number(r.value.toFixed(6)),r.h,r.d,r.source])];
   return [["Release date","Meeting date","Hawk-dove index","Hawkish matches","Dovish matches","Minutes"],
     ...model.rows.map(r=>[r.release,r.meeting,Number(r.value.toFixed(6)),r.h,r.d,r.source])];
+}
+
+function displayValue(model,r) {
+  if (r.value===null) return "No matches";
+  const digits=model.ai?2:1;
+  const n=Number(r.value.toFixed(digits));
+  return direction(n)+" "+signed(n,digits);
+}
+
+// Use actual dates, including the unscheduled meetings. A short gap should
+// only narrow its two neighbors, not every bar in the history.
+function toneBars(model,exporting) {
+  return {id:"fomcBars",afterDatasetsUpdate(chart) {
+    const bars=chart.getDatasetMeta(0).data;
+    for (const [i,bar] of bars.entries()) {
+      const space=Math.min(i?bar.x-bars[i-1].x:Infinity,bars[i+1]?bars[i+1].x-bar.x:Infinity);
+      bar.width=Math.min(exporting?48:20,space*.85);
+    }
+  },afterDatasetsDraw(chart) {
+    const bars=chart.getDatasetMeta(0).data, ctx=chart.ctx, scale=exporting?2.5:1;
+    ctx.save();
+    ctx.fillStyle="#738ca0";
+    for (const [i,bar] of bars.entries()) {
+      if (model.rows[i].value===0) ctx.fillRect(bar.x-bar.width/2,bar.y-scale,bar.width,2*scale);
+    }
+    const selected=bars[model.index];
+    if (selected && model.rows[model.index].value!==null) {
+      ctx.fillStyle=ink;
+      ctx.strokeStyle="#fff";
+      ctx.lineWidth=scale;
+      ctx.beginPath();
+      ctx.arc(selected.x,selected.y,3.5*scale,0,Math.PI*2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }};
 }
 
 export function fomcConfig(model,exporting=false) {
   const rows=model.rows, font={size:exporting?28:12,family:"Source Sans, sans-serif"};
   const points=rows.map(r=>({x:Date.parse(r.release),y:r.value}));
   const min=points[0].x,max=points.at(-1).x;
+  const markChairs=model.showChairChanges && model.chairChanges.length>0;
+  const bar=model.style!=="line", limit=model.ai?2:100;
+  const left=bar&&points.length>1?(points[1].x-min)*.55:0, right=bar&&points.length>1?(max-points.at(-2).x)*.55:0;
+  const plugins=markChairs?[chairMarkers(model.chairChanges,exporting)]:[];
+  if (bar) plugins.push(toneBars(model,exporting));
   const grid={color:"#dce6ee",drawTicks:false};
   function shade({chart}) {
     const y=chart.scales.y;
@@ -48,16 +190,21 @@ export function fomcConfig(model,exporting=false) {
     gradient.addColorStop(1,dove);
     return gradient;
   }
-  return {type:"line",data:{datasets:[{
-    label:"Hawk–dove tone",data:points,borderColor:shade,borderWidth:exporting?4:2,
+  const label=model.archive?"6 readers · archive":model.ai?"AI Generated":"Hawk–dove tone";
+  const colors=points.map(p=>p.y>0?hawk:p.y<0?dove:ink);
+  const dataset=bar?{label,data:points,backgroundColor:colors,hoverBackgroundColor:colors,
+    borderWidth:0,grouped:false,inflateAmount:0,clip:false}:{
+    label,data:points,borderColor:shade,borderWidth:exporting?4:2,
     fill:{target:"origin",above:"#ad4a4817",below:"#205d9117"},
     pointHoverRadius:4,pointRadius:c=>c.dataIndex===model.index?(exporting?8:4):0,
     pointBackgroundColor:c=>c.raw?.y>0?hawk:c.raw?.y<0?dove:ink,
     pointBorderColor:"#ffffff",pointBorderWidth:1,clip:false
-  }]},plugins:[],options:{responsive:!exporting,maintainAspectRatio:false,animation:false,parsing:false,
-    layout:{padding:{right:exporting?42:15,top:6}},interaction:{mode:"nearest",axis:"x",intersect:false},
+  };
+  return {type:bar?"bar":"line",data:{datasets:[dataset]},plugins,
+  options:{responsive:!exporting,maintainAspectRatio:false,animation:false,parsing:false,
+    layout:{padding:{right:exporting?42:15,top:markChairs?(exporting?108:44):6}},interaction:{mode:"nearest",axis:"x",intersect:false},
     scales:{
-      x:{type:"linear",min,max,grid:{display:false},border:{display:false},
+      x:{type:"linear",min:min-left,max:max+right,offset:false,grid:{display:false},border:{display:false},
         afterBuildTicks(scale) {
           const first=new Date(min).getUTCFullYear(),last=new Date(max).getUTCFullYear();
           const slots=exporting?10:Math.max(3,Math.floor((scale.chart.width-48)/66));
@@ -69,12 +216,17 @@ export function fomcConfig(model,exporting=false) {
           }
         },
         ticks:{color:ink,font,maxRotation:0,autoSkip:false,callback:v=>new Date(v).getUTCFullYear()}},
-      y:{min:-100,max:100,border:{display:false},grid:{...grid,color:c=>c.tick?.value===0?"#879fb1":grid.color},
-        ticks:{color:ink,font,padding:8,stepSize:50,callback:v=>(v>0?"+":"")+v}}
+      y:{min:-limit,max:limit,border:{display:false},grid:{...grid,color:c=>c.tick?.value===0?"#879fb1":grid.color},
+        ticks:{color:ink,font,padding:8,stepSize:limit/2,callback:v=>(v>0?"+":"")+v}}
     },
     plugins:{briefingLabels:{enabled:false},legend:{display:false},tooltip:{enabled:!exporting,displayColors:false,callbacks:{
-      title:items=>date(rows[items[0].dataIndex].release),
-      label:({dataIndex:i})=>{const r=rows[i];return [direction(r.value)+"  "+signed(r.value),r.h+" hawkish · "+r.d+" dovish"];}
+      title:items=>{
+        const r=rows[items[0].dataIndex];
+        const chair=r.chair || (model.showChairChanges && chairs.findLast(c=>c.start<=r.meeting)?.name);
+        return date(r.release)+(chair?" · "+chair:"");
+      },
+      label:({dataIndex:i})=>{const r=rows[i];return [displayValue(model,r),
+        model.automated?"AI Generated":model.archive?"Average of 6 AI readers":r.h+" hawkish · "+r.d+" dovish"];}
     }}}}};
 }
 
@@ -82,6 +234,36 @@ export function toneControls(view,change,save,getChart) {
   const el=id=>document.getElementById(id);
   const {model,command}=view, rows=model.rows;
   const picker=el("fomc-release"),span=el("fomc-range");
+  const documentType=el("fomc-document");
+  const style=el("fomc-style"),measure=el("fomc-measure");
+  style.value=model.style;
+  style.onchange=()=>change({...command,toneStyle:style.value});
+  const archiveOption=measure.querySelector('[value="readers"]');
+  archiveOption.disabled=archiveOption.hidden=model.documentType!=="minutes";
+  measure.value=model.method;
+  measure.onchange=()=>change({...command,toneMethod:measure.value});
+  const changes=el("fomc-chair-changes");
+  changes.checked=model.showChairChanges;
+  changes.onchange=()=>change({...command,showChairChanges:changes.checked});
+  documentType.value=model.documentType;
+  documentType.onchange=()=>change({...command,toneSource:documentType.value,
+    toneMethod:model.archive?"auto":model.method,release:undefined});
+  el("fomc-date-label").textContent=model.press?"Conference date":model.statement?"Statement date":"Release date";
+  for(const step of ["previous","next"])
+    el("fomc-"+step).setAttribute("aria-label",(step==="previous"?"Previous":"Next")+(model.press?" conference":model.statement?" statement":" release"));
+  el("fomc-dictionary").hidden=model.ai;
+  el("fomc-replication").hidden=!model.ai;
+  el("fomc-excerpts").hidden=!model.automated;
+  el("fomc-details-title").textContent=model.automated?"Score details":model.archive?"Reader ratings":"Dictionary matches";
+  el("fomc-pairs").closest("table").hidden=model.ai;
+  el("fomc-votes").hidden=!model.ai;
+  el("fomc-scope").textContent=model.automated?
+    "A ridge regression trained on six AI readers’ ratings of FOMC minutes scores policy guidance and wording in up to five excerpts. Positive is hawkish, negative is dovish."+(model.press?" Only the Chair’s remarks and answers count.":""):
+    model.archive?
+    "Six AI readers each rated the policy outlook in five excerpts from the minutes. The chart averages their ratings from −2 (strongly dovish) to +2 (strongly hawkish). Zero indicates no net tilt.":
+    model.press?
+    "Only the Chair’s opening remarks and answers count. Reporters’ questions are excluded.":
+    model.statement?"Statements with no matching phrases have no score.":"Scores use the policymakers’ discussion in the minutes.";
   picker.replaceChildren(...rows.slice().reverse().map(r=>new Option(date(r.release),r.release)));
   span.value=String(model.years);
   span.onchange=()=>change({...command,years:Number(span.value),release:undefined});
@@ -91,19 +273,33 @@ export function toneControls(view,change,save,getChart) {
     el("fomc-previous").disabled=model.index===0;
     el("fomc-next").disabled=model.index===rows.length-1;
     const output=el("fomc-value");
-    output.textContent=direction(r.value)+" "+signed(r.value);
-    output.style.color=r.value>0?hawk:r.value<0?dove:ink;
-    el("fomc-counts").textContent=r.h+" hawkish · "+r.d+" dovish";
+    output.textContent=displayValue(model,r);
+    output.style.color=output.textContent.startsWith("Hawkish")?hawk:output.textContent.startsWith("Dovish")?dove:ink;
+    el("fomc-counts").textContent=model.automated?r.excerpts.length+" excerpts":model.archive?"6 AI readers":r.h+" hawkish · "+r.d+" dovish";
     const link=el("fomc-source");
     link.href=r.source;
-    link.textContent=date(r.meeting)+" meeting ↗";
+    link.textContent=model.press?r.chair+(r.preliminary?" · Preliminary":"")+" PDF ↗":model.statement?"Statement ↗":date(r.meeting)+" meeting ↗";
+    link.setAttribute("aria-label",model.press?"Chair "+r.chair+" transcript, "+date(r.meeting)+" (PDF)":date(r.meeting)+(model.statement?" FOMC statement":" meeting minutes"));
     const body=el("fomc-pairs");
     body.replaceChildren();
-    for(const [term,modifier,count] of r.pairs) {
+    el("fomc-excerpts").replaceChildren(...(r.excerpts || []).map(text=>{
+      const li=document.createElement("li");
+      li.textContent=text;
+      return li;
+    }));
+    el("fomc-pairs").closest("table").hidden=model.ai || r.value===null;
+    el("fomc-votes").replaceChildren(...(r.votes || r.parts || []).map((n,i)=>{
+      const span=document.createElement("span");
+      span.textContent=model.automated?["Words","Policy guidance","Intercept"][i]+" "+signed(n,3):"Reader "+(i+1)+" · "+signed(n,0);
+      return span;
+    }));
+    for(const [term,modifier,count] of r.pairs || []) {
       const tr=body.insertRow();
       for(const v of [term,modifier,count>0?count:"",count<0?-count:""])tr.insertCell().textContent=v;
     }
-    el("chart").setAttribute("aria-label",model.title+". "+date(r.release)+". "+output.textContent+". "+el("fomc-counts").textContent);
+    const dates=model.showChairChanges?model.chairChanges.map(c=>c.name+" took office "+date(c.start)):[];
+    el("chart").setAttribute("aria-label",[model.title,...(model.press?["Chair "+r.chair]:[]),date(r.release),
+      output.textContent,el("fomc-counts").textContent,...dates].join(". "));
   };
   function pick(i) {
     if(!rows[i] || i===model.index) return;
