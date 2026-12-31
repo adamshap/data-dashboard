@@ -188,6 +188,10 @@ async function checkQuarterlyRates() {
     if (options.analysis) ctx.chartAnalysis=options.analysis;
    }});
  async function checkGrowthWindows() {
+  const signed=ctx.asQuarterlySeries({id:"signed",levels:[100,100,100,-110,-110,-110],rates:{}},dates.slice(0,6));
+  assert.equal(signed.rates.three[5],null,"A sign change cannot become a positive annualized gain");
+  const sparse=ctx.asQuarterlySeries({id:"sparse",levels:[100,110,121],rates:{}},["2020-12","2021-02","2021-03"]);
+  assert.equal(sparse.levels[2],null,"Missing January must not borrow December");
   const expected=cases.find(c=>c.quarterlyGrowthValues).quarterlyGrowthValues;
   const two={window:2,frequency:"quarter",annualize:true,mode:"edit"};
   for (const start of ["year","quarter","quarterAnnualized","twoQuarterAnnualized"]) {
@@ -356,6 +360,15 @@ for (const [file,spendingView,laborView] of [["data.json",false,false],["spendin
   assert.equal(ctx.standardInflationRate(id,16,true),undefined);
  }
  assert.equal(ctx.standardInflationRate("real_gdp",12,false),undefined);
+ for (const series of data.series.filter(s=>s.unit==="pp")) {
+  assert.equal(ctx.periodGrowthValues({ids:[series.id],frequency:"month",window:16,annualize:true}),null,series.id);
+ }
+ data.dates=["2020-01","2020-03","2020-04"];
+ data.series=[{id:"levels",levels:[100,110,121],rates:{}}];
+ const changes=window=>ctx.periodGrowthValues({ids:["levels"],frequency:"month",window,annualize:false}).values;
+ assert.equal(changes(1)[1],null);
+ assert.ok(Math.abs(changes(1)[2]-10)<1e-10);
+ assert.ok(Math.abs(changes(2)[1]-10)<1e-10);
 }
 for (const file of ["index.html","spending.html","labor.html"]) {
  const html=fs.readFileSync(path.join(root,file),"utf8");

@@ -165,6 +165,13 @@ assert.equal(fixture("hide gridlines").checkGridlines,"zeroOnly");
   const end=source.indexOf("function standardInflationRate(",start);
   assert(start>=0 && end>start);
   const compound=vm.runInNewContext(source.slice(start,end)+"\ncompoundPublishedGrowth");
+  assert.equal(compound({monthly:[1e100]},1,true,false)[0],null);
+  assert.equal(compound({three:[null,null,-100]},3,false,true)[2],-100);
+  assert.equal(compound({monthly:[-100,5]},2,false,false)[1],null);
+  assert.ok(Math.abs(compound({monthly:Array(12).fill(-1)},12,false,false)[11]-100*(.99**12-1))<1e-9);
+  assert.ok(Math.abs(compound({three:[4,4]},6,true,true,[3,6])[1]-4)<1e-9);
+  assert.ok(Math.abs(compound({monthly:[1,1,1]},3,false,false)[2]-3.0301)<1e-9);
+  assert.equal(compound({monthly:[1,1,1]},3,false,false,[1,3,4])[2],null);
   const levels=Array.from({length:240},(_,i)=>100+Math.cos(i/2)+i/10);
   for (const [key,step,power] of [["monthly",1,1],["annualized",1,12],["three",3,4],["six",6,2],["year",12,1]]) {
     const rates=levels.map((value,i)=>i<step || i===104 ? null : 100*((value/levels[i-step])**power-1));

@@ -831,6 +831,9 @@ function asQuarterlySeries(s, dates) {
       levels = dates.map(() => null), rates = Object.fromEntries(["monthly","annualized","three","six","year"].map(h => [h, dates.map(() => null)]));
     if (raw) dates.forEach((date, i) => {
       if (+date.slice(5) % 3 !== 0 || i < 2 || s.partial_month && date === s.through) return;
+      const firstMonth=+date.slice(5)-2;
+      if (dates[i-2]!==date.slice(0,5)+String(firstMonth).padStart(2,"0") ||
+          dates[i-1]!==date.slice(0,5)+String(firstMonth+1).padStart(2,"0")) return;
       const values = raw.slice(i - 2, i + 1);
       if (s.observation_schedule === "beige_book") {
         const releases=values.filter(Number.isFinite);
@@ -842,8 +845,19 @@ function asQuarterlySeries(s, dates) {
     if (s.rates.reported && s.measure_type!=="cpi_detail" || s.measure_type === "labor_level") rates.reported = levels;
     else if (!raw) for (const h of ["three","six","year"])
       rates[h]=dates.map((date,i)=>+date.slice(5)%3===0 ? s.rates[h]?.[i] ?? null : null);
-    else for (const [h, lag, power] of [["three",3,4],["six",6,2],["year",12,1]])
-      rates[h] = levels.map((v,i) => Number.isFinite(v) && Number.isFinite(levels[i-lag]) && levels[i-lag] > 0 ? ((v/levels[i-lag])**power-1)*100 : null);
+    else {
+      const months=dates.map(d=>Number(d.slice(0,4))*12+Number(d.slice(5)));
+      const byMonth=new Map(months.map((month,i)=>[month,levels[i]]));
+      for (const [h, lag, power] of [["three",3,4],["six",6,2],["year",12,1]]) {
+        rates[h]=levels.map((v,i)=>{
+          if (!Number.isFinite(v) || v<0) return null;
+          const base=byMonth.get(months[i]-lag);
+          if (!Number.isFinite(base) || base<=0) return null;
+          const change=100*((v/base)**power-1);
+          return Number.isFinite(change) ? change : null;
+        });
+      }
+    }
     const last = dates.findLastIndex((_,i)=>Number.isFinite(levels[i]) || Object.values(rates).some(values=>Number.isFinite(values[i])));
     const aggregation=s.observation_schedule === "beige_book" ? "Quarterly average of Beige Book releases" :
       s.quarter_aggregation==="last" ? "Quarter-end observation" :
@@ -10952,21 +10966,28 @@ const growthMonths={month:1,quarter:3,year:12};
 function growthWindowLabel({window,frequency}) {
   return window+"-"+frequency;
 }
-function compoundPublishedGrowth(rates,lag,annualize,quarterly) {
+function compoundPublishedGrowth(rates,lag,annualize,quarterly,months) {
   const inputs=quarterly ? [["three",3,4],["six",6,2],["year",12,1]] :
     [["monthly",1,1],["annualized",1,12],["three",3,4],["six",6,2],["year",12,1]];
+  const byMonth=months && new Map(months.map((month,i)=>[month,i]));
+  const prior=(i,n)=>byMonth ? byMonth.get(months[i]-n) : i-n;
   let values;
   for (const [key,step,sourcePower] of inputs) {
     const observations=rates[key];
     if (lag%step || !observations?.some(Number.isFinite)) continue;
-    const totals=[],gaps=[];
+    const totals=[],run=[];
     const power=annualize ? 12/lag : 1;
     const candidate=observations.map((observation,i)=>{
-      const available=Number.isFinite(observation) && observation>-100;
-      totals[i]=(totals[i-step] ?? 0)+(available ? Math.log1p(observation/100)/sourcePower : 0);
-      gaps[i]=(gaps[i-step] ?? 0)+Number(!available);
-      if (i<lag || gaps[i]!==gaps[i-lag]) return null;
-      const change=100*Math.expm1((totals[i]-totals[i-lag])*power);
+      const prev=prior(i,step);
+      // Each published rate includes its base. Count consecutive calendar
+      // intervals, not array positions, and break the chain at a total loss.
+      const count=(run[prev] ?? 0)+1;
+      if (!Number.isFinite(observation) || observation<=-100)
+        return observation===-100 && count>=lag/step ? -100 : null;
+      run[i]=count;
+      totals[i]=(totals[prev] ?? 0)+Math.log1p(observation/100)/sourcePower;
+      if (count<lag/step) return null;
+      const change=100*Math.expm1((totals[i]-(totals[prior(i,lag)] ?? 0))*power);
       return Number.isFinite(change) ? change : null;
     });
     values=values ? values.map((value,i)=>value ?? candidate[i]) : candidate;
@@ -10988,12 +11009,18 @@ function inflationWindowRate(lag,annualize) {
 function isQuarterGrowthWindow(command) {
   return command.growth==="quarter" || command.frequency==="quarter";
 }
+function isGrowthContribution(source) {
+  return source?.unit==="pp" && (source.measure_type?.endsWith("_contribution") ||
+    ["inflation_band","inflation_timing"].includes(source.measure_type) ||
+    !source.rates.reported && !source.levels?.some(Number.isFinite));
+}
 function periodGrowthValues(command) {
   const dates=data.dates, source=data.series.find(item=>item.id===command.ids[0]);
   if (!source) return null;
   const custom=command.window!==undefined;
   const lag=custom ? command.window*growthMonths[command.frequency] : growthMonths[command.growth];
-  if (!Number.isSafeInteger(lag) || lag<1 || lag>=dates.length) return null;
+  if (!Number.isSafeInteger(lag) || lag<1) return null;
+  if (!command.seriesInput && isGrowthContribution(source)) return null;
   const quarterly=isQuarterGrowthWindow(command) || command.sourceQuarterly;
   if ((quarterly && (lag%3 || sparseLocalCpi(source))) || (custom && source.frequency==="Annual" && lag%12)) return null;
   const input={dates};
@@ -11003,6 +11030,7 @@ function periodGrowthValues(command) {
   if (!quarterly && command.frequency==="month" && lag===3 && command.annualize &&
       !command.seriesInput && item.unit!=="pp" && item.rates.three?.some(Number.isFinite))
     return {input,values:item.rates.three};
+  const months=dates.map(d=>Number(d.slice(0,4))*12+Number(d.slice(5)));
   let levels;
   if (command.seriesInput) {
     // These inputs have already been converted to percentages. Using them
@@ -11027,17 +11055,18 @@ function periodGrowthValues(command) {
     }
     levels=item.levels?.some(Number.isFinite) ? item.levels : item.rates.reported;
     if (custom && !levels?.some(Number.isFinite)) {
-      const values=compoundPublishedGrowth(item.rates,lag,command.annualize,quarterly);
+      const values=compoundPublishedGrowth(item.rates,lag,command.annualize,quarterly,months);
       return values && {input,values};
     }
   }
   if (!levels) return null;
+  const byMonth=new Map(months.map((month,i)=>[month,levels[i]]));
   const values=levels.map((value,i)=>{
-    const previous=levels[i-lag];
+    const previous=byMonth.get(months[i]-lag);
     if (!Number.isFinite(value) || !Number.isFinite(previous) || previous<=0) return null;
     const ratio=value/previous;
     const change=command.annualize ? Math.expm1(Math.log(ratio)*12/lag) : ratio-1;
-    return Number.isFinite(change) ? 100*change : null;
+    return Number.isFinite(100*change) ? 100*change : null;
   });
   return {input,values};
 }
@@ -11172,6 +11201,10 @@ async function takePeriodGrowth(command) {
       label:name+" · "+unit+(annualize ? " ann. % change" : " % change"),...(source ? {seriesInput:source} : {}),
       style:newChart ? undefined : line?.style || (item && chartStyles[item.id]),
       axis:newChart ? undefined : line?.axis || (item && chartAxes[item.id])};
+    if (!source && isGrowthContribution(item || data.series.find(s=>s.id===ids[0]))) {
+      incompatible.push("Percentage-point contributions cannot be compounded as growth rates.");
+      continue;
+    }
     if (!periodGrowthValues(entry)?.values.some(Number.isFinite)) {failed.push(name);continue;}
     if (!custom || !next.some(existing=>existing.label===entry.label &&
       existing.ids.join()===entry.ids.join() && existing.seriesInput===entry.seriesInput)) next.push(entry);

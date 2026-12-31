@@ -60,3 +60,22 @@ assert.deepEqual(CpiBasket.lessGoodsRates(months,[...groups,groups[0]],weights,"
 assert.ok(Math.abs(CpiBasket.lessGoodsRates(months,groups,weights,"three")[3]-100*(1.03**4-1))<1e-9);
 assert.deepEqual(CpiBasket.lessGoodsRates(months,groups,{},"three"),months.map(()=>null));
 console.log("CPI Supercore preserves weights, horizons and missing observations.");
+
+{
+  const dates=["2020-12","2021-01","2021-03","2021-04"];
+  const total=[100,102,106,108];
+  const food={id:"food",prices:[100,105,110,115],weights:{2020:.2}};
+  const calc=(parts,h="monthly")=>CpiBasket.rates(dates,total,parts,h);
+  assert.equal(calc([food])[2],null);
+  assert.ok(Math.abs(calc([food],"three")[2] - 100*(1.05**4-1))<1e-9);
+  assert.deepEqual(calc([food,food]),calc([food]));
+  assert.equal(calc([food,{...food,prices:total}]),null);
+  for (const weight of ["0.2",null,-.2,Infinity,1])
+    assert.deepEqual(calc([{...food,weights:{2020:weight}}]),dates.map(()=>null));
+  const catalog=new Map([["parent",{id:"parent",exclusion_paths:[["food"]],exclusion_category:true}],
+    ["child",{id:"child",exclusion_paths:[["food","milk"]],exclusion_category:true}]]);
+  for(const ids of [["parent","child"],["child","parent"]])
+    assert.deepEqual(CpiBasket.plan(catalog,ids).categoryIds,["parent"]);
+  assert.equal(CpiBasket.lessGoodsRates(months,[...groups,{...groups.at(-1),rates:{}}],weights,"monthly"),null);
+  assert.deepEqual(CpiBasket.lessGoodsRates(months,groups,{2024:{core_goods:-10}},"monthly"),months.map(()=>null));
+}
