@@ -180,6 +180,19 @@ class RegionalTests(unittest.TestCase):
         self.assertEqual(set(self.errors), {'state_gdp_tx', 'state_gdp_oh'})
         self.assertEqual({k for k in self.entries if 'gdp' in k}, {'state_rgdp_tx', 'state_rgdp_oh'})
 
+    def test_geofips_padding_and_empty_names(self):
+        raw = BytesIO()
+        with ZipFile(raw, 'w') as z:
+            z.writestr('SQGDP1__ALL_AREAS_2005_2005.csv',
+                       'GeoFIPS,GeoName,TableName,LineCode,Unit,2005:Q1\n'
+                       '01000,Alabama,SQGDP1,3,Millions of current dollars,150000\n'
+                       '02000,Alaska,SQGDP1,3,Millions of current dollars,40000\n'
+                       '02000,,SQGDP1,3,Millions of current dollars,999\n'
+                       '04000,Arizona,SQGDP1,3,Millions of current dollars,220000\n'
+                       '1000,California,SQGDP1,3,Millions of current dollars,999\n')
+        _, rows = regional._read_table(raw.getvalue(), 'SQGDP1')
+        self.assertEqual(set(rows), {('Alaska', '3'), ('Arizona', '3')})
+
     def test_territory_fips_collision_with_reordered_metadata(self):
         raw = BytesIO()
         with ZipFile(raw, 'w') as z:

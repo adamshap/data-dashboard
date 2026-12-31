@@ -64,6 +64,8 @@ def _read_table(raw, table):
         if state in STATES.values():
             rows.setdefault((state, line), []).append(row)
         fips = (row.get('GeoFIPS') or '').strip()
+        if fips.isdigit():
+            fips = fips.lstrip('0') or '0'
         if state and fips:
             geographies.setdefault((fips, line), set()).add(state)
     # A repeated geographic code makes both names ambiguous for this line.

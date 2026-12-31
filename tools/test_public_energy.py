@@ -146,6 +146,19 @@ class WeeklyPetroleumTests(unittest.TestCase):
         self.assertIn('heading', str(errors['eia_crude_stocks']))
         self.assertEqual(entries['eia_spr_stocks']['points'], {'1982-08-20': 0})
 
+    def test_finished_gasoline_cannot_replace_total_gasoline(self):
+        key = 'eia_gasoline_stocks'
+        sheet = _sheet(['WGTSTUS1'], [_STOCK], ('1990-01-05', 210982),
+                       ('2020-12-25', ''), ('2021-01-08', 245476))
+        for product in ('Finished Motor Gasoline', 'Total Motor Gasoline'):
+            sheet.row_values(2)[1] = f'Weekly U.S. Ending Stocks of {product} (Thousand Barrels)'
+            entries, errors, _ = _collect(_book(sheet), self.cushing, [key])
+            if product == 'Finished Motor Gasoline':
+                self.assertNotIn(key, entries)
+                self.assertIn('heading', str(errors[key]))
+            else:
+                self.assertEqual(entries[key]['points'], {'1990-01-05': 210982, '2021-01-08': 245476})
+
     def test_duplicate_week_with_one_missing_product_measurement(self):
         key = 'eia_product_exports'
         for values in [('', 0), (0, '')]:

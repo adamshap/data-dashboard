@@ -129,7 +129,9 @@ def _tables(raw, historical=False):
                 def reading(cell):
                     value = cell.value
                     if (title != BALANCE and type(value) in (int, float)
-                            and re.fullmatch(r'0(?:\.0+)?%', cell.number_format or '')):
+                            # Only positive readings need scaling. Later sections
+                            # format negatives, zero or text.
+                            and re.fullmatch(r'0(?:\.0+)?%', (cell.number_format or '').partition(';')[0])):
                         return value * 100
                     return value
 

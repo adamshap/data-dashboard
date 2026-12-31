@@ -129,6 +129,35 @@ class PublicJoltsTests(unittest.TestCase):
         self.assertEqual(len(self.entries), 106)
         self.assertEqual(self.entries['jts2300hir']['points']['2025-12-01'], 0)
 
+    def test_duplicate_bulk_month_cannot_trigger_release_probe(self):
+        def read(request, timeout=30):
+            raw = self.fetch(request, timeout)
+            if isinstance(request, str) and request.endswith('3.Hires'):
+                raw += f'\n{HIRES} 2026 M08 25\n{HIRES} 2026 M08 26'.encode()
+            return raw
+
+        self.collect(date(2026, 9, 10), read)
+        self.assertEqual(self.batches, [])
+        self.assertEqual(set(self.errors), {'jts2300hil'})
+        self.assertEqual(len(self.entries), 107)
+
+    def test_suppressed_api_gap_cannot_advance_release(self):
+        def read(request, timeout=30):
+            raw = self.fetch(request, timeout)
+            if isinstance(request, str):
+                return raw
+            response = json.loads(raw)
+            for row in response['Results']['series']:
+                if row['seriesID'] == HIRES:
+                    row['data'][0]['value'] = '-'
+                    row['data'].insert(0, dict(year='2026', period='M11', value='25'))
+            return json.dumps(response).encode()
+
+        self.collect(read=read)
+        self.assertEqual(set(self.errors), {'jts2300hil'})
+        self.assertEqual(len(self.entries), 107)
+        self.assertEqual(max(self.entries['jts3000ldl']['points']), '2026-10-01')
+
     def test_future_month_does_not_set_release_for_other_industries(self):
         def read(request, timeout=30):
             raw = self.fetch(request, timeout)

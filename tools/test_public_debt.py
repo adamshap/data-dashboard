@@ -176,6 +176,18 @@ class DebtTests(unittest.TestCase):
         self.assertAlmostEqual(entries['hhdebt_total_delinquency_30']['points']['2003-04-01'], 4.75)
         self.assertEqual(entries['hhdebt_mortgage_delinquency']['points']['2003-04-01'], .15)
 
+    def test_multisection_and_literal_percent_formats(self):
+        expected, errors = self.collect(report())
+        self.assertFalse(errors)
+        book = report()
+        book['stock']['B6'] = .01
+        book['stock']['B6'].number_format = '0.0%;[Red](0.0%)'
+        book['stock']['C6'].number_format = r'0.00\%'
+        book['stock']['D6'].number_format = '0.00;[Red](0.0%)'
+        entries, errors = self.collect(book)
+        self.assertFalse(errors)
+        self.assertEqual(entries, expected)
+
     def test_bad_cells_are_isolated_and_history_is_never_truncated(self):
         book = report()
         book['stock']['D6'] = 101

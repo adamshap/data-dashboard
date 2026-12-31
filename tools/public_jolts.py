@@ -34,12 +34,25 @@ def _bulk(filename, ids):
     return series
 
 
-def _publish(add, code, name, sid, rows, recent, expected):
+def _history(sid, rows, recent, expected):
     bulk = {day: float(value) for day, value in rows}
     if len(bulk) != len(rows) or min(bulk, default='') != '2000-12-01':
         raise ValueError('Missing start or duplicate month for ' + sid)
+    return merge_jolts({}, bulk, recent, expected)
+
+
+def _release(expected, sid, rows, recent):
+    # Only complete histories can advance the release. _publish reports errors.
+    try:
+        points = _history(sid, rows, recent, '')
+    except ValueError:
+        return expected
+    return max(expected, max(points)[:7])
+
+
+def _publish(add, code, name, sid, rows, recent, expected):
     # API records arrive newest first. Keep the exported points chronological.
-    points = dict(sorted(merge_jolts({}, bulk, recent, expected).items()))
+    points = dict(sorted(_history(sid, rows, recent, expected).items()))
     kind = sid[-3:]
     what, horizon, definition = _MEASURES[kind]
     aliases = [f'{what} in {name}', f'{name} {what}', sid]
@@ -77,7 +90,10 @@ def collect(add, run):
     # A future observation must not set the release month for other industries.
     cutoff = today.isoformat()
     future = {sid for sid, day in last.items() if day > cutoff}
-    expected = max((day for day in last.values() if day <= cutoff), default='')[:7]
+    expected = ''
+    for sid, day in last.items():
+        if day <= cutoff and day[:7] > expected:
+            expected = _release(expected, sid, bulk[sid], {})
     # As in chart_catalog, probe the API when bulk lags the normal release window.
     probe = max(expected, label(idx(today.isoformat()) - 2))
     pending = [sid for sid in series if sid in last and last[sid][:7] < probe]
@@ -90,8 +106,8 @@ def collect(add, run):
         latest = max(points)
         if latest > cutoff:
             future.add(sid)
-        else:
-            expected = max(expected, latest[:7])
+        elif latest[:7] > expected:
+            expected = _release(expected, sid, bulk[sid], points)
 
     def reject_future(sid):
         raise ValueError('Future JOLTS observation for ' + sid)

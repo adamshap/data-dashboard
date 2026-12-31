@@ -183,7 +183,7 @@ def _columns(url):
 
 # Adjacent inventory columns share units, so a shifted source key can look valid.
 _STOCK_TERMS = {
-    'WGTSTUS1': 'gasoline', 'WDISTUS1': 'distillate', 'WKJSTUS1': 'jet',
+    'WGTSTUS1': 'total motor gasoline', 'WDISTUS1': 'distillate', 'WKJSTUS1': 'jet',
     'WTESTUS1': 'petroleum', _CUSHING.code: 'cushing',
 }
 
