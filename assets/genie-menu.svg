@@ -91,7 +91,11 @@
   <symbol id="imports" viewBox="0 0 44 26">
     <path fill="none" stroke="#1568a9" stroke-width="1.7" d="M1 23l7-5 6 1 7-7 4 3 8-8 4 2 6-7"/>
   </symbol>
-  <symbol id="fomc-tone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M5 21V3h10l4 4v14H5M15 3v5h4M8 8h3M8 15l3-3 2 4 3-3"/>
+  <symbol id="fomc-tone" viewBox="0 0 44 26" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#a4bdcf" d="M.5 13H43.5"/>
+    <path fill="#205d91" opacity=".15" d="M1 13V16L6 21L11 18L14 13ZM27 13L31 20L35 17L37 13Z"/>
+    <path fill="#ad4a48" opacity=".15" d="M14 13L17 8L20 10L24 3L27 13ZM37 13L42 6V13Z"/>
+    <path stroke="#205d91" stroke-width="2" d="M1 16L6 21L11 18L14 13M27 13L31 20L35 17L37 13"/>
+    <path stroke="#ad4a48" stroke-width="2" d="M14 13L17 8L20 10L24 3L27 13M37 13L42 6"/>
   </symbol>
 </svg>

@@ -11797,7 +11797,8 @@ def run_chart_case(page, case, url, *, live=False):
     if case.get("checkMinutesTone"):
         if not page.evaluate("""async ()=>{
             const view=briefingView, m=view?.model, picker=$("fomc-release");
-            if (m?.kind!=="fomcTone" || !picker.offsetWidth || picker.options.length!==m.rows.length ||
+            if (m?.kind!=="fomcTone" || m.title!=="FOMC Minutes Tone" || $("briefing-title").textContent!==m.title ||
+                !picker.offsetWidth || picker.options.length!==m.rows.length ||
                 m.rows.length<272 || m.rows[0].release!=="1993-03-26" ||
                 picker.value!==m.date || m.rows.find(r=>r.release==="2026-12-30")?.value!==60 ||
                 chart.data.datasets[0].data.length!==m.rows.length) return false;
