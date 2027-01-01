@@ -201,6 +201,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python tools/test_release_comparison.py
+          python tools/test_consensus_history.py
           python tools/test_forecast_archive.py
           python tools/forecast_archive.py "$RUNNER_TEMP/previous-dials.json" "$RUNNER_TEMP/forecast-archive.json" "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
       - name: Render first-screen heat maps from this release
@@ -234,7 +235,9 @@ jobs:
       - name: Stage release charts and downloadable PDFs
         run: |
           python tools/test_gdp_release.py
-          python tools/stage_release_days.py _site "$RUNNER_TEMP/forecast-archive.json"
+          git fetch --no-tags --depth=1 origin refs/heads/consensus-history
+          git show FETCH_HEAD:consensus.json > "$RUNNER_TEMP/consensus.json"
+          python tools/stage_release_days.py _site "$RUNNER_TEMP/forecast-archive.json" "$RUNNER_TEMP/consensus.json"
       - name: Verify the Pages privacy boundary
         env:
           ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
