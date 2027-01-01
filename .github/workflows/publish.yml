@@ -9,6 +9,7 @@ on:
       ECONHEATMAP_BUILD_KEY:
         required: true
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write

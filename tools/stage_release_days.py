@@ -216,7 +216,7 @@ def render_pdfs(site, reports):
         raise ValueError("Incomplete release PDF set")
 
 
-def build(site):
+def build(site, archive=None):
     inflation = load(site / "data.json")
     labor = load(site / "labor-data.json")
     jobs = next(s["through"] for s in labor["series"] if s["id"] == "payems")
@@ -255,7 +255,7 @@ def build(site):
         else:
             series = "cpi" if tab == "cpi" else "empsit"
             packet["source"] = f"https://www.bls.gov/news.release/archives/{series}_{published:%m%d%Y}.htm"
-    attach(reports, timestamps, prices, EASTERN)
+    attach(reports, timestamps, prices, EASTERN, archive)
     template = (ROOT / "tools/release-day.html").read_text(encoding="utf-8-sig")
     payload = json.dumps(reports, allow_nan=False, separators=(",", ":")).replace("<", r"\u003c")
     assert template.count("RELEASE_DATA") == 1 and template.count("PDF_VERSION") == 1
@@ -265,6 +265,10 @@ def build(site):
     ).replace(
         "// RELEASE_SHARE", (ROOT / "tools/release-share.js").read_text(encoding="utf8")
     ).replace("RELEASE_DATA", payload)
+    if archive is not None:
+        encoded = json.dumps(archive, allow_nan=False, separators=(",", ":")).replace("<", r"\u003c")
+        html = html.replace("</body>", '<script id="forecast-archive" type="application/json">' + encoded + '</script></body>')
+        assert html.count('id="forecast-archive"') == 1
     version = hashlib.sha256(html.encode("utf8")).hexdigest()[:16]
     (site / "release-day.html").write_text(html.replace("PDF_VERSION", version), encoding="utf8")
     render_pdfs(site, reports)
@@ -286,4 +290,4 @@ def build(site):
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]))
+    build(Path(sys.argv[1]), load(Path(sys.argv[2])) if len(sys.argv) > 2 else None)
