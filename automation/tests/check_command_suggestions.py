@@ -3,7 +3,8 @@ import argparse
 from pathlib import Path
 import re
 from playwright.sync_api import expect, sync_playwright
-from check_chart_genie_requests import (SITE, expect_hidden_command_box, open_chart, return_to_series,
+from check_chart_genie_requests import (SITE, expand_chart_topic, expect_hidden_command_box, open_chart,
+                                      open_genie_menu, return_to_series,
                                       reveal_command_box, route_site, wait_for_release)
 
 
@@ -55,10 +56,9 @@ def main():
             submit()
             assert page.evaluate("""adding=>selected.join()===(adding?'unrate,ner_pulse':'ner_pulse') &&
                 chart.data.datasets.some(d=>d.seriesId==='ner_pulse' && d.data.some(Number.isFinite))""",lead=='add ')
-        example='CPI and PCE with forecasts'
-        page.locator('.command-guide summary').click()
-        page.get_by_role('tab',name='Featured',exact=True).click()
-        page.locator('.featured-charts').get_by_role('button',name=example,exact=True).click()
+        menu=open_genie_menu(page,page.locator('#menu-interactive'))
+        expand_chart_topic(page,page.locator('[data-preset="forecast"]'))
+        menu.get_by_role('button',name='CPI and PCE forecasts',exact=True).click()
         page.wait_for_function("briefingView?.model.kind==='spfOutlook' && !document.querySelector('#chart-command').readOnly")
         assert page.evaluate("briefingView?.model.kind==='spfOutlook' && selected.join()==='cpi,headline' && chart.data.datasets.length===4")
         exit_forecast=page.locator('#briefing-exit')
