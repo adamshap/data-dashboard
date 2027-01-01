@@ -16,9 +16,10 @@ const StockIndexes = (() => {
     }
     if (command.period || command.months || command.years || command.month || command.fullHistory) return command;
     if (/\b(?:ytd|year[ -]to[ -]date|this year|last (?:calendar )?year)\b/.test(q)) {
+      const previousYear=/\blast (?:calendar )?year\b/.test(q);
       const year=Number(new Date().toLocaleDateString("sv-SE",{timeZone:"America/New_York"}).slice(0,4))-
-        Number(/\blast (?:calendar )?year\b/.test(q));
-      return {...command,period:[String(year),String(year)]};
+        Number(previousYear);
+      return {...command,period:[String(year),String(year)],currentMarketYear:!previousYear};
     }
     const quarters=q.match(/\b(?:between|from) (q[1-4] \d{4}|\d{4}[ -]?q[1-4]) (?:to|and|through) (q[1-4] \d{4}|\d{4}[ -]?q[1-4])\b/);
     if (quarters) return {...command,period:quarters.slice(1)};
@@ -46,7 +47,9 @@ const StockIndexes = (() => {
       try {await DashboardData.ensure(data,indexes);}
       catch {return {error:"Could not load the requested stock index.",keepChart:true};}
       if (!rows.some(row=>row.stock_closes?.some(([day])=>day.slice(0,7)>=period[0] && day.slice(0,7)<=period[1])))
-        return {error:"No stock index observations are available in that period.",keepChart:true};
+        return {error:command.currentMarketYear && rows.every(row=>row.stock_closes?.at(-1)?.[0]?.slice(0,4)<period[0].slice(0,4))
+          ? "No stock index closes are available here for "+period[0].slice(0,4)+" yet."
+          : "No stock index observations are available in that period.",keepChart:true};
     }
     if (command.subtract) return showGap({action:"namedGap",series:"["+indexes[0]+"]",other:"["+indexes[1]+"]",
       period,months:command.months || (command.years && command.years*12)});

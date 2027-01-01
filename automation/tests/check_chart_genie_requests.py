@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import time
 from zipfile import ZipFile
+from zoneinfo import ZoneInfo
 from urllib.parse import unquote, urlsplit
 from urllib.request import urlopen
 
@@ -27,6 +28,7 @@ CASES = Path(__file__).with_name("chart_genie_requests.json")
 PRESET_COMMAND_TIMEOUT_MS = 30_000
 
 SNAPSHOT = """async text => {
+    const requestInstant = new Date().toISOString();
     // A menu click already ran the request. Inspect that result without running it twice.
     const reply = text===null ? {message:document.querySelector(".command-result").textContent} : await runChartCommand(text);
     const calculator = document.querySelector("#quarterly-inflation");
@@ -140,7 +142,7 @@ SNAPSHOT = """async text => {
             (briefingView?.model.kind==="waterfall" && Array.isArray(value) &&
              value.length===2 && value.every(Number.isFinite))));
     return {
-        message: reply.message || "", error: reply.error || "",
+        requestInstant, message: reply.message || "", error: reply.error || "",
         calculator: document.querySelector("#taylor")?.getClientRects().length ? await checkTaylor() :
           okun?.getClientRects().length && okun.querySelectorAll("#ok-kind option").length===2 ? {
             type: "okun", coefficient: okun.querySelector("#ok-coefficient").value,
@@ -430,7 +432,11 @@ def check_result(result, expected):
     if "yRange" in expected:
         statements["yRange"] = result["yRange"] == expected["yRange"]
     if "yearToDate" in expected:
-        statements["yearToDate"] = result["start"] == f"{datetime.now().year}-01"
+        # Stock sessions use the exchange calendar, even when the UTC runner is in January.
+        instant = datetime.fromisoformat(result["requestInstant"])
+        if set(expected["series"]) <= {"NASDAQCOM", "SP500"}:
+            instant = instant.astimezone(ZoneInfo("America/New_York"))
+        statements["yearToDate"] = result["start"] == f"{instant.year}-01"
     if "months" in expected:
         start, end = (item.split("-")[:2] for item in (result["start"], result["end"]))
         duration = 12 * (int(end[0]) - int(start[0])) + int(end[1]) - int(start[1])
@@ -9676,6 +9682,8 @@ def run_chart_case(page, case, url, *, live=False):
     })"""
     before_dots = page.evaluate(dot_style) if case.get("checkDotColor") else None
     before = page.evaluate("() => [...selected]")
+    if case.get("checkFirstMarketClose"):
+        market_window = page.evaluate("() => [$('start').value, $('end').value]")
     plot_size = page.evaluate("() => [chart.chartArea.width, chart.chartArea.height]") if case.get("checkPlotSize") else None
     if case.get("checkOutlookBars"):
         before_history = page.evaluate("() => [briefingView.model.dates,briefingView.model.lines]")
@@ -12886,6 +12894,28 @@ def run_chart_case(page, case, url, *, live=False):
                         return "miss", "choice lost requested date", page.locator("#" + edge).input_value()
             return "clarification", None, None
         return "miss", "unexpected clarification", result["error"]
+    if case.get("checkFirstMarketClose"):
+        # Only a real pre-opening gap qualifies. A missing, stale or partial feed still fails.
+        day = datetime.fromisoformat(result["requestInstant"]).astimezone(ZoneInfo("America/New_York"))
+        # Allow the first trading session plus overnight delivery. Jan 1 is a holiday,
+        # observed on Jan 2 when Jan 1 falls on Sunday.
+        first = day.replace(month=1, day=2, hour=16, minute=0, second=0, microsecond=0)
+        if first.weekday() == 0:
+            first += timedelta(days=1)
+        while first.weekday() >= 5:
+            first += timedelta(days=1)
+        if day < first + timedelta(hours=20):
+            closes = page.evaluate("""ids => ids.map(id => {
+                const rows = data.series.find(s=>s.id===id)?.stock_closes;
+                return rows?.length && rows.every(([date,v])=>Number.isFinite(v) && date<=rows.at(-1)[0])
+                    ? rows.at(-1)[0] : null;
+            })""", correct["series"])
+            if closes and all(d and f"{day.year-1}-12-28" <= d < f"{day.year}-01-01" for d in closes):
+                warning = f"No stock index closes are available here for {day.year} yet."
+                if (result["error"] != warning or result["selected"] != before
+                        or [result["start"], result["end"]] != market_window):
+                    return "miss", "expected a pre-open notice without changing the chart", result
+                return "declined", None, None
     if "decline" in case:
         if result["error"] == case["decline"] and result["selected"] == before:
             if case.get("checkInput"):
