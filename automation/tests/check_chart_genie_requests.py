@@ -9485,6 +9485,21 @@ def check_genie_navigation(page, case):
         options = panel.locator("details.control-menu:visible > summary")
         expect(options).to_be_focused()
         page.keyboard.press("Enter")
+        # The two snapshot settings precede Edit in Genie in visual and keyboard order.
+        settings = [page.locator("#" + name) for name in case["keyboardChartOptions"]]
+        for control in settings:
+            page.keyboard.press("Tab")
+            expect(control).to_be_visible()
+            expect(control).to_be_enabled()
+            expect(control).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(page.locator("#edit-in-genie")).to_be_focused()
+        for control in reversed(settings):
+            page.keyboard.press("Shift+Tab")
+            expect(control).to_be_focused()
+        for control in settings[1:]:
+            page.keyboard.press("Tab")
+            expect(control).to_be_focused()
         page.keyboard.press("Tab")
         expect(page.locator("#edit-in-genie")).to_be_focused()
         page.keyboard.press("Enter")
