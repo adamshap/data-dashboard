@@ -52,6 +52,29 @@ jobs:
               print(f"id={release}", f"sha={sha}", f"digest={hashlib.sha256(raw).hexdigest()}", sep=chr(10), file=out)
           PY
 
+  backend:
+    # Read the same pinned release as the browser checks. No secret or write access.
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Audit the forecast snapshot and its input dates
+        run: python3 tools/backend_audit.py --against-parent
+      - name: Replay release, outage and recovery scenarios offline
+        if: "!cancelled()"
+        run: |
+          python3 tools/test_public_backend_audit.py
+          python3 tools/test_public_stable_forecasts.py
+          python3 tools/test_public_release_rehearsal.py
+          python3 tools/test_pce_pair.py
+          python3 tools/test_pce_companions.py
+          python3 .github/test_release_clock.py
+
   dashboard:
     needs: release
     runs-on: ubuntu-24.04

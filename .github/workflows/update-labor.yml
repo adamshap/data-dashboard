@@ -108,6 +108,7 @@ jobs:
         if: steps.employment.outcome == 'success' && steps.unemployment.outcome == 'success' && (inputs.employment_only == true || steps.barometers.outcome == 'success')
         id: commit
         run: |
+          python tools/stable_forecasts.py labor
           python automation/validate_barometers.py --group labor
           git add .github/build-inputs/murray-vidangos.json.enc employment-barometer.json .github/build-inputs/employment-barometer-state.json.enc .github/build-inputs/payroll-consensus.json.enc labor-data.json labor-manifest.json labor.csv labor.xlsx wage-barometer.json tightness-barometer.json unemployment-barometer.json .github/build-inputs/unemployment-barometer-state.json.enc .github/build-inputs/wage-barometer-state.json.enc .github/build-inputs/tightness-barometer-state.json.enc
           if [ -f .github/build-inputs/dol-claims-weekly.json.enc ]; then git add .github/build-inputs/dol-claims-weekly.json.enc; fi
