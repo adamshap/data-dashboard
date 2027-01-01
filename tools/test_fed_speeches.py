@@ -133,6 +133,24 @@ class SpeechTests(unittest.TestCase):
         self.assertEqual(events[0]["start"],"2031-02-06T19:00:00+00:00")
         self.assertFalse(list(update.board_events(raw,before.replace(hour=19))))
 
+    def test_transient_calendar_and_archive_failures_retry_once(self):
+        now=datetime(2031,1,13,23,tzinfo=timezone.utc)
+        base=dict(month="2031-02",days="6",title="Speech - Governor Test Name",type="Speeches",time="2:00 p.m.")
+        calls=[]
+        def read(url):
+            calls.append(url)
+            return json.dumps({"events":[base] if len(calls)>1 else []})
+        self.assertEqual(update._read_agenda(read,now)[0]["day"],"2031-02-06")
+        self.assertEqual(len(calls),2)
+        self.assertEqual(calls[1].split("?")[0],calls[0])
+        with patch.object(update, "collect", side_effect=[OSError(), ([],[],[])]) as collect:
+            self.assertEqual(update._collect_bank("Boston",set(),now,read),([],[],[]))
+            self.assertEqual(collect.call_count,2)
+        with patch.object(update, "collect", side_effect=OSError()) as collect:
+            with self.assertRaises(OSError):
+                update._collect_bank("Boston",set(),now,read)
+            self.assertEqual(collect.call_count,2)
+
     def test_late_prepared_and_partial_calendar(self):
         now=datetime(2031,1,13,23,tzinfo=timezone.utc)
         base=dict(month="2031-02",days="6",title="Speech - Governor Test Name",type="Speeches",time="2:00 p.m.")

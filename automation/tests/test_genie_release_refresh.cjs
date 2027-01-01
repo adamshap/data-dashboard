@@ -71,6 +71,13 @@ async function check() {
       const expected=engine.csvRows(engine.makeModel(command,next));
       assert.deepEqual(engine.csvRows(ctx.briefingView.model),expected);
       assert.deepEqual(engine.csvRows(engine.makeModel(ctx.briefingView.command,next)),expected);
+      if (command.kind==="waterfall" && command.from && !command.to) {
+        const active=ctx.briefingView.command;
+        assert.equal(active.to,ctx.briefingView.model.to);
+        assert.equal(active.followLatest,true);
+        const pinned=engine.edit("through November 2026",active);
+        assert.equal(engine.makeModel(pinned,next).to,"2026-11");
+      }
     }
   }
   const partial=snapshot(6);

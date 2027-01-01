@@ -5,6 +5,7 @@ from pathlib import Path
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 import eastern_date
+from verify_delayed_observations import confirmed
 from io import BytesIO, StringIO
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -248,11 +249,18 @@ def coverage_issues(catalog, output, today, bea='', jolts='', *, include_groups=
         if row.get('refresh_group') == 'jobs':
             expected = payrolls
         if through < expected or coverage_overdue(key, frequency, through, today):
+            # Never override a missing peer release. A slow source must still
+            # match both the stored date and value on a new provider request.
+            if through >= expected and output and row.get('id') == key:
+                file = output / (key + '.json')
+                if file.is_file() and confirmed(row, json.loads(file.read_bytes())):
+                    continue
             issues.append(f'{key} through {through}, expected {expected or "a more recent release"}')
         elif frequency == 'Weekly':
             payload = json.loads((output/(key+'.json')).read_bytes())
             if issue := weekly_issue(key, payload, today, through):
-                issues.append(issue)
+                if not confirmed(row, payload):
+                    issues.append(issue)
     return issues
 
 

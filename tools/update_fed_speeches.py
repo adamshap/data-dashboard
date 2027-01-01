@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import re
 import time
+import subprocess
 from urllib.parse import urljoin
 from urllib.error import HTTPError
 from zoneinfo import ZoneInfo
@@ -175,6 +176,26 @@ def collect(bank,known,now,fetcher=speech.fetch):
     return events,records,errors
 
 
+def _read_agenda(fetcher, now):
+    try:
+        return list(board_events(fetcher(BOARD_CALENDAR), now))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        # Retry an incomplete calendar from the same Board endpoint. Parse
+        # the entire response again before adopting any appointments.
+        return list(board_events(fetcher(BOARD_CALENDAR + "?refresh=" + str(time.time_ns())), now))
+
+
+def _collect_bank(bank, known, now, fetcher):
+    try:
+        result = collect(bank, known, now, fetcher)
+    except (OSError, subprocess.SubprocessError):
+        return collect(bank, known, now, fetcher)
+    if any(reason in {"OSError", "TimeoutError", "CalledProcessError", "TimeoutExpired", "URLError"}
+           for _, reason in result[2]):
+        return collect(bank, known, now, fetcher)
+    return result
+
+
 def refresh(now,fetcher=speech.fetch):
     old=ai.read(speech.OUT)
     inputs=ai.read(speech.AI)
@@ -182,12 +203,12 @@ def refresh(now,fetcher=speech.fetch):
     existing=ai.read(speech.AGENDA)
     agenda=[]; additions=[]; errors=[]
     try:
-        agenda=list(board_events(fetcher(BOARD_CALENDAR),now))
+        agenda=_read_agenda(fetcher,now)
     except Exception as e:
         errors.append((BOARD_CALENDAR,type(e).__name__))
         agenda.extend(e for e in existing if e["bank"]==BOARD and upcoming(e,now))
     with ThreadPoolExecutor(max_workers=6) as pool:
-        jobs={bank:pool.submit(collect,bank,known,now,fetcher) for bank in speech.HOSTS}
+        jobs={bank:pool.submit(_collect_bank,bank,known,now,fetcher) for bank in speech.HOSTS}
         for bank,job in jobs.items():
             try:
                 events,docs,issues=job.result()

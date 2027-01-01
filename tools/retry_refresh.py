@@ -30,7 +30,13 @@ def transient(log):
 
 
 def read(path):
-    return subprocess.check_output(["gh", "api", f"repos/{REPO}/{path}"], timeout=30)
+    command = ["gh", "api", f"repos/{REPO}/{path}"]
+    if re.fullmatch(r"actions/jobs/[0-9]+/logs", path):
+        # The CLI rejects color codes even in a pipe. Capture the bytes
+        # privately for transient() and never write log content to the terminal.
+        return subprocess.run([*command, "--allow-escape-sequences"], capture_output=True,
+                              check=True, timeout=30).stdout
+    return subprocess.check_output(command, timeout=30)
 
 
 def get(path):

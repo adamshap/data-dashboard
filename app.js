@@ -4816,8 +4816,13 @@ async function executeBriefing(command,engine,{newChart=false,origin,unlock}={})
       delete chartText.title;
     }
     if (command.kind==="waterfall") {
-      // Null endpoints mean latest. Only persist a resolved date for a fixed endpoint.
-      command={...command,from:command.from===null ? null : model.from,to:command.to===null ? null : model.to};
+      // Preserve a rolling span, or show a fixed start and the resolved end
+      // while remembering that "latest" must advance on the next release.
+      const rolling=command.from===null && command.to===null;
+      const followLatest=!rolling && (command.to===null || command.followLatest);
+      command={...command,from:rolling ? null : model.from,to:rolling ? null : model.to};
+      if (followLatest) command.followLatest=true;
+      else delete command.followLatest;
       delete command.adjustDates;
       if (command.from!==null || command.to!==null) delete command.waterfallMonths;
     }
@@ -5298,7 +5303,8 @@ function updateWaterfallControls() {
     close();
     const focused=document.activeElement;
     controls.forEach(el=>el.disabled=true);
-    const reply=await executeBriefing({...command,adjustDates:false,...changes},engine,{
+    const reply=await executeBriefing({...command,adjustDates:false,
+      followLatest:command.followLatest && !("to" in changes),...changes},engine,{
       origin:briefingView,unlock:()=>controls.forEach(el=>el.disabled=false)
     });
     if (reply.cancelled) return;
@@ -7878,6 +7884,7 @@ function applyBriefingUpdate(view,{model,warning}) {
   if (model.kind==="waterfall") {
     const reply=document.querySelector(".chart-commands .command-result");
     if (reply?.textContent===view.model.summary) reply.textContent=model.summary;
+    if (view.command.followLatest) view.command={...view.command,to:model.to};
   }
   view.model=model;
 }
@@ -15959,7 +15966,7 @@ function yieldDateControls(days,refs,slots,min,max) {
       const reply=await showTreasuryCurve({...treasuryCurveQuery,dates,curveSlots:nextSlots},original,current=>{
         before=captureChartEdit();
         return {...current,dates,curveSlots:nextSlots};
-      });
+      },value ? i : -1);
       if (reply.cancelled) return;
       if (reply.error) yieldDateControls(days,refs,slots,min,max);
       else rememberChartEdit(before);
@@ -15984,7 +15991,7 @@ function toggleYieldCurve(event,item,legend) {
   rememberViewPreferences();
 }
 
-async function showTreasuryCurve(command,origin,edit) {
+async function showTreasuryCurve(command,origin,edit,editedDate=-1) {
   if (command.mode==="impliedPath") return showImpliedPath(command);
   const previousChart=origin ?? treasuryCurveChart;
   // The menu warms both default views in one small request. Historical and
@@ -16058,8 +16065,7 @@ async function showTreasuryCurve(command,origin,edit) {
   const observed=[...new Set(resolved)];
   // Reject a duplicate introduced by a picker edit. On rollover two retained
   // slots may temporarily coincide, so deduplicate the drawing only.
-  if (edit && command.curveSlots && resolved.some((day,i)=>
-      !treasuryCurveQuery.dates.includes(references[i]) && resolved.indexOf(day)!==resolved.lastIndexOf(day)))
+  if (editedDate>=0 && resolved.some((day,i)=>i!==editedDate && day===resolved[editedDate]))
     return {error:"That trading date is already shown. Choose another date.",keepChart:true};
   const refs=observed.map(day=>references[resolved.indexOf(day)]);
   const slots=observed.map((day,i)=>command.curveSlots?.[resolved.indexOf(day)] ??
@@ -21470,7 +21476,7 @@ async function editInteractiveControl(input,prepared) {
       }
       if (from && to) {
         if (from>=to) return refuse("Choose a start month before the end month.");
-        return executeBriefing({...command,from,to},engine);
+        return executeBriefing({...command,from,to,followLatest:change?.[1]==="start" && command.followLatest},engine);
       }
     }
     return;

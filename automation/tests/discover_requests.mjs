@@ -217,9 +217,10 @@ export function run(dir,day,size,site) {
   // Guaranteed broad sweep, then reserve at most one quarter for active weak spots.
   for (let i=0;i<size;i++) {
     // Four everyday scenarios per stress probe. Cycle all 36 stress families.
-    const human=i%5!==0;
+    const targeted=i>=size*.75 && (humanHot.length>0 || hot.length>0);
+    // When only one pool has misses, give it the entire adaptive budget.
+    const human=targeted && (!humanHot.length || !hot.length) ? humanHot.length>0 : i%5!==0;
     const focus=human?humanHot:hot;
-    const targeted=i>=size*.75 && focus.length>0;
     if (targeted) stats.adaptive++;
     const slot=targeted ? focus[pick(focus.length)] : human ? 35+i%5 : (i/5)%36;
     for (let attempt=0;attempt<12;attempt++) {

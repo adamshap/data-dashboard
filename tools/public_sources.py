@@ -6,11 +6,23 @@ import hashlib
 import json
 import os
 import sys
+import subprocess
+import re
 import time
 
 from chart_catalog import ROOT, STATES, fred as parse_fred
 
 sys.path.insert(0, str(ROOT/'automation'))
+
+
+def _public_download(url, timeout):
+    # Public graph CSVs and EIA workbooks only. Never put keys, headers from
+    # other services, POST data or arbitrary URLs on the command line.
+    if not re.fullmatch(r"https://(?:fred\.stlouisfed\.org/graph/fredgraph\.csv\?id=[a-zA-Z0-9_,]+|www\.eia\.gov/dnav/pet/(?:hist_)?xls/[a-zA-Z0-9_]+\.xls)", url):
+        raise ValueError("Expected a public workbook or series URL")
+    return subprocess.run(["curl", "-q", "-fsS", "--compressed", "--proto", "=https",
+                           "--max-time", str(timeout), "--max-filesize", "25000000", url],
+                          capture_output=True, check=True, timeout=timeout+3).stdout
 
 
 def fetch(url, timeout=30):
@@ -24,12 +36,30 @@ def fetch(url, timeout=30):
         request.add_header('User-Agent','EconHeatmap public series refresh')
     for i in range(3):
         try:
-            with urlopen(request,timeout=timeout) as response:
-                raw = response.read()
+            # Some networks stall the entire state payroll batch on the
+            # initial TLS read. Use a bounded CSV transfer before urllib.
+            raw = None
+            if (i == 0 and request.data is None and
+                    request.full_url.startswith('https://fred.stlouisfed.org/graph/fredgraph.csv?id=')):
+                try:
+                    raw = _public_download(request.full_url, min(timeout, 15))
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    pass
+            if not raw:
+                with urlopen(request,timeout=timeout) as response:
+                    raw = response.read()
             if not raw:
                 raise IOError('Empty response')
             break
         except OSError as exc:
+            if (request.data is None and request.full_url.startswith("https://www.eia.gov/dnav/pet/")
+                    and (not isinstance(exc, HTTPError) or exc.code in (403,408,500,502,503,504))):
+                try:
+                    raw = _public_download(request.full_url, timeout)
+                    if raw:
+                        break
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    pass
             if i == 2 or isinstance(exc, HTTPError) and exc.code not in (408,429,500,502,503,504):
                 raise
             time.sleep(1+i*2)

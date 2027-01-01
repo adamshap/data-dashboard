@@ -4971,6 +4971,19 @@ def check_yield_dates(page):
     ready(4)
     if plotted()!=added or dates.locator("input").count()!=4:
         return "A duplicate curve date changed the existing plot"
+    # A new calendar date may also resolve to an existing trading day.
+    dates.locator("input").last.fill("2021-04-16")
+    page.wait_for_function("treasuryCurveChart.curveDates.at(-1)==='2021-04-16'")
+    friday=plotted()
+    page.locator("#curve-add-date").click()
+    dates.locator("input").last.fill("2021-04-18")
+    ready(4)
+    if plotted()!=friday or dates.locator("input").count()!=4:
+        return "A weekend duplicate changed the existing yield curve"
+    dates.locator("input").last.fill("2021-04-15")
+    ready(4)
+    if plotted()!=added:
+        return "Editing a curve after a duplicate changed its slot"
     dates.locator("span button").nth(1).click()
     ready(3)
     if plotted()!=[added[0],*added[2:]] or page.evaluate("document.documentElement.scrollWidth>innerWidth+1"):

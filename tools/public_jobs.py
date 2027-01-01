@@ -272,7 +272,7 @@ def _collect(add, run, series):
 
     data = {}
     failed = {}
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         jobs = [(ids, pool.submit(_fred_batch, [series[s][2] for s in ids])) for ids in batches]
         for ids, job in jobs:
             try:

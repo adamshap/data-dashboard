@@ -184,8 +184,12 @@ export function edit(text,previous) {
   if (previous.kind==="spfOutlook") return switchOutlook(q,previous);
   if (previous.kind==="waterfall") {
     const range=q.match(new RegExp("^(?:from|since) ("+dateText+")(?: (?:to|through) ("+dateText+"|latest))?$"));
-    if (range) return {...previous,from:dateKey(range[1]),
-      to:!range[2]?previous.to:range[2]==="latest"?null:dateKey(range[2],true)};
+    if (range) {
+      const next={...previous,from:dateKey(range[1]),
+        to:!range[2]?previous.to:range[2]==="latest"?null:dateKey(range[2],true)};
+      if (range[2]) delete next.followLatest;
+      return next;
+    }
   }
   const date=q.match(new RegExp("^(?:(?:use|same|set (?:the )?month to|switch to|as of|through) )?("+dateText+")$"));
   if (previous.kind!=="labor" && (date || /^(?:use )?(?:latest|last print|latest month)$/.test(q))) {
@@ -194,7 +198,12 @@ export function edit(text,previous) {
     if (previous.kind==="expectations" && ["change","history","range"].includes(previous.expectView))
       return date ? {error:"This view ends at the latest survey. Choose Bar chart to select a survey month."} : {...previous};
     const end=date?dateKey(date[1],true):null;
-    return previous.kind==="waterfall" ? {...previous,to:end} : {...previous,end};
+    if (previous.kind==="waterfall") {
+      const next={...previous,to:end};
+      delete next.followLatest;
+      return next;
+    }
+    return {...previous,end};
   }
   if (previous.kind==="expectations") return null;
   const window=q.match(new RegExp("^(since|from|through|as of) ("+dateText+")$"));
@@ -256,6 +265,7 @@ function supercoreRows(snapshot,weights,series) {
 function inflationWaterfall(command,snapshot,cpiWeights) {
   const {family,only}=command;
   let {from,to}=command;
+  if (command.followLatest) to=null;
   const core=only==="core", cpi=family==="cpi";
   const names=[...(core?[]:["Energy","Food"]),"Core goods",cpi?"Shelter":"Housing","Supercore"];
   const items=seriesIds(command).map(id=>snapshot.series.find(s=>s.id===id));
@@ -330,7 +340,7 @@ function inflationWaterfall(command,snapshot,cpiWeights) {
   const movement=Math.abs(change)<.005?"was little changed":
     (change>0?"rose ":"fell ")+Math.abs(change).toFixed(2)+" percentage points";
   const notice=rolling ? (to===dates.at(-1) ? "" : "Using the latest available "+(command.waterfallMonths && command.waterfallMonths!==12 ? command.waterfallMonths+"-month" : "one-year")+" comparison. ") :
-    from!==command.from || (command.to!==null && to!==command.to)
+    from!==command.from || (!command.followLatest && command.to!==null && to!==command.to)
     ? "Dates adjusted to available data: "+short(from)+" to "+short(to)+". " : "";
   const summary=notice+index+" inflation "+movement+"."+(Math.abs(lead.delta)<.005?"":
     " "+lead.label+" had the largest shift ("+signedPoints(lead.delta)+" pp).");

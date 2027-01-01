@@ -10,6 +10,7 @@ import sys
 from urllib.request import urlopen
 from zoneinfo import ZoneInfo
 from chart_catalog import coverage_overdue, weekly_issue
+from verify_delayed_observations import confirmed, school_cpi_confirmed
 import eastern_date
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -136,6 +137,7 @@ def coverage_issues(root, data, openings, today, archives):
     for row in data["series"]:
         key = row["id"]
         file = root / "assets" / "coverage" / (key + ".json")
+        payload = None
         try:
             payload = json.loads(file.read_bytes())
             valid = payload["id"] == key
@@ -147,7 +149,8 @@ def coverage_issues(root, data, openings, today, archives):
                 issues.append(f"{key}: coverage dates disagree with chart history")
             elif row["frequency"] == "Weekly" and archives.get(key) != row["through"]:
                 if issue := weekly_issue(key, payload, today, row["through"]):
-                    issues.append(issue)
+                    if not confirmed(row, payload):
+                        issues.append(issue)
         except (OSError, KeyError, TypeError, IndexError, ValueError):
             issues.append(f"{key}: missing or unreadable chart history")
         if row["source"] == "BLS · JOLTS" and row["through"] < openings:
@@ -161,7 +164,8 @@ def coverage_issues(root, data, openings, today, archives):
         if (archives.get(key) != row["through"]
                 and coverage_overdue(key, row["frequency"], row["through"], today)
                 and not (row["source"] == "BLS · JOLTS" and row["through"] < openings)):
-            issues.append(f"{key}: stalled chart history through {row['through']}")
+            if not confirmed(row, payload):
+                issues.append(f"{key}: stalled chart history through {row['through']}")
     return issues
 
 
@@ -393,7 +397,7 @@ def main(now):
         check_dataset(data)
         total += len(data["series"])
         for row in data["series"]:
-            if overdue(row, today, archives):
+            if overdue(row, today, archives) and not school_cpi_confirmed(row, data["dates"]):
                 issues.append(f"{row['id']}: review stalled history through {row['through']}")
         if prefix in ("", "spending-", "pce-detail-", "labor-", "bea-quantity-"):
             panels[prefix] = data

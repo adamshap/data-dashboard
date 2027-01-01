@@ -189,6 +189,9 @@ _STOCK_TERMS = {
 
 
 def _matches_inventory(code, title):
+    # The WPSR workbook abbreviates WGTSTUS1, unlike the history table.
+    if code == 'WGTSTUS1' and title == 'weekly u.s. ending stocks of total gasoline (thousand barrels)':
+        return True
     if code not in ('WCESTUS1', 'WCSSTUS1', 'WCRSTUS1'):
         return _STOCK_TERMS.get(code, '') in title
     if 'crude oil' not in title or 'petroleum products' in title or 'cushing' in title:
