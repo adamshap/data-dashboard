@@ -4968,3 +4968,48 @@ button.activity-chip[aria-pressed=false] i {background:#fff;box-shadow:inset 0 0
   #fomc-tools button {min-width:30px;}
   #fomc-counts {font-size:13px;}
 }
+
+/* Keep History centered under the reading. Compare occupies the free space on its right. */
+.market-comparison[hidden], .market-detail[hidden] { display:none; }
+.market-comparison { position:relative; height:0; z-index:4; }
+.barometer-grid[aria-busy="true"] .market-comparison { visibility:hidden; }
+.market-comparison .market-inline {
+  position:absolute; left:calc(50% + 39px); top:0; display:flex; align-items:center;
+  justify-content:center; gap:6px; padding:0 4px; min-height:28px;
+  color:var(--dash-accent); background:none; border:none; box-shadow:none; cursor:pointer;
+  font:400 13px/1.2 "Source Sans",sans-serif;
+}
+.market-inline::after {
+  content:""; width:5px; height:5px; border:solid currentColor; border-width:0 1.4px 1.4px 0;
+  transform:translateY(-1px) rotate(45deg);
+}
+.market-inline[aria-expanded="true"]::after { transform:translateY(1px) rotate(225deg); }
+.market-inline:is(:hover,:focus-visible) { text-decoration:underline; text-underline-offset:3px; }
+.market-detail {
+  box-sizing:border-box; font-size:13px; line-height:1.35; color:var(--dash-ink);
+  text-align:left; font-variant-numeric:tabular-nums;
+}
+.market-comparison .market-detail {
+  background:white; border:1px solid var(--dash-line); border-radius:12px;
+  box-shadow:0 6px 23px #1d405321; position:absolute; top:31px; width:286px;
+  padding:13px 15px; left:50%; transform:translateX(-50%); max-width:calc(100vw - 36px);
+}
+.market-heading { display:block; font-size:13px; font-weight:620; padding-bottom:6px; }
+.market-row { display:grid; grid-template-columns:1fr 52px 75px; align-items:baseline; padding:5px 0; }
+.market-row a { color:var(--dash-accent); text-decoration:none; width:fit-content; }
+.market-row a:is(:hover,:focus-visible) { text-decoration:underline; }
+.market-row time, .market-caption { color:var(--dash-muted); font-size:12px; }
+.market-row strong { text-align:right; font-weight:620; white-space:nowrap; }
+.market-detail .market-caption { margin:5px 0 0; padding-top:7px; border-top:1px solid var(--dash-line); }
+@media (min-width:641px) and (max-width:810px) {
+  .market-comparison .market-inline { font-size:11px; left:calc(50% + 33px); gap:4px; }
+  .market-comparison .market-detail { left:0; transform:none; }
+}
+@media (max-width:640px) {
+  .market-comparison { display:none; }
+  .barometer-history > .market-detail {
+    max-width:395px; margin:2px auto 9px; padding:9px 12px; border-radius:10px;
+    border:1px solid var(--dash-line); background:white;
+  }
+  .market-detail .market-heading { display:none; }
+}
