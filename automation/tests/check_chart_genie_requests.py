@@ -12514,8 +12514,30 @@ def run_chart_case(page, case, url, *, live=False):
             if not page.evaluate("!$('date-slider').hidden && stackedChartDatasets().length===4"):
                 return "miss","GDP history controls did not return",tool
         else:
-            if not check_activity_mode("gap"):
-                return "miss","GDP growth gap or export",tool
+            expect(panel.locator('[data-control="gap"]')).to_have_count(0)
+            sep=panel.locator('[data-control="sep"]')
+            sep.click()
+            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected.length===3")
+            if not page.evaluate("""()=>{
+                const fed=JSON.parse($('okun-sep').textContent),d=chart.data.datasets;
+                return d.length===3 && d.every(s=>s.data.length===fed.years.length) &&
+                    chart.scales.x.ticks.length===fed.years.length &&
+                    d[2].data.every((v,i)=>Math.abs(v-fed.growth[i])<1e-6) &&
+                    $('activity-tools').innerText.includes("Q4 over previous Q4") &&
+                    $('activity-note').querySelector("a")?.href.endsWith("fomcprojtabl"+fed.date.replaceAll("-","")+".htm");
+            }"""):
+                return "miss","GDP projections must compare the same Q4 periods as the Fed SEP",tool
+            if not check_activity_mode("index") or not page.evaluate("""()=>{
+                const m=chart.activity.model;
+                return m.csv[1].length===4 && m.csv[1].slice(1).every(x=>x===100) &&
+                    m.subtitle.includes("Q4") && new Set(chart.data.datasets.map(d=>d.borderColor)).size===3;
+            }"""):
+                return "miss","SEP index, base quarter or exports",tool
+            sep.click()
+            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected.length===2")
+            if not page.evaluate("chart.activity.model.rows.length>5 && !chart.activity.model.subtitle.includes('Q4')"):
+                return "miss","Annual projections did not return after removing SEP",tool
+            panel.locator('[data-control="growth"]').click()
             panel.locator('[data-control="second"]').select_option("cbo-2025-01")
             page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[1].startsWith('projection_cbo_2025_01_')")
             if not check_activity_mode("index") or not page.evaluate("""()=>{

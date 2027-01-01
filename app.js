@@ -1649,7 +1649,9 @@ function desktopTableNote(items, rate, dates, singleRate) {
   return notes.join(" ");
 }
 function responsiveTickLimit(width,gutter=0,dateSize=12) {
-  const limit=width < 380 ? 3 : width < 640 ? 4 : 7;
+  // Four short year labels fit on phones even when four month dates would overlap.
+  const annual=typeof chartText!=="undefined" && chartText.activity?.tool==="budget";
+  const limit=width < 320 || (width < 380 && !annual) ? 3 : width < 640 ? 4 : 7;
   if (!gutter && dateSize<=12) return limit;
   // Direct labels reduce the timeline. Allow room for the axis and margins,
   // then budget at least one complete date per tick.
@@ -2214,6 +2216,10 @@ async function removeChartItem(target,label) {
   if (typeof target==="number") {
     removeChartAnalysis(target);
     draw();renderSources();
+  } else if (activityState()?.tool==="budget" && selected.length===3 && selected.includes(target)) {
+    // Dropping the SEP also restores the original annual-average series.
+    const items=projectionPair(activityPacks.get("budget").pack);
+    return changeActivity({},items.filter((_,i)=>selected[i]!==target).map(i=>i.vintage));
   } else if (!await changeSelection((pendingSelection || selected).filter(id=>id!==target))) return;
   if (!before || !rememberChartEdit(before)) return;
   const feedback=$("chart-history-feedback");
@@ -3356,7 +3362,7 @@ function compactHoverReading(text) {
 }
 function mobileHoverRows(entries,points,mobile=true) {
   const limit=mobile ? 24 : 46;
-  const gdp=entries.every(e=>/^(?:Real GDP, percentage change \(annual rate\)|Real GDP growth, year\/year|Growth of real GDP) · (CBO |OMB )/i.test(e.name));
+  const gdp=entries.every(e=>/^(?:Real GDP, percentage change \(annual rate\)|Real GDP growth, (?:year\/year|Q4\/Q4)|Growth of real GDP) · (CBO |OMB |Fed SEP )/i.test(e.name));
   // Put a shared measure in the heading. The distinguishing group, age
   // range and state must remain visible even when there is only one line.
   const debt=entries.every(e=>/^Projected debt held by the public \(end of year\) · (?:CBO |OMB )/.test(e.name));
@@ -3475,7 +3481,7 @@ function mobileHoverRows(entries,points,mobile=true) {
     const measure=contexts[0].subject.split(" · ")[0];
     if (contexts.every(c=>c?.combined && c.subject.split(" · ")[0]===measure)) return measure;
   }
-  return gdp?"Real GDP growth":debt?"Year-end public debt":shared;
+  return gdp?(entries[0]?.name.includes("Q4/Q4")?"Real GDP growth · Q4/Q4":"Real GDP growth"):debt?"Year-end public debt":shared;
 }
 // Scatter and briefing charts draw their own tooltips on the canvas.
 // Condense only the label and date text, leaving readings and survey ranges intact.
@@ -6064,12 +6070,15 @@ function matchesActivity(tool,ids=selected) {
   if (tool==="imports") return ids.length===1 && ids[0]==="ai_sensitive_imports";
   if (tool==="gdp") return ids.length===5 && ids.includes("real_gdp") &&
     ["consumption","investment","net_exports","government"].every(k=>ids.includes("gdp_contrib_"+k));
-  return tool==="budget" && ids.length===2 && ids.every(id=>id.startsWith("projection_"));
+  if (tool!=="budget" || !ids.every(id=>id.startsWith("projection_"))) return false;
+  const sep=ids.includes("projection_sep_gdp");
+  return (ids.length===2 || (sep && ids.length===3)) &&
+    ids.every(id=>id==="projection_sep_gdp" || id.endsWith("_q4")===sep);
 }
 async function prepareActivity(tool) {
   const [engine,source]=await Promise.all([activityModule(),tool==="budget"?budgetProjections():
     presetFile(tool==="imports"?"ai-imports":"gdp-contributions")]);
-  const pack=tool==="budget"?{engine:source,vintages:await source.gdpVintages()}:source;
+  const pack=tool==="budget"?{engine:source,vintages:await source.gdpVintages(),sep:source.sepProjection()}:source;
   if (tool!=="budget" && !(pack.dates?.length>=(tool==="gdp"?2:13))) throw Error("Incomplete chart history");
   activityPacks.set(tool,{engine,pack});
   return engine;
@@ -6127,6 +6136,25 @@ function drawActivity() {
     model.note="Breakdown available through "+chartDateLabel(pack.dates.at(-1))+". "+model.note;
   host.hidden=false;
   engine.controls(host,state,pack,items,model,changeActivity);
+  const sep=items.find(i=>i.vintage==="sep");
+  function addSepNote() {
+    note.hidden=false;
+    const link=document.createElement("a");
+    link.textContent="Federal Reserve · Summary of Economic Projections";
+    link.href=sep.url;link.target="_blank";link.rel="noopener";
+    note.append("The Fed line shows the median projection. ");
+    if (items.some(i=>i.vintage.startsWith("cbo-"))) note.append("CBO growth uses fourth-quarter GDP levels. ");
+    note.append(link);
+    if (model) for (const agency of ["cbo","omb"]) {
+      const item=items.find(i=>i.vintage.startsWith(agency+"-"));
+      if (!item?.url) continue;
+      const source=document.createElement("a");
+      source.textContent=agency.toUpperCase();
+      source.href=item.url;source.target="_blank";source.rel="noopener";
+      note.append(" · ",source);
+    }
+  }
+  if (sep && !model) {note.replaceChildren();addSepNote();}
   if (!model) return false; // The editable GDP stack and growth lines keep their existing tools.
   const timeseries=model.type==="stack";
   document.querySelector(".presets").hidden=!timeseries;
@@ -6148,7 +6176,8 @@ function drawActivity() {
     const link=document.createElement("a");
     link.href=model.sourceUrl;link.target="_blank";link.rel="noopener";link.textContent=model.source;
     note.append(link);
-  } else note.append(model.source);
+  } else if (sep) addSepNote();
+  else note.append(model.source);
   const config=engine.configuration(model);
   configurePresetBars(config,true);
   labeledAxes(config.options.scales,12);
@@ -24047,7 +24076,8 @@ function initChartFinder(menu) {
     for (const {section,items} of topics) {
       let count=0;
       for (const {item,text} of items) {
-        item.hidden=!words.every(word=>text.includes(word));
+        // The Fed's SEP is a standalone acronym, not a search for job separations.
+        item.hidden=!words.every(word=>word==="sep"?text.split(" ").includes(word):text.includes(word));
         if (!item.hidden) count++;
       }
       section.hidden=!count;
