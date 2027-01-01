@@ -677,9 +677,6 @@
               </select></label>
               <label hidden>Compare with <select id="expectations-compare"></select></label>
               <label hidden>Index <select id="expectations-index"><option>PCE</option><option>CPI</option></select></label>
-              <label hidden>Period <select aria-label="History length" id="expectations-history">
-                <option value="5">Past 5 years</option><option value="10">Past 10 years</option><option value="all">Since 2007</option>
-              </select></label>
             </div>
             <div id="history-series" class="compare-series" role="group" aria-label="Expectation sources" hidden>
               <div class="compare-lines" aria-live="polite"></div>
@@ -744,7 +741,6 @@
             <table><thead><tr><th>Term</th><th>Modifier</th><th>Hawkish</th><th>Dovish</th></tr></thead><tbody id="fomc-pairs"></tbody></table>
           </details>
         </div>
-        <p class="note" id="expectations-note" hidden></p>
         <div class="presets" role="group" aria-label="Chart date range">
           <button data-years="1" aria-pressed="false">1Y</button>
           <button data-years="2" aria-pressed="false">2Y</button>
@@ -773,6 +769,7 @@
             <div id="range-months" class="range-month-grid" role="group" aria-label="Months"></div>
           </div>
         </div>
+        <p class="note" id="expectations-note" hidden></p>
         <div class="range-group">
           <label>From<span id="mobile-start" aria-hidden="true">Choose month</span><input type="month" id="start" /></label
           ><label>To<span id="mobile-end" aria-hidden="true">Choose month</span><input type="month" id="end" /></label>

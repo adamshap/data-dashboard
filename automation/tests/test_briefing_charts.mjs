@@ -61,6 +61,12 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolv
   assert.doesNotMatch(five.note,/Michigan/);
   assert.equal(latest.from,"2024-05");
   const history={...request,expectView:"history",expectHorizon:1,expectPair:[1,5],expectYears:"all"};
+  const pinned=edit("from March 2020 to October 2023",history);
+  assert.equal(pinned.expectStart,"2020-03");
+  assert.equal(pinned.expectEnd,"2023-10");
+  assert.equal(edit("since 2007",pinned).expectStart,"2007-01");
+  assert.equal(edit("past 2 years",pinned).expectYears,"2");
+  assert.equal(edit("all history",pinned).expectEnd,undefined);
   const lines=makeModel(history,snapshot);
   assert.deepEqual(csvRows(lines)[1],["2024-02","5 years","",1]);
   assert.deepEqual(lines.lines.map(l=>l.label),["NY Fed*","Market-based"]);

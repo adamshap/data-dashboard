@@ -1,5 +1,5 @@
 import {switchOutlook,forecastBars,forecastDifference,referenceIds,spfInflationRequest} from "./outlook-sources.mjs";
-import {expectationIds,expectationModel,expectationRows,expectationConfig} from "./inflation-expectations.mjs?v=13";
+import {expectationIds,expectationModel,expectationRows,expectationConfig} from "./inflation-expectations.mjs?v=14";
 import {fomcModel,fomcRows,fomcConfig,toneControls} from "./fomc-tone.mjs?v=10";
 export {comparisonControls} from "./comparison-series.mjs?v=1";
 export {toneKeys} from "./fomc-tone.mjs?v=10";
@@ -184,6 +184,14 @@ export function edit(text,previous) {
   if (measure) return measure;
   if (previous.kind==="oilCurve" || previous.kind==="fomcTone") return null;
   if (previous.kind==="spfOutlook") return switchOutlook(q,previous);
+  if (previous.kind==="expectations" && previous.expectView==="history") {
+    const period=q.match(/^(?:show )?(?:(?:the )?(?:past|last) )?(1|2|3|5|10|15|20)[ -]?(?:years?|yrs?|y)$/);
+    if (period || /^(?:show )?(?:all(?: history)?|full history)$/.test(q))
+      return {...previous,expectYears:period?.[1] || "all",expectStart:undefined,expectEnd:undefined};
+    const range=q.match(new RegExp("^(?:from|since) ("+dateText+")(?: (?:to|through) ("+dateText+"|latest))?$"));
+    if (range) return {...previous,expectStart:dateKey(range[1]),
+      expectEnd:range[2] && range[2]!=="latest"?dateKey(range[2],true):undefined};
+  }
   if (previous.kind==="waterfall") {
     const range=q.match(new RegExp("^(?:from|since) ("+dateText+")(?: (?:to|through) ("+dateText+"|latest))?$"));
     if (range) {
@@ -195,9 +203,10 @@ export function edit(text,previous) {
   }
   const date=q.match(new RegExp("^(?:(?:use|same|set (?:the )?month to|switch to|as of|through) )?("+dateText+")$"));
   if (previous.kind!=="labor" && (date || /^(?:use )?(?:latest|last print|latest month)$/.test(q))) {
-    // Only Bar chart has a survey month picker. Other views already end
-    // at their latest survey and must leave the saved bar month alone.
-    if (previous.kind==="expectations" && ["change","history","range"].includes(previous.expectView))
+    // The saved bar month is independent of History's calendar.
+    if (previous.kind==="expectations" && previous.expectView==="history")
+      return {...previous,expectEnd:date?dateKey(date[1],true):undefined};
+    if (previous.kind==="expectations" && ["change","range"].includes(previous.expectView))
       return date ? {error:"This view ends at the latest survey. Choose Bar chart to select a survey month."} : {...previous};
     const end=date?dateKey(date[1],true):null;
     if (previous.kind==="waterfall") {
