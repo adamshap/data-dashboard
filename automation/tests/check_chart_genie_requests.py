@@ -4898,6 +4898,26 @@ def check_treasury_continuity(page, spec, initial):
         select_treasury_view(page,"nominal")
         if page.evaluate("treasuryCurveChart.curveDates")!=spec["dates"]:
             return "Reopening the implied path reset the other view's comparison dates"
+        if spec.get("refreshDuringSwitch"):
+            select_treasury_view(page,"impliedPath")
+            # Hold the requested view's archive until a background refresh of
+            # the outgoing view has finished. The user's choice must survive.
+            switched=page.evaluate("""async dates=>{
+                const archive=await DashboardData.download("treasury-curves.json","no-store");
+                let release;
+                treasuryCurveChecked=Date.now();
+                treasuryCurveData=new Promise(resolve=>release=()=>resolve(archive));
+                const select=$("treasury-view");
+                select.value="nominal";
+                const switching=switchTreasuryView(select);
+                try {await refreshTreasuryChart();} finally {release();}
+                await switching;
+                return !select.disabled && select.value==="nominal" &&
+                    treasuryCurveQuery.mode==="nominal" && treasuryCurveChart.canvas.offsetWidth>0 &&
+                    JSON.stringify(treasuryCurveChart.curveDates)===JSON.stringify(dates);
+            }""",spec["dates"])
+            if not switched:
+                return "Refreshing an outgoing Treasury view reversed the pending view switch"
         return
     if day := spec.get("pending"):
         # Hold the archive response while changing the visible chart's labels.

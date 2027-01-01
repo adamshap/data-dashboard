@@ -15537,7 +15537,7 @@ async function latestTreasuryPath() {
   return {asOf:row[0],points:points(row),color:colors[0]};
 }
 async function showImpliedPath(query,edit) {
-  const previousChart=treasuryCurveChart;
+  const previousChart=treasuryCurveChart, refreshing=!edit && query===treasuryCurveQuery;
   // Older saved views kept removed comparisons as hidden date slots.
   if (!query.history && pathDates(query).some(d=>query.styles?.[d.key]?.hidden))
     query=withPathDates(query,pathDates(query).filter(d=>!query.styles?.[d.key]?.hidden));
@@ -15550,7 +15550,8 @@ async function showImpliedPath(query,edit) {
   } catch { source=null; }
   // A date or label edit belongs to the plot that started it, even when the
   // user closes and reopens the same tool before the response arrives.
-  if (previousChart && previousChart!==treasuryCurveChart)
+  if (previousChart && (previousChart!==treasuryCurveChart ||
+      (refreshing && deferTreasuryRefresh(previousChart,treasuryCurveQuery))))
     return {cancelled:true,keepChart:true,message:document.querySelector(".chart-commands .command-result").textContent};
   if (!source) return {error:"I couldn't load the requested Treasury rates.",keepChart:true};
   // While rates load, the user can restyle a line or edit the title. Apply only
@@ -15991,6 +15992,26 @@ function toggleYieldCurve(event,item,legend) {
   rememberViewPreferences();
 }
 
+// A release can finish downloading after the user starts switching views
+// or editing a date. Check again just before replacing either chart.
+function deferTreasuryRefresh(origin,command) {
+  if ($("treasury-view")?.disabled) return true;
+  const host=$(command.mode==="impliedPath" ? "path-dates" : "curve-dates");
+  const field=host?.querySelector?.(":scope > input, input:focus");
+  if (!host?.inert && !field) return false;
+  // Committing the edit loads the archive. If the user abandons it,
+  // resume the refresh only while the same chart remains open.
+  if (field && !field.refreshPending) {
+    field.refreshPending=true;
+    field.addEventListener("blur",()=>{
+      field.refreshPending=false;
+      if (!host.inert && origin===treasuryCurveChart && command===treasuryCurveQuery)
+        void refreshTreasuryChart();
+    },{once:true});
+  }
+  return true;
+}
+
 async function showTreasuryCurve(command,origin,edit,editedDate=-1) {
   if (command.mode==="impliedPath") return showImpliedPath(command);
   const previousChart=origin ?? treasuryCurveChart;
@@ -16016,25 +16037,8 @@ async function showTreasuryCurve(command,origin,edit,editedDate=-1) {
   }
   if (previousChart && previousChart!==treasuryCurveChart) return {cancelled:true,keepChart:true};
   if (!history) return {error:"The Treasury curve data could not be loaded. Try again.",keepChart:true,downloadFailed:true};
-  // A catalog refresh may have started before the date picker opened.
-  // Recheck after the download, before rebuilding the controls or plot.
-  if (origin && !edit && command===treasuryCurveQuery) {
-    const host=$("curve-dates");
-    const field=host?.querySelector(":scope > input, input:focus");
-    if (host?.inert || field) {
-      // A committed date loads the full archive. If the user abandons the
-      // edit instead, resume the refresh on the same still-open chart.
-      if (field && !field.refreshPending) {
-        field.refreshPending=true;
-        field.addEventListener("blur",()=>{
-          field.refreshPending=false;
-          if (!host.inert && origin===treasuryCurveChart && command===treasuryCurveQuery)
-            void refreshTreasuryChart();
-        },{once:true});
-      }
-      return {cancelled:true,keepChart:true};
-    }
-  }
+  if (origin && !edit && command===treasuryCurveQuery && deferTreasuryRefresh(origin,command))
+    return {cancelled:true,keepChart:true};
   // Apply a pending date edit to the current labels and legend visibility.
   if (edit) command=edit(treasuryCurveQuery);
   const mode=command.mode;
