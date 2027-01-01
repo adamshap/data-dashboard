@@ -136,17 +136,24 @@ export function controls(host,state,pack,items,m,update) {
   if (tool==="budget") {
     const pair=items.slice(0,2).map(item=>item.vintage);
     const extra=items[2]?.vintage || "none";
-    const bench=pack.sep?["sep","spf"]:["spf"];
-    const format=id=>id==="sep"?"Fed SEP":id==="spf"?"SPF":id==="none"?"None":release(id);
+    const labels={sep:"Fed SEP",spf:"SPF",dsge:"NY Fed DSGE",none:"None"};
+    const bench=pack.sep?["sep","spf","dsge"]:["spf","dsge"];
+    const format=id=>labels[id] || release(id);
+    // The two Q4/Q4 benchmarks can share a chart. SPF requires annual averages.
+    function compatible(others) {
+      const active=others.filter(id=>bench.includes(id));
+      return bench.filter(id=>!active.includes(id) && (!active.length || (id!=="spf" && !active.includes("spf"))));
+    }
     const choose=pair=>update({},extra==="none"?pair:[...pair,extra]);
     for (const i of [0,1]) {
       const other=pair[1-i];
-      const options=extra!=="none" || bench.includes(other)?pack.vintages:[...pack.vintages,...bench];
+      const options=[...pack.vintages,...compatible([other,extra])];
       field(i?"second":"first",i?"Second":"First",options,pair[i],format,d=>d===other,
         id=>choose(i?[other,id]:[id,other]));
     }
-    if (!pair.some(id=>bench.includes(id))) {
-      const compare=field("compare","Compare with",[...bench,"none"],extra,format,()=>false,
+    const choices=compatible(pair);
+    if (choices.length) {
+      const compare=field("compare","Compare with",[...choices,"none"],extra,format,()=>false,
         id=>update({},id==="none"?pair:[...pair,id]));
       compare.parentNode.className="activity-compare";
     }

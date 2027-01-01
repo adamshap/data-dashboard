@@ -12542,6 +12542,34 @@ def run_chart_case(page, case, url, *, live=False):
                     m.subtitle.includes("Q4") && new Set(chart.data.datasets.map(d=>d.borderColor)).size===3;
             }"""):
                 return "miss","SEP index, base quarter or exports",tool
+            compare.select_option("dsge")
+            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[2]==='projection_dsge_gdp'")
+            if not check_activity_mode("index") or not page.evaluate("""async()=>{
+                const f=await presetFile("dsge-gdp"),m=chart.activity.model;
+                let level=100;
+                return m.columns[2].startsWith("NY Fed DSGE ") && m.subtitle.includes("Q4 ") &&
+                    m.rows.length>1 && m.csv[1][3]===100 && m.rows.slice(1).every((r,i)=>{
+                        level*=1+f.growth[Number(r.label)-f.year]/100;
+                        return Math.abs(level-m.csv[i+2][3])<1e-7;
+                    }) && $('activity-note').innerText.includes("unofficial") &&
+                    $('activity-note').querySelector('a').href==="https://libertystreeteconomics.newyorkfed.org"+f.path;
+            }"""):
+                return "miss","NY Fed DSGE release, base year or export",tool
+            panel.locator('[data-control="growth"]').click()
+            if not page.evaluate("""async()=>{
+                const f=await presetFile("dsge-gdp");
+                return selected.slice(0,2).every(id=>id.endsWith("_q4")) &&
+                    chart.data.datasets.length===3 && chart.data.labels.length>0 &&
+                    chart.data.datasets[2].data.every((v,i)=>v===f.growth[Number(chart.data.labels[i].slice(0,4))-f.year]);
+            }"""):
+                return "miss","DSGE must use Q4/Q4 GDP growth",tool
+            panel.locator('[data-control="second"]').select_option("sep")
+            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[1]==='projection_sep_gdp'")
+            if not page.evaluate("""()=>selected[2]==="projection_dsge_gdp" &&
+                $('activity-note').querySelectorAll("a").length===2"""):
+                return "miss","Joint SEP and NY Fed DSGE comparison",tool
+            panel.locator('[data-control="second"]').select_option("omb-2027")
+            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[1].startsWith('projection_omb_2027_')")
             compare.select_option("spf")
             page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[2]==='projection_spf_gdp'")
             if not check_activity_mode("index") or not page.evaluate("""async()=>{
