@@ -42,7 +42,10 @@ def on_pages():
         match = re.search(rb'<script[^>]*id="release-data"[^>]*>(.*?)</script>', response.read(), re.S)
     if not match:
         raise ValueError("Could not read the published release packets")
-    return json.loads(match[1]).get("gdp", [])
+    reports = json.loads(match[1])
+    if not isinstance(reports, dict):
+        raise ValueError("Invalid release reports")
+    return reports.get("gdp", [])
 
 
 def spending_snapshot():
@@ -138,28 +141,33 @@ def recover(now=None):
     if missing_release(events, snapshots, now):
         workflow = UPDATE
     else:
-        live = on_pages()
-        # The recovery checkout can be overtaken while a new estimate publishes.
         latest = snapshots[-1]
-        if live and live[-1]["released"] > latest["released"]:
-            return
         stamp = events.get((latest["period"], latest["stage"]))
-        publish_pending = live != snapshots
-        # A recent spending job may have been successful with no changes. Its
-        # cooldown must never hold back an independently captured GDP packet.
         publish_error = None
-        if publish_pending:
-            try:
+        publish_pending = False
+        try:
+            live = on_pages()
+            if not isinstance(live, list) or not all(isinstance(p, dict) for p in live):
+                raise ValueError("Invalid published GDP packets")
+            # The checkout can be overtaken while a new estimate publishes.
+            if live and live[-1]["released"] > latest["released"]:
+                return
+            # Staging adds forecast comparisons after building the source packets.
+            published = [{k: v for k, v in packet.items() if k != "comparison"}
+                         for packet in live]
+            publish_pending = published != snapshots
+            if publish_pending:
                 dispatch_if_due(PUBLISH, now)
-            except (OSError, ValueError, subprocess.SubprocessError) as exc:
-                publish_error = exc
+        except (OSError, HTTPException, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+            # A Pages outage must not prevent recovery of a stale local snapshot.
+            publish_error = exc
         workflow = None
         if not stamp or stamp + timedelta(minutes=20) <= now:
             issue = spending_issue(latest, spending_snapshot())
             if issue:
                 print("::warning::Spending snapshot:", issue)
                 workflow = SPENDING
-            elif not publish_pending:
+            elif publish_error is None and not publish_pending:
                 issue = spending_issue(latest, spending_on_pages())
                 if issue:
                     print("::warning::Live spending:", issue)

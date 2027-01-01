@@ -37,6 +37,8 @@ def number(x):
 
 
 def instant(x):
+    if not isinstance(x, str):
+        raise ValueError("Invalid timestamp")
     stamp = datetime.fromisoformat(x.replace("Z", "+00:00"))
     if stamp.tzinfo is None:
         raise ValueError("Missing timezone")
@@ -84,19 +86,23 @@ def calendar_rows(date):
     return json.loads(fetch("https://economic-calendar.tradingview.com/events?" + query))["result"]
 
 
-def previous():
-    html = fetch("https://econheatmap.org/release-day.html")
+def comparison_rows(html):
     packet = re.search(r'<script[^>]*id="release-data"[^>]*>(.*?)</script>', html, re.S)
     if not packet:
-        return {}
-    reports = json.loads(packet[1])
-    cache = {}
-    for tab, group in reports.items():
+        return []
+    rows = []
+    for tab, group in json.loads(packet[1]).items():
         for report in group if tab == "gdp" else [group]:
             for row in report.get("comparison", []):
-                cache[report["period"], report["released"], row["ticker"]] = tuple(
-                    number(row.get(key)) for key in ("actual", "consensus", "forecast"))
-    return cache
+                rows.append((report["period"], report["released"], row))
+    return rows
+
+
+def previous(rows=None):
+    # Publication passes the rows captured with the verified deployment marker.
+    if rows is None:
+        rows = comparison_rows(fetch("https://econheatmap.org/release-day.html"))
+    return {(period, date, row["ticker"]): row for period, date, row in rows}
 
 
 def frozen(archive, ticker, period, release):
@@ -123,25 +129,36 @@ def attach(reports, timestamps, prices, eastern, archive=None):
             results = []
             for ticker, key in fields:
                 identity = period, date, ticker
+                provisional = False
                 actual, consensus, forecast = ARCHIVE.get(identity, (None, None, None))
                 if identity not in ARCHIVE:
                     if cache is None:
-                        cache = previous()
-                    actual, consensus, forecast = cache.get(identity, (None, None, None))
+                        cache = previous(archive.get("previous") if archive is not None else None)
+                    cached = cache.get(identity, {})
+                    # Keep legacy frozen readings without a recorded time. Once known,
+                    # a corrected event time invalidates the entire comparison.
+                    if cached.get("cutoff") and instant(cached["cutoff"]) != release:
+                        cached = {}
+                    actual, consensus, forecast = (number(cached.get(k)) for k in ("actual", "consensus", "forecast"))
                     eligible = tab != "gdp" or packet["stage"] == 1
+                    if not eligible:
+                        forecast = None
                     if archive is not None and eligible and forecast is None:
                         forecast = frozen(archive, ticker, period, release)
                         if forecast is None:
                             print(f"::warning::No pre-release publication for {ticker} {period}")
-                    elif archive is None and identity not in cache and eligible:
+                    elif archive is None and not cached and eligible:
                         if dials is None:
                             dials = json.loads(fetch("https://econheatmap.org/assets/dial-details.json"))
                         forecast = published(dials.get(key, {}), period, release,
                                              "k" if ticker == "USNFP" else "pp")
-                    if tab == "jobs" and actual is None:
-                        field = "payems_change" if ticker == "USNFP" else "unrate"
-                        actual = number(packet["series"][field]["reported"][-1])
-                    if actual is None or consensus is None:
+                    if tab == "jobs":
+                        provisional = cached.get("provisional", False)
+                        if actual is None:
+                            field = "payems_change" if ticker == "USNFP" else "unrate"
+                            actual = number(packet["series"][field]["reported"][-1])
+                            provisional = actual is not None
+                    if actual is None or consensus is None or provisional:
                         if date[:7] not in calendars:
                             try:
                                 calendars[date[:7]] = calendar_rows(date)
@@ -149,8 +166,8 @@ def attach(reports, timestamps, prices, eastern, archive=None):
                                 print("Calendar unavailable for", date)
                                 calendars[date[:7]] = []
                         a, c = event(calendars[date[:7]], ticker, period, release)
-                        if actual is None or (tab == "jobs" and identity not in cache and a is not None):
-                            actual = a
+                        if a is not None and (actual is None or provisional):
+                            actual, provisional = a, False
                         if consensus is None:
                             consensus = c
                 if tab in ("pce", "cpi"):
@@ -159,5 +176,9 @@ def attach(reports, timestamps, prices, eastern, archive=None):
                         actual = number(observation[1])
                 elif tab == "gdp":
                     actual = packet["series"]["A191RL"]["q"][-1]
-                results.append(dict(ticker=ticker, actual=actual, consensus=consensus, forecast=forecast))
+                row = dict(ticker=ticker, actual=actual, consensus=consensus, forecast=forecast,
+                           cutoff=release.isoformat())
+                if provisional:
+                    row["provisional"] = True
+                results.append(row)
             packet["comparison"] = results

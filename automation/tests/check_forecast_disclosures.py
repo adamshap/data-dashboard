@@ -46,8 +46,13 @@ def has_news(row, previous):
     # A newly tracked series alone is not a release. Allow dated revisions
     # when both the source's release date and reported value have changed.
     prior = previous.get("releases", {})
+    consensus = {"payroll_consensus": "payrollConsensus", "unemployment_consensus": "unemploymentConsensus"}
     for key, date in row.get("releases", {}).items():
+        if key in consensus and row.get(consensus[key]) == previous.get(consensus[key]):
+            continue
         if key not in prior:
+            if key in consensus and row.get(consensus[key]) and date:
+                return True
             continue
         if date > prior[key]:
             return True
@@ -85,12 +90,28 @@ def check_model_transition(row, previous):
                 "model change introduced a revision without a new data release")
 
 
+def target_index(key, period):
+    quarterly = key in {"wage-barometer", "activity-barometer", "gdp-forecast-barometer",
+                        "gdp-year-forecast-barometer"}
+    pattern = r"([0-9]{4})Q([1-4])" if quarterly else r"([0-9]{4})-(0[1-9]|1[0-2])"
+    match = re.fullmatch(pattern, period)
+    require(match, "invalid forecast target")
+    return int(match[1]) * (4 if quarterly else 12) + int(match[2])
+
+
 def validate_row(key, row, previous):
     points = visible(row)
     stamps = [datetime.fromisoformat(t) for t, _ in points]
     require(stamps == sorted(set(stamps)), "unordered or duplicate dates")
     require(all(math.isfinite(v) for _, v in points), "nonfinite history")
     require(row["updates"][-1][1] == round(row["value"], 6), "endpoint disagrees with forecast")
+    target = target_index(key, row["period"])
+    if previous and previous["period"] != row["period"]:
+        require(target > target_index(key, previous["period"]), "forecast target moved backwards")
+        # Newly published readings belong to one target only. Archived prior
+        # targets are stored separately, never in the current comparison.
+        last = datetime.fromisoformat(previous["updates"][-1][0])
+        require(stamps[0] > last, "reused history from the previous target")
     if previous and previous["period"] == row["period"]:
         before = visible(previous)
         # The GDPNow handoff starts a separate sequence. A changed code
@@ -103,9 +124,11 @@ def validate_row(key, row, previous):
                 require(len(points) > 1 or points == before, "same-target forecast tracking restarted")
             if not same:
                 check_model_transition(row, previous)
-            elif len(before) > 1:
+            else:
                 # New evidence may extend the beginning of the chart.
                 require(all(point in points for point in before), "lost or rewrote a visible observation")
+                if points[-1] != before[-1]:
+                    require(has_news(row, previous), "new forecast observation without a new data release")
                 if previous.get("recalculatedThrough"):
                     require(row.get("recalculatedThrough") == previous["recalculatedThrough"],
                             "lost the recalculated-history label")
@@ -148,7 +171,12 @@ def validate_intervals(row, previous):
 
 def validate(rows, previous, require_intervals=False):
     failures = []
-    for _, measure, keys in groups():
+    checks = list(groups())
+    # The V/U forecast ships in the data even when the labor page has only
+    # three gauges. Require continuity once this forecast is present.
+    if "tightness-barometer" in rows or "tightness-barometer" in previous:
+        checks.append((None, None, ["tightness-barometer"]))
+    for _, measure, keys in checks:
         periods = set()
         for key in keys:
             try:
@@ -157,6 +185,9 @@ def validate(rows, previous, require_intervals=False):
                 if measure:
                     require(period not in periods, "duplicate forecast period across horizons")
                     periods.add(period)
+                    offset = {"now": 0, "3": 2, "12": 11}[key.split("/")[1]]
+                    require(target_index(key, period) == target_index(keys[0], rows[keys[0]]["period"]) + offset,
+                            "incorrect forecast horizon for the current month")
                 validate_row(key, rows[key], previous.get(key))
                 if require_intervals or "movements" in rows[key] or "movements" in previous.get(key, {}):
                     validate_intervals(rows[key], previous.get(key))
@@ -458,7 +489,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.previous and args.candidate:
         validate(json.loads(args.candidate.read_bytes()), json.loads(args.previous.read_bytes()), require_intervals=True)
-        print("All 18 forecast histories checked against the previous public release.")
+        print("All forecast histories checked against the previous public release.")
     elif args.release and args.digest and args.viewport:
         check_live(args)
     else:

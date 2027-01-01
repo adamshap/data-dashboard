@@ -292,7 +292,7 @@ export function publishedQuarters(snapshot) {
     let unemployment;
     if (date<=ur.through) {
       const rates=ur.rates.reported.slice(i-2,i+1);
-      unemployment=rates.every(Number.isFinite)?(rates[0]+rates[1]+rates[2])/3:null;
+      unemployment=rates.length===3 && rates.every(Number.isFinite)?(rates[0]+rates[1]+rates[2])/3:null;
     }
     if (growth!==undefined || unemployment!==undefined) published.set(q,[growth,unemployment]);
   });
@@ -433,11 +433,17 @@ export function startingGap(snapshot,q) {
 export function baseQuarters(snapshot,now=new Date()) {
   const current=now.getFullYear()*4+Math.floor(now.getMonth()/3);
   const first=current-8;
-  const through=snapshot.series.find(r=>r.id==="real_gdp")?.through;
+  const gdp=snapshot.series.find(r=>r.id==="real_gdp");
+  let through=gdp?.through;
+  if (snapshot.dates && gdp?.rates?.three) {
+    through=snapshot.dates.findLast((date,i)=>date<=gdp.through && /-(03|06|09|12)$/.test(date) &&
+      Number.isFinite(gdp.rates.three[i]) && (!gdp.levels || gdp.levels[i]>0));
+    if (!through) throw Error("No published GDP quarter");
+  }
   const observed=/^\d{4}-(?:03|06|09|12)$/.test(through)
     ? Number(through.slice(0,4))*4+Number(through.slice(5))/3-1 : current-1;
-  const base=Math.max(first,Math.min(observed,current));
-  return {first,last:base,base};
+  const base=Math.min(observed,current);
+  return {first:Math.min(first,base),last:base,base};
 }
 
 // GDP medians are Q4/Q4 changes. Build the target Q4 level from the
@@ -732,7 +738,24 @@ export function forecastEnd(base,end,horizon,drafts,addedThrough) {
   return Math.max(end,base+length,...drafts.keys(),extra);
 }
 
+// Drafts, undo history and annual inputs belong to a specific base quarter.
 export function mount(container,snapshot,request,onClose,preferences) {
+  let view=mountScenario(container,snapshot,onClose,preferences);
+  return {
+    ids:["real_gdp","unrate","output_gap"],
+    snapshot:()=>view.snapshot(),
+    close:()=>view.close(),
+    refresh(next) {
+      if (!view.canRefresh(next)) return;
+      const saved=view.snapshot();
+      view.close();
+      view=mountScenario(container,next,onClose,{...preferences,saved});
+      preferences?.onChange?.();
+    }
+  };
+}
+
+function mountScenario(container,snapshot,onClose,preferences) {
   prepareLayout();
   const root=document.createElement("section");
   root.id="okun-calibrator";
@@ -742,6 +765,7 @@ export function mount(container,snapshot,request,onClose,preferences) {
       <h3 id="ok-title">Okun’s law calibrator</h3>
       <button type="button" id="ok-close">Back to chart</button>
     </header>
+    <p id="ok-release" role="status" hidden></p>
     <div class="ok-workspace">
     <div class="ok-layout">
       <div class="ok-setup">
@@ -1569,7 +1593,34 @@ export function mount(container,snapshot,request,onClose,preferences) {
     tableScroll.tabIndex=scrolls?0:-1;
   });
   scrollObserver.observe(tableScroll);
-  return {snapshot:()=>({type:'okun',...root.entryView?.(),quarter:picker?Number(picker.value):undefined}),close() {
+  // Keep an active editor or restored draft on its original data until reopened.
+  let touched=root.querySelector("#saved")?.textContent==="Draft restored";
+  for (const event of ["input","change","click"]) root.addEventListener(event,()=>{touched=true;},true);
+  function readings(data,actuals) {
+    const gdp=data.series.find(s=>s.id==="real_gdp");
+    return JSON.stringify([...actuals].filter(([q])=>q>=first-4).map(([q,values])=>
+      [q,...values,gdp.levels?.[data.dates.indexOf(monthOf(q))],startingGap(data,q)]));
+  }
+  const current=readings(snapshot,published);
+  function canRefresh(next) {
+    const notice=get("release");
+    try {
+      const latest=baseQuarters(next).base, actuals=publishedQuarters(next);
+      const lost=[...published].some(([q,values])=>q>=first && values.some((v,i)=>
+        Number.isFinite(v) && !Number.isFinite(actuals.get(q)?.[i])));
+      if (lost || latest<base || !Number.isFinite(actuals.get(latest)?.[0]) ||
+          baseline && !sepBaseline(next,actuals,latest,sep)) throw Error("Incomplete release");
+      notice.hidden=true;
+      if (latest===base && readings(next,actuals)===current) return false;
+      if (!touched && !root.contains(document.activeElement) && !root.querySelector("dialog[open]")) return true;
+      notice.textContent="New published data are available. Reopen the calibrator to use them. This forecast still uses the previous data.";
+    } catch {
+      notice.textContent="The new release is incomplete. This forecast still uses the previous data.";
+    }
+    notice.hidden=false;
+    return false;
+  }
+  return {canRefresh,snapshot:()=>({type:'okun',...root.entryView?.(),quarter:picker?Number(picker.value):undefined}),close() {
     dispose?.();
     scrollObserver.disconnect();
     charts.destroy();

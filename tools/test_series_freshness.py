@@ -1,4 +1,4 @@
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from types import SimpleNamespace
 from datetime import date, datetime, timezone
 from http.client import IncompleteRead
@@ -31,7 +31,8 @@ class Freshness(unittest.TestCase):
         self.assertTrue(freshness.brent_issues("2026-12-28", date(2026, 12, 24)))
 
     def run_calendar_check(self, now, bls, *, updated="2027-01-13T13:30:00Z",
-                           late=False, supplement=(), bea=RuntimeError("offline")):
+                           late=False, supplement=(), bea=RuntimeError("offline"),
+                           pair_error=None, labor=()):
         # Run the monitor end to end with small local panels and offline HTTP responses.
         month = "2026-11"
         def row(key):
@@ -45,7 +46,7 @@ class Freshness(unittest.TestCase):
         live_rows = list(map(row, keys))
         if late:
             for item in live_rows:
-                if item["id"] in ("headline", "ppi"):
+                if item["id"] in ("headline", "ppi", "cpi"):
                     item["through"] = "2026-10"
         served = [BytesIO(b'{"browser_data":"assets/data/abc.json"}'),
                   BytesIO(json.dumps(dict(series=live_rows)).encode())]
@@ -64,15 +65,17 @@ class Freshness(unittest.TestCase):
             (root / "assets/coverage/manifest.json").write_bytes(json.dumps(dict(series=coverage)).encode())
             output = StringIO()
             with (patch.multiple(freshness, ROOT=root, DATASETS=panels, COMPRESSED=set(), GROUPS={}),
-                  patch.object(freshness, "check_dataset"), patch.object(freshness, "check"),
+                  patch.object(freshness, "check_dataset"), patch.object(freshness, "check", side_effect=pair_error),
                   patch.object(freshness, "labor_schedule", return_value=[]),
-                  patch.object(freshness, "packet_issues", return_value=[]),
+                  (patch.object(freshness, "labor_release_issues", return_value=list(labor))
+                   if labor else nullcontext()),
+                  patch.object(freshness, "packet_issues", return_value=[]) as packets,
                   patch.object(freshness, "download_calendar", side_effect=bea),
                   patch.object(freshness, "expected_prices", side_effect=bls),
                   patch("check_published_series.urlopen", side_effect=served) as live,
                   patch.object(freshness, "urlopen", return_value=BytesIO(
                       json.dumps(dict(ResearchData=records)).encode())) as atlanta,
-                  patch.object(freshness, "coverage_issues", return_value=[]),
+                  patch.object(freshness, "coverage_issues", return_value=[]) as coverage,
                   patch.object(freshness, "supplemental_issues", return_value=supplement) as extra,
                   redirect_stdout(output)):
                 try:
@@ -85,7 +88,36 @@ class Freshness(unittest.TestCase):
                 self.assertEqual(live.call_count, 2)
                 atlanta.assert_called_once()
                 extra.assert_called_once()
+                self.assertEqual(coverage.call_args.args[3], extra.call_args.args[1])
+                self.packet_cpi = packets.call_args.args[1]
+                self.checked_day = coverage.call_args.args[3]
             return output.getvalue()
+
+    def test_saved_prices_survive_noon_outage(self):
+        for instant in ("16:59", "17:00", "17:59", "18:00"):
+            with self.subTest(instant=instant):
+                report = self.run_calendar_check(f"2027-01-13T{instant}Z", OSError("offline"),
+                                                 updated="2027-01-13T15:00Z", late=True)
+                for key in ("cpi", "ppi"):
+                    self.assertIn(f"Live release late: {key}: 2026-10, expected 2026-11", report)
+                self.assertEqual(self.packet_cpi, "2026-11")
+        report = self.run_calendar_check("2027-01-13T17:00Z", OSError("offline"),
+                                         updated="2027-01-13T16:36Z", late=True)
+        self.assertNotIn("Live release late:", report)
+        self.assertFalse(self.packet_cpi)
+
+    def test_pce_failure_preserves_other_diagnostics(self):
+        report = self.run_calendar_check("2027-01-13T14:00Z", OSError("offline"), late=True,
+                                         pair_error=ValueError("months disagree"),
+                                         labor=["late labor"], supplement=["late market"])
+        for problem in ("PCE pair validation failed: months disagree", "Live release late: cpi:",
+                        "late labor", "late market"):
+            self.assertIn("::error::" + problem, report)
+
+    def test_monitor_uses_eastern_date_for_all_panels(self):
+        for instant, day in [("04:59", date(2026, 12, 31)), ("05:00", date(2027, 1, 1))]:
+            self.run_calendar_check(f"2027-01-01T{instant}Z", OSError("offline"))
+            self.assertEqual(self.checked_day, day)
 
     def test_truncated_catalog_retries_only_incomplete_files(self):
         with (patch.object(deployed, "PANELS", ("labor-", "")), patch.object(deployed, "SUPPLEMENT", ()),
@@ -264,6 +296,24 @@ class Freshness(unittest.TestCase):
         self.assertFalse(freshness.stock_overdue("RUT", old, date(2026, 1, 7)))
         self.assertTrue(freshness.stock_overdue("RUT", old, date(2026, 1, 8)))
         self.assertFalse(freshness.stock_overdue("RUT", date(2025, 12, 31), date(2026, 12, 24)))
+
+    def test_coverage_monitor_matches_refresh_at_year_end(self):
+        import chart_catalog
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            output = root / "assets/coverage"
+            output.mkdir(parents=True)
+            for key, frequency, month in [("fdhbfin", "Quarterly", "2026-06"),
+                                          ("survey", "Semiannual", "2026-05"),
+                                          ("termcbccallns", "Monthly", "2026-07")]:
+                row = dict(id=key, frequency=frequency, through=month, source="fixture",
+                           rates={"reported": []})
+                payload = dict(id=key, rates=dict(reported=dict(start=0, values=[1])))
+                (output / (key + ".json")).write_bytes(json.dumps(payload).encode())
+                for day, stale in [(date(2026, 12, 31), False), (date(2027, 1, 1), True)]:
+                    data = dict(dates=[month], series=[row])
+                    self.assertEqual(bool(coverage_issues(root, data, "", day, {})), stale)
+                    self.assertEqual(bool(chart_catalog.coverage_issues({key: row}, output, day)), stale)
 
     def test_independent_frequencies_and_archives(self):
         today = date(2027, 4, 2)

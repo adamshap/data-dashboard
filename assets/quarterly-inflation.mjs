@@ -324,6 +324,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   };
   const measure=get("measure"),method=get("method"),target=get("target"),unit=get("unit"),solve=get("solve");
   const references=JSON.parse(document.getElementById("inflation-references")?.textContent || "{}");
+  const referenceVersion=JSON.parse(document.getElementById("packaged-dashboard-manifests")?.textContent || "{}")[""]?.version ?? snapshot.version;
   measure.value=Object.hasOwn(measures,saved?.measure)?saved.measure:request.measure;
   const clarify=saved?.clarify || request.clarify;
   method.value=saved?.method==="target" || (!saved && request.target!==null)?"target":"months";
@@ -391,7 +392,10 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     return entry;
   }
   function renderReferences(id) {
-    const reference=references[id];
+    // Embedded assumptions belong to the page's release, including same-month revisions.
+    const entry=references[id];
+    const first=period.dates[period.count];
+    const reference=referenceVersion===snapshot.version && (!entry?.nowcast?.period || entry.nowcast.period===first) ? entry : null;
     const nowcast=get("nowcast"),forecast=get("forecast"),impliedRow=get("implied");
     const nowcastMonth=referenceDate(reference?.nowcast),forecastMonth=referenceDate(reference?.forecast);
     nowcast.hidden=!Number.isFinite(nowcastMonth.getTime()) || !Number.isFinite(reference?.nowcast?.value);

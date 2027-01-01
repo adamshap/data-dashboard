@@ -268,5 +268,12 @@
     });
     return {...native,dates,nativeDates:native.dates,series};
   }
-  window.DashboardData={load,ensure,combine,download};
+  // Check the same dates before committing a release and before painting a dial.
+  function validNowcast(estimate) {
+    const month=/^\d{4}-(0[1-9]|1[0-2])$/;
+    const rows=estimate?.history ?? [];
+    return (!Number.isFinite(estimate?.monthly) || month.test(estimate.period)) &&
+      Array.isArray(rows) && rows.every(row=>month.test(row?.date));
+  }
+  window.DashboardData={load,ensure,combine,download,validNowcast};
 })();

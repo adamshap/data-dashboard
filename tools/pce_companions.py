@@ -1,5 +1,7 @@
 """Trigger a normal source refresh when companion releases outrun the heat map."""
+import csv
 from http.client import HTTPException
+from io import StringIO
 import json
 import math
 import re
@@ -47,7 +49,49 @@ def complete(row, i):
     return True
 
 
-def should_refresh(data, read=published):
+def revised(data, repo, rows):
+    """Compare two years of published readings, including zeros and backfills."""
+    ismi = repo == "ismi-webapp"
+    if ismi:
+        fields = [("ismi", "reported", "ismi_headline_ar1_k3"), ("ismi_core_pce", "reported", "ismi_core_ar1_k3")]
+    else:
+        fields = [(f"{part}_{scope}_pce", rate, f"{kind}_{index}_{suffix}")
+                  for part, kind in (("supply", "sup"), ("demand", "dem"), ("ambiguous", "amb"))
+                  for scope, index in (("headline", "hdln"), ("core", "core"))
+                  for rate, suffix in (("monthly", "mom"), ("year", "yoy"))]
+    series = {s["id"]: s for s in data["series"]}
+    dates = {month: pos for pos, month in enumerate(data["dates"])}
+    changed = False
+    last = ""
+    for row in rows[-24:]:
+        month = row["date"].strip()
+        if not ismi:
+            year, number = month.split("m")
+            month = f"{year}-{number.zfill(2)}"
+        if release_month(month) <= last:
+            raise ValueError("Unordered companion data")
+        last = month
+        if month not in dates:
+            continue
+        for key, rate, column in fields:
+            current = series[key]["rates"][rate][dates[month]]
+            value = float(row[column])
+            if not math.isfinite(value):
+                raise ValueError("Invalid companion value")
+            if current is None or abs(current - value) > 1e-6:
+                changed = True
+    return last == data["bea_through"] and changed
+
+
+def check_revisions(data, repo):
+    filename = "ism_data.csv" if repo == "ismi-webapp" else "supply_demand_ambiguous.csv"
+    url = f"https://adamshap.github.io/{repo}/{filename}?refresh={time.time_ns()}"
+    with urlopen(url, timeout=12) as response:
+        rows = csv.DictReader(StringIO(response.read().decode("utf-8-sig")))
+        return revised(data, repo, list(rows))
+
+
+def should_refresh(data, read=published, *, revisions=None):
     try:
         month = release_month(data["bea_through"])
         i = data["dates"].index(month)
@@ -58,11 +102,14 @@ def should_refresh(data, read=published):
     refresh = False
     for repo, ids in GROUPS.items():
         months = [series.get(key, {}).get("through") for key in ids]
-        if all(value == month for value in months) and all(complete(series[key], i) for key in ids):
-            continue
         try:
+            if all(value == month for value in months) and all(complete(series[key], i) for key in ids):
+                if revisions and revisions(data, repo):
+                    print(f"{repo}: revised readings through {month}, requesting refresh")
+                    refresh = True
+                continue
             available = release_month(read(repo))
-        except (OSError, HTTPException, KeyError, ValueError, TypeError) as exc:
+        except (OSError, HTTPException, KeyError, ValueError, TypeError, IndexError, AttributeError, csv.Error) as exc:
             print(f"::warning::{repo} unavailable ({type(exc).__name__}), retry next check")
             continue
         print(f"{repo}: heat map {months}, published {available}, BEA {month}")
@@ -73,6 +120,7 @@ def should_refresh(data, read=published):
 
 if __name__ == "__main__":
     import os
-    if should_refresh(json.loads(Path("data.json").read_bytes())):
+    revisions = check_revisions if os.environ.get("CHECK_REVISIONS") == "true" else None
+    if should_refresh(json.loads(Path("data.json").read_bytes()), revisions=revisions):
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print("refresh=true", file=output)

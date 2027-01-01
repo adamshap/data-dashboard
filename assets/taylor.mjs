@@ -15,7 +15,7 @@ function quarterlyAverage(series,q,idx){
 }
 function dailyMean(values,q){
  const rows=Object.entries(values).sort(([a],[b])=>a.localeCompare(b));
- if(!rows.length)throw Error('Missing rate history');
+ if(!rows.length||rows.some(([,value])=>!Number.isFinite(value)))throw Error('Missing rate history');
  let sum=0,n=0,j=0;
  for(let day=startDay(q);day<startDay(q+1);day+=86400000){
   const stamp=isoDay(day);
@@ -1233,7 +1233,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange,loadTre
    resizeFrame=requestAnimationFrame(draw);
  });
  observer.observe(plotBox);observer.observe(sheet);
- return {refresh:()=>synchronize(),snapshot:()=>({type:'taylor',state:structuredClone(s),...calendarSelection(),formulaOpen:formula.open}),close(){
+ return {ids:[],refresh:()=>synchronize(true),snapshot:()=>({type:'taylor',state:structuredClone(s),...calendarSelection(),formulaOpen:formula.open}),close(){
    closed=true;clearInterval(timer);document.removeEventListener('visibilitychange',visible);
    observer.disconnect();cancelAnimationFrame(resizeFrame);compact.removeEventListener('change',sideBar);
    phone.removeEventListener('change',placeActions);

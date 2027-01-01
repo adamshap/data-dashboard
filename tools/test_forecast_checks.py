@@ -12,11 +12,13 @@ class ForecastChecks(unittest.TestCase):
     def setUp(self):
         self.keys = [key for _, _, keys in groups() for key in keys]
         self.assertEqual(len(set(self.keys)), 18)
-        self.prior = {key: dict(period="2026-12", modelVersion="A", value=2.1,
+        self.prior = {key: dict(period="2026-12", modelVersion="A", value=2.1, releases={"series": "2026-10"},
                                 updates=[["2026-12-14T12:00:00Z", 2], ["2026-12-15T12:00:00Z", 2.1]],
                                 drivers=[["Oil prices", .1]]) for key in self.keys}
         for key, row in self.prior.items():
-            if key.endswith("/3"):
+            if key.startswith(("wage-", "activity-", "gdp-")):
+                row["period"] = "2026Q4"
+            elif key.endswith("/3"):
                 row["period"] = "2027-02"
             elif key.endswith("/12"):
                 row["period"] = "2027-11"
@@ -43,12 +45,64 @@ class ForecastChecks(unittest.TestCase):
         for row in self.current.values():
             row["updates"].append(["2026-12-16T12:00:00Z", 2.2])
             row["value"] = 2.2
+            row["releases"]["series"] = "2026-11"
         validate(self.current, self.prior)
-        next_period = {"2026-12": "2027-01", "2027-02": "2027-03", "2027-11": "2027-12"}
+        next_period = {"2026Q4": "2027Q1", "2026-12": "2027-01", "2027-02": "2027-03", "2027-11": "2027-12"}
         for row in self.current.values():
             row.update(period=next_period[row["period"]], updates=row["updates"][-1:], drivers=[])
         validate(self.current, self.prior)
         validate(self.current, self.current)
+
+    def test_new_target_rejects_recycled_comparison_or_reversed_period(self):
+        for key in self.keys:
+            with self.subTest(key=key):
+                old = self.prior[key]
+                later = str(int(old["period"][:4])+1) + old["period"][4:]
+                earlier = str(int(old["period"][:4])-1) + old["period"][4:]
+                for period in (later, earlier, "2026-13", "2026Q5"):
+                    changed = {**self.prior, key: dict(old, period=period)}
+                    with self.assertRaisesRegex(ValueError, key):
+                        validate(changed, self.prior)
+        for key, period in (("headline/3", "2027-03"), ("core_cpi/12", "2027-12")):
+            moved = dict(self.prior[key], period=period, drivers=[],
+                         updates=[["2026-12-16T12:00:00Z", 2.1]])
+            with self.assertRaisesRegex(ValueError, "horizon"):
+                validate({**self.prior, key: moved}, self.prior)
+
+    def test_new_target_starts_after_previous_publication(self):
+        key = "employment-barometer"
+        old = self.prior[key]
+        new = dict(old, period="2027-01", drivers=[], updates=old["updates"][-1:])
+        with self.assertRaisesRegex(ValueError, "previous target"):
+            validate({**self.prior, key: new}, self.prior)
+        new.update(updates=[["2026-12-16T12:00:00Z", 2.1]])
+        validate({**self.prior, key: new}, self.prior)
+
+    def test_first_reading_preserved_and_new_reading_requires_news(self):
+        key = "employment-barometer"
+        old = self.prior[key]
+        old.update(updates=old["updates"][:1], drivers=[], value=2)
+        changed = self.current[key]
+        with self.assertRaisesRegex(ValueError, "without a new data release"):
+            validate(self.current, self.prior)
+        changed["releases"]["unrelated"] = "2026-11"
+        with self.assertRaisesRegex(ValueError, "without a new data release"):
+            validate(self.current, self.prior)
+        old["releaseDetails"] = {"series": ["2026-12-14", 100]}
+        changed["releaseDetails"] = {"series": ["2026-12-15", 101]}
+        validate(self.current, self.prior)
+        changed["updates"][0][0] = "2026-12-13T12:00:00Z"
+        with self.assertRaisesRegex(ValueError, "lost or rewrote"):
+            validate(self.current, self.prior)
+
+    def test_tightness_history_cannot_disappear_or_restart(self):
+        key = "tightness-barometer"
+        self.prior[key] = self.prior["employment-barometer"]
+        with self.assertRaisesRegex(ValueError, key):
+            validate(self.current, self.prior)
+        self.current[key] = dict(self.prior[key], drivers=[], updates=self.prior[key]["updates"][-1:])
+        with self.assertRaisesRegex(ValueError, key):
+            validate(self.current, self.prior)
 
     def test_tracking_reset_on_any_dial_even_after_a_version_change(self):
         for key in self.keys:
@@ -129,6 +183,7 @@ class ForecastChecks(unittest.TestCase):
         for row in self.current.values():
             a, b = row["updates"]
             c = ["2026-12-16T12:00:00Z", 2.08]
+            row["releases"]["series"] = "2026-11"
             row.update(value=2.08, updates=[a, b, c], drivers=[["Rents", -.02]],
                        movements=[dict(before=a, after=b, drivers=row["drivers"]),
                                   dict(before=b, after=c, drivers=[["Rents", -.02]])])

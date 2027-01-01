@@ -201,10 +201,6 @@ jobs:
           python tools/test_release_comparison.py
           python tools/test_forecast_archive.py
           python tools/forecast_archive.py "$RUNNER_TEMP/previous-dials.json" "$RUNNER_TEMP/forecast-archive.json" "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-      - name: Stage release charts and downloadable PDFs
-        run: |
-          python tools/test_gdp_release.py
-          python tools/stage_release_days.py _site "$RUNNER_TEMP/forecast-archive.json"
       - name: Render first-screen heat maps from this release
         run: python automation/stage_heatmaps.py --channel chrome --site _site
       - name: Render the sharing image from the published PCE heatmap
@@ -232,6 +228,11 @@ jobs:
           python automation/tests/check_forecast_disclosures.py \
             --previous "$RUNNER_TEMP/previous-dials.json" --candidate "$RUNNER_TEMP/candidate-dials.json"
           echo "sha=$(sha256sum "$RUNNER_TEMP/candidate-dials.json" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      # Seal the archive only after the final forecast file has been verified.
+      - name: Stage release charts and downloadable PDFs
+        run: |
+          python tools/test_gdp_release.py
+          python tools/stage_release_days.py _site "$RUNNER_TEMP/forecast-archive.json"
       - name: Verify the Pages privacy boundary
         env:
           ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}

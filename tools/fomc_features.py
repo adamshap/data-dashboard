@@ -208,7 +208,7 @@ NOT_OWN = (
     r"slow\w* the pace of rate increases|risks? (?:placing|creating)|costs? of|threat of|could trigger|"
     r"should the (?:fed|fomc|committee) (?:decide|choose)|timing of|effects? of|impact of|past increases|"
     r"we.ve (?:seen|taken)|by now|of recent|investors?|futures (?:markets?|prices?)|traders?|respondents?|"
-    r"survey (?:of|participants?)|they expect|economists expect|some (?:argue|expect|believe)|historically|"
+    r"survey (?:of|participants?)|they expect|economists expect|(?:some|others) (?:argue|expect|believe|view|see)|historically|"
     r"in the past|at the time|back then|in hindsight|at that time|in retrospect|had we|i (?:had|thought|expected|"
     r"believed|supported|favored|preferred|would have)|we (?:had|were|thought|expected|decided|raised|lowered|"
     r"cut in)|would have been|back in (?:19|20)\d\d|for example|generally|typically|in theory|textbook|"
@@ -218,6 +218,7 @@ NOT_OWN = (
     r"other central banks?|bank of (?:england|japan)|ecb)\b"
 )
 NONPOLICY = (
+    r"\b(?:prepayment penalt(?:y|ies)|annual percentage rates?|(?:fomc|committee|fed)'s decisions? to (?:cut|raise|lower|increase|reduce) .{0,90}\bin (?:19|20)\d\d)\b|"
     r"\b(?:tax|tariff|exchange|mortgage|unemployment|participation|vacancy|delinquency|default|savings?|growth|"
     r"productivity|inflation|longer.term|long.term|market|real estate|birth|deposit|labor force|employment|"
     r"capitalization|lending|neutral|natural|hurdle) rates?\b|\brates? of (?:inflation|growth|return|increase|"
@@ -248,7 +249,7 @@ EASIER = (
     r"short.term |overnight |policy |interest )*rates?|(?:rate|rates) (?:cuts?|reductions?|to (?:fall|come down|"
     r"move lower)|(?:will |should |would |may |must |might |need to |have to |to |be |move |go |"
     r"somewhat )+(?:lower|down|cut|reduced|lowered))|eas(?:e|ing) (?:the |our |stance of |monetary )*policy|"
-    r"(?:more |further |additional )(?:monetary |policy )?(?:easing|accommodation)|(?:remain|stay|keep|maintain|"
+    r"(?:more |further |additional )(?:monetary |policy )?(?:easing(?! of (?:price|inflation|cost|supply|wage)\b)|accommodation)|(?:remain|stay|keep|maintain|"
     r"move to|need|become|need to be|be) (?:a |in |policy |more |somewhat |moderately |"
     r"monetary )*(?:accommodative|less restrictive)|(?:dial back|reduc\w*|remov\w*|eas\w*) (?:the |degree of |"
     r"policy )*(?:restrictiveness|restriction|restraint))\b"

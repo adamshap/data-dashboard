@@ -153,7 +153,7 @@ def collect(bank,known,now,fetcher=speech.fetch):
             # Limit requests to each site. Unscored announcements may gain text later.
             if fetcher is speech.fetch:
                 time.sleep(.4)
-            data=speech.read_text(bank,url,fetcher(url),entry,fetcher)
+            data=speech.read_text(bank,url,fetcher(url),entry,fetcher,today=today)
             if not data:
                 if bank==BOARD:
                     raise ValueError("Unverified Board speech")
@@ -182,7 +182,7 @@ def refresh(now,fetcher=speech.fetch):
     existing=ai.read(speech.AGENDA)
     agenda=[]; additions=[]; errors=[]
     try:
-        agenda.extend(board_events(fetcher(BOARD_CALENDAR),now))
+        agenda=list(board_events(fetcher(BOARD_CALENDAR),now))
     except Exception as e:
         errors.append((BOARD_CALENDAR,type(e).__name__))
         agenda.extend(e for e in existing if e["bank"]==BOARD and upcoming(e,now))
@@ -212,13 +212,16 @@ def refresh(now,fetcher=speech.fetch):
     if agenda!=existing:
         ai.save(agenda,speech.AGENDA)
     lex=speech.tone.load()
-    duplicates={(r["speaker"],r["meeting"],r["title"].lower()) for r in old}
-    evidence={(r["speaker"],r["meeting"],tuple(r["excerpts"])) for r in inputs}
+    if list(map(ai.identity,old))!=list(map(ai.identity,inputs)):
+        raise ValueError("Mismatched speech histories")
+    duplicates={(r["speaker"],r["meeting"],r["title"].lower(),bool(r.get("transcript"))) for r in old}
+    changed=False
+    evidence={(r["speaker"],r["meeting"],tuple(r["excerpts"])):r["source"] for r in inputs}
     prepared={(r["speaker"],r["meeting"]) for r in old if not r.get("transcript")}
     for info,body in sorted(additions,key=lambda z:(bool(z[0].get("transcript")),not bool(z[0].get("pdf")),z[0]["source"])):
         if info.get("transcript") and (info["speaker"],info["meeting"]) in prepared:
             continue
-        key=info["speaker"],info["meeting"],info["title"].lower()
+        key=info["speaker"],info["meeting"],info["title"].lower(),bool(info.get("transcript"))
         if info["bank"]!=BOARD and key in duplicates:
             continue
         try:
@@ -226,23 +229,32 @@ def refresh(now,fetcher=speech.fetch):
             if result:
                 doc,excerpts=result
                 fingerprint=info["speaker"],info["meeting"],tuple(excerpts)
-                if fingerprint in evidence:
+                # A prepared text may arrive a day after the event transcript.
+                # Only supersede it once the replacement has usable evidence.
+                replaced={r["source"] for r in old if r.get("transcript") and not info.get("transcript")
+                          and (r["speaker"],r["meeting"])==key[:2]}
+                if fingerprint in evidence and evidence[fingerprint] not in replaced:
                     continue
-                evidence.add(fingerprint)
+                if replaced:
+                    old=[r for r in old if r["source"] not in replaced]
+                    inputs=[r for r in inputs if r["source"] not in replaced]
+                    evidence={k:v for k,v in evidence.items() if v not in replaced}
+                changed=True
+                evidence[fingerprint]=info["source"]
+                duplicates.add(key)
                 old.append(doc)
                 inputs.append({**ai.identity(doc),"excerpts":excerpts})
-                duplicates.add(key)
                 if not info.get("transcript"):
                     prepared.add(key[:2])
         except Exception as e:
             errors.append((info["source"],type(e).__name__))
-    if len(old)>len(known):
+    if changed:
         old.sort(key=speech.sort_key)
         inputs.sort(key=speech.sort_key)
         scores=speech.calculate(old,inputs,speech.model_for_speeches())
         ai.save(old,speech.OUT)
         ai.save(scores,speech.AI)
-    print(len(old)-len(known),"new speeches,",len(agenda),"future appearances")
+    print(len(old),"speeches,",len(agenda),"future appearances")
     for source,problem in errors:
         print("::warning::",source,problem)
     if errors:

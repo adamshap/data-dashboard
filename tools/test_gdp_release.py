@@ -141,6 +141,53 @@ class SpendingRecovery(unittest.TestCase):
         self.check_dispatch(recovery.SPENDING, mixed, mixed, calendar=IncompleteRead(b"bad"))
         self.check_dispatch(recovery.PUBLISH, current, mixed)
 
+    def test_staged_comparison_does_not_trigger_republication_or_hide_live_spending(self):
+        from release_comparison import attach
+
+        saved = [report(i) for i in (1, 2, 3)]
+        reports = dict(gdp=json.loads(json.dumps(saved)), pce={}, cpi={}, jobs={})
+        with patch("release_comparison.fetch", side_effect=AssertionError):
+            attach(reports, {}, {}, gdp.EASTERN)
+        live = json.loads(json.dumps(reports["gdp"]))
+        self.assertTrue(all(p["comparison"] for p in live))
+        with (patch.object(recovery, "download", return_value=CALENDAR),
+              patch.object(recovery, "gdp_packets", return_value=saved),
+              patch.object(recovery, "on_pages", return_value=live),
+              patch.object(recovery, "spending_snapshot", return_value=spending()),
+              patch.object(recovery, "spending_on_pages", return_value=spending()) as pages,
+              patch.object(recovery, "dispatch_if_due") as send):
+            now = NOW.replace(hour=10)
+            recovery.recover(now)
+            send.assert_not_called()
+            pages.assert_called_once()
+            pages.return_value = spending(2)
+            recovery.recover(now)
+            send.assert_called_once_with(recovery.PUBLISH, now)
+            send.reset_mock()
+            pages.reset_mock()
+            live[0]["series"]["A191RL"]["q"][-1] += 1
+            recovery.recover(now)
+            send.assert_called_once_with(recovery.PUBLISH, now)
+            pages.assert_not_called()
+
+    def test_pages_outage_still_checks_saved_spending(self):
+        now = NOW.replace(hour=10)
+        for error in (TimeoutError(), IncompleteRead(b"partial"), ValueError("invalid packet")):
+            with (self.subTest(error=error), patch.object(recovery, "download", return_value=CALENDAR),
+                  patch.object(recovery, "gdp_packets", return_value=[report(3)]),
+                  patch.object(recovery, "on_pages", side_effect=error),
+                  patch.object(recovery, "spending_snapshot", return_value=spending(2)) as local,
+                  patch.object(recovery, "spending_on_pages") as pages,
+                  patch.object(recovery, "dispatch_if_due") as send):
+                with self.assertRaises(type(error)):
+                    recovery.recover(now)
+                send.assert_called_once_with(recovery.SPENDING, now)
+                local.return_value = spending()
+                with self.assertRaises(type(error)):
+                    recovery.recover(now)
+                send.assert_called_once_with(recovery.SPENDING, now)
+                pages.assert_not_called()
+
     def test_stale_spending_cannot_suppress_gdp_publication(self):
         now = NOW.replace(hour=9, minute=9)
         recent = dict(event="schedule", status="completed", createdAt=now.replace(minute=6).isoformat())

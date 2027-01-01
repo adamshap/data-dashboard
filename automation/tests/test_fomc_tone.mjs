@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {fomcConfig,fomcModel,fomcRows,nextSpeaker} from "../../assets/fomc-tone.mjs";
+
+// Match fomc_ai.vintage for the flat Fed document fields and pair arrays.
+function vintage(doc) {
+  const canonical=JSON.stringify(doc,Object.keys(doc).sort()).replace(/[\u007f-\uffff]/g,
+    c=>"\\u"+c.charCodeAt(0).toString(16).padStart(4,"0"));
+  return createHash("sha256").update(canonical).digest("hex");
+}
+assert.equal(vintage({pairs:[["rate","higher",1]],meeting:"2031-01-01"}),"26bf4a550550a6cd84f897ec9de582417317b2380f0968e5a7740e03648c3344");
 
 const raw=JSON.parse(readFileSync(new URL("../../assets/fomc-tone.json",import.meta.url)));
 const model=fomcModel({},raw);
@@ -73,6 +82,8 @@ assert.throws(()=>fomcModel(statementRequest,press));
 assert.throws(()=>fomcModel(statementRequest,[{...statements[0],source:statements[1].source}]));
 for (const [source,docs,expected] of [["minutes",raw,272],["press",press,97],["statement",statements,176]]) {
   const rows=JSON.parse(readFileSync(new URL("../../assets/fomc-ai-"+source+".json",import.meta.url)));
+  const metadata=({meeting,release,source,chair,preliminary})=>[meeting,release,source,chair,preliminary];
+  assert.deepEqual(rows.map(metadata),docs.map(metadata),source+" AI coverage or vintage mismatch");
   const request={toneSource:source,toneMethod:"auto"};
   const ai=fomcModel(request,rows);
   assert.ok(ai.ai && ai.method==="auto");
@@ -83,6 +94,7 @@ for (const [source,docs,expected] of [["minutes",raw,272],["press",press,97],["s
   for (const [i,r] of rows.entries()) {
     const ref=docs.find(d=>d.meeting===r.meeting);
     assert.equal(ref.source,r.source);
+    if ("vintage" in r) assert.equal(r.vintage,vintage(ref),source+" changed dictionary record "+r.meeting);
     if (r.focus) {
       assert.ok(r.excerpts[r.focus.index] && !r.excerpts[r.focus.index].includes("?"));
       if (r.focus.topic.startsWith("no")) assert.equal(r.parts[1],0);

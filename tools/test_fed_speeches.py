@@ -39,9 +39,20 @@ class SpeechTests(unittest.TestCase):
         nodes=speech.tone.parse(b"<div><p><strong>Host:</strong> Our view.</p><p><strong>Alberto Musalem:</strong> My view.</p><p><strong>Other:</strong> Cut rates.</p></div>").xpath("//p")
         self.assertEqual(speech.transcript_turns(nodes,"Alberto Musalem"),"My view.")
 
+    def test_plain_intervening_labels(self):
+        for style, label in (("strong","<strong>Mary Daly:</strong>"),("standalone","Mary Daly:")):
+            page=f"<div><p>{label}</p><p>Thank you.</p><p>Audience Member: I expect rate cuts.</p><p>More.</p></div>"
+            nodes=speech.tone.parse(page.encode()).xpath("//p")
+            self.assertEqual(speech.transcript_turns(nodes,"Mary Daly",style),"Thank you.")
+
     def test_speech_policy_evidence(self):
         f=ai.features
-        for sentence in ("Asset purchases can provide additional monetary stimulus at the effective lower bound.",
+        for sentence in ("I will mention that loans with prepayment penalties carry lower rates.",
+                         "Others view thresholds as a way to signal that the FOMC will wait before beginning to tighten policy.",
+                         "Others argue that we should strive for a higher rate of expected inflation.",
+                         "In my view, monetary policy will contribute to the further easing of price pressures.",
+                         "I think the FOMC's decisions to cut rates by 100 basis points in 2024 deserve context.",
+                         "Asset purchases can provide additional monetary stimulus at the effective lower bound.",
                          "In my view, cutting rates could do more harm than good.",
                          "I believe it would be unadvisable to lower the policy rate.",
                          "Market participants expect the Fed will raise rates this year.",
@@ -97,7 +108,10 @@ class SpeechTests(unittest.TestCase):
               root+update.DIRECT["Chicago"]:('<a href="'+link+'">Forum</a>').encode(),
               root+link:b'<html><body><h1>Forum</h1><div class="cfedContent__text"><p>Chicago Fed President Austan Goolsbee will speak at 10:00 am CT on January 13.</p></div></body></html>'}
         now=datetime(2031,1,12,tzinfo=timezone.utc)
-        events,items,errors=update.collect("Chicago",set(),now,fake.__getitem__)
+        with patch.object(speech,"date",wraps=type(now.date())) as machine:
+            machine.today.return_value=datetime(2031,1,14).date()
+            events,items,errors=update.collect("Chicago",set(),now,fake.__getitem__)
+            machine.today.assert_not_called()
         self.assertFalse(items or errors)
         self.assertEqual(len(events),1)
         del fake[root+update.ARCHIVES["Chicago"][0]]
@@ -118,6 +132,33 @@ class SpeechTests(unittest.TestCase):
         self.assertEqual(events[0]["speaker"],"Test Name")
         self.assertEqual(events[0]["start"],"2031-02-06T19:00:00+00:00")
         self.assertFalse(list(update.board_events(raw,before.replace(hour=19))))
+
+    def test_late_prepared_and_partial_calendar(self):
+        now=datetime(2031,1,13,23,tzinfo=timezone.utc)
+        base=dict(month="2031-02",days="6",title="Speech - Governor Test Name",type="Speeches",time="2:00 p.m.")
+        agenda=list(update.board_events(json.dumps({"events":[base]}),now))
+        body="I believe we should raise rates at the next meeting. "*20
+        info=dict(meeting="2031-01-13",speaker="Mary Daly",bank="San Francisco",title="Forum",
+                  source="https://www.frbsf.org/forum/",transcript=True)
+        doc,quotes=speech.process(info,body,speech.tone.load())
+        saved={speech.OUT:[doc],speech.AI:[dict(info,excerpts=quotes)],speech.AGENDA:agenda}
+        prepared=dict(info,source="https://www.frbsf.org/prepared/")
+        del prepared["transcript"]
+        def collect(bank,*args):
+            if bank=="Boston":
+                raise OSError("down")
+            return [], ([(prepared,body)] if bank=="San Francisco" else []), []
+        def save(rows,path):
+            saved[path]=rows
+        with patch.object(ai,"read",side_effect=lambda path:list(saved[path])), patch.object(ai,"save",side_effect=save), \
+                patch.object(update,"collect",side_effect=collect), patch.object(speech,"model_for_speeches",return_value=None), \
+                patch.object(ai,"score",side_effect=lambda src,rows,model:rows) as score:
+            with self.assertRaises(RuntimeError):
+                update.refresh(now,lambda url:json.dumps({"events":[base,dict(base,days="32")]}))
+            score.assert_called_once()
+        self.assertEqual(saved[speech.AGENDA],agenda)
+        for path in (speech.OUT,speech.AI):
+            self.assertEqual(list(map(ai.identity,saved[path])),[prepared])
 
     def test_publication_and_idempotence(self):
         url=speech.tone.FED+"/newsevents/speech/test20310113a.htm"

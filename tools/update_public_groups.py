@@ -4,7 +4,7 @@ Use GENIE_ASSETS for an isolated output directory. The workflow copies the
 result only after every history in the final manifest passes verification.
 """
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+import eastern_date as date
 import importlib
 import json
 import re

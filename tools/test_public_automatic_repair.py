@@ -18,9 +18,11 @@ class ForecastRepair(TestCase):
         a, b = ["2026-12-01T12:00:00Z", .1], ["2026-12-23T12:00:00Z", .11]
         drivers = [["Oil", .01]]
         self.prior = {}
-        for _, _, keys in history.groups():
+        for _, measure, keys in history.groups():
             for index, key in enumerate(keys):
-                self.prior[key] = dict(period=f"2026-{10 + index}", unit="pp", value=.11,
+                period = ("2026-12", "2027-02", "2027-11")[index] if measure else (
+                    "2026-12" if key in ("employment-barometer", "unemployment-barometer") else "2026Q4")
+                self.prior[key] = dict(period=period, unit="pp", value=.11,
                                        modelVersion="A", terms={"Oil": .11}, releases={"oil": "2026-12"},
                                        updates=[a, b], drivers=drivers, recalculatedThrough=a[0],
                                        movements=[dict(before=a, after=b, drivers=drivers)])
@@ -53,8 +55,12 @@ class ForecastRepair(TestCase):
         self.verify.assert_not_called()
 
     def test_new_target_is_left_alone(self):
-        for k in self.keys:
-            self.reset[k]["period"] = "2027-01"
+        for _, measure, keys in history.groups():
+            if measure:
+                for key, period in zip(keys, ("2027-01", "2027-03", "2027-12")):
+                    row = self.reset[key]
+                    row.pop("recalculatedThrough", None)
+                    row.update(period=period, updates=[["2027-01-01T00:00:00Z", .11]], movements=[], drivers=[])
         self.assertEqual(history.recover(self.prior, self.reset, self.verify), (self.reset, []))
         self.verify.assert_not_called()
 

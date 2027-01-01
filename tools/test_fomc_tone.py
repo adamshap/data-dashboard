@@ -70,6 +70,19 @@ class ConferenceTest(unittest.TestCase):
                 press.save(final + final[-1:], path)
             self.assertEqual(final, json.loads(path.read_bytes()))
 
+    def test_failed_preliminary_does_not_block_new_conference(self):
+        old = self.history[:96]
+        old[-1] = dict(old[-1], preliminary=True)
+        def fetch(url):
+            if "20261028" in url:
+                raise OSError("old PDF unavailable")
+            return self.files[url]
+        errors = []
+        result = press.refresh(old, fetch, self.day, lambda _: self.pages, errors=errors)
+        self.assertEqual(result[:-1], old)
+        self.assertEqual(result[-1]["meeting"], "2026-12-09")
+        self.assertIn("2026-10-28", errors[0])
+
     def test_late_transcript_retries_then_alerts(self):
         def delayed(url):
             if url == self.url:
@@ -143,8 +156,25 @@ class MinutesTest(unittest.TestCase):
         self.assertEqual(tone.refresh(self.rows,self.files.__getitem__,self.now),self.rows)
         self.files[tone.CALENDAR] = self.first
         self.assertEqual(tone.refresh(self.rows[:-1],self.files.__getitem__,self.now.replace(hour=18)),self.rows[:-1])
+        # The same announcement still confirms yesterday's feed-only result.
+        self.assertEqual(tone.refresh(self.rows,self.files.__getitem__,self.now),self.rows)
+        self.files[tone.FEED] = b"<rss><item><title>Other</title></item></rss>"
         with self.assertRaises(ValueError):
             tone.refresh(self.rows,self.files.__getitem__,self.now)
+
+    def test_independent_discovery(self):
+        def offline(url):
+            if url == tone.CALENDAR:
+                raise OSError("calendar down")
+            return self.files[url]
+        rows = tone.refresh(self.rows[:-1], offline, self.now)
+        self.assertEqual(rows[-1]["meeting"],"2026-12-09")
+        self.assertEqual(tone.refresh(rows, offline, self.now),rows)
+        self.assertEqual(tone.refresh(self.rows[:-1],self.files.__getitem__,self.now.replace(hour=18)),self.rows[:-1])
+        self.files[tone.FEED] = b"<rss/>"
+        self.assertEqual(tone.refresh(self.rows[:-1],self.files.__getitem__,self.now),rows)
+        with self.assertRaises(ValueError):
+            tone.refresh(self.rows[:-1],offline,self.now)
 
 
 if __name__=="__main__":

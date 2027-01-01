@@ -383,9 +383,14 @@
       if (open) movement.open=true;
       if (lastVerified) display(lastVerified,current);
     }
+    let detailRequest=0;
+    // A flat update can reach the details file after the dial release.
+    document.addEventListener("dashboard-history-check",populate);
     async function populate() {
       const expected=current;
       if (!expected || (!movement.open && (!history.open || updates.hidden))) return;
+      const generation=++detailRequest;
+      const superseded=()=>expected!==current || generation!==detailRequest;
       if (!lastVerified) body.textContent="Loading…";
       if (!renderedHistory) updates.textContent="Loading…";
       try {
@@ -395,24 +400,24 @@
         try {
           const request=readDetails();
           row=(await request)[expected.key];
-          if (expected!==current) return;
+          if (superseded()) return;
           if (!matches(row)) {
             // The reading and the explanation may reach this tab at different times.
             if (detailsFile===request) detailsFile=null;
             row=(await readDetails())[expected.key];
-            if (expected!==current) return;
+            if (superseded()) return;
             if (!matches(row)) throw Error("Data changed");
           }
           lastVerified=row;
         } catch (error) {
           // A failed revalidation should not erase the last matching chart.
-          if (expected!==current) return;
+          if (superseded()) return;
           if (!lastVerified) throw error;
           row=lastVerified;
         }
         display(row,expected);
       } catch {
-        if (expected===current) {
+        if (!superseded()) {
           renderedHistory=null;
           body.textContent=updates.textContent="Details unavailable for this reading.";
         }
@@ -786,7 +791,7 @@
   const ns = "http://www.w3.org/2000/svg";
   // A dial can finish before the heat map announces its version. Validate
   // even that first response against the release embedded in the page.
-  const initial = initialManifests[labor ? "labor-" : gdp ? "spending-" : ""];
+  const initial = window.dashboardOverviewManifest || initialManifests[labor ? "labor-" : gdp ? "spending-" : ""];
   let request = 0, historyData = [], sourceVersion = initial?.barometer_version || initial?.version;
   let sourceRevision = initial?.forecast_revisions?.[root.id];
   // A resize can redraw the previous readings while the next measure loads.
@@ -974,9 +979,7 @@
       const next={...incoming};
       let accepted=true;
       for (const [key,estimate] of Object.entries(next)) {
-        const rows=estimate?.history ?? [];
-        if ((Number.isFinite(estimate?.monthly) && !monthPattern.test(estimate.period)) ||
-            !Array.isArray(rows) || rows.some(row=>!monthPattern.test(row?.date))) {
+        if (!window.DashboardData.validNowcast(estimate)) {
           next[key]=nowcasts[key];
           if (key===selectedMeasure()) accepted=false;
         }

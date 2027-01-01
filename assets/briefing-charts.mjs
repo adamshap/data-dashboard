@@ -286,15 +286,19 @@ function inflationWaterfall(command,snapshot,cpiWeights) {
   }
   const values=snapshot.dates.map((_,i)=>contributions(i));
   const dates=snapshot.dates.filter((_,i)=>values[i]);
-  // Only the menu preset leaves both dates open. Count calendar months,
-  // not observations, since some releases have gaps.
+  // Menu and relative shortcuts count calendar months across release gaps.
   const rolling=from===null && to===null;
   if (rolling) {
-    const priorYear=d=>(Number(d.slice(0,4))-1)+d.slice(4);
+    const lag=command.waterfallMonths ?? 12;
+    const earlier=d=>{
+      const index=month(d)-lag-1;
+      return Math.floor(index/12)+"-"+String(index%12+1).padStart(2,"0");
+    };
     const available=new Set(dates);
-    to=dates.findLast(d=>available.has(priorYear(d)));
-    if (!to) throw Error("A full year of comparable inflation data is unavailable.");
-    from=priorYear(to);
+    to=dates.findLast(d=>available.has(earlier(d)));
+    if (!to) throw Error(lag===12 ? "A full year of comparable inflation data is unavailable." :
+      "That comparison is unavailable. Choose another period.");
+    from=earlier(to);
   } else if (to===null) to=dates.at(-1);
   if (command.adjustDates && dates.length>=2 && from<to) {
     // Preserve available endpoints. Prefer the earlier month on an equal-distance tie.
@@ -325,7 +329,7 @@ function inflationWaterfall(command,snapshot,cpiWeights) {
   bars.push({label:short(to),low:0,high:end,total:true});
   const movement=Math.abs(change)<.005?"was little changed":
     (change>0?"rose ":"fell ")+Math.abs(change).toFixed(2)+" percentage points";
-  const notice=rolling ? (to===dates.at(-1) ? "" : "Using the latest available one-year comparison. ") :
+  const notice=rolling ? (to===dates.at(-1) ? "" : "Using the latest available "+(command.waterfallMonths && command.waterfallMonths!==12 ? command.waterfallMonths+"-month" : "one-year")+" comparison. ") :
     from!==command.from || (command.to!==null && to!==command.to)
     ? "Dates adjusted to available data: "+short(from)+" to "+short(to)+". " : "";
   const summary=notice+index+" inflation "+movement+"."+(Math.abs(lead.delta)<.005?"":
@@ -354,7 +358,13 @@ export function makeModel(command,snapshot,extra,recessions) {
     // Both feeds list the newest snapshot first. An explicit month or edited
     // comparison must stay intact, including a single remaining curve.
     const directLabels=command.directLabels!==false;
-    let dates=command.oilDates;
+    // The monthly picker saves the settlement day. A later publication can
+    // replace that day within the same month, particularly for Brent.
+    let dates=command.oilDates?.map(day=>{
+      if (!/^\d{4}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day)) ||
+          new Date(day).toISOString().slice(0,10)!==day) throw Error("Invalid "+benchmark+" price date.");
+      return days.includes(day) ? day : days.find(d=>d?.slice(0,7)===day.slice(0,7));
+    });
     if (!dates && command.oilMonth) {
       const selected=resolveOilMonth(command.oilMonth,days,benchmark);
       if (!selected || selected.error) throw Error(selected?.error || "Invalid "+benchmark+" month.");
@@ -369,6 +379,7 @@ export function makeModel(command,snapshot,extra,recessions) {
       }
       dates=[...months.values()];
     }
+    if (dates.some(day=>!day)) throw Error("That "+benchmark+" curve is unavailable.");
     const colors=["#115c92","#a13850","#087664","#8353a1","#aa5a00","#506278"];
     if (!dates.length || dates.length>colors.length || new Set(dates).size!==dates.length)
       throw Error("Choose distinct "+benchmark+" months.");
@@ -377,7 +388,7 @@ export function makeModel(command,snapshot,extra,recessions) {
       if (!row || !day) throw Error("That "+benchmark+" curve is unavailable.");
       const date=new Date(day+"T00:00:00Z");
       const delivery=n=>new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+n,1)).toISOString().slice(0,7);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(date.getTime()))
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0,10)!==day)
         throw Error("Invalid "+benchmark+" price date.");
       const through=date.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
       if (brent) {

@@ -298,7 +298,7 @@ class PublicCatalogTests(unittest.TestCase):
             (root/'tools/jolts_industries.json').write_bytes(catalog.encode(industries))
             (root/'tools/chart_series.txt').write_text('',encoding='utf8')
             (output/'prefixes.json').write_bytes(b'{}')
-            year = date.today().year
+            year = catalog.eastern_date.today().year
             histories = []
             keys = ['jts'+(i if i.endswith('99') else i[:4])+kind
                     for i in industries for kind in ('qul','jol')]
@@ -337,6 +337,34 @@ class PublicCatalogTests(unittest.TestCase):
             rows[0][-1] = '1959M03'
             with self.assertRaises(ValueError):
                 catalog.bea_households(b'')
+
+    def test_eastern_freshness_boundaries(self):
+        for instant, expected in [('2027-01-01T04:59Z', date(2026, 12, 31)),
+                                  ('2027-01-01T05:00Z', date(2027, 1, 1)),
+                                  ('2027-07-01T03:59Z', date(2027, 6, 30)),
+                                  ('2027-07-01T04:00Z', date(2027, 7, 1))]:
+            day = catalog.eastern_date.today(datetime.fromisoformat(instant))
+            self.assertEqual(day, expected)
+            if instant.startswith('2027-01'):
+                issue = catalog.weekly_issue('claims_initial_ms',
+                                             {'stock_closes': [['2026-12-12', 1]]}, day, '2026-12')
+                self.assertEqual(bool(issue), day.year == 2027)
+
+    def test_combined_check_flags_quarterly_stall_for_retry(self):
+        import update_public_groups as groups
+        entries = {'fdhbfin': dict(through='2026-06', frequency='Quarterly'),
+                   'survey': dict(through='2026-05', frequency='Semiannual'),
+                   'termcbccallns': dict(through='2026-08', frequency='Monthly')}
+        self.assertFalse(catalog.coverage_issues(entries, None, date(2026, 12, 31)))
+        issues = catalog.coverage_issues(entries, None, date(2027, 1, 1))
+        self.assertEqual({s.split()[0] for s in issues}, {'fdhbfin', 'survey'})
+        with (patch.object(groups, '_catalog', return_value=entries),
+              patch.object(catalog, 'check_histories'), patch.object(groups.date, 'today',
+                  return_value=date(2027, 1, 1)),
+              patch.object(catalog, 'publication_months', return_value=('', '')),
+              redirect_stdout(StringIO()), self.assertRaises(SystemExit) as stale):
+            groups.check()
+        self.assertEqual(stale.exception.code, 3)
 
     def test_staleness_independent_of_transport(self):
         def monthly(period):

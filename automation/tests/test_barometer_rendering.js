@@ -329,8 +329,8 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   const overview=vm.createContext({
    dataPrefix:prefix,laborView:prefix==='labor-',spendingView:prefix==='spending-',version:'v1',loadRequest:0,
    readDashboardManifest:async()=>next,loadDashboardSnapshot:async()=>({manifest:next,snapshot:{series:[{}]}}),
-   document:{querySelectorAll:()=>[]},$:()=>new Node(),month:v=>v,closeDateRange(){},restoreHeatmapView(){},renderHeatmap(){},
-   CustomEvent:function(type,{detail}){this.type=type;this.detail=detail;},
+   document:{querySelectorAll:()=>[],dispatchEvent:e=>events[e.type](e)},$:()=>new Node(),month:v=>v,closeDateRange(){},restoreHeatmapView(){},renderHeatmap(){},
+   CustomEvent:function(type,{detail}={}){this.type=type;this.detail=detail;},
    window:{dispatchEvent(event){updated=events[event.type](event);}}
   });
   vm.runInContext(app.slice(app.indexOf('let overviewAsset,'),app.indexOf('const refreshDashboard=')),overview);
@@ -504,7 +504,7 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
  assert.equal(views.children[1].disabled,false);
  // A new inflation release can add a flat point on all three open charts.
  const inflation=[monthly,...roots.slice(0,2)].map(({id})=>Object.assign(new Node(),{id}));
- const listeners=[], init=[];
+ const listeners=[], init=[], historyChecks=[];
  let release='first', downloads=0;
  const rows={};
  for (const [key,period,value] of [['now','2026-12',.155],['3','2027-03',4.1],['12','2027-12',4.1]]) {
@@ -515,9 +515,12 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
  rows['headline/now'].value=nowcasts.headline.monthly;
  const page=vm.createContext({document:{...ctx.document,querySelectorAll:()=>inflation,
   getElementById:id=>id==='inflation-nowcast-measures'?{textContent:JSON.stringify(nowcasts)}:null,
-  addEventListener:(name,fn)=>{if(name==='DOMContentLoaded')init.push(fn);}},
+  addEventListener:(name,fn)=>{
+   if(name==='DOMContentLoaded')init.push(fn);
+   if(name==='dashboard-history-check')historyChecks.push(fn);
+  }},
   window:{...ctx.window,addEventListener:(name,fn)=>{if(name==='inflation-data-updated')listeners.push(fn);},
-   DashboardData:{async download(url){
+   DashboardData:{validNowcast:ctx.window.DashboardData.validNowcast,async download(url){
     if (url==='assets/dial-details.json') {downloads++;return structuredClone(rows);}
     const horizon=url.startsWith('barometer-year')?'12':'3';
     const data=payload('inflation-'+horizon);
@@ -538,6 +541,13 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
  await new Promise(resolve=>setImmediate(resolve));
  for (const panel of panels) assert.match(updatesFor(panel).textContent,/Tracking since Dec 18/);
  assert.equal(downloads,1);
+ // A stale details response matches every value, but lacks a flat update.
+ for (const row of Object.values(rows)) row.updates.push(['2026-12-18T20:00:00Z',row.updates[0][1]]);
+ page.Date=class extends Date {static now(){return Date.now()+300000;}};
+ await Promise.all(historyChecks.map(fn=>fn()));
+ assert.equal(downloads,2,'Revalidate open histories with one shared download');
+ for (const panel of panels) assert.match(updatesFor(panel).children[0].attrs['aria-valuetext'],/Dec 18/);
+ for (const row of Object.values(rows)) row.updates.pop();
  release='second';
  for (const row of Object.values(rows)) row.updates.push(['2026-12-19T18:00:00Z',row.updates[0][1]]);
  async function publishInflation() {
@@ -551,7 +561,7 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   const body=panel.children.find(n=>n.className==='dial-movement').children[1];
   assert.equal(body.children[1].children[1].textContent,'No change');
  }
- assert.equal(downloads,2,'Fetch shared details once per inflation release');
+ assert.equal(downloads,3,'Fetch shared details once per inflation release');
  // Use the full-precision current reading, but retain the six-place update for attribution.
  const monthlyPlot=updatesFor(panels[0]).children[0];
  assert.equal(inflation[0].querySelector('.barometer-reading').textContent,'0.15%');
@@ -568,7 +578,7 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
  row.movements=[{before:row.updates[0],after:before,drivers:[]},
   {before,after,drivers:[['Energy',-.31,'2026-12-20']]}];
  await publishInflation();
- assert.equal(downloads,3);
+ assert.equal(downloads,4);
  assert.equal(inflation[0].querySelector('.barometer-reading').textContent,'-0.15%');
  assert.match(updatesFor(panels[0]).children[0].attrs['aria-valuetext'],/−0\.15% m\/m/);
  assert.equal(latestLevel(),'−0.15%');
@@ -694,7 +704,7 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
     matchMedia(query){return {matches:true,addEventListener(name,fn){
      if(query.includes('1024px'))resize.push(()=>{this.matches=!this.matches;fn();});
     }};},
-    DashboardData:{async download(url){
+    DashboardData:{validNowcast:ctx.window.DashboardData.validNowcast,async download(url){
      if(url.startsWith('barometer-measures'))return pending;
      return forecast(url.startsWith('barometer-year')?12:3,'headline');
     }}}});
@@ -737,6 +747,83 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   assert.equal(grid.attrs['aria-busy'],undefined);
   assert.equal(grid.inert,false);
   checkDials('core',['0.19%','3.3%','3.3%']);
+ }
+ // Exercise both overview startup loads before the deferred dial script runs.
+ {
+  const app=fs.readFileSync(path.join(__dirname,'../../app.js'),'utf8');
+  const section=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf(start)));
+  const card=Object.assign(new Node(),{id:'inflation-3-barometer'});
+  const nodes={}, events={}, requests=[], checks=[];
+  const get=id=>nodes[id]??=new Node();
+  const first={version:'v1',browser_data:'first',nowcasts:'monthly1'};
+  let live={version:'v2',browser_data:'second',nowcasts:'monthly2'}, malformed=false, stale=true;
+  get('packaged-dashboard-manifests').textContent=JSON.stringify({'':first});
+  get('inflation-nowcast-measures').textContent='{}';
+  const addEventListener=(name,fn)=>(events[name]??=[]).push(fn);
+  const dispatchEvent=event=>Promise.all((events[event.type]||[]).map(fn=>fn(event)));
+  const overview=vm.createContext({
+   overviewPage:true,chartGenie:false,dataPrefix:'',laborView:false,spendingView:false,version:undefined,loadRequest:0,
+   $:get,month:v=>v,closeDateRange(){},restoreHeatmapView(){},renderHeatmap(){},setInterval(){},
+   setTimeout:(fn,ms)=>{assert.ok(ms<15000,'Unexpected dial retry');fn();},clearTimeout(){},CustomEvent:function(type,opts){this.type=type;this.detail=opts?.detail;},
+   document:{...ctx.document,getElementById:id=>nodes[id],addEventListener,dispatchEvent,querySelectorAll:q=>q.startsWith('#pce-')?[card]:[],
+    body:{hasAttribute:()=>true}},
+   window:{matchMedia:ctx.window.matchMedia,addEventListener,dispatchEvent},
+   fetch:async(url,{cache})=>{
+    requests.push([url,cache]);
+    let value;
+    if(url.startsWith('manifest.json'))value=live;
+    else if(url.startsWith('monthly')) {
+     const estimate={period:'2026-12',monthly:.2,history:[]};
+     value={headline:estimate,core:estimate,cpi:{...estimate,period:malformed?'2026-13':'2026-12'}};
+    } else if(url.startsWith('assets/heatmap-history')) {
+     value={version:stale?'old':live.version,dates:['2026-12'],series:{ok:true}};
+     stale=false;
+    } else {
+     value=payload('inflation-3');
+     value.version=live.barometer_version||live.version;
+     value.history.at(-1).value=value.version==='dial3'?5:4;
+    }
+    return {ok:true,json:async()=>value};
+   }
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader.js'),'utf8'),overview);
+  overview.DashboardData=overview.window.DashboardData;
+  overview.DashboardData.load=async m=>{checks.push(m.version);return {series:[{}]};};
+  vm.runInContext(section('async function loadHeatHistory(', 'const heatFilters=')+
+   section('function readDashboardManifest(', 'function missingChartCatalogs(')+
+   section('let overviewAsset,','setInterval(refreshVisibleDashboard,300000);'),overview);
+  await vm.runInContext('overviewRefresh',overview);
+  assert.deepEqual(checks,['v1','v2']);
+  assert.ok(requests.some(([url])=>url==='monthly1'),'Repair incomplete embedded estimates before accepting v1');
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../../assets/barometer.js'),'utf8'),overview);
+  await dispatchEvent({type:'DOMContentLoaded'});
+  assert.ok(requests.some(([url])=>url==='barometer-quarter.json?v=v2'));
+  assert.equal(card.querySelector('.barometer-reading').textContent,'4.0%');
+  live={...live,barometer_version:'dial3'};
+  const before=requests.length;
+  void dispatchEvent({type:'pageshow',persisted:true});
+  assert.ok(vm.runInContext('overviewRefresh',overview),'Back alone starts a release check');
+  await overview.refreshVisibleDashboard();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.slice(before).filter(([url])=>url.startsWith('manifest.json')).length,1);
+  assert.deepEqual(checks,['v1','v2'],'A dial-only release keeps the current heatmap');
+  assert.equal(card.querySelector('.barometer-reading').textContent,'5.0%');
+  live={...live,nowcasts:'monthly3'};
+  malformed=true;
+  const previous=get('inflation-nowcast-measures').textContent;
+  await assert.rejects(overview.loadOverview(),/Incomplete monthly nowcasts/);
+  assert.equal(get('inflation-nowcast-measures').textContent,previous);
+  assert.equal(overview.window.dashboardOverviewManifest.nowcasts,'monthly2');
+  malformed=false;
+  await overview.loadOverview();
+  assert.equal(overview.window.dashboardOverviewManifest.nowcasts,'monthly3');
+  assert.equal(requests.filter(([url])=>url.startsWith('monthly3')).length,4);
+  const pack=await overview.loadHeatHistory({version:'v2',dates:['2026-12']});
+  assert.equal(pack.ok,true);
+  const history=requests.filter(([url])=>url.startsWith('assets/heatmap-history'));
+  assert.equal(history.length,2);
+  assert.ok(history.every(([,cache])=>cache==='no-store'));
+  assert.match(history[1][0],/v=v2&retry=/);
  }
  console.log('Dials render independently and refresh without a heat map change.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

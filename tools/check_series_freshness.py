@@ -9,7 +9,8 @@ import re
 import sys
 from urllib.request import urlopen
 from zoneinfo import ZoneInfo
-from chart_catalog import weekly_issue
+from chart_catalog import coverage_overdue, weekly_issue
+import eastern_date
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "automation"))
@@ -157,7 +158,9 @@ def coverage_issues(root, data, openings, today, archives):
             issues.append(f"{key}: missing state GDP for {latest_gdp}")
         if row["frequency"] == "Annual" and not row["through"].endswith("-12"):
             issues.append(f"{key}: annual observation not dated at year-end")
-        if row["frequency"] != "Weekly" and overdue(row, today, archives) and not (row["source"] == "BLS · JOLTS" and row["through"] < openings):
+        if (archives.get(key) != row["through"]
+                and coverage_overdue(key, row["frequency"], row["through"], today)
+                and not (row["source"] == "BLS · JOLTS" and row["through"] < openings)):
             issues.append(f"{key}: stalled chart history through {row['through']}")
     return issues
 
@@ -380,6 +383,7 @@ def saved_periods(prices, series, cutoff):
 
 
 def main(now):
+    today = eastern_date.today(now)
     archives = json.loads((ROOT / "tools/series_history.json").read_bytes())
     panels, issues, total = {}, [], 0
     for prefix in DATASETS:
@@ -389,13 +393,19 @@ def main(now):
         check_dataset(data)
         total += len(data["series"])
         for row in data["series"]:
-            if overdue(row, now.date(), archives):
+            if overdue(row, today, archives):
                 issues.append(f"{row['id']}: review stalled history through {row['through']}")
         if prefix in ("", "spending-", "pce-detail-", "labor-", "bea-quantity-"):
             panels[prefix] = data
     prices, spending, detail = (panels[k] for k in ("", "spending-", "pce-detail-"))
-    check(prices, detail, json.loads((ROOT / "pce-detail-manifest.json").read_bytes()))
-    issues += compare_spending(spending, detail)
+    try:
+        check(prices, detail, json.loads((ROOT / "pce-detail-manifest.json").read_bytes()))
+    except (OSError, ValueError, KeyError, TypeError, IndexError, ArithmeticError) as exc:
+        issues.append(f"PCE pair validation failed: {exc}")
+    try:
+        issues += compare_spending(spending, detail)
+    except (ValueError, KeyError, TypeError, IndexError, ArithmeticError) as exc:
+        issues.append(f"PCE spending comparison failed: {exc}")
     series = {s["id"]: s for s in prices["series"]}
     # Do not declare a failed release while the independent jobs are in flight.
     cutoff = now - timedelta(hours=3)
@@ -442,13 +452,15 @@ def main(now):
         elif source in ("BLS · Producer prices", "BLS · Import prices"):
             issues += check_period(series, [k], bls.get("ppi" if "Producer" in source else "imports"))
     # Only the morning live check uses the shorter BLS grace period.
-    live_bls = bls
-    if 8 <= now.astimezone(ZoneInfo("America/New_York")).hour < 12:
+    morning = {}
+    if 8 <= now.astimezone(eastern_date.EASTERN).hour < 12:
         try:
-            live_bls = expected_prices(deadline)
+            morning = expected_prices(deadline)
         except CALENDAR_ERRORS as exc:
             print(f"::warning::BLS release deadline unavailable: {exc}")
-            live_bls = {code: max(bls.get(code, ""), saved_bls.get(code, "")) for code in ("cpi", "ppi")}
+    # Saved evidence remains valid after noon, even during a calendar outage.
+    live_bls = {code: max(bls.get(code, ""), saved_bls.get(code, ""), morning.get(code, ""))
+                for code in ("cpi", "ppi")}
     try:
         # Keep live misses visible even when many dependent series are also late.
         issues[:0] = primary_release_issues(due, live_bls)
@@ -492,12 +504,12 @@ def main(now):
     stocks = json.loads(gzip.decompress((ROOT / "stock-closes.json.gz").read_bytes()))
     for code, *_, points in stocks:
         last = date.fromisoformat(points[-1][0])
-        if stock_overdue(code, last, now.astimezone(ZoneInfo("America/New_York")).date()):
+        if stock_overdue(code, last, today):
             issues.append(f"{code}: latest close dated {last}")
     coverage = json.loads((ROOT / "assets/coverage/manifest.json").read_bytes())
     openings = next(s["through"] for s in panels["labor-"]["series"] if s["id"] == "jtsjol")
-    issues += coverage_issues(ROOT, coverage, openings, now.date(), archives)
-    issues += supplemental_issues(ROOT, now.astimezone(ZoneInfo("America/New_York")).date())
+    issues += coverage_issues(ROOT, coverage, openings, today, archives)
+    issues += supplemental_issues(ROOT, today)
     print(f"Checked {total} source histories, {len(coverage['series'])} chart histories, "
           f"{len(stocks)} stock indexes and supplemental feeds")
     if issues:
