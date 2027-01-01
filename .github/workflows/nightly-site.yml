@@ -1,0 +1,158 @@
+name: Nightly EconHeatmap checks
+on:
+  schedule:
+    - cron: '0 2 * * *'
+      timezone: America/Los_Angeles
+  workflow_dispatch:
+
+# Test the actual public release independently of the publication queue.
+# Never deploy, grant write access or restore private inputs in this workflow.
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: nightly-econheatmap-checks
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'adamshap/data-dashboard' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      id: ${{ steps.pin.outputs.id }}
+      sha: ${{ steps.pin.outputs.sha }}
+      digest: ${{ steps.pin.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+      - name: Identify the deployed commit and forecast file
+        id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import hashlib, json, os
+          from urllib.request import urlopen
+          from tools.monitor_release import includes, marker
+
+          run, attempt, sha = marker()
+          if not includes(sha, "main"):
+              raise SystemExit("Public release is outside main")
+          release = f"{run}-{attempt}"
+          with urlopen(f"https://econheatmap.org/assets/dial-details.json?release={release}", timeout=30) as response:
+              raw = response.read()
+          if not json.loads(raw) or marker() != (run, attempt, sha):
+              raise SystemExit("Empty forecast file or release changed during setup. Retry against the current release.")
+          print(f"Testing live release {release} at {sha}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"id={release}", f"sha={sha}", f"digest={hashlib.sha256(raw).hexdigest()}", sep=chr(10), file=out)
+          PY
+
+  dashboard:
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        viewport: [desktop, mobile]
+    env:
+      RELEASE: ${{ needs.release.outputs.id }}
+      VIEWPORT: ${{ matrix.viewport }}
+      DIGEST: ${{ needs.release.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install public browser test dependencies
+        id: ready
+        run: pip install -r automation/chart-genie-test-requirements.txt
+      # An independent failure should not hide the remaining results.
+      - name: Test all forecast histories and explanations
+        timeout-minutes: 8
+        run: python automation/tests/check_forecast_disclosures.py --release "$RELEASE" --digest "$DIGEST" --viewport "$VIEWPORT"
+      - name: Check cross-page layout and navigation
+        if: "!cancelled() && steps.ready.outcome == 'success'"
+        timeout-minutes: 6
+        run: python automation/tests/check_site_alignment.py --channel chrome --release "$RELEASE" --viewport "$VIEWPORT" --output site-alignment
+      - name: Test dashboard interactions
+        if: "!cancelled() && steps.ready.outcome == 'success'"
+        timeout-minutes: 8
+        run: python automation/tests/check_dashboard_navigation.py --channel chrome --release "$RELEASE" --viewport "$VIEWPORT" --output navigation.json
+      - name: Test Chart Genie suggestions
+        if: "!cancelled() && steps.ready.outcome == 'success'"
+        timeout-minutes: 4
+        run: python automation/tests/check_command_suggestions.py --channel chrome --release "$RELEASE" --viewport "$VIEWPORT"
+      - name: Save public navigation results
+        if: "!cancelled()"
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-navigation-${{ matrix.viewport }}
+          path: navigation.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  reports:
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install public browser test dependencies
+        id: ready
+        run: pip install -r automation/chart-genie-test-requirements.txt
+      - name: Check ISMI and Supply & Demand on desktop and phone
+        timeout-minutes: 6
+        run: python automation/tests/check_companion_dashboards.py --channel chrome
+      - name: Check GDP, jobs, PCE and CPI reports in Chrome and mobile WebKit
+        if: "!cancelled() && steps.ready.outcome == 'success'"
+        timeout-minutes: 16
+        run: |
+          python -m playwright install --with-deps webkit
+          python automation/tests/check_release_ui.py https://econheatmap.org/
+
+  verify:
+    needs: [release, dashboard, reports]
+    if: "!cancelled() && needs.release.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+      - name: Check for overlapping deployments and missing publication checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.release.outputs.id }}
+          TESTED_SHA: ${{ needs.release.outputs.sha }}
+          DASHBOARDS: ${{ needs.dashboard.result }}
+          REPORTS: ${{ needs.reports.result }}
+        run: |
+          python - <<'PY'
+          import os
+          from datetime import datetime, timezone
+          from tools.monitor_release import audit, marker
+
+          run, attempt, sha = marker()
+          if f"{run}-{attempt}" != os.environ["EXPECTED"] or sha != os.environ["TESTED_SHA"]:
+              raise SystemExit("Deployment changed during checks. Rerun against the new release before diagnosing bugs.")
+          audit(run, attempt, sha, datetime.now(timezone.utc))
+          if os.environ["DASHBOARDS"] != "success" or os.environ["REPORTS"] != "success":
+              raise SystemExit("Review the failed checks for this release")
+          PY
