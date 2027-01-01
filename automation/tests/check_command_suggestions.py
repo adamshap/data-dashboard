@@ -68,7 +68,7 @@ def main():
             expect(commands).to_have_attribute('data-mobile-section','charts')
             title=page.locator('#mobile-chart-title')
             expect(title).to_be_visible()
-            expect(title).to_have_text('Forecasts')
+            expect(title).to_have_text('Actuals + SPF')
             expect(title.locator('button, [role=button]')).to_have_count(0)
             expect(exit_forecast).to_be_hidden()
             expect(page.locator('.command-guide')).to_be_hidden()

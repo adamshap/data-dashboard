@@ -132,7 +132,7 @@
                       <button data-preset="trend" type="button" data-request="Show me the PCE trend bar chart" data-keywords="persistence trend annualized 3 6 12 months"><svg aria-hidden="true"><use href="assets/genie-menu.svg#trend"/></svg>Inflation rates by horizon</button>
                       <button data-preset="inflation-timing" type="button" data-keywords="timing rolling 3 month period decomposition"><svg aria-hidden="true"><use href="assets/genie-menu.svg#inflation-timing"/></svg>12-month inflation by 3-month period</button>
                       <button data-preset="cyclical-pce" type="button" data-keywords="persistence cyclical core pce"><svg aria-hidden="true"><use href="assets/genie-menu.svg#cyclical-pce"/></svg>Cyclical and acyclical inflation</button>
-                      <button data-preset="expectations" type="button" data-keywords="survey markets breakeven spf consumer prices cpi and pce forecasts"><svg aria-hidden="true"><use href="assets/genie-menu.svg#expectations"/></svg>Inflation expectations</button>
+                      <button data-preset="expectations" type="button" data-keywords="survey markets breakeven spf actuals consumer prices cpi and pce forecasts"><svg aria-hidden="true"><use href="assets/genie-menu.svg#expectations"/></svg>Inflation expectations</button>
                       <a href="https://econheatmap.org/ismi/" title="Inflation Shock Momentum Index" data-keywords="inflation shock momentum index"><svg aria-hidden="true"><use href="assets/genie-menu.svg?v=3#ismi"/></svg>ISMI</a>
                       <a href="https://econheatmap.org/supply-demand/" data-keywords="pce inflation supply demand driven"><svg aria-hidden="true"><use href="assets/genie-menu.svg?v=3#supply-demand"/></svg>Supply and demand drivers</a>
                     </div>
@@ -682,7 +682,7 @@
               <button type="button" data-expect-view="change" aria-pressed="false">Change</button>
               <button type="button" data-expect-view="history" aria-pressed="false">History</button>
               <button type="button" data-expect-view="range" aria-pressed="false">SPF range</button>
-              <button type="button" data-expect-view="forecast" data-preset="forecast" aria-pressed="false" title="CPI and PCE forecasts">Forecasts</button>
+              <button type="button" data-expect-view="forecast" data-preset="forecast" aria-pressed="false" title="CPI and PCE inflation and expectations">Actuals + SPF</button>
             </div>
             <div class="expectations-fields">
               <label id="expectations-picker">Survey month <select id="expectations-month"></select></label>
@@ -807,7 +807,7 @@
           <summary>Sources &amp; notes</summary>
           <div id="expectations-details" hidden>
             <dl></dl>
-            <p>SPF forecasts cover the next four quarters, or the current calendar year and the next four or nine years. Market-based readings use Treasury breakevens, which include inflation risk and liquidity premiums.</p>
+            <p>SPF expectations cover the next four quarters, or the current calendar year and the next four or nine years. Market-based readings use Treasury breakevens, which include inflation risk and liquidity premiums.</p>
           </div>
           <p id="fomc-method" class="note" hidden><span id="fomc-scope"></span> <a id="fomc-replication" href="https://github.com/adamshap/data-dashboard/blob/main/tools/fomc_tone.md#ai-generated" target="_blank" rel="noopener" hidden>Method &amp; code ↗</a> <span id="fomc-dictionary">The dictionary pairs terms and modifiers in one sentence with up to seven words between them. Zero means equal hawkish and dovish counts. <a href="https://www.riksbank.se/globalassets/media/rapporter/working-papers/2019/no.-381--how-much-information-do-monetary-policy-committees-disclose-evidence-from-the-fomcs-minutes-and-transcripts.pdf" target="_blank" rel="noopener">Apel, Blix Grimaldi &amp; Hull, Tables 4–6 ↗</a></span> · <a id="fomc-zip" href="assets/fomc-replication.zip" download="FOMC-Hawk-Dove-replication.zip" aria-label="Download the FOMC Hawk/Dove replication ZIP">Replication ZIP ↓</a> · <a href="https://www.federalreserve.gov/aboutthefed/bios/board/boardmembership.htm" target="_blank" rel="noopener">Fed Chair start dates ↗</a></p>
           <p id="chart-context-note" class="note" hidden></p>

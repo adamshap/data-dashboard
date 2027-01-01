@@ -4519,6 +4519,11 @@ function expectationCaption(model) {
   if (model.view==="history") return month(model.months[0])+" – "+month(model.date);
   return model.view==="bars" ? "Select a bar or source name to highlight it across horizons." : month(model.date);
 }
+function outlookTabLabel(command) {
+  // Ask Genie can substitute another source or display a spread without actuals.
+  const spf=!command?.source || ["spf","next","nextCore"].includes(command.source);
+  return spf && !command?.difference ? "Actuals + SPF" : "Forecasts";
+}
 function showExpectationControls(view) {
   const visible=view?.model.kind==="expectations";
   const forecast=view?.model.kind==="spfOutlook";
@@ -4545,6 +4550,7 @@ function showExpectationControls(view) {
   }
   for (const button of tools.querySelectorAll("[data-expect-view]")) {
     const mode=button.dataset.expectView;
+    if (mode==="forecast") button.textContent=outlookTabLabel(forecast?view.command:view.command.forecastTab);
     button.setAttribute("aria-pressed",String(active===mode));
     button.onclick=()=>{
       if (active===mode) return;
@@ -24306,7 +24312,7 @@ function mobileChartTitle() {
   if (treasuryCurveQuery) return treasuryCurveQuery.mode==="impliedPath"?"Implied rate path":"Treasury yield curve";
   if (briefingView) {
     if (briefingView.command.kind==="waterfall") return "Inflation change";
-    if (briefingView.command.kind==="spfOutlook") return "Forecasts";
+    if (briefingView.command.kind==="spfOutlook") return outlookTabLabel(briefingView.command);
     return chartText.title || briefingView.model.title;
   }
   if (activityState()) return {imports:"AI-sensitive imports",spending:"AI-sensitive spending",gdp:"GDP contributions",budget:"GDP forecasts"}[chartText.activity.tool];
@@ -25045,7 +25051,7 @@ function initChartCommands() {
       }
       if (!button || input.readOnly) return;
       const spending=button.dataset.preset==="imports" && /\b(spend\w*|investment|software|data cent\w*)/i.test($("chart-filter").value);
-      const forecast=button.dataset.preset==="expectations" && /\bforecasts?\b/i.test($("chart-filter").value);
+      const forecast=button.dataset.preset==="expectations" && /\b(forecasts?|actuals?|spf\s+expectations)\b/i.test($("chart-filter").value);
       const request=spending?"AI-sensitive spending":forecast?"CPI and PCE forecasts":button.dataset.request || button.textContent;
       tools.open=false;
       tools.querySelector("summary").focus({preventScroll:true});
