@@ -11741,6 +11741,22 @@ def run_chart_case(page, case, url, *, live=False):
         }""",spec["missingIndex"])
         if title!=spec["missingTitle"]:
             return "miss","Unavailable survey reading",title
+        # The comparison calendar and CSV follow History dates while
+        # returning to the bar chart must still show the saved survey.
+        def history_matches(start, end):
+            return page.evaluate("""([start,end,survey])=>{
+                const {command,model,engine}=briefingView;
+                if (model.view!=="history" || command.end!==survey ||
+                    (command.expectEnd ?? null)!==end || model.date!==(end ?? model.calendar.at(-1)))
+                    return false;
+                const first=start ?? model.months[0];
+                const dates=model.calendar.filter(d=>d>=first && (!end || d<=end));
+                return (!start || (command.expectStart===start && dates[0]===start)) &&
+                    (!end || dates.at(-1)===end) &&
+                    [chart.data.labels,engine.csvRows(model).slice(1).map(row=>row[0])].every(
+                        months=>months.join()===dates.join());
+            }""",[start,end,spec["returnTo"]])
+
         for view in spec["views"]:
             page.locator(f'[data-expect-view="{view}"]').click()
             page.wait_for_function("v=>briefingView.model.view===v",arg=view)
@@ -11751,13 +11767,17 @@ def run_chart_case(page, case, url, *, live=False):
                 if not page.evaluate("d=>briefingView.command.end===d && !briefingView.command.expectEnd",spec["returnTo"]):
                     return "miss","Survey clarification changed the saved month or History endpoint",view
                 limited=page.evaluate("q=>runChartCommand(q)",spec["historyThrough"])
-                if limited.get("error") or not page.evaluate("""([end,survey])=>briefingView.model.view==="history" &&
-                        briefingView.command.end===survey && briefingView.model.date===end""",[spec["historyEnd"],spec["returnTo"]]):
-                    return "miss","Explicit History end changed the saved survey month",limited
+                if limited.get("error") or not history_matches(None,spec["historyEnd"]):
+                    return "miss","Explicit History end changed the saved survey month or export",limited
+                ranged=page.evaluate("q=>runChartCommand(q)",spec["historyRange"])
+                if ranged.get("error") or not history_matches(spec["historyStart"],spec["historyEnd"]):
+                    return "miss","History range did not match the plotted and exported months",ranged
             latest=page.evaluate("q=>runChartCommand(q)",spec["latest"])
             if latest.get("error") or not page.evaluate("""([v,d])=>briefingView.model.view===v &&
                     briefingView.command.end===d""",[view,spec["returnTo"]]):
                 return "miss","A view edit changed the saved survey month",view
+            if view=="history" and spec.get("historyThrough") and not history_matches(spec["historyStart"],None):
+                return "miss","Latest month did not extend History while preserving its start",latest
         page.locator('[data-expect-view="bars"]').click()
         expect(page.locator("#expectations-month")).to_have_value(spec["returnTo"])
         page.wait_for_function("d=>briefingView.engine.csvRows(briefingView.model)[1][0]===d",arg=spec["returnTo"])
