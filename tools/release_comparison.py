@@ -1,5 +1,6 @@
 """Attach only release-specific public readings to the release pages."""
 import calendar
+import consensus_history as surveys
 from datetime import datetime, timezone
 import json
 import math
@@ -113,7 +114,7 @@ def frozen(archive, ticker, period, release):
     return None
 
 
-def attach(reports, timestamps, prices, eastern, archive=None):
+def attach(reports, timestamps, prices, eastern, archive=None, observations=()):
     cache, dials, calendars = None, None, {}
     for tab, fields in FIELDS.items():
         for packet in reports[tab] if tab == "gdp" else [reports[tab]]:
@@ -130,6 +131,8 @@ def attach(reports, timestamps, prices, eastern, archive=None):
             for ticker, key in fields:
                 identity = period, date, ticker
                 provisional = False
+                captured = None
+                tracked = release >= surveys.START
                 actual, consensus, forecast = ARCHIVE.get(identity, (None, None, None))
                 if identity not in ARCHIVE:
                     if cache is None:
@@ -140,6 +143,17 @@ def attach(reports, timestamps, prices, eastern, archive=None):
                     if cached.get("cutoff") and instant(cached["cutoff"]) != release:
                         cached = {}
                     actual, consensus, forecast = (number(cached.get(k)) for k in ("actual", "consensus", "forecast"))
+                    if tracked:
+                        # A historical calendar quote has no proof of when it was seen.
+                        # Prefer a timestamped pre-release capture, even on later builds.
+                        snapshot = surveys.latest(observations, ticker, period, release)
+                        captured = cached.get("consensusAt")
+                        if not captured or instant(captured) >= release or consensus is None:
+                            captured, consensus = None, None
+                        if snapshot and (not captured or instant(snapshot["observed"]) > instant(captured)):
+                            captured, consensus = snapshot["observed"], snapshot["value"]
+                        if consensus is None:
+                            print(f"::warning::No pre-release consensus for {ticker} {period}")
                     eligible = tab != "gdp" or packet["stage"] == 1
                     if not eligible:
                         forecast = None
@@ -158,7 +172,7 @@ def attach(reports, timestamps, prices, eastern, archive=None):
                             field = "payems_change" if ticker == "USNFP" else "unrate"
                             actual = number(packet["series"][field]["reported"][-1])
                             provisional = actual is not None
-                    if actual is None or consensus is None or provisional:
+                    if actual is None or (not tracked and consensus is None) or provisional:
                         if date[:7] not in calendars:
                             try:
                                 calendars[date[:7]] = calendar_rows(date)
@@ -168,7 +182,7 @@ def attach(reports, timestamps, prices, eastern, archive=None):
                         a, c = event(calendars[date[:7]], ticker, period, release)
                         if a is not None and (actual is None or provisional):
                             actual, provisional = a, False
-                        if consensus is None:
+                        if not tracked and consensus is None:
                             consensus = c
                 if tab in ("pce", "cpi"):
                     observation = prices[key.split("/")[0]]["observations"].get(period)
@@ -178,6 +192,8 @@ def attach(reports, timestamps, prices, eastern, archive=None):
                     actual = packet["series"]["A191RL"]["q"][-1]
                 row = dict(ticker=ticker, actual=actual, consensus=consensus, forecast=forecast,
                            cutoff=release.isoformat())
+                if captured:
+                    row["consensusAt"] = captured
                 if provisional:
                     row["provisional"] = True
                 results.append(row)
