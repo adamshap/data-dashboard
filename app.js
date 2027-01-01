@@ -20753,7 +20753,14 @@ async function guidedChart(plan,input) {
     return ask("Which two series should I subtract, and in what order?");
   }
   if (operation==="plot") {
-    const period=plan.yearToDate ? [String(new Date().getFullYear()),null] : plan.period;
+    let period=plan.period;
+    if (plan.yearToDate) {
+      const year=new Date().toLocaleDateString("sv-SE",{timeZone:"America/New_York"}).slice(0,4);
+      const item=data.series.find(s=>s.id===id);
+      if (id==="treasury_10y" && item?.through && item.through.slice(0,4)<year)
+        return refuse("Waiting for the first "+year+" Treasury yield.");
+      period=[year,null];
+    }
     return plot(id,rate,{analysis:plan.analysis,period:period && chartDisplayBounds(period),
       openDates:period?.map(date=>!date)});
   }
