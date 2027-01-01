@@ -1,7 +1,8 @@
 name: Publish approved change
 
 on:
-  pull_request_target:
+  # Only handle labels on the owner's own same-repository PRs. No checkout.
+  pull_request:
     branches: [main]
     types: [labeled]
 
