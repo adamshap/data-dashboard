@@ -6,6 +6,18 @@ import release_clock as clock
 
 
 class ClockTest(unittest.TestCase):
+    def test_consensus_capture_before_winter_and_summer_releases(self):
+        for day, hour in (("2027-01-08", 13), ("2027-07-09", 12)):
+            label = day + " 08:15"
+            target = clock.parse_target("data-dashboard", label)
+            self.assertEqual((target.hour, target.minute), (hour, 15))
+            with patch.object(clock.time, "time", return_value=target.timestamp()), \
+                    patch.object(clock, "runs", return_value=[]), \
+                    patch.object(clock, "dispatch") as start:
+                clock.fire("data-dashboard", label)
+                start.assert_any_call(clock.LABOR)
+                start.assert_any_call("capture-consensus.yml")
+
     def test_fomc_minutes_dispatch_in_winter_and_summer(self):
         for day,hour in (("2026-12-30",19),("2027-06-23",18)):
             label = day + " 14:00"
