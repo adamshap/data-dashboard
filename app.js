@@ -178,7 +178,7 @@ function linkedDefinitionView() {
   return {fromDefinition:true,selected:valid ? [id] : [],rates:valid ? {[id]:rate} : {}};
 }
 const linkedChart=chartGenie && window.location?.search && new URLSearchParams(window.location.search).get("chart");
-const linkedPreset=["cyclical-pce","implied-path","expectations","job-flows","fomc-tone","fomc-press","fomc-statement","fomc-speeches"].includes(linkedChart) && linkedChart;
+const linkedPreset=["cyclical-pce","implied-path","expectations","forecast","job-flows","fomc-tone","fomc-press","fomc-statement","fomc-speeches"].includes(linkedChart) && linkedChart;
 const savedView=linkedDefinitionView() || readViewPreferences();
 if(savedView) {
   const original=savedView.seriesOrigin;
@@ -4521,22 +4521,23 @@ function expectationCaption(model) {
 }
 function showExpectationControls(view) {
   const visible=view?.model.kind==="expectations";
-  if ($("history-presets")) $("history-presets").hidden=!visible || view.model.view!=="history";
+  const forecast=view?.model.kind==="spfOutlook";
+  const history=visible && view.model.view==="history";
+  if ($("history-presets")) $("history-presets").hidden=!history;
+  $("history-series").hidden=!history;
   const tools=$("expectations-tools"),details=$("expectations-details"),wrap=$("chart").parentElement;
-  tools.hidden=$("expectations-note").hidden=details.hidden=!visible;
+  tools.hidden=!visible && !forecast;
+  tools.querySelector(".expectations-fields").hidden=!visible;
+  $("expectations-note").hidden=details.hidden=!visible;
   wrap.classList.toggle("expectations",visible);
   wrap.classList.toggle("expectations-alternate",visible && view.model.view!=="bars");
   details.previousElementSibling.textContent=visible && view.model.view==="bars"?"Sources & other horizons":"Sources & notes";
-  if (!visible) return;
+  if (tools.hidden) return;
   const {model,engine}=view;
-  if (model.view==="bars") model.onSourceChange=focusedSource=>{
-    view.command={...view.command,focusedSource};
-    rememberViewPreferences();
-  };
-  const bars=model.view==="bars",change=model.view==="change",history=model.view==="history";
-  async function update(fields) {
+  const active=forecast?"forecast":model.view;
+  async function update(fields,base=view.command) {
     const before=captureChartEdit();
-    const reply=await executeBriefing({...view.command,...fields},engine,{origin:view});
+    const reply=await executeBriefing({...base,...fields},engine,{origin:view});
     if (reply.cancelled) return;
     if (reply.error) showExpectationControls(view);
     else {rememberChartEdit(before);rememberViewPreferences();}
@@ -4544,9 +4545,24 @@ function showExpectationControls(view) {
   }
   for (const button of tools.querySelectorAll("[data-expect-view]")) {
     const mode=button.dataset.expectView;
-    button.setAttribute("aria-pressed",String(model.view===mode));
-    button.onclick=()=>{if (model.view!==mode) update({expectView:mode});};
+    button.setAttribute("aria-pressed",String(active===mode));
+    button.onclick=()=>{
+      if (active===mode) return;
+      // Keep one set of selections per chart without nesting earlier tab switches.
+      const {previousTool,surveyTab,forecastTab,...current}=view.command;
+      if (mode==="forecast")
+        return update({kind:"spfOutlook",previousTool,surveyTab:current},forecastTab || {});
+      if (forecast)
+        return update({kind:"expectations",previousTool,forecastTab:current,expectView:mode},surveyTab || {});
+      return update({expectView:mode});
+    };
   }
+  if (forecast) return;
+  const bars=model.view==="bars",change=model.view==="change";
+  if (bars) model.onSourceChange=focusedSource=>{
+    view.command={...view.command,focusedSource};
+    rememberViewPreferences();
+  };
   function field(id,shown,value,fields,options) {
     const select=$("expectations-"+id);
     select.parentElement.hidden=!shown;
@@ -4578,7 +4594,6 @@ function showExpectationControls(view) {
   field("compare",change,model.compareWith,d=>({expectFrom:d===model.dates[1]?null:d}),change && comparisonOptions());
   field("horizon",change || history,model.horizon,h=>({expectHorizon:Number(h)}));
   field("index",model.view==="range",model.index,i=>({expectIndex:i}));
-  $("history-series").hidden=!history;
   if (history) {
     // Reuse the time-series shortcuts without changing the range saved underneath.
     let presets=$("history-presets");
@@ -25030,13 +25045,14 @@ function initChartCommands() {
       }
       if (!button || input.readOnly) return;
       const spending=button.dataset.preset==="imports" && /\b(spend\w*|investment|software|data cent\w*)/i.test($("chart-filter").value);
-      const request=spending?"AI-sensitive spending":button.dataset.request || button.textContent;
+      const forecast=button.dataset.preset==="expectations" && /\bforecasts?\b/i.test($("chart-filter").value);
+      const request=spending?"AI-sensitive spending":forecast?"CPI and PCE forecasts":button.dataset.request || button.textContent;
       tools.open=false;
       tools.querySelector("summary").focus({preventScroll:true});
       pendingOperand=pendingSeries=pendingTradeGold=pendingReference=pendingStyle=pendingDetrend=undefined;
       correctableEdit=undefined;
       const draft=input.value;
-      const preset=spending?"spending":button.dataset.preset;
+      const preset=spending?"spending":forecast?"forecast":button.dataset.preset;
       const direct=preset ? {action:"preset",key:preset} : tools.id==="menu-calculators" ?
         {action:"calculatorPreset",inflationPath:button.hasAttribute("data-inflation-path")} : null;
       const commands=direct ? new Map([[request,direct]]) : undefined;
@@ -25098,9 +25114,9 @@ function initChartCommands() {
   let suggestionTimer, suggestionRequest;
   let declinedInput;
   function chartShortcut(plan) {
-    const source=panel.querySelector('button[data-preset="'+plan.key+'"]');
+    const source=document.querySelector('button[data-preset="'+plan.key+'"]');
     if (!source) return;
-    const name=plan.oilRequest?(plan.oilRequest.benchmark==="brent"?"Brent":"WTI")+" futures history":plan.daily==="nominal"?"Treasury yield history":plan.daily?"daily short-rate history":source.textContent.trim();
+    const name=plan.oilRequest?(plan.oilRequest.benchmark==="brent"?"Brent":"WTI")+" futures history":plan.daily==="nominal"?"Treasury yield history":plan.daily?"daily short-rate history":plan.key==="forecast"?source.title:source.textContent.trim();
     const button=document.createElement("button");
     button.type="button";
     button.className="chart-shortcut";

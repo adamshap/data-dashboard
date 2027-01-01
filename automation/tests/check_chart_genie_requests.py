@@ -1482,7 +1482,8 @@ def check_tool_transitions(page, spec, initial):
         };
         const matches=key=>activity[key] ? visible($("activity-tools")) && $("activity-tools").dataset.tool===key && activity[key]() :
             shortcuts[key] ? shortcuts[key]() : key==="forecast" ?
-            briefingView?.model.kind==="spfOutlook" : visible($(controls[key]));
+            briefingView?.model.kind==="spfOutlook" && visible(document.querySelector(
+                '#expectations-tools [data-expect-view="forecast"][aria-pressed="true"]')) : visible($(controls[key]));
         const tools=spec.next.filter(key=>!shortcuts[key]);
         const refresh=spec.refreshDuring ? tools.length : -1;
         if (spec.refreshDuring) tools.push(spec.refreshDuring);
@@ -4476,6 +4477,16 @@ def expand_chart_topic(page, chart):
         toggle.click()
 
 
+def open_forecast_tab(page):
+    tab = page.locator('#expectations-tools [data-expect-view="forecast"]')
+    tab.click()
+    page.wait_for_function("briefingView?.model.kind==='spfOutlook' && !pendingChartLoad()")
+    expect(tab).to_have_attribute("aria-pressed","true")
+    expect(page.locator("#expectations-tools .expectations-fields")).to_be_hidden()
+    for selector in ("#expectations-note","#history-series","#history-presets"):
+        expect(page.locator(selector)).to_be_hidden()
+
+
 def check_market_curve_controls(page, check):
     if "visible" in check:
         state = page.evaluate("""() => {
@@ -6513,12 +6524,16 @@ def check_command_box(page, case):
     if scenario == "menus":
         option_errors = []
         keys = charts.locator("[data-preset]").evaluate_all("buttons => buttons.map(b=>b.dataset.preset)")
+        keys.insert(keys.index("expectations")+1, "forecast")
         for key in keys + case.get("revisitOptions", []):
             open_genie_menu(page, charts)
-            button = page.locator(f'[data-preset="{key}"]')
+            entry = "expectations" if key=="forecast" else key
+            button = page.locator(f'[data-preset="{entry}"]')
             expand_chart_topic(page, button)
             button.click()
             page.wait_for_function("!$('chart-command').readOnly", timeout=PRESET_COMMAND_TIMEOUT_MS)
+            if key=="forecast":
+                open_forecast_tab(page)
             # The forecast histogram still uses Ask Genie. The three real
             # activity presets have their own controls and return action.
             ask_options = case["askOptions"].get(key)
@@ -10156,6 +10171,8 @@ def run_chart_case(page, case, url, *, live=False):
         menu.locator(".tool-group").get_by_role("button", name=case["toolButton"], exact=True).click()
         # Calculators deliberately leave the reply empty. Check the actual view below.
         page.wait_for_function("""() => !document.querySelector('#chart-command').readOnly""", timeout=30_000)
+        if case.get("openForecastTab"):
+            open_forecast_tab(page)
         if case.get("checkChartSearch"):
             expect(menu.locator("#chart-filter")).to_have_value("")
         # Existing basket-edit scenarios start with one unmodified headline series.
@@ -11926,6 +11943,21 @@ def run_chart_case(page, case, url, *, live=False):
             buttons = page.locator("#expectations-tools [data-expect-view]")
             if buttons.all_text_contents() != views or buttons.first.get_attribute("aria-pressed") != "true":
                 return "miss","Wrong expectations views or default",buttons.all_text_contents()
+            if case.get("checkEmbeddedForecast"):
+                history = page.locator('[data-expect-view="history"]')
+                history.click()
+                page.select_option("#expectations-horizon","1")
+                page.wait_for_function("briefingView.model.view==='history' && briefingView.model.horizon===1")
+                open_forecast_tab(page)
+                snapshot = page.evaluate(SNAPSHOT,None)
+                if snapshot["spfOutlook"] is not True or snapshot["selected"] != ["cpi","headline"]:
+                    return "miss","Missing CPI or PCE history and forecast bars",snapshot["selected"]
+                history.click()
+                page.wait_for_function("briefingView.model.view==='history'")
+                expect(page.locator("#expectations-horizon")).to_have_value("1")
+                expect(page.locator("#history-series")).to_be_visible()
+                page.select_option("#expectations-horizon","0")
+                page.wait_for_function("briefingView.model.horizon===0")
             for mode in ("change","history","range","bars"):
                 page.locator(f'[data-expect-view="{mode}"]').click()
                 page.wait_for_function("m=>briefingView.model.view===m",arg=mode)

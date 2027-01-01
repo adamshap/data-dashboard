@@ -147,11 +147,14 @@ class PlanTests(unittest.TestCase):
         recommendations = {case["checkRecommendation"]["key"] for case in json.loads(raw)
                            if "checkRecommendation" in case}
         self.assertEqual(recommendations, set(page.xpath("//button/@data-preset")))
-        self.assertCountEqual(menu, entries)  # No duplicate or missing menu items.
-        self.assertCountEqual([r["first"] for r in routes], menu)
+        embedded = page.xpath('//*[@id="expectations-tools"]//button[@data-expect-view="forecast"]/@data-preset')
+        self.assertEqual(embedded, ["forecast"])
+        destinations = menu + embedded
+        self.assertCountEqual(destinations, entries)  # No duplicate or missing destinations.
+        self.assertCountEqual([r["first"] for r in routes], destinations)
         for route in routes:
             with self.subTest(start=route["first"]):
-                self.assertCountEqual(route["next"], menu)
+                self.assertCountEqual(route["next"], destinations)
 
     def test_changed_source_area_adds_complete_group(self):
         selected = select_cases(self.cases, self.cases, quick=True, affected=["scatter"])
