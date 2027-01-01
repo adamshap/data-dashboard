@@ -62,6 +62,8 @@ def parse_date(s):
 
 
 def verified(url, bank):
+    if url in GUESTS:
+        return GUESTS[url][0]==bank
     p = urlsplit(url)
     return p.scheme=="https" and (p.netloc==HOSTS[bank] or (bank=="Minneapolis" and p.netloc=="minneapolisfed.org")) and p.path.startswith("/") and not p.fragment
 
@@ -180,6 +182,105 @@ def cover_title(title):
     return re.sub(r"^MATERIALS REFERENCED IN THE SPEECH:\s*","",title).split("•")[0].strip()
 
 
+# Only single-speaker turns count. A new speaker, including an unknown
+# moderator or audience member, always ends the previous turn.
+def transcript_turns(nodes, name, style="strong"):
+    last=name.split()[-1]
+    active=identified=False
+    out=[]
+    for p in nodes:
+        line=norm(p.text_content())
+        if not line:
+            continue
+        if line in ("(END)", "References", "Footnotes", "Notes"):
+            break
+        if style=="caps":
+            tag=re.match(r"^([A-Z][A-Z0-9 .'&-]{0,52}):",line)
+        elif style=="standalone":
+            tag=re.fullmatch(r"([^:]{1,64}):",line)
+        else:
+            tag=re.match(r"^([^:]{1,55}):",line) if p.xpath("./strong|./b") else None
+        if tag:
+            who=re.sub(r"\b[A-Z]\.?\s+", "", tag[1]).strip()
+            if who==name or (style=="caps" and who==last.upper()):
+                active=identified=True
+            else:
+                active=identified and (who==last or (name=="Mary Daly" and who=="Mary"))
+            line=line[tag.end():].strip()
+        elif p.xpath("./strong|./b") and ":" in line[:60]:
+            active=False
+        if active and line:
+            out.append(line)
+    return tone.norm(" ".join(out))
+
+
+def event_text(bank,url,d,title):
+    if bank=="San Francisco":
+        stamp=text(d,'//main//p[normalize-space()="Date"]/following-sibling::p[1]//text()')
+        if re.search(r"\s[–-]\s",stamp):
+            return None
+        desc=text(d,'//meta[@name="description"]/@content')
+        # A visiting speaker's page can include Daly's questions as host.
+        if not re.search(r"\bDaly(?:s)?\b",title+" "+url,re.I) and not re.search(r"\b(?:Mary (?:C\. )?Daly|President Daly)\b",desc):
+            return None
+        name="Mary Daly"
+        clock=text(d,'//main//p[normalize-space()="Time"]/following-sibling::p[1]//text()')
+        nodes=d.xpath('//main//*[contains(@class,"accordion_title") and normalize-space()="Transcript"]'
+                      '/ancestor::*[contains(@class,"accordion_item_container")][1]//*[contains(@class,"accordion_body")]//p')
+        body=transcript_turns(nodes,name,"standalone")
+    elif bank=="Atlanta":
+        nodes=d.xpath('//*[contains(@class,"article-frame")]//p')
+        stamp=title
+        clock=""
+        name=next((n for n in PRESIDENTS[bank] if any(norm(x.text_content()).startswith(n+":")
+                   for x in d.xpath('//p/strong'))),None)
+        if not name:
+            return None
+        if name=="Raphael Bostic" and url.endswith(("/daly-hammack-keynote","/jefferson-keynote","/keynote-ferguson","/keynote-goodhart-pradhan")):
+            return None  # Moderator, not the speaker.
+        body=transcript_turns(nodes,name)
+        title=re.split(r" [–-] "+MONTH+r" \d{1,2},",title)[0]
+        title=re.sub(r"^(\d{4}|\d+th Annual) ","",title).replace(" Transcript","")
+        if name=="Cheryl Venable":
+            if url.endswith("/paulson-evening-keynote"):
+                title="Financial Markets Conference closing remarks"
+            elif url.endswith("/policy-session-one"):
+                title="Financial Markets Conference opening remarks"
+    else:
+        return None
+    day=parse_date(stamp)
+    if not day or "/"+str(day.year)+"/" not in url or not title:
+        return None
+    info=dict(meeting=day.isoformat(),speaker=name,bank=bank,title=title,source=url,transcript=True)
+    if clock and day>=date.today():
+        info["description"]=clock
+    return info,body
+
+
+# Reviewed conference hosts outside the speaker's own bank. Text fragments
+# distinguish two people speaking on one panel without changing the source.
+JOINT="https://www.atlantafed.org/news-and-events/events/2025/05/18/financial-markets-conference/transcripts/daly-hammack-keynote"
+CFR="https://www.cfr.org/event/c-peter-mccolough-series-on-international-economics-with-neel-kashkari"
+GUESTS={
+    JOINT+"#:~:text=Beth%20M.%20Hammack":("Cleveland","Beth Hammack","2025-05-20","Financial Markets Conference evening keynote"),
+    CFR:("Minneapolis","Neel Kashkari","2026-09-30","Council on Foreign Relations Q&A"),
+}
+
+
+def guest_text(url,raw):
+    bank,name,day,title=GUESTS[url]
+    d=tone.parse(raw)
+    if url==CFR:
+        stamp=text(d,'//time/@datetime')
+        body=transcript_turns(d.xpath('//p[contains(@class,"rich-text")]'),name,"caps")
+    else:
+        stamp=text(d,'//h1//text()')
+        body=transcript_turns(d.xpath('//*[contains(@class,"article-frame")]//p'),name)
+    if parse_date(stamp)!=date.fromisoformat(day):
+        raise ValueError("Conference date does not match the speaker")
+    return dict(meeting=day,speaker=name,bank=bank,title=title,source=url,transcript=True),body
+
+
 def read_text(bank,url,raw,entry=None,fetcher=fetch):
     if not verified(url,bank):
         raise ValueError("Wrong bank for speech")
@@ -205,6 +306,8 @@ def read_text(bank,url,raw,entry=None,fetcher=fetch):
     def cls(name):
         return "//*[contains(concat(' ',normalize-space(@class),' '),' "+name+" ')]"
     title=text(d,"(//h1)[1]//text()") or meta("og:title")
+    if (bank=="San Francisco" and "/news-and-media/events/" in url) or (bank=="Atlanta" and "transcripts/" in url):
+        return event_text(bank,url,d,title)
     head=text(d,"//body//text()")[:1450]
     auth=head[:460]
     stamp=""
@@ -288,6 +391,11 @@ def read_text(bank,url,raw,entry=None,fetcher=fetch):
     if day>=date.today():
         info["description"]=stamp if bank=="Chicago" else head[:650]
     body=paragraphs(d,nodes+"//p") if nodes else ""
+    if bank=="St. Louis" and "View as PDF" not in head:
+        turns=transcript_turns(d.xpath('//*[contains(@class,"accordion-section")]//p'),name)
+        if turns:
+            info["transcript"]=True
+            return info,turns
     if bank=="St. Louis" and ("View as PDF" in head or len(body.split())<380):
         body=""
     if len(body.split())<200:
@@ -305,7 +413,7 @@ def process(info,body,lexicon):
         return None
     # Some early web archives serve Windows punctuation as C1 controls.
     body=body.translate({0x92:"’",0x93:"“",0x94:"”",0x97:"—"})
-    excerpts=features.select(body,"C",5)
+    excerpts=features.speech_excerpts(body)
     if not excerpts:
         return None
     _,h,d,all_hits=tone.score(body,lexicon)
@@ -317,13 +425,17 @@ def eligible(info,body):
     # These archives also list speeches given before taking office.
     if info["meeting"]<{"Cheryl Venable":"2026-03-01","William Dudley":"2009-01-27","Neel Kashkari":"2016-01-01"}.get(info["speaker"],""):
         return False
+    if info["speaker"]=="Mary Daly" and info["meeting"]<"2018-10-01":
+        return False
+    if info["speaker"]=="Raphael Bostic" and info["meeting"]>"2026-02-28":
+        return False
     if re.search(r"^speech archive|^statement (?:from|by)|^testimony|interview",info["title"],re.I):
         return False
     if info["bank"]=="Dallas" and info["source"].endswith("sp"):
         return False
     if re.search("/(?:test-|copy-of-|index$)",info["source"]):
         return False
-    if info["bank"]=="St. Louis" and not info.get("pdf") and (
+    if info["bank"]=="St. Louis" and not info.get("pdf") and not info.get("transcript") and (
             len(body.split())<700 or re.search(r"Q&A|fireside chat",info["title"],re.I)):
         return False
     return len(body.split())>=150 and len(re.findall(r"\b(?:the|is|to|our|and|this|in|that)\b",body,re.I))>=12
@@ -338,6 +450,8 @@ def validate(rows):
         raise ValueError("Missing, duplicate or unsorted speeches")
     for r in rows:
         date.fromisoformat(r["meeting"])
+        if r["source"] in GUESTS and (r["bank"],r["speaker"],r["meeting"],r["title"])!=GUESTS[r["source"]]:
+            raise ValueError("Mismatched conference guest")
         if (not r["speaker"] or not r["title"] or not verified(r["source"],r["bank"])
                 or "pdf" in r and not verified(r["pdf"],r["bank"])
                 or r["bank"]!=BOARD and r["speaker"] not in PRESIDENTS[r["bank"]]

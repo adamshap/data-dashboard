@@ -1,5 +1,10 @@
 [
   {"group":"FOMC minutes tone","request":"FOMC Hawk/Dove","checkFomcZip":"download","result":{"briefingKind":"fomcTone"},"checkMinutesTone":true,"setup":["show unemployment rate"],"toolButton":"FOMC Hawk/Dove","toolSection":"Interactive charts","checkDirectPreset":true,"checkToneSources":true,"checkToneMeasure":"apel","checkToneStyle":"bar","checkChairChanges":["2006-02-01","2014-02-03","2018-02-05","2026-05-22"]},
+  {"group":"FOMC minutes tone","request":"Beth Hammack speeches using AI","setup":["Fed speeches"],"result":{"briefingKind":"fomcTone"},"checkSpeechFilter":"Beth Hammack"},
+  {"group":"FOMC minutes tone","request":"SF Fed speeches","setup":["FOMC minutes tone"],"result":{"briefingKind":"fomcTone"},"checkSpeechFilter":"San Francisco"},
+  {"group":"FOMC minutes tone","request":"show Mary Daly speeches using AI","setup":["FOMC statements"],"result":{"briefingKind":"fomcTone"},"checkSpeechFilter":"Mary Daly"},
+  {"group":"FOMC minutes tone","request":"Fed presidents speeches","setup":["Fed speeches"],"result":{"briefingKind":"fomcTone"},"checkSpeechFilter":"presidents"},
+  {"group":"FOMC minutes tone","request":"Fed governors speeches","setup":["SF Fed speeches"],"result":{"briefingKind":"fomcTone"},"checkSpeechFilter":"Board of Governors"},
   {"group":"FOMC minutes tone","request":"Fed speeches","setup":["FOMC minutes tone"],"result":{"briefingKind":"fomcTone"},"checkSpeeches":"apel","checkFomcZip":"link"},
   {"group":"FOMC minutes tone","request":"show Fed speeches using AI","setup":["FOMC statements"],"result":{"briefingKind":"fomcTone"},"checkSpeeches":"auto"},
   {"group":"FOMC minutes tone","request":"who speaks next at the Fed?","result":{"briefingKind":"fomcTone"},"checkSpeeches":"next"},

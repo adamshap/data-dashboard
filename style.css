@@ -4770,7 +4770,7 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 #fomc-options:not(:has(#fomc-appearance)) {display:none;}
 #fomc-appearance label {display:flex;align-items:center;gap:8px;min-height:44px;color:var(--dash-ink);font-size:15px;cursor:pointer;}
 #fomc-style {margin-left:auto;min-height:38px;padding:0 8px;border:1px solid #cbdced;border-radius:8px;background:#f6f9fc;font:inherit;font-size:16px;color:inherit;}
-#fomc-measure-label[hidden],#fomc-options[hidden],#fomc-excerpts[hidden],#fomc-detail table[hidden] {display:none;}
+#fomc-speaker-label[hidden],#fomc-measure-label[hidden],#fomc-options[hidden],#fomc-excerpts[hidden],#fomc-detail table[hidden] {display:none;}
 #fomc-zip {white-space:nowrap;}
 #fomc-excerpts {clear:both;max-width:76ch;line-height:1.45;overflow-wrap:anywhere;}
 #fomc-explanation {margin:0 0 10px;color:var(--dash-ink);font-size:15px;}
@@ -4784,11 +4784,14 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 #fomc-next-speaker {flex-basis:100%;grid-column:1/-1;line-height:1.4;font-size:14px;color:#496580;}
 #fomc-next-speaker a {display:inline-block;max-width:100%;overflow-wrap:anywhere;}
 #fomc-next-speaker span {display:inline-block;white-space:nowrap;margin-left:4px;}
+#fomc-speaker {width:190px;text-overflow:ellipsis;}
 #fomc-tools[data-speech] .fomc-step {max-width:295px;}
 #fomc-tools[data-speech] #fomc-release {width:174px;text-overflow:ellipsis;}
 #fomc-speech-title {margin-bottom:6px;color:var(--dash-ink);overflow-wrap:anywhere;}
 @media(max-width:720px) {
-  #fomc-tools[data-speech] > div:has(.fomc-step) {grid-column:1/-1;grid-row:3;}
+  #fomc-tools[data-speech] > div:has(.fomc-step) {grid-column:1/-1;grid-row:4;}
+  #fomc-tools[data-speech] #fomc-speaker-label {grid-column:1/-1;grid-template-columns:55px minmax(0,1fr);align-items:center;gap:6px;}
+  #fomc-tools[data-speech] #fomc-speaker {width:100%;}
   #fomc-tools[data-speech] .fomc-step {max-width:none;}
   #fomc-tools[data-speech] #fomc-release {flex:1;width:0;}
   #fomc-tools[data-speech] #fomc-reading {grid-column:2;display:grid;font-size:13px;justify-self:end;}

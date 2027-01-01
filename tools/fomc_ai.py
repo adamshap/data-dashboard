@@ -24,7 +24,7 @@ ASSETS = Path(__file__).resolve().parents[1] / "assets"
 SOURCES = {"minutes": (minutes, "M"), "statement": (statements, "S"), "press": (press, "C")}
 READERS = ASSETS / "fomc-readers.json"
 FILES = {source: ASSETS / f"fomc-ai-{source}.json" for source in SOURCES}
-LABEL_KEYS = ("meeting", "release", "source", "chair", "preliminary", "speaker", "bank", "title", "pdf")
+LABEL_KEYS = ("meeting", "release", "source", "chair", "preliminary", "speaker", "bank", "title", "pdf", "transcript")
 END = "2026-12-09"
 
 
@@ -102,8 +102,11 @@ def featured_quote(source, excerpts, guidance, value):
 def predictors(source, excerpts):
     if not 1 <= len(excerpts) <= 5 or any(not isinstance(s, str) or not 35 <= len(s) <= 650 for s in excerpts):
         raise ValueError("Incomplete or malformed AI evidence")
-    hits, _ = policy_evidence(source, excerpts)
-    guidance = features.stance(features.best(hits))
+    if source == "speech":
+        guidance = features.speech_signal(excerpts)[0] or 0.
+    else:
+        hits, _ = policy_evidence(source, excerpts)
+        guidance = features.stance(features.best(hits))
     words = Counter()
     for s in excerpts:
         tokens = re.findall("[a-z]+", s.lower())
@@ -179,7 +182,15 @@ def score(source, rows, model):
             numbers = [round(float(n), 6) for n in terms]
             value = round(max(-2., min(2., sum(numbers))), 6)
             out[i] = {**identity(r), "value": value, "parts": numbers, "excerpts": r["excerpts"]}
-            focus = featured_quote(source, r["excerpts"], numbers[1], value)
+            if source == "speech":
+                signal, focus = features.speech_signal(r["excerpts"])
+                if signal is None or (signal and signal * value <= 0):
+                    out[i].update(value=None, parts=[None]*3)
+                    continue
+                if not signal:  # Explicit preference for unchanged rates.
+                    out[i].update(value=0., parts=[0.]*3)
+            else:
+                focus = featured_quote(source, r["excerpts"], numbers[1], value)
             if focus is not None:
                 out[i]["focus"] = focus
     return out

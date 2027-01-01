@@ -183,3 +183,147 @@ def select(body,k,n):
         add([i for i in order if i>len(ss)*.25 and ranks[i][1]])
     for _ in range(n-len(keep)):add(order)
     return [ss[i] for i in sorted(keep)]
+
+# A speech can be about technology, supervision or market plumbing. Before
+# feeding it to the minutes model, require a policy view in the speaker's
+# own words. These rules do not enter the minutes fit.
+SPEECH_TOOL=r'\b(?:rates?|policy|target range|restraint|restrictive|accommodation|tighten\w*|eas\w*|balance sheet|asset purchases|runoff|basis points?|liftoff)\b'
+OWN = (
+    r"\b(?:i (?:believe|see|favor|support|expect|prefer|would|think|anticipate|project|judge|view|foresee|am|"
+    r"remain|continue|lean|will|want|find|feel|argue)|i'm|my (?:own |current )?(?:view|assessment|baseline|"
+    r"outlook|judgment|forecast|preference|expectation|opinion)|to me|we (?:should|will|need|must|expect|have to|"
+    r"are likely|may need|ought|can|could|might|would)|(?:fomc|committee|fed) (?:will|should|needs? to|must|"
+    r"is likely to)|(?:policy|rates?|stance|tightening|easing|increase|reduction|cuts?|hikes?) (?:is |are |"
+    r"will be |would be |may be )?(?:now |likely )?(?:appropriate|needed|necessary|warranted))\b"
+)
+NOT_OWN = (
+    r"\b(?:market (?:participants?|pricing|contacts|expectations?)|markets? (?:have |are |had )?(?:interpret\w*|"
+    r"expect\w*|pric\w*|anticipat\w*)|(?:people|most|many|others) (?:have |had )?(?:expected|anticipat\w*)|"
+    r"interpreted|tools?|ability to|capacity to|at our disposal|have (?:the )?(?:means|power|authority)|"
+    r"can always|could always|other (?:central )?banks|as a technical matter|as (?:a|the) result of|"
+    r"in response to (?:a |the )?(?:rate|higher|lower)|due to (?:the |higher |lower )?(?:rate|interest rates)|"
+    r"because of (?:higher|lower)|resulted in|recent monetary policy actions|rate[s]? and terms|in (?:an|"
+    r"a) (?:example|scenario)|in (?:the )?event of|bar for|uncomfortable|uneasy|concern(?:ed|s)? (?:about|over)|"
+    r"hesitant|reluctant|skeptic\w*|counterproductive|mistake|mistaken|resist|less need for|case against|"
+    r"slow\w* the pace of rate increases|risks? (?:placing|creating)|costs? of|threat of|could trigger|"
+    r"should the (?:fed|fomc|committee) (?:decide|choose)|timing of|effects? of|impact of|past increases|"
+    r"we.ve (?:seen|taken)|by now|of recent|investors?|futures (?:markets?|prices?)|traders?|respondents?|"
+    r"survey (?:of|participants?)|they expect|economists expect|some (?:argue|expect|believe)|historically|"
+    r"in the past|at the time|back then|in hindsight|at that time|in retrospect|had we|i (?:had|thought|expected|"
+    r"believed|supported|favored|preferred|would have)|we (?:had|were|thought|expected|decided|raised|lowered|"
+    r"cut in)|would have been|back in (?:19|20)\d\d|for example|generally|typically|in theory|textbook|"
+    r"hypothetical|one scenario|alternatively|less likely|unlikely|depending on|could also|either direction|"
+    r"in either direction|two.sided|both directions|how (?:we|the fed) (?:use|set)|can provide|"
+    r"effective lower bound|market.functioning|discount window|interest on reserves|repo facility|"
+    r"other central banks?|bank of (?:england|japan)|ecb)\b"
+)
+NONPOLICY = (
+    r"\b(?:tax|tariff|exchange|mortgage|unemployment|participation|vacancy|delinquency|default|savings?|growth|"
+    r"productivity|inflation|longer.term|long.term|market|real estate|birth|deposit|labor force|employment|"
+    r"capitalization|lending|neutral|natural|hurdle) rates?\b|\brates? of (?:inflation|growth|return|increase|"
+    r"change|unemployment|employment|productivity|interest on)\b"
+)
+REJECT = (
+    r"\b(?:not|never|no|unlikely|doubt|against|oppose|reject|premature|too early|too soon|risk(?:s|y)? (?:of|that|"
+    r"allowing|placing|pushing|putting|creating)|risky to|little (?:case|reason|need|support)|unadvisable|"
+    r"inadvisable|imprudent|unwise|inappropriate|cautious|caution|skeptical|harm|without (?:having to|the need to|"
+    r"a need to)|before (?:we |i |considering)|too (?:restrictive|accommodative)|not yet|too late|too far|avoid|"
+    r"unclear|uncertain|less likely|wouldn't|don't|doesn't|can't|isn't|shouldn't|haven't|couldn't|cannot|won't|"
+    r"whether|possibility of|rather than|instead of)\b"
+)
+TIGHTER = (
+    r"\b(?:(?:raise|raising|increases?|increasing|hikes?|hiking|lift|lifting|push up|higher) (?:in |the |our |"
+    r"short.term |overnight |policy |interest )*(?:rates?|target range)|(?:interest )?rates? (?:increase[sd]?|"
+    r"hikes?|to (?:rise|go up|move higher)|(?:will |should |would |may |must |might |need to |have to |to |be |"
+    r"move |go |somewhat )+(?:high(?:er)?|up|raised|increased))|(?:raising|increasing|raise|"
+    r"increase) (?:the )?target|tighten(?:ing)? (?:the |our |stance of |monetary )*policy|(?:more |further |"
+    r"additional )(?:monetary |policy )?(?:tightening|restraint)|(?:remain|stay|keep|maintain|move to|need|become|"
+    r"need to be|be) (?:a |the |our |current |in |policy |more |slightly |somewhat |moderately |sufficiently |"
+    r"modestly |monetary )*restrictive|(?:a |more )?restrictive (?:monetary |policy )?(?:policy|stance) (?:is |"
+    r"will be |would be )(?:now |likely )?(?:needed|appropriate|necessary|warranted)|(?:remov\w*|withdraw\w*|"
+    r"reduc\w*) (?:some |of |the |policy |monetary )*accommodation)\b"
+)
+EASIER = (
+    r"\b(?:(?:cuts?|cutting|lower|lowering|reduce|reducing|reductions?|decrease|decreasing) (?:in |the |our |"
+    r"short.term |overnight |policy |interest )*rates?|(?:rate|rates) (?:cuts?|reductions?|to (?:fall|come down|"
+    r"move lower)|(?:will |should |would |may |must |might |need to |have to |to |be |move |go |"
+    r"somewhat )+(?:lower|down|cut|reduced|lowered))|eas(?:e|ing) (?:the |our |stance of |monetary )*policy|"
+    r"(?:more |further |additional )(?:monetary |policy )?(?:easing|accommodation)|(?:remain|stay|keep|maintain|"
+    r"move to|need|become|need to be|be) (?:a |in |policy |more |somewhat |moderately |"
+    r"monetary )*(?:accommodative|less restrictive)|(?:dial back|reduc\w*|remov\w*|eas\w*) (?:the |degree of |"
+    r"policy )*(?:restrictiveness|restriction|restraint))\b"
+)
+HOLD = (
+    r"\b(?:hold (?:the |interest )?rates? (?:steady|unchanged|here|at)|(?:keep|leave|maintain|hold) (?:our |the |"
+    r"interest |current |monetary )*(?:rates?|policy|stance)(?: of (?:monetary )?policy)? (?:steady|unchanged|"
+    r"where it is|where they are|at (?:its |their |the )?current)|(?:policy|rates?).{0,45}(?:stay on hold|"
+    r"remain on hold|in a good (?:place|position)|remain unchanged)|stay on hold|maintain the current stance)\b"
+)
+
+
+@lru_cache(maxsize=32000)
+def speech_view(sentence):
+    if '?' in sentence or not has(SPEECH_TOOL,sentence):
+        return None
+    t=clean(sentence)
+    t=re.sub(r"\bi (?:also |currently |personally |still |now |strongly |firmly )+", "i ", t)
+    # A negative condition on inflation is not a negation of a subsequent recommendation.
+    if has(r"^(?:if |should |unless ).{1,160}, .{0,20}\b(?:i believe|i expect|we should)\b",t):
+        t=re.sub(r"^[^,]+, ", "if ", t)
+    if not has(OWN,t) or has(NOT_OWN,t) or has(NONPOLICY,t):
+        return None
+    if has(REJECT,t) or has(r"\b(?:was|were|had been|has been|last (?:year|month|week|meeting)|used to|past (?:year|decade)|in (?:19|20)\d\d we|recent (?:interest )?rate (?:cuts|reductions|increases)|(?:fomc|fed|we|committee) (?:reduced|cut|lowered|raised|increased|voted|decided|began)|the act of|when i|would have|then.policy|we have (?:raised|cut|reduced)|we.ve (?:cut|raised)|in (?:the )?absence of)\b",t):
+        return None
+    if has(r"\b(?:we can|we could|we would|as i will|i (?:want to|am) (?:assure|explain|discuss))\b",t) and not has(r"\b(?:will need|should|appropriate|i (?:favor|believe|prefer|expect)|my baseline|warranted|necessary)\b",t):
+        return None
+    if has(r"\b(?:cutting|lowering|raising|increasing) (?:the )?rate[s]? (?:may|could|would|might|can) (?:be risky|cause|lead|hurt|harm|make|create|risk)",t):
+        return None
+    conditional=has(r"\b(?:if|unless|could|might|may|consider|considered|in that case|possibly|potentially|depending)\b",t)
+    if conditional and not has(r"\b(?:my baseline|as (?:i |we )?expect|in line with|i (?:expect|favor|believe|support|would favor|would support|anticipate)|we (?:expect|will|should|need))",t):
+        return None
+    # Describing today's stance is different from advocating its continuation.
+    if has(r"\b(?:remains?|is|still|currently) (?:somewhat |very |moderately )?(?:restrictive|accommodative)\b",t) and not has(r"should|will|need|favor|support|necessary|warranted|appropriate|prefer|must|want",t):
+        return None
+    up,down=has(TIGHTER,t),has(EASIER,t)
+    if has(r"\b(?:maintain|hold(?:ing)?|keep) (?:the |our |current |monetary |policy |at its |a |somewhat |modestly |slightly |sufficiently )+restrictive\b",t):
+        up=True
+    if up and down:
+        return None
+    if up or down:
+        return ("rates",1 if up else -1,.5 if conditional else 1.)
+    if has(HOLD,t) and not has(r"\b(?:in a good (?:position|place) to (?:raise|lower|cut|ease|tighten)|would allow|would enable)\b",t):
+        return ("hold",0,1.)
+    if has(r"\b(?:our |fed.s |the )?(?:balance sheet|asset purchases|runoff)\b",t):
+        up,down=has(BALUP,t),has(BALDN,t)
+        if up!=down and has(r"\b(?:we (?:should|will|need)|i (?:expect|favor|support|prefer|believe)|should (?:begin|start|continue|end|stop))\b",t):
+            return ("assets",1 if up else -1,.5 if conditional else 1.)
+    return None
+
+
+def speech_excerpts(body):
+    ranked=[]
+    for i,s in enumerate(sentences(body)):
+        if 35<=len(s)<=650 and has(SPEECH_TOOL,s):
+            view=speech_view(s)
+            if view:
+                ranked.append((view[2],i,s))
+    if not ranked:
+        return select(body,"C",5)
+    unique={}
+    for strength,i,s in ranked:
+        unique.setdefault(s,(-strength,i))
+    return sorted(sorted(unique,key=unique.get)[:5],key=lambda s:unique[s][1])
+
+
+def speech_signal(excerpts):
+    views=[(speech_view(s),i) for i,s in enumerate(excerpts) if speech_view(s)]
+    if not views:
+        return None,None
+    strongest=max(x[0][2] for x in views)
+    top=[(v,i) for v,i in views if v[2]==strongest]
+    if any(v[0]=="rates" for v,i in top):
+        top=[(v,i) for v,i in top if v[0]!="assets"]
+    if len({v[1] for v,i in top})>1:
+        return None,None
+    (topic,sign,weight),index=min(top,key=lambda x:len(excerpts[x[1]]))
+    return sign*weight*(2. if topic=="rates" else 1.5),{"index":index,"topic":topic}

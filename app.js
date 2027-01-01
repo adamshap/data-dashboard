@@ -20350,7 +20350,7 @@ async function runChartPreset(key,request) {
     case "fomc-statement":
     case "fomc-tone":
       return executeBriefing({kind:"fomcTone",toneSource:key==="fomc-speeches"?"speech":key==="fomc-press"?"press":key==="fomc-statement"?"statement":"minutes",
-        toneMethod:request?.toneMethod==="auto"?"auto":"apel",
+        toneMethod:request?.toneMethod==="auto"?"auto":"apel",speechFilter:request?.speechFilter,
         years:request?.years || (key==="fomc-speeches"?-1:0)},await briefingModule(),{newChart:true});
     case "expectations":
       return executeBriefing({kind:"expectations"},await briefingModule(),{newChart:true});
@@ -20443,6 +20443,20 @@ function fomcToneShortcut(text) {
   const subject=base.replace(/’/g,"'")
     .replace(/^(?:how (?:hawkish|dovish) (?:was|were|is|are) (?:the )?|(?:tone|sentiment|hawk dove|hawkish dovish)(?: index)? (?:of |in |from )(?:the )?)/,"")
     .replace(/ (?:tone|sentiment|hawk dove|hawkish dovish)(?: tone)?(?: index| chart)?$/,"");
+  const who=subject.match(/^(?:speeches (?:by|from|of) (?:the )?(.+)|(.+?)(?:'s|')? speeches)$/);
+  if (who) {
+    const speaker=(who[1]||who[2]).replace(/\./g,"").replace(/^(?:the )?(?:fed|fomc|federal reserve) (?:bank )?(?:of )?/,"")
+      .replace(/ (?:fed|federal reserve)(?: bank)?(?: president)?$/,"");
+    const aliases={sf:"San Francisco",ny:"New York",kc:"Kansas City",philly:"Philadelphia",
+      "beth hammack":"Beth Hammack","beth hammock":"Beth Hammack",hammack:"Beth Hammack",
+      "mary daly":"Mary Daly","mary c daly":"Mary Daly",daly:"Mary Daly"};
+    const speechFilter=/^(?:reserve bank )?presidents?$/.test(speaker)?"presidents":
+      /^(?:governors?|board(?: of governors)?)$/.test(speaker)?"Board of Governors":
+      Object.hasOwn(aliases,speaker)?aliases[speaker]:
+      ["Boston","New York","Philadelphia","Cleveland","Richmond","Atlanta","Chicago","St. Louis","Minneapolis","Kansas City","Dallas","San Francisco"]
+        .find(bank=>bank.toLowerCase().replace(".","")===speaker);
+    if (speechFilter) return {action:"preset",key:"fomc-speeches",years,toneMethod,speechFilter};
+  }
   if (/^(?:(?:fomc|fed|federal reserve)(?: (?:bank )?(?:governors?|presidents?)(?:'s|')?)? )?speeches$/.test(subject) ||
       /^(?:next (?:fed|fomc) (?:speech|speaker)|(?:fed|fomc) speakers?(?: calendar| schedule)?|who(?:'s| is)? (?:speaks|speaking) next (?:at|from) (?:the )?fed|who(?:'s| is) (?:the )?next fed speaker)$/.test(subject))
     return {action:"preset",key:"fomc-speeches",years,toneMethod};

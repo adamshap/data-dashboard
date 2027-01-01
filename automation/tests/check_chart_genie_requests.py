@@ -11906,6 +11906,48 @@ def run_chart_case(page, case, url, *, live=False):
                     return "miss","Incomplete FOMC replication ZIP",case["request"]
         if not was_open:
             summary.click()
+    if speech_filter := case.get("checkSpeechFilter"):
+        select = page.locator("#fomc-speaker")
+        expect(select).to_have_value(speech_filter)
+        if not page.evaluate("""f=>{
+            const m=briefingView.model;
+            return m.speech && m.rows.length && m.rows.every(r=>f==="presidents" ?
+                r.bank!=="Board of Governors" : r.bank===f || r.speaker===f) &&
+                document.documentElement.scrollWidth<=innerWidth+1;
+        }""",speech_filter):
+            return "miss","Incorrect speaker selection",case["request"]
+        if speech_filter=="Beth Hammack":
+            page.locator("#fomc-range").select_option("0")
+            page.wait_for_function("briefingView.model.years===0 && briefingView.model.ai")
+            url=page.evaluate("briefingView.model.rows.find(r=>r.meeting==='2026-11-17').source")
+            page.locator("#fomc-release").select_option(url)
+            expect(page.locator("#fomc-value")).to_have_text("No clear signal")
+            expect(page.locator("#fomc-source")).to_have_attribute("href",url)
+            if not page.evaluate("""()=>{
+                const m=briefingView.model, r=m.rows[m.index];
+                return r.value===null && !r.focus && $("fomc-explanation").textContent.includes("no clear") &&
+                    chart.options.plugins.tooltip.callbacks.label({dataIndex:m.index})[0]==="No clear signal";
+            }"""):
+                return "miss","Unsupported policy signal",case["request"]
+        if speech_filter=="San Francisco":
+            select.select_option("Mary Daly")
+            page.wait_for_function("briefingView.model.speaker==='Mary Daly'")
+            page.locator("#fomc-range").select_option("0")
+            page.wait_for_function("briefingView.model.years===0")
+            page.locator("#fomc-measure").select_option("auto")
+            page.wait_for_function("briefingView.model.ai")
+            if not page.evaluate("""()=>{
+                const m=briefingView.model;
+                return m.rows.every(r=>r.speaker==="Mary Daly") &&
+                    m.rows.some(r=>r.meeting==="2026-11-12" && r.transcript) &&
+                    m.rows.some(r=>r.meeting==="2026-11-13" && r.transcript);
+            }"""):
+                return "miss","SF Fed transcript history",case["request"]
+            page.locator("#fomc-document").select_option("minutes")
+            expect(select).to_be_hidden()
+            page.locator("#fomc-document").select_option("speech")
+            expect(select).to_be_visible()
+            expect(select).to_have_value("")
     if speech_check := case.get("checkSpeeches"):
         expect(page.locator("#fomc-document")).to_have_value("speech")
         expect(page.locator("#fomc-measure")).to_have_value("auto" if speech_check=="auto" else "apel")
