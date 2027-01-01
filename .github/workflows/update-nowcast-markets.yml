@@ -1,0 +1,69 @@
+name: Update nowcast comparisons
+on:
+  schedule:
+    # Cleveland Fed normally posts around 10 a.m. on business days.
+    - cron: '15 10,11 * * 1-5'
+      timezone: America/New_York
+    # Snapshot the same 5 p.m. cutoff on weekends and delayed runs.
+    - cron: '0,30 17 * * *'
+      timezone: America/New_York
+    - cron: '37 18 * * *'
+      timezone: America/New_York
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main' && github.repository == 'adamshap/data-dashboard'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: nowcast-comparisons
+      cancel-in-progress: false
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Test references, publication dates and median calculations
+        run: python3 -m unittest discover -s tools -p 'test_public_*nowcasts.py'
+      - name: Read published targets and external estimates
+        run: python3 -u tools/nowcast_markets.py
+      - name: Save only changes to the comparison file
+        id: commit
+        run: |
+          git add -- assets/nowcast-markets.json
+          if git diff --cached --quiet; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh dated comparisons for published nowcasts'
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              echo 'changed=true' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            git fetch origin main
+            git diff --quiet HEAD^ FETCH_HEAD -- assets/nowcast-markets.json || exit 1
+            git rebase FETCH_HEAD
+          done
+          exit 1
+  deploy:
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/publish.yml
+    secrets:
+      ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}

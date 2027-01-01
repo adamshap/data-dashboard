@@ -1,0 +1,103 @@
+{
+  "asOf": "2026-12-31T17:00:00-05:00",
+  "rows": {
+    "activity-barometer": {
+      "kalshi": {
+        "url": "https://kalshi.com/markets/kxgdp/kxgdp/kxgdp-27jan28",
+        "value": "1.1–1.5%"
+      },
+      "period": "2026Q4",
+      "polymarket": {
+        "url": "https://polymarket.com/event/us-gdp-growth-in-q4-2026",
+        "value": "<1.5%"
+      }
+    },
+    "core/now": {
+      "cleveland": {
+        "date": "2026-12-31",
+        "url": "https://www.clevelandfed.org/indicators-and-data/inflation-nowcasting",
+        "value": "0.28%"
+      },
+      "kalshi": {
+        "url": "https://kalshi.com/markets/kxpcecore/us-core-pce-inflation/kxpcecore-26dec",
+        "value": "0.2%"
+      },
+      "period": "2026-12",
+      "polymarket": {
+        "url": "https://polymarket.com/event/core-pce-mom-december-2026",
+        "value": "0.2%"
+      }
+    },
+    "core_cpi/now": {
+      "cleveland": {
+        "date": "2026-12-31",
+        "url": "https://www.clevelandfed.org/indicators-and-data/inflation-nowcasting",
+        "value": "0.24%"
+      },
+      "kalshi": {
+        "url": "https://kalshi.com/markets/kxcpicore/cpi-core/kxcpicore-26dec",
+        "value": "0.2%"
+      },
+      "period": "2026-12",
+      "polymarket": {
+        "url": "https://polymarket.com/event/core-cpi-mom-december-2026",
+        "value": "0.2%"
+      }
+    },
+    "cpi/now": {
+      "cleveland": {
+        "date": "2026-12-31",
+        "url": "https://www.clevelandfed.org/indicators-and-data/inflation-nowcasting",
+        "value": "0.00%"
+      },
+      "kalshi": {
+        "url": "https://kalshi.com/markets/kxcpi/cpi/kxcpi-26dec",
+        "value": "-0.1–0.0%"
+      },
+      "period": "2026-12",
+      "polymarket": {
+        "url": "https://polymarket.com/event/december-inflation-us-monthly-20270113",
+        "value": "0.0%"
+      }
+    },
+    "employment-barometer": {
+      "kalshi": {
+        "url": "https://kalshi.com/markets/kxpayrolls/jobs-numbers/kxpayrolls-26dec",
+        "value": "76–100k"
+      },
+      "period": "2026-12",
+      "polymarket": {
+        "url": "https://polymarket.com/event/how-many-jobs-added-in-december-20270108",
+        "value": "75–100k"
+      }
+    },
+    "headline/now": {
+      "cleveland": {
+        "date": "2026-12-31",
+        "url": "https://www.clevelandfed.org/indicators-and-data/inflation-nowcasting",
+        "value": "0.14%"
+      },
+      "kalshi": {
+        "url": "https://kalshi.com/markets/kxpcehead/us-headline-pce-inflation/kxpcehead-27jan28",
+        "value": "0.1%"
+      },
+      "period": "2026-12",
+      "polymarket": {
+        "url": "https://polymarket.com/event/pce-mom-december-2026",
+        "value": "0.1%"
+      }
+    },
+    "unemployment-barometer": {
+      "kalshi": {
+        "url": "https://kalshi.com/markets/kxu3/kxu3/kxu3-26dec",
+        "value": "4.0%"
+      },
+      "period": "2026-12",
+      "polymarket": {
+        "url": "https://polymarket.com/event/december-unemployment-rate-20270108",
+        "value": "4.0%"
+      }
+    }
+  },
+  "schema": 1
+}

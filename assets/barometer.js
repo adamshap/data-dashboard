@@ -307,6 +307,149 @@
       return point;
     });
   }
+  // External comparisons are independent of the estimates and update histories.
+  // Match both the dial and its exact reference period, even across a tab restore.
+  const marketLabels = {
+    "headline/now":"Headline PCE", "core/now":"Core PCE",
+    "cpi/now":"Headline CPI", "core_cpi/now":"Core CPI",
+    "employment-barometer":"Payrolls", "unemployment-barometer":"Unemployment",
+    "activity-barometer":"Real GDP"
+  };
+  const marketSources = [
+    ["cleveland","Cleveland Fed",/^https:\/\/www\.clevelandfed\.org\/indicators-and-data\/inflation-nowcasting$/],
+    ["kalshi","Kalshi",/^https:\/\/kalshi\.com\/markets\/[a-z0-9_/-]+$/i],
+    ["polymarket","Polymarket",/^https:\/\/polymarket\.com\/event\/[a-z0-9_-]+$/i]
+  ];
+  let comparisonFile, comparisonChecked=0;
+  function comparisons() {
+    if (!comparisonFile || Date.now()-comparisonChecked>300000) {
+      comparisonChecked=Date.now();
+      comparisonFile=window.DashboardData.download("assets/nowcast-markets.json","no-store")
+        .catch(()=>null);
+    }
+    return comparisonFile;
+  }
+  function comparisonRows(snapshot,key,period) {
+    const row=snapshot?.rows?.[key], stamp=snapshot?.asOf;
+    if (snapshot?.schema!==1 || !row || row.period!==period ||
+        !/^\d{4}-\d\d-\d\dT17:00:00-0[45]:00$/.test(stamp)) return [];
+    const age=Date.now()-Date.parse(stamp);
+    const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/New_York"}).format(Date.now());
+    const result=[];
+    for (const [name,label,link] of marketSources) {
+      const item=row[name];
+      const unit=key==="employment-barometer"?"k":"%";
+      if (!item || !link.test(item.url) || typeof item.value!=="string" ||
+          !/^[<≤≥>]?[−-]?\d{1,5}(?:\.\d{1,2})?(?:–[−-]?\d{1,5}(?:\.\d{1,2})?)?[%k]$/.test(item.value) ||
+          !item.value.endsWith(unit)) continue;
+      const fed=name==="cleveland", day=fed?item.date:stamp.slice(0,10);
+      if (fed && (!key.endsWith("/now") || !/^\d{4}-\d\d-\d\d$/.test(day) ||
+          !/^[-−]?\d{1,2}\.\d{2}%$/.test(item.value))) continue;
+      // Today's Fed publication can arrive before today's market close.
+      const lag=Date.parse(today)-Date.parse(day);
+      if (fed ? !(lag>=0 && lag<=7*86400000) : !(age>=0 && age<27*3600000)) continue;
+      result.push({label,day,url:item.url,value:item.value.replaceAll("-","−"),fed});
+    }
+    return result;
+  }
+  function marketComparison(root,history,make) {
+    if (!history.before || !window.matchMedia ||
+        !["pce-nowcast-barometer","activity-barometer","employment-barometer","unemployment-barometer"].includes(root.id))
+      return ()=>{};
+    const desktop=window.matchMedia("(min-width:641px)");
+    const box=make("div","","market-comparison"),button=make("button","Compare","market-inline");
+    const panel=make("section","","market-detail");
+    const shortDate=new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",timeZone:"UTC"});
+    const month=new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
+    panel.id=root.id+"-comparison";
+    button.type="button";
+    button.setAttribute("aria-controls",panel.id);
+    button.setAttribute("aria-expanded","false");
+    box.hidden=panel.hidden=true;
+    box.append(button);
+    history.before(box);
+    let current, sequence=0, shown="";
+    function close() {
+      button.setAttribute("aria-expanded","false");
+      if (desktop.matches) panel.hidden=true;
+    }
+    function position() {
+      close();
+      if (desktop.matches) box.append(panel);
+      else {
+        history.querySelector("summary").after(panel);
+        panel.hidden=!shown;
+      }
+    }
+    position();
+    desktop.addEventListener("change",position);
+    button.addEventListener("click",()=>{
+      if (!panel.hidden) return close();
+      panel.hidden=false;
+      button.setAttribute("aria-expanded","true");
+    });
+    function outside(e) {
+      if (!panel.hidden && desktop.matches && !box.contains(e.target)) close();
+    }
+    document.addEventListener("click",outside);
+    document.addEventListener("focusin",outside);
+    box.addEventListener("keydown",e=>{
+      if (e.key==="Escape" && !panel.hidden) {
+        close();
+        button.focus();
+        e.stopPropagation();
+      }
+    });
+    function clear() {
+      close();
+      shown="";
+      box.hidden=panel.hidden=true;
+      panel.replaceChildren();
+    }
+    async function refresh() {
+      const token=++sequence;
+      if (!current || document.hidden) return;
+      const {key,period}=current;
+      try {
+        const snapshot=await comparisons();
+        if (sequence!==token) return;
+        const rows=comparisonRows(snapshot,key,period);
+        if (!rows.length) return clear();
+        const identity=JSON.stringify([key,period,rows]);
+        if (identity===shown) return;
+        const when=key==="activity-barometer"?period.replace(/(\d+)Q(\d)/,"Q$2 $1"):month.format(new Date(period+"-01"));
+        const heading=marketLabels[key]+" · "+when+(key.endsWith("/now")?" · m/m":"");
+        button.setAttribute("aria-label","Compare "+heading+" nowcasts");
+        panel.setAttribute("aria-label",heading+" estimates");
+        panel.replaceChildren(make("strong",heading,"market-heading"));
+        for (const {label,day,url,value} of rows) {
+          const row=make("div","","market-row");
+          const a=make("a",label), date=make("time",shortDate.format(new Date(day)));
+          a.href=url;
+          a.target="_blank";
+          a.rel="noopener noreferrer";
+          date.dateTime=day;
+          row.append(a,date,make("strong",value));
+          panel.append(row);
+        }
+        if (rows.some(r=>!r.fed)) panel.append(make("p","Market medians at 5 p.m. ET","market-caption"));
+        shown=identity;
+        box.hidden=false;
+        panel.hidden=desktop.matches && button.getAttribute("aria-expanded")!=="true";
+      } catch {
+        if (sequence===token) clear();
+      }
+    }
+    document.addEventListener("dashboard-history-check",refresh);
+    document.addEventListener("visibilitychange",refresh);
+    history.addEventListener("toggle",()=>{if (history.open) refresh();});
+    window.setInterval(refresh, 600000);
+    return (key,period,value)=>{
+      if (current?.key!==key || current?.period!==period || !Number.isFinite(value)) clear();
+      current=Object.hasOwn(marketLabels,key) && period && Number.isFinite(value)?{key,period}:null;
+      refresh();
+    };
+  }
   function dialControls(root,inflation) {
     const history=root.querySelector(".barometer-history");
     const dial=root.querySelector(".barometer-dial");
@@ -327,6 +470,7 @@
     movement.id=root.id+"-movement";
     movement.append(make("summary","What moved the needle?"),body);
     history.querySelector("summary").after(views,updates);
+    const compareMarkets=marketComparison(root,history,make);
     history.append(movement);
     function chooseView(showRecent) {
       recent.setAttribute("aria-pressed",String(showRecent));
@@ -543,6 +687,7 @@
       else if (!history.contains(movement)) history.append(movement);
     });
     return (key,date,value,period,revision,hasHistory=true)=>{
+      compareMarkets(key,period,value);
       // A current nowcast can have updates before its first historical month.
       long.disabled=!hasHistory;
       const switchToUpdates=!hasHistory && updates.hidden && Number.isFinite(value);

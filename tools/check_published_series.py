@@ -15,7 +15,7 @@ PANELS = ("", "labor-", "spending-", "financial-", "fiscal-", "education-", "dem
 SUPPLEMENT = ("assets/coverage/manifest.json", "assets/sep-dots.json", "assets/implied-path.json",
               "assets/implied-path-recent.json", "assets/brent-futures.json", "assets/brent-history.json",
               "assets/state-education.json", "assets/wti-futures.json", "assets/briefing-compensation.json",
-              "assets/russell-2000-year-end.json", "treasury-curves.json")
+              "assets/russell-2000-year-end.json", "assets/nowcast-markets.json", "treasury-curves.json")
 
 
 def fingerprint(prefix, read):
