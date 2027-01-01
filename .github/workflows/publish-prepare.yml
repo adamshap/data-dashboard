@@ -77,6 +77,8 @@ jobs:
         run: |
           node tools/test-private-build.cjs
           python -m unittest discover -s tools -p 'test_pce*.py'
+          python tools/backend_audit.py --against-parent
+          python tools/test_public_release_rehearsal.py
           python tools/test_series_freshness.py
           python tools/test_chart_catalog.py
           python .github/test_release_clock.py

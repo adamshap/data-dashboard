@@ -175,6 +175,7 @@ jobs:
         if: steps.barometer.outcome == 'success'
         id: commit
         run: |
+          python tools/stable_forecasts.py activity
           python automation/validate_barometers.py --group activity
           if [[ "${{ inputs.rebuild_inflation_barometer }}" == "true" ]]; then
             git add .github/build-inputs/barometer-config.json.enc .github/build-inputs/barometer-state.json.enc barometer.json barometer-quarter.json barometer-year.json barometer-measures.json
