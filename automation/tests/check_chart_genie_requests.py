@@ -6218,7 +6218,7 @@ def check_command_box(page, case):
     def phone():
         return page.evaluate("matchMedia('(max-width:640px), (max-width:960px) and (max-height:500px) and (pointer:coarse)').matches")
 
-    def layout(section, ask_heading="Time series"):
+    def layout(section, ask_heading="Time series", *, histogram=False):
         wait_for_genie_section(page)
         mobile = phone()
         expect(page.locator("#command-toggle")).to_have_count(0)
@@ -6231,7 +6231,11 @@ def check_command_box(page, case):
             expect(tabs[section]).to_have_attribute("aria-current", "page")
             expect(ask).to_have_accessible_name("Ask Genie")
             expect(page.locator("#return-to-series")).to_be_hidden()
-            expect(page.get_by_role("button", name=re.compile(r"^Back to (chart|time series)$", re.I))).to_have_count(0)
+            back = page.get_by_role("button", name=re.compile(r"^Back to (chart|time series)$", re.I))
+            expect(back).to_have_count(1 if histogram else 0)
+            if histogram:
+                expect(back).to_have_id("briefing-exit")
+                expect(back).to_have_accessible_name("Back to time series")
             if not panel.evaluate("""el => {
                 const row = ["#genie-ask","#menu-interactive > summary","#menu-calculators > summary"]
                     .map(s => el.querySelector(s).getBoundingClientRect());
@@ -6500,7 +6504,10 @@ def check_command_box(page, case):
             expand_chart_topic(page, button)
             button.click()
             page.wait_for_function("!$('chart-command').readOnly", timeout=PRESET_COMMAND_TIMEOUT_MS)
-            if issue := layout("charts"):
+            # These shortcuts open editable time series or a histogram in Ask
+            # Genie. The other presets have their own interactive chart controls.
+            ask_options = case["askOptions"].get(key)
+            if issue := layout("ask" if ask_options else "charts", histogram=key=="histogram"):
                 return f"{key}: {issue}"
             expect(field).to_have_value(draft)
             if key=="job-flows":
@@ -6514,22 +6521,31 @@ def check_command_box(page, case):
                 expect(page.locator("#chart-options:visible,#chart-history-options:visible")).to_have_count(1)
                 menu = open_chart_menu(page, history)
                 expect(menu.locator("summary")).to_have_accessible_name("Options")
-                rows=menu.evaluate("""menu=>{
+                if ask_options:
+                    expected_menu = "chart-history-options" if key=="histogram" else "chart-options"
+                    expect(menu).to_have_id(expected_menu)
+                    expect(menu.locator("#edit-in-genie")).to_be_hidden()
+                rows=menu.evaluate("""(menu,inChart)=>{
                     const box=el=>el.getBoundingClientRect(), title=box($("mobile-chart-title"));
                     const trigger=box(menu.querySelector("summary")), panel=box(menu.querySelector(".control-panel"));
-                    if (Math.abs(title.top+title.height/2-trigger.top-trigger.height/2)>3 ||
-                        trigger.left<title.right-1 || trigger.height<44 || panel.right>innerWidth || panel.left<0 ||
+                    if (inChart && (Math.abs(title.top+title.height/2-trigger.top-trigger.height/2)>3 ||
+                        trigger.left<title.right-1)) return [];
+                    if (trigger.height<44 || trigger.left<0 || trigger.right>innerWidth || panel.right>innerWidth || panel.left<0 ||
                         Math.abs(panel.right-trigger.right)>2 || panel.top<trigger.bottom) return [];
                     const items=[...menu.querySelectorAll("input,button,#fomc-style")].filter(el=>el.checkVisibility());
                     const visual=items.slice().sort((a,b)=>box(a).top-box(b).top || box(a).left-box(b).left);
                     if (items.some((el,i)=>el!==visual[i])) return "Tab order differs from the visible order";
                     return items.map(el=>el.id);
-                }""")
+                }""",ask_options is None)
                 shared=case["sharedOptionOrder"]
                 settings=[]
                 if key in ("inflation","inflation-bands"):
                     settings.append("stack-show")
-                if key in ("path","oil"):
+                if ask_options:
+                    settings,shared=ask_options,[]
+                elif key=="forecast":
+                    settings=case["forecastOptions"]
+                elif key in ("path","oil"):
                     settings.append("curve-labels" if key=="path" else "oil-labels")
                 elif key=="fomc-tone":
                     settings.extend(case["toneOptionOrder"])
