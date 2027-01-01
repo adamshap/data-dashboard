@@ -9,7 +9,8 @@ on:
       - .github/workflows/chart-genie-background.yml
       - .github/workflows/publish*.yml
   schedule:
-    - cron: '43 10 * * *'
+    - cron: '0 2 * * *'
+      timezone: America/Los_Angeles
   workflow_dispatch:
     inputs:
       requests:
