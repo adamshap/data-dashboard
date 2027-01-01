@@ -1,0 +1,19 @@
+{
+  "source": "TradingView economic calendar",
+  "observations": [
+    {
+      "ticker": "USNFP",
+      "period": "2026-12",
+      "release": "2027-01-08T13:30:00Z",
+      "observed": "2027-01-01T20:43:17.154213Z",
+      "value": 67
+    },
+    {
+      "ticker": "USUR",
+      "period": "2026-12",
+      "release": "2027-01-08T13:30:00Z",
+      "observed": "2027-01-01T20:43:17.154213Z",
+      "value": 4.1
+    }
+  ]
+}
