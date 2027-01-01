@@ -18,6 +18,7 @@ on:
       test_base:
         value: ${{ jobs.build.outputs.test_base }}
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -192,10 +193,17 @@ jobs:
           python automation/companion_dashboards.py --output _site
       - name: Install the browser test client
         run: pip install -r automation/chart-genie-test-requirements.txt
+      - name: Archive verified public forecasts before staging the next release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python tools/test_release_comparison.py
+          python tools/test_forecast_archive.py
+          python tools/forecast_archive.py "$RUNNER_TEMP/previous-dials.json" "$RUNNER_TEMP/forecast-archive.json" "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
       - name: Stage release charts and downloadable PDFs
         run: |
           python tools/test_gdp_release.py
-          python tools/stage_release_days.py _site
+          python tools/stage_release_days.py _site "$RUNNER_TEMP/forecast-archive.json"
       - name: Render first-screen heat maps from this release
         run: python automation/stage_heatmaps.py --channel chrome --site _site
       - name: Render the sharing image from the published PCE heatmap
@@ -207,9 +215,6 @@ jobs:
           catalogs=$(python tools/check_published_series.py _site)
           printf 'catalogs=%s\n' "$catalogs" >> "$GITHUB_OUTPUT"
           release="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          # Carry forward only the readings that made it to the public site.
-          curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 15 \
-            "https://econheatmap.org/assets/dial-details.json?before=$release" -o "$RUNNER_TEMP/previous-dials.json"
           python automation/dial_details.py _site/assets/dial-details.json "$RUNNER_TEMP/previous-dials.json"
           cp _site/assets/dial-details.json "$RUNNER_TEMP/candidate-dials.json"
           printf '%s\n' "$release" > _site/chart-genie-release.txt
@@ -236,6 +241,7 @@ jobs:
           path: |
             ${{ runner.temp }}/previous-dials.json
             ${{ runner.temp }}/candidate-dials.json
+            ${{ runner.temp }}/forecast-archive.json
           retention-days: 60
           if-no-files-found: error
       - uses: actions/configure-pages@v6

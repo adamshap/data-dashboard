@@ -99,7 +99,15 @@ def previous():
     return cache
 
 
-def attach(reports, timestamps, prices, eastern):
+def frozen(archive, ticker, period, release):
+    points = archive["history"].get(ticker, {}).get(period, [])
+    for stamp, value, revision in reversed(points):
+        if instant(stamp) < release:
+            return number(value)
+    return None
+
+
+def attach(reports, timestamps, prices, eastern, archive=None):
     cache, dials, calendars = None, None, {}
     for tab, fields in FIELDS.items():
         for packet in reports[tab] if tab == "gdp" else [reports[tab]]:
@@ -120,7 +128,12 @@ def attach(reports, timestamps, prices, eastern):
                     if cache is None:
                         cache = previous()
                     actual, consensus, forecast = cache.get(identity, (None, None, None))
-                    if identity not in cache and (tab != "gdp" or packet["stage"] == 1):
+                    eligible = tab != "gdp" or packet["stage"] == 1
+                    if archive is not None and eligible and forecast is None:
+                        forecast = frozen(archive, ticker, period, release)
+                        if forecast is None:
+                            print(f"::warning::No pre-release publication for {ticker} {period}")
+                    elif archive is None and identity not in cache and eligible:
                         if dials is None:
                             dials = json.loads(fetch("https://econheatmap.org/assets/dial-details.json"))
                         forecast = published(dials.get(key, {}), period, release,
