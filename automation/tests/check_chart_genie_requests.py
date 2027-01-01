@@ -12483,6 +12483,17 @@ def run_chart_case(page, case, url, *, live=False):
                     csv.length>=m.rows.length+1 && (await createChartPNG()).size>5000;
             }""")
         if tool=="imports":
+            if label := case.get("importPartsLabel"):
+                parts=panel.locator('[data-control="accessories"]')
+                expect(parts).to_have_accessible_name(label)
+                expect(parts).to_contain_text(label)
+                if not page.evaluate("""label=>{
+                    const {engine,model:m}=chart.activity;
+                    const named=d=>d.componentId==="accessories" && d.label===label;
+                    return chart.data.datasets.some(named) && engine.configuration(m,true).data.datasets.some(named) &&
+                        m.csv[0].includes(label+" ($ billions)");
+                }""",label):
+                    return "miss","Computer parts label must match on screen and in both exports",label
             if not check_activity_mode("levels") or not page.evaluate("""()=>{
                 const s=data.series.find(s=>s.id==="ai_sensitive_imports");
                 const [line,...bars]=chart.data.datasets;
@@ -12504,6 +12515,43 @@ def run_chart_case(page, case, url, *, live=False):
                     return "miss","Selected import basket, comparison or download",mode
             panel.locator('[data-control="metals"]').click()
             panel.locator('[data-control="levels"]').click()
+            if categories := case.get("spendingCategories"):
+                panel.locator('[data-control="spending"]').click()
+                expect(panel).to_have_attribute("data-tool","spending",timeout=15000)
+                expect(panel.locator(".activity-key button")).to_have_count(len(categories))
+                for label in categories:
+                    button=panel.get_by_role("button",name=label,exact=True)
+                    expect(button).to_have_attribute("aria-pressed","true")
+                    button.click()
+                    expect(button).to_have_attribute("aria-pressed","false")
+                    button.click()
+                panel.locator('[data-control="software"]').click()
+                for mode in ("levels","growth","share"):
+                    if not check_activity_mode(mode) or not page.evaluate("""()=>{
+                        const m=chart.activity.model,p=activityPacks.get("spending").pack;
+                        const sum=i=>p.equipment[i]+p.centers[i];
+                        return selected.join()==="ai_sensitive_spending" && m.parts.length===2 &&
+                            !m.csv[0].join().includes("Software") && m.rows.every((r,j)=>{
+                            const i=p.dates.indexOf(r.date),v=m.mode==="share"?100*sum(i)/p.business[i]:
+                                m.mode==="growth"?100*(sum(i)/sum(i-4)-1):sum(i);
+                            return r.label.startsWith("Q") && Math.abs(v-m.csv[j+1][1])<1e-6 &&
+                                Math.abs(v-chart.data.datasets[0].data[j])<1e-6;
+                        });
+                    }"""):
+                        return "miss","Quarterly AI-sensitive investment, selection or download",mode
+                panel.locator('[data-control="levels"]').click()
+                panel.locator('[data-control="imports"]').click()
+                expect(panel).to_have_attribute("data-tool","imports",timeout=15000)
+                expect(panel.locator('[data-control="metals"]')).to_have_attribute("aria-pressed","true")
+        elif tool=="spending":
+            if not check_activity_mode("levels") or not page.evaluate("""()=>{
+                const p=activityPacks.get("spending").pack,m=chart.activity.model;
+                const series=data.series.find(s=>s.id==="ai_sensitive_spending");
+                return m.parts.length===3 && m.rows.at(-1).date===p.dates.at(-1) &&
+                    m.rows.every((r,j)=>Math.abs(r.value-series.rates.reported[data.dates.indexOf(r.date)])<1e-6 &&
+                        Math.abs(r.value-r.values.reduce((a,b)=>a+b,0))<1e-6);
+            }"""):
+                return "miss","AI-sensitive spending must open on the latest complete BEA quarter",tool
         elif tool=="gdp":
             if not check_activity_mode("detail") or not page.evaluate("""()=>{
                 const m=chart.activity.model;
