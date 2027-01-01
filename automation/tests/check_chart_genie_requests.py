@@ -1586,7 +1586,20 @@ def check_control_parity(page, spec):
         if (spec.unchanged && before!==JSON.stringify(plots.map(d=>[d.label,d.data])))
             return "Unexpected edit of the plot after "+spec.commands;
         const control=spec.expect==="flow-measure" ? $("flow-measure").querySelector(":checked") : $(spec.expect);
-        if (spec.expect && (!control?.getBoundingClientRect().width || control.value!==spec.value))
+        if (spec.checkHistoryRange) {
+            const pressed=control.querySelectorAll("button[data-expect-years][aria-pressed=true]");
+            if (pressed.length!==1 || !pressed[0].getBoundingClientRect().width ||
+                pressed[0].disabled || pressed[0].dataset.expectYears!==spec.value)
+                return "Expected exactly one visible, active "+spec.value+"-year History button";
+            const {model,command,engine}=briefingView;
+            if (model.view!=="history" || model.window!==spec.value || command.expectYears!==spec.value)
+                return "The typed range did not update the selected History window";
+            const end=model.calendar.at(-1), start=(Number(end.slice(0,4))-Number(spec.value))+end.slice(4);
+            const months=model.calendar.filter(d=>d>=start);
+            if (months[0]!==start || chart.data.labels.join()!==months.join() ||
+                engine.csvRows(model).slice(1).map(row=>row[0]).join()!==months.join())
+                return "The History plot and CSV must both cover the requested years through the latest month";
+        } else if (spec.expect && (!control?.getBoundingClientRect().width || control.value!==spec.value))
             return spec.expect+" expected "+spec.value+", got "+control?.value+" "+result;
         if (spec.series && plots.length!==spec.series || spec.units && plots.some(d=>d.unit!==spec.units))
             return "Unexpected lines "+plots.map(d=>[d.label,d.unit]);
