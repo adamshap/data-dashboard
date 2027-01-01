@@ -9459,6 +9459,11 @@ def check_genie_navigation(page, case):
         expect(menu.get_by_role("searchbox")).to_be_focused()
         page.keyboard.press("Tab")
         expect(toggle if mobile else first).to_be_focused()
+        if case.get("checkEarlyBlur"):
+            # A resize can hide and blur a topic before the media query callback.
+            (toggle if mobile else first).evaluate("""button => window.addEventListener("resize", () => {
+                if (!button.getClientRects().length) button.blur();
+            }, {once:true})""")
         try:
             page.set_viewport_size({"width": 1280 if mobile else 390, "height": 800})
             expect(first if mobile else toggle).to_be_focused()

@@ -24373,11 +24373,22 @@ function initGenieSections(phone,panel,input,guide) {
   });
   // When the finder changes between columns and an accordion, keep the
   // keyboard on the same topic so Tab and Escape still work inside the menu.
-  matchMedia("(max-width: 660px)").addEventListener("change",({matches})=>{
-    const focused=document.activeElement, topic=focused.closest(".chart-topic");
-    if (!charts.open || !topic || focused.getClientRects().length) return;
-    const target=topic.querySelector(matches ? ".topic-toggle" : "[data-preset]");
+  const topicLayout=matchMedia("(max-width: 660px)");
+  function moveTopicFocus(focused) {
+    const topic=focused.closest(".chart-topic");
+    if (!charts.open || !topic || !charts.contains(topic) || focused.getClientRects().length) return;
+    const target=topic.querySelector(topicLayout.matches ? ".topic-toggle" : "[data-preset]");
     (target.getClientRects().length ? target : tabs.charts).focus();
+  }
+  topicLayout.addEventListener("change",()=>moveTopicFocus(document.activeElement));
+  // Some browsers drop focus as soon as the old layout is hidden, before change fires.
+  let compactAtFocus=topicLayout.matches;
+  charts.addEventListener("focusin",()=>{compactAtFocus=topicLayout.matches;});
+  charts.addEventListener("focusout",({target,relatedTarget})=>{
+    if (relatedTarget || compactAtFocus===topicLayout.matches) return;
+    queueMicrotask(()=>{
+      if (document.activeElement===document.body) moveTopicFocus(target);
+    });
   });
   const form=panel.querySelector("form"), status=panel.querySelector(".command-result");
   let lastChart,lastCalculator,editing=false;
