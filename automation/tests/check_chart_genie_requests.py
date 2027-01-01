@@ -2534,8 +2534,7 @@ def check_path_toggle(page,spec):
         }""")
     # A date commits on blur, while a pointer click is still in progress.
     # Click at the visible location once, without auto-retrying a moved target.
-    if page.locator("#genie-ask").is_visible():
-        open_chart_menu(page,"#chart-history-options")
+    open_chart_menu(page,".control-menu:has(#path-labels)")
     toggle.scroll_into_view_if_needed()
     pos=toggle.bounding_box()
     page.mouse.click(pos["x"]+pos["width"]/2,pos["y"]+pos["height"]/2,delay=95)
@@ -6530,15 +6529,30 @@ def check_command_box(page, case):
                 # Net flows has its own live summary. Test time-series controls on the chart tab.
                 expect(page.locator("#fd-metrics")).to_be_visible()
                 expect(page.locator("#flow-history")).to_be_hidden()
+                if case.get("allChartOptions"):
+                    menu=open_chart_menu(page,"#chart-history-options" if mobile else "#preset-options")
+                    expect(menu.locator("#fd-labels")).to_be_visible()
+                    expect(menu.locator("#preset-values")).to_be_visible()
+                    expect(menu.locator("#rate-recessions")).to_be_hidden()
+                    page.keyboard.press("Escape")
                 page.locator("#fd-history").click()
                 expect(page.locator("#flow-history")).to_be_visible()
             expect(page.locator(".command-result"),f"Missing confirmation for {key}").to_be_visible()
+            if not mobile and case.get("allChartOptions"):
+                expect(page.locator("#chart-options:visible,#chart-history-options:visible,#preset-options:visible")).to_have_count(1)
+                menu=open_chart_menu(page,"#preset-options" if key=="path" else "#chart-options")
+                expect(menu.locator("summary")).to_have_accessible_name("Options")
+                expect(menu.locator("#preset-values" if key=="path" else "#latest-values")).to_be_visible()
+                labels={"path":"#curve-labels","oil":"#oil-labels"}.get(key,"#series-label-toggle")
+                expect(menu.locator(labels)).to_be_visible()
+                expect(menu.locator(labels)).to_be_enabled()
+                page.keyboard.press("Escape")
             if mobile and case.get("sharedOptionOrder"):
                 expect(page.locator("#chart-options:visible,#chart-history-options:visible")).to_have_count(1)
                 menu = open_chart_menu(page, history)
                 expect(menu.locator("summary")).to_have_accessible_name("Options")
                 if ask_options:
-                    expected_menu = "chart-history-options" if key=="histogram" else "chart-options"
+                    expected_menu = "chart-options"
                     expect(menu).to_have_id(expected_menu)
                     expect(menu.locator("#edit-in-genie")).to_be_hidden()
                 rows=menu.evaluate("""(menu,inChart)=>{
@@ -6562,10 +6576,14 @@ def check_command_box(page, case):
                 elif key=="forecast":
                     settings=case["forecastOptions"]
                 elif key in ("path","oil"):
-                    settings.append("curve-labels" if key=="path" else "oil-labels")
+                    settings.extend(["preset-values","curve-labels"] if key=="path" else ["latest-values","oil-labels"])
                 elif key=="fomc-tone":
                     settings.extend(case["toneOptionOrder"])
-                elif key not in case["historyOnly"]:
+                elif key=="imports":
+                    settings.extend(case["aiOptions"])
+                elif key in case["snapshots"]:
+                    settings.extend(case["snapshotOptions"])
+                else:
                     settings.append("recessions")
                     if key in ("inflation","custom-inflation","inflation-bands","inflation-timing","cyclical-pce","job-flows","labor-outcomes","gdp","budget"):
                         settings.append("latest-values")
@@ -8980,8 +8998,7 @@ def check_iterate_rates(page, spec):
             return "Clicking inside a keyboard-edited comparison discarded its pending date"
     elif scenario == "pathLabels":
         toggle = page.locator("#path-labels")
-        if page.locator("#genie-ask").is_visible():
-            open_chart_menu(page,"#chart-history-options")
+        open_chart_menu(page,".control-menu:has(#path-labels)")
         toggle.press("Space")
         page.wait_for_function("!$('path-labels').disabled",timeout=20000)
         if (toggle.is_checked()!=spec["checked"] or not toggle.evaluate(focused)
@@ -10235,9 +10252,12 @@ def run_chart_case(page, case, url, *, live=False):
             if page.locator("#series-picker:visible, .range-group:visible, #date-slider:visible, #series-label-toggle:visible").count():
                 return "miss", "Unrelated time-series controls on a briefing chart", controls
             outlook=controls=="outlook"
-            grouped=outlook  # Outlook now has latest values and target controls on desktop too.
-            if page.locator(".recession-option").is_visible() != (outlook and not grouped) or page.locator("#chart-options").is_visible()!=grouped:
+            menu=open_chart_menu(page,"#chart-options")
+            if page.locator(".recession-option").is_visible()!=outlook:
                 return "miss", "Recession option does not match the chart", controls
+            expect(menu.locator("#latest-values")).to_be_visible()
+            expect(menu.locator("#oil-labels" if controls=="oil" else "#series-label-toggle")).to_be_visible()
+            page.keyboard.press("Escape")
             if page.locator("#chart-style-hint").is_visible() != (controls!="oil" and page.viewport_size["width"]>640):
                 return "miss", "Bar width hint does not match the chart", controls
         if review := case.get("calculatorReview"):
@@ -12471,16 +12491,65 @@ def run_chart_case(page, case, url, *, live=False):
         panel=page.locator("#activity-tools")
         expect(panel).to_be_visible()
         expect(panel).to_have_attribute("data-tool",tool)
+        if options := case.get("checkAIOptions"):
+            def toggle_option(name):
+                menu=open_chart_menu(page,"#chart-options")
+                expect(menu.locator("#inflation-target")).to_be_hidden()
+                menu.get_by_role("button" if name==options[2] else "checkbox",name=name,exact=True).click()
+                if menu.evaluate("el=>el.open"):
+                    page.keyboard.press("Escape")
+            toggle_option(options[0])
+            if not page.evaluate("""()=>{
+                const o=chart.options.plugins.recessionBands, m=chart.activity.model;
+                return o.enabled && o.quarterly===(m.tool==="spending") &&
+                    o.dates.join()===m.rows.map(r=>r.date).join();
+            }"""):
+                return "miss","Recessions must use the selected calendar",tool
+            toggle_option(options[1])
+            if not page.evaluate("""()=>{
+                const boxes=seriesLabelInteractions.get(chart).boxes;
+                return boxes.length===chart.data.datasets.length && boxes.every(b=>b.reading && b.text.endsWith("B"));
+            }"""):
+                return "miss","Show the latest dollar values independently",tool
+            toggle_option(options[1])
+            toggle_option(options[2])
+            if not page.evaluate("""()=>{
+                const boxes=seriesLabelInteractions.get(chart).boxes;
+                return boxes.length===chart.data.datasets.length && boxes.every(b=>!b.reading);
+            }"""):
+                return "miss","Label each selected series without requiring latest values",tool
+            toggle_option(options[1])
         def check_activity_mode(mode):
             panel.locator(f'button[data-control="{mode}"]').click()
             page.wait_for_function("m=>chart?.activity?.model.mode===m",arg=mode)
             return page.evaluate("""async()=>{
                 const {engine,model:m}=chart.activity, csv=m.csv;
                 const png=engine.configuration(m,true);
+                if (["imports","spending"].includes(m.tool)) {
+                    const boxes=seriesLabelInteractions.get(chart).boxes;
+                    if (!chart.options.plugins.recessionBands.enabled || boxes.length!==2*(m.parts.length+1) ||
+                        new Set(boxes.map(b=>b.key)).size!==boxes.length ||
+                        boxes.some(b=>b.x<0 || b.right>chart.width+1 || b.y<0 || b.bottom>chart.height+1)) return false;
+                    const proto=CanvasRenderingContext2D.prototype, write=proto.fillText, printed=[];
+                    proto.fillText=function(text,...args) {
+                        if (this.canvas.width===2220) printed.push(String(text));
+                        return write.call(this,text,...args);
+                    };
+                    try { if ((await createChartPNG()).size<=5000) return false; }
+                    finally { proto.fillText=write; }
+                    if (!chart.data.datasets.every(d=>{
+                        const box=boxes.find(b=>!b.reading && b.text===d.label);
+                        const value=boxes.find(b=>b.key==="value:"+(d.labelId || d.seriesId));
+                        const unit=m.mode==="levels" ? "B" : m.mode==="growth" && d.componentId ? " pp" : "%";
+                        return box && value?.reading && value.text.endsWith(unit) && box.right<=value.x &&
+                            Math.abs(box.y+box.bottom-value.y-value.bottom)<2 && value.text===endpointText(d,d.data.at(-1)) &&
+                            printed.includes(value.text) && printed.join(" ").includes(d.label);
+                    })) return false;
+                } else if ((await createChartPNG()).size<=5000) return false;
                 return m.rows.length>0 && document.documentElement.scrollWidth<=innerWidth+1 &&
                     JSON.stringify(png.data.labels)===JSON.stringify(chart.data.labels) &&
                     JSON.stringify(png.data.datasets.map(d=>d.data))===JSON.stringify(chart.data.datasets.map(d=>d.data)) &&
-                    csv.length>=m.rows.length+1 && (await createChartPNG()).size>5000;
+                    csv.length>=m.rows.length+1;
             }""")
         if tool=="imports":
             if label := case.get("importPartsLabel"):
@@ -12742,8 +12811,10 @@ def run_chart_case(page, case, url, *, live=False):
             return "miss", problem, case["request"]
     if case.get("checkHistogramRecessions"):
         control = page.locator("label.recession-option")
-        if control.is_visible() or page.locator("#chart-options").is_visible():
-            return "miss", "Recessions shown on unemployment histogram", case["request"]
+        menu=open_chart_menu(page,"#chart-options")
+        if control.is_visible() or not menu.locator("#latest-values").is_visible():
+            return "miss", "Histogram needs bar values without recession shading", case["request"]
+        page.keyboard.press("Escape")
         page.locator("#briefing-exit").click()
         open_chart_menu(page, "#chart-options")
         if not control.is_visible():

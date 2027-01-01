@@ -592,6 +592,10 @@
               <details class="chart-display-options control-menu" id="chart-options">
                 <summary><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>Options</summary>
                 <div class="control-panel">
+                  <div id="fomc-appearance" hidden>
+                    <label>Style<select id="fomc-style"><option value="bar">Bars</option><option value="line">Line</option></select></label>
+                    <label><input type="checkbox" id="fomc-chair-changes" checked>Chair changes</label>
+                  </div>
                   <div id="stack-average" hidden>
                     <label class="stack-check"><input id="stack-show" type="checkbox" />Show average</label>
                     <div id="stack-dates" hidden>
@@ -616,13 +620,12 @@
             </div>
           </div>
           <div class="chart-actions">
-            <details class="control-menu" id="fomc-options" hidden>
+            <details class="control-menu" id="preset-options" hidden>
               <summary><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>Options</summary>
               <div class="control-panel">
-                <div id="fomc-appearance">
-                  <label>Style<select id="fomc-style"><option value="bar">Bars</option><option value="line">Line</option></select></label>
-                  <label><input type="checkbox" id="fomc-chair-changes" checked>Chair changes</label>
-                </div>
+                <label id="rate-shading" hidden><input type="checkbox" id="rate-recessions">Recessions</label>
+                <label><input type="checkbox" id="preset-values">End values</label>
+                <label id="flow-labels" hidden><input type="checkbox" id="fd-labels">Label series</label>
               </div>
             </details>
             <details class="control-menu" id="chart-export">
