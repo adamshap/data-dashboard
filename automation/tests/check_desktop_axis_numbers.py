@@ -208,8 +208,9 @@ def main():
             ("show core PCE", True),
         ):
             submit(page, command)
-            assert toggle.is_enabled() == enabled
-            if "trend bar" in command:
+            assert toggle.is_enabled() == enabled, command
+            trend = "trend bar" in command
+            if trend:
                 expect(toggle).to_be_hidden()
                 expect(page.locator("#chart-style-hint")).to_be_visible()
                 expect(page.locator("#chart-style-hint")).to_contain_text("adjust its width")
@@ -218,14 +219,26 @@ def main():
                 expect(page.locator("#chart-options")).to_be_hidden()
                 expect(toggle).to_be_hidden()
                 expect(page.locator("#chart-style-hint")).to_be_hidden()
-            if enabled:
+            if enabled or trend:
                 page.locator("#chart-options summary").click()
                 expect(toggle).to_be_visible()
-                toggle.click()
-                expect(toggle).to_have_attribute("aria-pressed", "true")
-                toggle.click()
-                expect(toggle).to_have_attribute("aria-pressed", "false")
+                expect(toggle).to_be_enabled()
+                # Horizon labels start on, while direct time-series labels start off.
+                expect(toggle).to_have_attribute("aria-pressed", str(trend).lower())
+                for show in (not trend, trend):
+                    toggle.click()
+                    expect(toggle).to_have_attribute("aria-pressed", str(show).lower())
+                    if trend:
+                        expect(page.locator("#latest-values")).to_be_checked()
+                        assert page.evaluate("""show => {
+                            const labels = chart.options.plugins.briefingLabels;
+                            return labels.showValues && labels.showLabels === show &&
+                                chart.options.scales.x.ticks.display === show;
+                        }""", show), command
                 page.locator("#chart-options summary").click()
+                if trend:
+                    expect(toggle).to_be_hidden()
+                    expect(toggle).to_be_disabled()
             canvas = page.locator("#chart")
             tick = canvas.evaluate(TICK, "y")
             canvas.click(position={key: tick[key] for key in ("x", "y")})
