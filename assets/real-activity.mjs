@@ -135,19 +135,20 @@ export function controls(host,state,pack,items,m,update) {
   }
   if (tool==="budget") {
     const pair=items.slice(0,2).map(item=>item.vintage);
-    const extra=items.length===3;
-    const options=pack.sep && !extra?[...pack.vintages,"sep"]:pack.vintages;
-    const format=id=>id==="sep"?pack.sep.releaseLabel:release(id);
-    const choose=pair=>update({},extra?[...pair,"sep"]:pair);
-    field("first","First",options,pair[0],format,d=>d===pair[1],id=>choose([id,pair[1]]));
-    field("second","Second",options,pair[1],format,d=>d===pair[0],id=>choose([pair[0],id]));
-    if (pack.sep && !pair.includes("sep")) {
-      const label=doc.createElement("label"),toggle=doc.createElement("input");
-      toggle.type="checkbox";toggle.checked=extra;toggle.dataset.control="sep";
-      toggle.onchange=()=>update({},toggle.checked?[...pair,"sep"]:pair);
-      label.className="activity-sep";
-      label.append(toggle,"Include Fed SEP");
-      fields.append(label);
+    const extra=items[2]?.vintage || "none";
+    const bench=pack.sep?["sep","spf"]:["spf"];
+    const format=id=>id==="sep"?"Fed SEP":id==="spf"?"SPF":id==="none"?"None":release(id);
+    const choose=pair=>update({},extra==="none"?pair:[...pair,extra]);
+    for (const i of [0,1]) {
+      const other=pair[1-i];
+      const options=extra!=="none" || bench.includes(other)?pack.vintages:[...pack.vintages,...bench];
+      field(i?"second":"first",i?"Second":"First",options,pair[i],format,d=>d===other,
+        id=>choose(i?[other,id]:[id,other]));
+    }
+    if (!pair.some(id=>bench.includes(id))) {
+      const compare=field("compare","Compare with",[...bench,"none"],extra,format,()=>false,
+        id=>update({},id==="none"?pair:[...pair,id]));
+      compare.parentNode.className="activity-compare";
     }
   }
   if (m?.type==="change") {

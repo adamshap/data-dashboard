@@ -51,6 +51,7 @@ try {
     const file=url.pathname.split("/").pop();
     calls.push(file);
     if (file==="index.json") return Response.json(index);
+    if (file==="spf-gdp.json") return new Response(fixtures.get(file) ?? readFileSync(url));
     assert.equal(url.searchParams.get("v"),index[file.split(".")[0]].version);
     return new Response(fixtures.get(file) ?? readFileSync(url));
   };
@@ -142,6 +143,22 @@ try {
   assert.throws(()=>gdpComparisonRows([...items,forecasts[2]]),/invalid/);
   await assert.rejects(gdpComparison(cbo,omb,"cbo-2024-02"),/valid GDP/);
   assert.deepEqual((await gdpComparison(cbo,omb)).items,items);
+  await assert.rejects(gdpComparison("spf","sep"),/annual averages/);
+  const survey=JSON.parse(readFileSync(new URL("../../assets/spf-gdp.json",import.meta.url)));
+  assert.equal(survey.growth.length,4);
+  fixtures.set("spf-gdp.json",JSON.stringify({year:2026,quarter:4,growth:[2.4,2.3,2.1,2.2]}));
+  const annual=(await gdpComparison(cbo,omb,"spf")).items;
+  assert.deepEqual(annual.slice(0,2),items);
+  const spf=gdpComparisonRows(annual);
+  assert.deepEqual(spf.years,[2026,2027,2028,2029]);
+  assert.deepEqual(spf.values[2],[2.4,2.3,2.1,2.2]);
+  assert.equal(annual[2].releaseLabel,"SPF Q4 2026");
+  assert.ok(Math.abs(spf.indices[2][1]-102.4*1.023)<1e-9);
+  assert.deepEqual(await restore(snapshot(annual).snapshot.series.map(s=>s.id)),annual);
+  assert.deepEqual((await gdpComparison("spf",cbo)).items,[annual[2],items[0]]);
+  fixtures.set("spf-gdp.json",JSON.stringify({year:2026,quarter:4,growth:[2.4,null,2.1,2.2]}));
+  await assert.rejects(gdpComparison(cbo,"spf"),/unavailable/);
+  fixtures.delete("spf-gdp.json");
   delete globalThis.document;
 
   // New archives and replacements are discovered without scanning unchanged releases.

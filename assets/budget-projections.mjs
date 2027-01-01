@@ -2,7 +2,7 @@ const root = new URL("../projection-data/", import.meta.url);
 const cache = new Map();
 const months = ["january","february","march","april","may","june","july","august","september","october","november","december"];
 const agencyPattern = /\b(cbo|omb|congressional budget office|office of management and budget|president'?s budget)\b/gi;
-const idPattern = /^projection_(cbo_\d{4}_\d{2}|omb_\d{4}|sep)_([a-f0-9]{16}|q4|gdp)$/;
+const idPattern = /^projection_(cbo_\d{4}_\d{2}|omb_\d{4}|sep|spf)_([a-f0-9]{16}|q4|gdp)$/;
 const origin = "Budget projections";
 
 const normalize = text => text.toLowerCase().replace(/['’]/g,"").replace(/[^a-z0-9]+/g," ").trim();
@@ -270,6 +270,22 @@ export function sepProjection(raw=globalThis.document?.getElementById("okun-sep"
     url:"https://www.federalreserve.gov/monetarypolicy/fomcprojtabl"+date.replaceAll("-","")+".htm"};
 }
 
+// SPF publishes four annual-average growth rates. Load them only on demand,
+// so an unavailable survey cannot interfere with the default SEP chart.
+async function spfProjection() {
+  const url=new URL("./spf-gdp.json",import.meta.url);
+  const data=globalThis.DashboardData?.download
+    ? await DashboardData.download(url,"no-cache") : await (await fetch(url)).json();
+  const {year,quarter,growth}=data || {};
+  if (!Number.isInteger(year) || year<2000 || year>2099 || ![1,2,3,4].includes(quarter) ||
+      !Array.isArray(growth) || growth.length!==4 || !growth.every(n=>Number.isFinite(n) && Math.abs(n)<100))
+    throw new RangeError("The Philadelphia Fed SPF forecast is unavailable.");
+  return {vintage:"spf",key:"gdp",code:"spf_real_gdp_growth",releaseLabel:"SPF Q"+quarter+" "+year,
+    name:"Real GDP growth, year/year",frequency:"Annual",basis:"Calendar year",unit:"Percent",
+    dates:growth.map((v,i)=>[(year+i)+"-12",v]),source:"Philadelphia Fed · Survey of Professional Forecasters",
+    url:"https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/spf-q"+quarter+"-"+year};
+}
+
 async function q4Item(index,vintage) {
   if (vintage==="sep") return sepProjection();
   if (!index[vintage]) return;
@@ -298,8 +314,10 @@ async function q4Item(index,vintage) {
 }
 
 function checkGdpReleases(keys) {
-  if (!(keys.length===2 || (keys.length===3 && keys.includes("sep"))) ||
-      !keys.every(k=>k==="sep" || (typeof k==="string" && gdpVintage.test(k))))
+  if (keys.includes("sep") && keys.includes("spf"))
+    throw new RangeError("The Fed SEP uses Q4/Q4 growth. SPF uses annual averages. Choose one.");
+  if (!(keys.length===2 || (keys.length===3 && (keys.includes("sep") || keys.includes("spf")))) ||
+      !keys.every(k=>k==="sep" || k==="spf" || (typeof k==="string" && gdpVintage.test(k))))
     throw new TypeError("Choose valid GDP releases.");
   if (new Set(keys).size!==keys.length) throw new RangeError("Choose distinct GDP releases.");
 }
@@ -309,6 +327,7 @@ export async function gdpComparison(...keys) {
   const index=await readFile("index.json");
   const q4=keys.includes("sep");
   const items=await Promise.all(keys.map(async vintage=>{
+    if (vintage==="spf") return spfProjection();
     const item=await (q4?q4Item:gdpItem)(index,vintage);
     if (!item) {
       if (vintage==="sep") throw new RangeError("The Fed SEP is unavailable.");
@@ -325,7 +344,7 @@ export async function gdpComparison(...keys) {
 function projectionYears({vintage,dates,frequency,basis,unit,name,q4}) {
   if (!Array.isArray(dates) || (frequency && frequency!=="Annual") || (basis && basis!=="Calendar year") ||
       (unit && unit!=="Percent") || Boolean(q4)!==/\bQ4\b/i.test(name)) return null;
-  const start=vintage==="sep"?0:Number(vintage.slice(4,8))-(vintage.startsWith("omb-") ? 1 : 0);
+  const start=(vintage==="sep" || vintage==="spf")?0:Number(vintage.slice(4,8))-(vintage.startsWith("omb-") ? 1 : 0);
   const values=new Map();
   for (const point of dates) {
     if (!Array.isArray(point)) return null;
@@ -480,6 +499,7 @@ export async function restore(ids) {
   const restored = await Promise.all(targets.map(async ([,release,key])=>{
     const vintage=release.replaceAll("_","-");
     if (vintage==="sep") return key==="gdp"?sepProjection():undefined;
+    if (vintage==="spf") return key==="gdp"?spfProjection():undefined;
     if (key==="q4") return q4Item(index,vintage);
     const item=(await archive(index,vintage)).find(item=>item.key===key);
     return item && {...item,vintage};

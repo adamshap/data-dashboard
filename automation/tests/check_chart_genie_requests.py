@@ -12525,8 +12525,8 @@ def run_chart_case(page, case, url, *, live=False):
                 return "miss","GDP history controls did not return",tool
         else:
             expect(panel.locator('[data-control="gap"]')).to_have_count(0)
-            sep=panel.locator('[data-control="sep"]')
-            expect(sep).to_be_checked()
+            compare=panel.locator('[data-control="compare"]')
+            expect(compare).to_have_value("sep")
             if not page.evaluate("""()=>{
                 const fed=JSON.parse($('okun-sep').textContent),d=chart.data.datasets;
                 return d.length===3 && d.every(s=>s.data.length===fed.years.length) &&
@@ -12542,8 +12542,29 @@ def run_chart_case(page, case, url, *, live=False):
                     m.subtitle.includes("Q4") && new Set(chart.data.datasets.map(d=>d.borderColor)).size===3;
             }"""):
                 return "miss","SEP index, base quarter or exports",tool
-            sep.click()
+            compare.select_option("spf")
+            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[2]==='projection_spf_gdp'")
+            if not check_activity_mode("index") or not page.evaluate("""async()=>{
+                const survey=await presetFile("spf-gdp"),m=chart.activity.model;
+                let index=100;
+                return m.columns[2]==="SPF Q"+survey.quarter+" "+survey.year && !m.subtitle.includes("Q4 ") &&
+                    m.csv[1][3]===100 && m.rows.slice(1).every((r,i)=>{
+                        index*=1+survey.growth[Number(r.label)-survey.year]/100;
+                        return Math.abs(index-m.csv[i+2][3])<1e-7;
+                    }) && $('activity-note').querySelector('a').href.endsWith("/spf-q"+survey.quarter+"-"+survey.year);
+            }"""):
+                return "miss","SPF index, base year, citation or export",tool
+            panel.locator('[data-control="growth"]').click()
+            if not page.evaluate("""async()=>{
+                const survey=await presetFile("spf-gdp");
+                return !selected.some(id=>id.endsWith("_q4")) && $('activity-tools').innerText.includes("Annual average") &&
+                    chart.data.datasets.length===3 && chart.data.labels.length>0 &&
+                    chart.data.datasets[2].data.every((v,i)=>v===survey.growth[Number(chart.data.labels[i].slice(0,4))-survey.year]);
+            }"""):
+                return "miss","SPF and budget forecasts must share annual-average growth",tool
+            compare.select_option("none")
             page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected.length===2")
+            panel.locator('[data-control="index"]').click()
             if not page.evaluate("chart.activity.model.rows.length>5 && !chart.activity.model.subtitle.includes('Q4')"):
                 return "miss","Annual projections did not return after removing SEP",tool
             panel.locator('[data-control="growth"]').click()
@@ -12558,8 +12579,8 @@ def run_chart_case(page, case, url, *, live=False):
             panel.locator('[data-control="second"]').select_option("omb-2027")
             page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[1].startsWith('projection_omb_2027_')")
             panel.locator('[data-control="growth"]').click()
-            sep.click()
-            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected.length===3")
+            compare.select_option("sep")
+            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[2]==='projection_sep_gdp'")
     if spec := case.get("checkToolTransitions"):
         if problem := check_tool_transitions(page,spec,prior_series):
             return "miss", problem, case["request"]
