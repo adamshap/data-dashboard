@@ -1,0 +1,48 @@
+name: Retry temporary dashboard source failures
+on:
+  workflow_run:
+    workflows:
+      - "Update ICE Brent curve"
+      - "Update CPI indexes and Treasury curves"
+      - "Update Fed speeches and upcoming speakers"
+      - "Update financial and fiscal data"
+      - "Update FOMC minutes, statements and Chair press conference tone"
+      - "Update GDP release packets"
+      - "Update Chart Genie public series"
+      - "Update labor market data"
+      - "Update Chart Genie PCE detail"
+      - "Update real activity and sentiment"
+      - "Update Chart Genie Taylor inputs"
+      - "Update official inflation data"
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  retry:
+    if: >-
+      github.repository == 'adamshap/data-dashboard' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event.workflow_run.event)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: retry-refresh-${{ github.event.workflow_run.id }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/retry_refresh.py
+      - name: Retry the latest eligible source job once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          sleep 60
+          python tools/retry_refresh.py
