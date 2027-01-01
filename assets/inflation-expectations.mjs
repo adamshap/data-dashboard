@@ -1,3 +1,5 @@
+import {lineStyle} from "./comparison-series.mjs?v=1";
+
 // Column order also identifies the source across horizons. Leave gaps in the survey
 // history intact, including before the NY Fed started asking about year five.
 const marketLabel="Market-based";
@@ -100,20 +102,47 @@ function comparisonModel(command,snapshot,values,dates) {
       note:comparisonNotes(rows,horizon).join(" ")+" Changes use unrounded rates. pp = percentage points."+
         (rows.some(r=>r.delta===null)?" — = unavailable.":"")};
   }
-  // Keep the same two sources across horizons where both publish that horizon.
-  const pair=command.expectPair || [0,4];
-  const right=options.find(o=>o.index===pair[1]) || options.find(o=>o.index===(pair[0]===4?3:4));
-  const left=options.find(o=>o.index===pair[0] && o!==right) || options.find(o=>o!==right);
-  const years=["10","all"].includes(command.expectYears)?command.expectYears:"5";
-  const start=years==="all"?"2007-02":(Number(date.slice(0,4))-Number(years))+date.slice(4);
-  const months=dates.filter(d=>d>=start).reverse();
-  const positions=months.map(d=>snapshot.dates.indexOf(d));
-  const lines=[left,right].map(o=>({...o,values:positions.map(t=>read(o.id,t))}));
+  // Preserve saved two-source views, including their household-survey fallback.
+  // After an explicit edit, keep only requested sources available at this horizon.
+  const wanted=Array.isArray(command.expectSources)?[...new Set(command.expectSources)]
+    .filter(i=>Number.isInteger(i) && i>=0 && i<sources.length):[];
+  const chosen=wanted.map(i=>options.find(o=>o.index===i)).filter(Boolean);
+  if (!wanted.length) {
+    const pair=command.expectPair || [0,4];
+    const right=options.find(o=>o.index===pair[1]) || options.find(o=>o.index===(pair[0]===4?3:4));
+    const left=options.find(o=>o.index===pair[0] && o!==right) || options.find(o=>o!==right);
+    chosen.push(left,right);
+  }
+  if (!chosen.length) throw Error("That source is unavailable at this horizon. Add another source first.");
+  // History uses the union of the selected series. A monthly survey can start
+  // before SPF and continue between quarterly releases without filling SPF gaps.
+  const observed=(_,i)=>chosen.some(o=>read(o.id,i)!==null);
+  const first=snapshot.dates.findIndex(observed), last=snapshot.dates.findLastIndex(observed);
+  if (first<0) throw Error("No history is available for those sources.");
+  const calendar=snapshot.dates.slice(first,last+1);
+  const years=["1","2","3","5","10","15","20","all"].includes(command.expectYears)?command.expectYears:"5";
+  const end=command.expectEnd || calendar.at(-1);
+  const start=command.expectStart || (years==="all"?calendar[0]:(Number(end.slice(0,4))-Number(years))+end.slice(4));
+  if (start>end) throw Error("Choose a start month before the end month.");
+  const a=calendar.findIndex(d=>d>=start), b=calendar.findLastIndex(d=>d<=end);
+  if (a<0 || b<a) throw Error("No history is available in those months. Choose a different period.");
+  const months=calendar.slice(a,b+1);
+  const lines=chosen.map(o=>{
+    const readings=months.map((_,i)=>read(o.id,first+a+i));
+    const latest=readings.findLastIndex(Number.isFinite);
+    const lag=latest<0?"":months[latest]===months.at(-1)?"":" · "+formatMonth(months[latest]).split(" ")[0];
+    const reading=latest<0?"—":rate(readings[latest])+"%"+lag;
+    return {...o,...lineStyle(o.index),values:readings,latest,reading};
+  });
   const selected=lines.map(l=>l.index);
-  const notes=["Annual rates at quarterly SPF survey dates.",...comparisonNotes(lines,horizon)];
+  const notes=comparisonNotes(lines,horizon);
+  if (selected.includes(3) || selected.includes(4)) notes.unshift("SPF is quarterly.");
+  if (lines.every(l=>l.latest<0)) notes.unshift("No readings in this period. Try a wider date range.");
+  for (const i of wanted) if (!selected.includes(i)) notes.push(sources[i]+" is unavailable at this horizon.");
   if (selected.includes(5)) notes.push("Market-based readings use Treasury breakevens.");
   const sourceNames=["University of Michigan","New York Fed","Cleveland Fed","Philadelphia Fed SPF","Philadelphia Fed SPF","U.S. Treasury"];
-  return {...model,view:"history",window:years,lines,months,subtitle:"History · "+terms[horizon]+" · Annual rate (%)",
+  return {...model,view:"history",window:command.expectStart || command.expectEnd ? null : years,
+    calendar,date:months.at(-1),lines,months,subtitle:"History · "+terms[horizon]+" · Annual rate (%)",
     source:[...new Set(selected.map(i=>sourceNames[i]))].join(", "),note:notes.join(" ")};
 }
 
@@ -121,13 +150,14 @@ export function expectationModel(command,snapshot) {
   if (command.expectView==="range") return rangeModel(command,snapshot.spf_inflation);
   const series=new Map(snapshot.series.map(s=>[s.id,s]));
   const values=id=>series.get("exp_"+id)?.rates?.reported;
+  if (command.expectView==="history") return comparisonModel(command,snapshot,values,[]);
   // Use SPF survey months and wait for all monthly sources to reach a
   // survey month before offering it. Never carry a quote across months.
   const through=history.map(id=>values(id)?.findLastIndex(Number.isFinite) ?? -1);
   const dates=snapshot.dates.slice(0,Math.min(...through)+1)
     .filter((_,i)=>Number.isFinite(values("spf_cpi_1")[i])).reverse();
   if (!dates.length) throw Error("No survey months are available for comparison yet.");
-  if (["change","history"].includes(command.expectView)) return comparisonModel(command,snapshot,values,dates);
+  if (command.expectView==="change") return comparisonModel(command,snapshot,values,dates);
   const date=command.end || dates[0], t=snapshot.dates.indexOf(date);
   if (!dates.includes(date)) throw Error("Choose an available survey month for inflation expectations.");
   const read=id=>Number.isFinite(values(id)?.[t]) ? values(id)[t] : null;
@@ -156,7 +186,7 @@ export function expectationRows(model) {
     ["Source","Horizon",model.from+" (%)",model.date+" (%)","Change (pp)"],
     ...model.rows.map(r=>[exportLabel(r),terms[model.horizon],r.before??"",r.after??"",r.delta??""])];
   if (model.view==="history") return [
-    ["Survey month","Horizon",...model.lines.map(l=>exportLabel(l)+" (%)")],
+    ["Month","Horizon",...model.lines.map(l=>exportLabel(l)+" (%)")],
     ...model.months.map((d,i)=>[d,terms[model.horizon],...model.lines.map(l=>l.values[i]??"")])];
   if (model.view==="range") return [
     ["Survey month","Index","Horizon","25th percentile (%)","Estimate (%)","75th percentile (%)","Forecasters"],
@@ -165,11 +195,16 @@ export function expectationRows(model) {
     ...model.groups.flatMap(g=>g.bars.map(b=>[model.date,g.label,sources[b.index],b.horizon,b.value??""]))];
 }
 
-function trendConfig(model,exporting,palette) {
+function trendConfig(model,exporting) {
   const k=exporting?2:1;
-  const datasets=model.lines.map((line,i)=>({
-    label:line.label,data:line.values,borderColor:palette[line.index],backgroundColor:palette[line.index],
-    borderDash:i?[7*k,4*k]:[],borderWidth:2.6*k,spanGaps:false,pointRadius:p=>p.dataIndex===model.months.length-1?3*k:0,
+  const datasets=model.lines.map(line=>({
+    label:line.label,data:line.values,borderColor:line.color,backgroundColor:line.color,
+    borderDash:line.dash.map(n=>n*k),borderWidth:2.4*k,
+    // Connect consecutive survey releases without inventing monthly values.
+    spanGaps:line.id.startsWith("spf_"),
+    ...(line.id.startsWith("spf_")?{segment:{borderColor:ctx=>
+      ctx.p1DataIndex-ctx.p0DataIndex>3?"transparent":line.color}}:{}),
+    pointRadius:p=>p.dataIndex===line.latest?3*k:0,
     pointHoverRadius:4*k,pointHitRadius:10*k
   }));
   return {type:"line",data:{labels:model.months,datasets},options:{
@@ -189,8 +224,8 @@ function trendConfig(model,exporting,palette) {
       y:{grace:"5%",ticks:{font:{size:12*k},maxTicksLimit:7,callback:v=>v+"%"},grid:{color:"#dee7ef"}}
     },
     plugins:{briefingLabels:{enabled:false},
-      legend:{onClick:()=>{},labels:{boxWidth:22*k,boxHeight:1,font:{size:13*k},padding:12*k,
-        generateLabels:()=>datasets.map((d,i)=>({datasetIndex:i,text:d.label+"  "+rate(d.data.at(-1))+(d.data.at(-1)===null?"":"%"),
+      legend:{display:exporting,onClick:()=>{},labels:{boxWidth:22*k,boxHeight:1,font:{size:13*k},padding:12*k,
+        generateLabels:()=>datasets.map((d,i)=>({datasetIndex:i,text:d.label+"  "+model.lines[i].reading,
           strokeStyle:d.borderColor,fillStyle:"transparent",lineDash:d.borderDash,lineWidth:d.borderWidth,fontColor:"#183b56"}))}},
       tooltip:{displayColors:false,callbacks:{title:items=>formatMonth(items[0].label),
         label:p=>p.dataset.label+"  "+rate(p.parsed.y)+"%"}}
@@ -305,7 +340,7 @@ function comparisonConfig(model,exporting,palette) {
 // Keep real Chart.js bars for touch, hover and exports. On small screens
 // each horizon gets its own row, with a common scale across all three.
 export function expectationConfig(model,exporting,palette) {
-  if (model.view==="history") return trendConfig(model,exporting,palette);
+  if (model.view==="history") return trendConfig(model,exporting);
   if (model.view==="change" || model.view==="range") return comparisonConfig(model,exporting,palette);
   const bars=model.groups.flatMap(g=>g.bars);
   const values=bars.map(b=>b.value);

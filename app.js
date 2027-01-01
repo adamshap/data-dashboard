@@ -4502,10 +4502,12 @@ function barAtClick(instance,event) {
   }
 }
 function expectationCaption(model) {
+  if (model.view==="history") return month(model.months[0])+" – "+month(model.date);
   return model.view==="bars" ? "Select a bar or source name to highlight it across horizons." : month(model.date);
 }
 function showExpectationControls(view) {
   const visible=view?.model.kind==="expectations";
+  if ($("history-presets")) $("history-presets").hidden=!visible || view.model.view!=="history";
   const tools=$("expectations-tools"),details=$("expectations-details"),wrap=$("chart").parentElement;
   tools.hidden=$("expectations-note").hidden=details.hidden=!visible;
   wrap.classList.toggle("expectations",visible);
@@ -4562,14 +4564,34 @@ function showExpectationControls(view) {
   field("compare",change,model.compareWith,d=>({expectFrom:d===model.dates[1]?null:d}),change && comparisonOptions());
   field("horizon",change || history,model.horizon,h=>({expectHorizon:Number(h)}));
   field("index",model.view==="range",model.index,i=>({expectIndex:i}));
-  field("history",history,model.window,y=>({expectYears:y}));
-  tools.querySelector(".expectations-pair").hidden=!history;
+  $("history-series").hidden=!history;
   if (history) {
-    const pair=model.lines.map(l=>l.index);
-    ["left","right"].forEach((side,i)=>{
-      const options=model.options.filter(o=>o.index!==pair[1-i]).map(o=>new Option(o.label,o.index));
-      field(side,true,pair[i],v=>({expectPair:pair.map((n,j)=>i===j?Number(v):n)}),options);
-      $("expectations-"+side).parentElement.style.setProperty("--line",SFFedFormat.palette[pair[i]]);
+    // Reuse the time-series shortcuts without changing the range saved underneath.
+    let presets=$("history-presets");
+    if (!presets) {
+      const standard=document.querySelector(".presets");
+      presets=standard.cloneNode(true);
+      presets.id="history-presets";
+      for (const button of presets.querySelectorAll("[data-years]")) {
+        button.dataset.expectYears=button.dataset.years;
+        delete button.dataset.years;
+      }
+      standard.after(presets);
+    }
+    presets.hidden=false;
+    for (const button of presets.querySelectorAll("button")) {
+      const expectYears=button.dataset.expectYears;
+      button.setAttribute("aria-pressed",String(expectYears===model.window));
+      button.onclick=()=>update({expectYears,expectStart:undefined,expectEnd:undefined});
+    }
+    const lines=model.lines.map(line=>({...line,key:String(line.index)}));
+    engine.comparisonControls($("history-series"),lines,[["",model.options.map(o=>[String(o.index),o.label])]],keys=>{
+      // A horizon change can temporarily omit one household survey. Retain
+      // that choice when another line is added or removed at this horizon.
+      const selected=keys.map(Number);
+      const saved=Array.isArray(view.command.expectSources)?view.command.expectSources:[];
+      const retain=saved.filter(i=>selected.includes(i) || !model.options.some(o=>o.index===i));
+      return update({expectSources:[...new Set([...retain,...selected])],expectPair:undefined});
     });
   }
   $("expectations-note").textContent=model.note;
@@ -4683,7 +4705,8 @@ function drawBriefing() {
     };
   }
   $("legend").hidden=true;
-  $("date-slider").hidden=true;
+  if (model.kind==="expectations" && model.view==="history") syncDateSlider(true,model);
+  else $("date-slider").hidden=true;
   $("empty-chart").hidden=true;
   $("chart-tooltip").hidden=true;
   $("chart-note").textContent=model.note+" Source: "+model.source+".";
@@ -4703,7 +4726,7 @@ function drawBriefing() {
       if (command.showChairChanges!==view.command.showChairChanges || command.toneStyle!==view.command.toneStyle) {
         view.command=command;
         model.showChairChanges=command.showChairChanges!==false;
-        model.style=command.toneStyle==="line"?"line":"bar";
+        model.style=(model.series || command.toneStyle==="line")?"line":"bar";
         drawBriefing();
         rememberChartEdit(before);
         rememberViewPreferences();
@@ -4715,6 +4738,9 @@ function drawBriefing() {
         $("fomc-range").value=String(model.years);
         $("fomc-document").value=model.documentType;
         $("fomc-measure").value=model.method;
+        $("fomc-speaker").value=model.speaker || "";
+        $("tone-error").hidden=false;
+        $("tone-error").textContent=outcome.error;
         document.querySelector(".chart-commands .command-result").textContent=outcome.error;
       } else {
         rememberChartEdit(before);
@@ -4733,7 +4759,11 @@ function drawBriefing() {
   chart=engine.mount(canvas,model,drawBriefing,(target,config)=>{
     configureBriefingReadings(config,model);
     if (tone) {
-      config.options.onClick=(_,items)=>{if(items.length) pickTone(items[0].index);};
+      config.options.onClick=(_,items)=>{
+        if (!items.length) return;
+        const {datasetIndex,index}=items[0];
+        pickTone(model.series?model.series[datasetIndex].rows[index].rowIndex:index);
+      };
       return new Chart(target,config);
     }
     if (model.kind==="expectations") return new Chart(target,config);
@@ -4749,12 +4779,22 @@ function drawBriefing() {
   return true;
 }
 function briefingAsset(command,engine) {
+  if (command.kind==="fomcTone" && command.toneCompare) {
+    const types=new Set(engine.toneKeys(command).map(key=>key.split(":")[0]));
+    return Object.fromEntries([...types].map(toneSource=>[toneSource,fomcDataFile({...command,toneSource})]));
+  }
   if (command.kind==="fomcTone") return fomcDataFile(command);
   if (command.source==="sep") return "taylor-data";
   if (command.kind==="oilCurve") return command.oilHistory ? engine.oilHistoryFile(command.oilHistory) :
     command.benchmark==="brent" ? "brent-futures" : "wti-futures";
   if (command.family==="cpi" && ["components","waterfall"].includes(command.kind)) return "briefing-cpi-weights";
   return command.kind==="labor" ? "briefing-labor" : "";
+}
+function loadBriefingAsset(source,load) {
+  if (!source) return null;
+  if (typeof source==="string") return load(source);
+  // A comparison of speakers needs just one copy of the speech history.
+  return Promise.all(Object.entries(source).map(async ([type,name])=>[type,await load(name)])).then(Object.fromEntries);
 }
 async function executeBriefing(command,engine,{newChart=false,origin,unlock}={}) {
   if (command.kind==="exit") {
@@ -4781,7 +4821,7 @@ async function executeBriefing(command,engine,{newChart=false,origin,unlock}={})
       command={...command,from:briefingView.model.from};
     const [,extra]=await Promise.all([
       DashboardData.ensure(snapshot,[...engine.seriesIds(command),...references]),
-      needsCpiWeights ? inflationPathInputs()?.cpiWeights ?? presetFile(source) : source ? presetFile(source) : null
+      needsCpiWeights ? inflationPathInputs()?.cpiWeights ?? presetFile(source) : source ? loadBriefingAsset(source,presetFile) : null
     ]);
     if (superseded()) return {cancelled:true,keepChart:true};
     if (snapshot!==data) return {error:"The data just updated. Try the chart again.",keepChart:true};
@@ -6580,15 +6620,17 @@ function dateSliderState(dates,min,max,start,end,quarterly) {
   return {months,start:Math.min(first,last),end:last};
 }
 let sliderMonths=[],sliderDrawPending=false;
-function syncDateSlider(hasDatasets) {
+function syncDateSlider(hasDatasets,history) {
   const host=$("date-slider");
   if(!host) return;
-  const state=dateSliderState(data.dates,$("start").min || chartHistoryStart(),latest(),$("start").value,$("end").value,quarterlyChart());
+  const state=history ? {months:history.calendar,start:history.calendar.indexOf(history.months[0]),
+    end:history.calendar.indexOf(history.date)} :
+    dateSliderState(data.dates,$("start").min || chartHistoryStart(),latest(),$("start").value,$("end").value,quarterlyChart());
   host.hidden=!hasDatasets || state.months.length<2;
   sliderMonths=host.hidden ? [] : state.months;
   if (host.hidden) {closeDateRange();return;}
   for(const side of ["start","end"]) {
-    const input=$("slider-"+side),label=chartDateLabel(state.months[state[side]]);
+    const input=$("slider-"+side),label=(history?month:chartDateLabel)(state.months[state[side]]);
     input.max=String(state.months.length-1);input.value=String(state[side]);
     input.setAttribute("aria-valuetext",label);$("slider-"+side+"-label").textContent=label;
   }
@@ -6613,6 +6655,9 @@ function trackChartDrag(control) {
     for (const type of ["pointerup","pointercancel","lostpointercapture"]) window.addEventListener(type,finish,true);
   },true);
 }
+function expectationHistoryActive() {
+  return briefingView?.model.kind==="expectations" && briefingView.model.view==="history";
+}
 function applyDateSlider(side) {
   if(!sliderMonths.length) return;
   const before=chartGenie && !chartGesture && captureChartEdit();
@@ -6622,6 +6667,28 @@ function applyDateSlider(side) {
     if(side==="start") first=last-1; else last=first+1;
     if(first<0) {first=0;last=1;}
     if(last>sliderMonths.length-1) {last=sliderMonths.length-1;first=last-1;}
+  }
+  if (chartGenie && expectationHistoryActive()) {
+    const view=briefingView;
+    // Data is already loaded. Update the range synchronously so rapid drags
+    // share one undo entry and only the final position in each frame paints.
+    const command={...view.command,expectStart:sliderMonths[first],
+      expectEnd:last===sliderMonths.length-1?undefined:sliderMonths[last]};
+    view.model=view.engine.makeModel(command,data);
+    view.command=command;
+    syncDateSlider(true,view.model);
+    if (before) rememberChartEdit(before);
+    if (!sliderDrawPending) {
+      sliderDrawPending=true;
+      requestAnimationFrame(()=>{
+        sliderDrawPending=false;
+        if (view!==briefingView) return;
+        drawBriefing();
+        document.querySelector(".chart-commands .command-result").textContent=expectationCaption(view.model);
+        rememberViewPreferences();
+      });
+    }
+    return;
   }
   // Quarter ticks are period ends. Keep the untouched calendar bound when
   // returning to monthly data, unless the two-point minimum moved it too.
@@ -6812,15 +6879,22 @@ if (!overviewPage) for (const side of ["start","end"]) {
     $("source-dates").open=false;
     $("series-picker").open=false;
     const state={start:sliderMonths[+$("slider-start").value],end:sliderMonths[+$("slider-end").value]};
-    const available=sliderMonths.filter(d=>side==="start"?d<=state.end:d>=state.start);
+    const history=chartGenie && expectationHistoryActive();
+    const available=sliderMonths.filter(d=>side==="start"?
+      (history?d<state.end:d<=state.end):(history?d>state.start:d>=state.start));
     openMonthPicker(button,side,available,state[side],date=>{
       const updated=selectRangeMonth(state,date,side,sliderMonths[0],sliderMonths.at(-1));
       if (updated===state) return;
+      if (history) {
+        $("slider-"+side).value=sliderMonths.indexOf(date);
+        applyDateSlider(side);
+        return;
+      }
       const before=captureChartEdit();
       $(side).value=updated[side];
       $(side).dispatchEvent(new Event("change",{bubbles:true}));
       if (before) rememberChartEdit(before);
-    },rangePanel,quarterlyChart());
+    },rangePanel,!history && quarterlyChart());
   };
 }
 
@@ -7892,7 +7966,7 @@ async function updatedBriefing({engine,command},snapshot,catalogs) {
   try {
     const source=briefingAsset(command,engine);
     const packed=source==="briefing-cpi-weights" && inflationPathInputs(snapshot,catalogs);
-    const extra=source ? packed?.cpiWeights ?? await DashboardData.download("assets/"+source+".json","no-store") : null;
+    const extra=packed?.cpiWeights ?? await loadBriefingAsset(source,name=>DashboardData.download("assets/"+name+".json","no-store"));
     const model=engine.makeModel(command,snapshot,extra,date=>Boolean(snapshot.recessions?.periods.some(
       p=>p.start<=date && date<p.end)));
     if (model.displayOnly) await engine.prepareBrent(model);
@@ -9120,8 +9194,9 @@ async function createBriefingPNG({engine,model},title) {
   configurePresetBars(config,false);
   labeledAxes(config.options.scales,38);
   applyAxisTickSizes(config.options.scales,"briefing",28/12);
-  // Expectations views supply their own colors and draw their own marks.
-  if (chartText.sfFed && model.kind!=="expectations") SFFedFormat.apply(config,{briefing:model,exporting:true});
+  // These charts supply their own colors and draw their own keys.
+  if (chartText.sfFed && model.kind!=="expectations" && !(model.kind==="fomcTone" && model.series))
+    SFFedFormat.apply(config,{briefing:model,exporting:true});
   drawExportPlot(ctx,plot,config,90,subtitleY+24);
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("PNG export failed")),"image/png"));
 }
@@ -18304,11 +18379,7 @@ function outlookEdit(text) {
     const q=text.trim().toLowerCase().replace(/[.!?]+$/,"").replace(/\s+/g," ")
       .replace(/^(?:please|can you|could you) /,"").replace(/^(?:switch to|change to|use|set (?:the )?index to) /,"");
     if (model.view==="range" && /^(?:cpi|pce)$/.test(q)) return {...command,expectIndex:q.toUpperCase()};
-    if (model.view==="history") {
-      const years=q.match(/^(?:show )?(?:(?:the )?(?:past|last) )?(5|10)[ -]?(?:years?|yrs?|y)$/);
-      if (years) return {...command,expectYears:years[1]};
-      if (/^(?:show )?(?:all(?: history)?|full history|since 2007)$/.test(q)) return {...command,expectYears:"all"};
-    }
+    if (model.view==="history") return engine.edit(q,command);
   }
   const measure=engine.switchMeasure?.(text,command);
   if (measure) return measure;

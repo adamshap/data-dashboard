@@ -11896,10 +11896,12 @@ def run_chart_case(page, case, url, *, live=False):
                             briefingView.engine.csvRows(briefingView.model)[0][2]===d+" (%)" """,dates[1]):
                             return "miss","Previous quarter was pinned to a fixed month or exported the wrong date",previous
                 if mode=="history":
+                    def history_window(window):
+                        page.locator(f'#history-presets [data-expect-years="{window}"]').click()
+                        page.wait_for_function("w=>briefingView.model.window===w && chart.data.labels[0]===briefingView.model.months[0]",arg=window)
                     if spacing:=case.get("checkExpectationHistoryTicks"):
                         for window in spacing["windows"]:
-                            page.select_option("#expectations-history",window)
-                            page.wait_for_function("w=>briefingView.model.window===w",arg=window)
+                            history_window(window)
                             layout=page.evaluate("""async()=>{
                                 const measure=c=>{
                                     const x=c.scales.x, ctx=c.ctx;
@@ -11923,20 +11925,85 @@ def run_chart_case(page, case, url, *, live=False):
                                     layout["png"]["gap"]<spacing["minPngGapPx"] or
                                     layout["png"]["count"]<spacing["minPngLabels"]):
                                 return "miss","History dates must fit and preserve both endpoints",(window,layout)
-                    page.select_option("#expectations-right","5")
+                    if span:=case.get("historyRange"):
+                        shortcuts=page.locator("#history-presets button")
+                        if shortcuts.evaluate_all("bs=>bs.map(b=>b.dataset.expectYears)")!=span["presets"]:
+                            return "miss","History is missing the standard date presets",span
+                        if not page.locator("#date-slider").is_visible():
+                            return "miss","History date controls are hidden",span
+                        original=page.evaluate("[$('start').value,$('end').value,chartRangeSnapshot().years]")
+                        for side,date in [("start",span["from"]),("end",span["to"])]:
+                            page.locator(f"#slider-{side}-button").click()
+                            page.select_option("#range-year",date[:4])
+                            page.locator(f'#range-months [data-month="{date}"]').click()
+                            page.wait_for_function("([side,d])=>chart.data.labels.at(side==='start'?0:-1)===d",arg=[side,date])
+                        if not page.evaluate("""async ([span,original])=>{
+                            const {model:m,engine}=briefingView,rows=engine.csvRows(m);
+                            const png=engine.configuration(m,true);
+                            const dates=data.dates.filter(d=>d>=span.from && d<=span.to);
+                            const actual=id=>data.series.find(s=>s.id===id).rates.reported;
+                            const spf=actual('exp_spf_pce_1'),mich=actual('exp_mich_1');
+                            return m.months.join()===dates.join() && png.data.labels.join()===dates.join() &&
+                                !m.window && !$('history-presets').querySelector('[aria-pressed=true]') &&
+                                m.date===span.to && rows.length===dates.length+1 && dates.every((d,i)=>{
+                                    const j=data.dates.indexOf(d);
+                                    return rows[i+1][0]===d && rows[i+1][2]===(mich[j]??'') &&
+                                        rows[i+1][3]===(spf[j]??'') && png.data.datasets[1].data[i]===(spf[j]??null);
+                                }) && rows.at(-1)[3]==='' && rows.at(-1)[2]!=='' &&
+                                [$('start').value,$('end').value,chartRangeSnapshot().years].join()===original.join() &&
+                                document.documentElement.scrollWidth<=innerWidth+1 && (await createChartPNG()).size>5000;
+                        }""",[span,original]):
+                            return "miss","Custom History dates, source cadence or export",span
+                        page.locator("#slider-start").evaluate("s=>{s.stepUp();s.dispatchEvent(new Event('input'))}")
+                        page.wait_for_function("d=>chart.data.labels[0]===data.dates[data.dates.indexOf(d)+1]",arg=span["from"])
+                    if additions:=case.get("compareHistorySources"):
+                        for n,source in enumerate(additions,3):
+                            page.select_option("#history-series-add",str(source))
+                            page.wait_for_function("n=>briefingView.model.lines.length===n",arg=n)
+                        if not page.evaluate("""async sources=>{
+                            const {model:m,engine}=briefingView, ds=chart.data.datasets, csv=engine.csvRows(m);
+                            const png=engine.configuration(m,true);
+                            return m.lines.map(l=>l.index).join()===[0,4,...sources].join() &&
+                                ds.length===6 && new Set(ds.map(d=>d.borderColor)).size===6 &&
+                                $('history-series-add').hidden && $('history-series').querySelectorAll('button').length===6 &&
+                                document.documentElement.scrollWidth<=innerWidth+1 &&
+                                png.data.datasets.length===6 && png.options.plugins.legend.display &&
+                                ds.every((d,j)=>d.label===m.lines[j].label && d.data.every((v,i)=>
+                                    v===png.data.datasets[j].data[i] && (v??'')===csv[i+1][j+2])) &&
+                                (await createChartPNG()).size>5000;
+                        }""",additions):
+                            return "miss","Six-source history or export",mode
+                        page.select_option("#expectations-horizon","1")
+                        page.wait_for_function("briefingView.model.horizon===1 && chart.data.datasets.length===5")
+                        page.locator('#history-series button[data-key="3"]').click()
+                        page.wait_for_function("chart.data.datasets.length===4")
+                        page.select_option("#history-series-add","3")
+                        page.wait_for_function("chart.data.datasets.length===5")
+                        page.select_option("#expectations-horizon","0")
+                        page.wait_for_function("briefingView.model.horizon===0 && chart.data.datasets.length===6")
+                        if case.get("historyRange") and page.evaluate("chart.data.labels.at(-1)")!=case["historyRange"]["to"]:
+                            return "miss","Changing sources or horizon lost the custom end month",mode
+                        for source in [4,*additions[:-1]]:
+                            page.locator(f'#history-series button[data-key="{source}"]').click()
+                            page.wait_for_function("i=>!briefingView.model.lines.some(l=>l.index===i)",arg=source)
+                    else:
+                        page.locator('#history-series button[data-key="4"]').click()
+                        page.select_option("#history-series-add","5")
                     page.wait_for_function("briefingView.model.lines[1].index===5")
                     page.select_option("#expectations-horizon","2")
                     page.wait_for_function("briefingView.model.horizon===2")
-                    page.select_option("#expectations-history","all")
-                    page.wait_for_function("briefingView.model.window==='all'")
+                    history_window("all")
                     if not page.evaluate("""()=>{
                         const m=briefingView.model;
-                        return chart.config.type==="line" && m.months[0]==="2007-02" &&
+                        const first=m.lines.map(l=>data.series.find(s=>s.id==='exp_'+l.id).rates.reported.findIndex(Number.isFinite));
+                        return chart.config.type==="line" && m.months[0]===data.dates[Math.min(...first)] &&
                             m.lines[0].index!==m.lines[1].index && m.lines[1].label==="Market-based" &&
                             chart.data.datasets[1].data.at(-1)===briefingView.engine.csvRows(m).at(-1)[3];
                     }"""):
                         return "miss","Wrong history sources, dates or export",mode
                 if mode=="range":
+                    if page.locator("#date-slider, #history-presets").evaluate_all("els=>els.some(el=>el.offsetWidth)"):
+                        return "miss","History date controls leaked to SPF range",mode
                     for index in ("PCE","CPI"):
                         page.select_option("#expectations-index",index)
                         page.wait_for_function("i=>briefingView.model.index===i",arg=index)
@@ -12277,6 +12344,61 @@ def run_chart_case(page, case, url, *, live=False):
         page.keyboard.press("Escape")
         if not page.evaluate("briefingView.model.showChairChanges && chart.config.plugins.some(p=>p.id==='fomcChairs')"):
             return "miss","Chair changes did not return after switching sources",case["request"]
+    if tone_selection:=case.get("compareToneSeries") or case.get("compareToneSpeakers"):
+        if case.get("compareToneSpeakers"):
+            page.select_option("#fomc-document","speech")
+            page.wait_for_function("briefingView.model.speech")
+            page.select_option("#fomc-speaker",tone_selection[0])
+            page.wait_for_function("s=>briefingView.model.speaker===s",arg=tone_selection[0])
+            keys=["speech:"+s for s in tone_selection]
+        else:
+            keys=["minutes",*tone_selection]
+        for count,key in enumerate(keys[1:],2):
+            page.select_option("#tone-series-add",key)
+            page.wait_for_function("n=>briefingView.model.series?.length===n",arg=count)
+        for method in ("apel","auto"):
+            page.select_option("#fomc-measure",method)
+            page.wait_for_function("method=>briefingView.model.method===method",arg=method)
+            if not page.evaluate("""async keys=>{
+                const {model:m,engine}=briefingView,ds=chart.data.datasets;
+                const png=engine.configuration(m,true),csv=engine.csvRows(m);
+                return chart.config.type==="line" && ds.length===keys.length &&
+                    m.series.map(s=>s.key).join()===keys.join() && png.options.plugins.legend.display &&
+                    png.data.datasets.length===keys.length && csv.length===m.rows.length+1 &&
+                    ds.every((d,i)=>d.data.length===m.series[i].rows.length && d.data.every((p,j)=>{
+                        const r=m.rows[p.rowIndex],row=csv[p.rowIndex+1];
+                        return r.seriesIndex===i && Date.parse(r.release)===p.x && r.value===p.y &&
+                            row[0]===r.release && row[1]===d.label && row[2]===(r.value??"") &&
+                            png.data.datasets[i].data[j].y===p.y;
+                    })) && (await createChartPNG()).size>5000 && document.documentElement.scrollWidth<=innerWidth+1;
+            }""",keys):
+                return "miss","FOMC comparison, calendar alignment or export",keys
+            if not page.evaluate("""()=>{
+                const m=briefingView.model, ds=chart.data.datasets[1];
+                const index=ds.data.findIndex(p=>Number.isFinite(p.y));
+                if (index<0) return false;
+                const raw=ds.data[index];
+                chart.options.onClick(null,[{datasetIndex:1,index}]);
+                const r=m.rows[raw.rowIndex],cb=chart.options.plugins.tooltip.callbacks;
+                return m.index===raw.rowIndex && $("fomc-source").href===(r.pdf||r.source) &&
+                    cb.title([{raw}]) && cb.label({raw,dataset:ds}).includes($("fomc-value").textContent);
+            }"""):
+                return "miss","A point on the second line must open its own score and source",keys
+            page.select_option("#fomc-release",index=1)
+            if not page.evaluate("""()=>{
+                const m=briefingView.model,r=m.rows[m.index];
+                return m.index===m.rows.length-2 && $("fomc-source").href===(r.pdf||r.source);
+            }"""):
+                return "miss","FOMC observation selected the wrong document",keys
+        for key in keys[:-1]:
+            page.locator(f'#tone-series button[data-key="{key}"]').click()
+            page.wait_for_function("s=>!briefingView.model.series?.some(l=>l.key===s)",arg=key)
+        if not page.evaluate("""key=>{
+            const m=briefingView.model;
+            return !m.series && m.ai && chart.data.datasets.length===1 &&
+                (m.speech?"speech:"+m.speaker:m.documentType)===key && !$("fomc-document").parentElement.hidden;
+        }""",keys[-1]):
+            return "miss","Removing a series must restore the remaining FOMC chart",keys
     if spec := case.get("checkToolTransitions"):
         if problem := check_tool_transitions(page,spec,prior_series):
             return "miss", problem, case["request"]
