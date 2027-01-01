@@ -207,14 +207,17 @@ def transcript_turns(nodes, name, style="strong"):
             else:
                 active=identified and (who==last or (name=="Mary Daly" and who=="Mary"))
             line=line[tag.end():].strip()
-        elif p.xpath("./strong|./b") and ":" in line[:60]:
+        elif (p.xpath("./strong|./b") and ":" in line[:60]) or re.match(
+                r"^[A-Z][^:?!]{0,63}:",line):
+            # A plain or inline label may end a turn even if this transcript
+            # normally uses bold names or a separate paragraph. Fail closed.
             active=False
         if active and line:
             out.append(line)
     return tone.norm(" ".join(out))
 
 
-def event_text(bank,url,d,title):
+def event_text(bank,url,d,title,today):
     if bank=="San Francisco":
         stamp=text(d,'//main//p[normalize-space()="Date"]/following-sibling::p[1]//text()')
         if re.search(r"\s[–-]\s",stamp):
@@ -252,7 +255,7 @@ def event_text(bank,url,d,title):
     if not day or "/"+str(day.year)+"/" not in url or not title:
         return None
     info=dict(meeting=day.isoformat(),speaker=name,bank=bank,title=title,source=url,transcript=True)
-    if clock and day>=date.today():
+    if clock and day>=today:
         info["description"]=clock
     return info,body
 
@@ -281,7 +284,8 @@ def guest_text(url,raw):
     return dict(meeting=day,speaker=name,bank=bank,title=title,source=url,transcript=True),body
 
 
-def read_text(bank,url,raw,entry=None,fetcher=fetch):
+def read_text(bank,url,raw,entry=None,fetcher=fetch,*,today=None):
+    today=today or date.today()
     if not verified(url,bank):
         raise ValueError("Wrong bank for speech")
     if raw.startswith(b"%PDF"):
@@ -307,7 +311,7 @@ def read_text(bank,url,raw,entry=None,fetcher=fetch):
         return "//*[contains(concat(' ',normalize-space(@class),' '),' "+name+" ')]"
     title=text(d,"(//h1)[1]//text()") or meta("og:title")
     if (bank=="San Francisco" and "/news-and-media/events/" in url) or (bank=="Atlanta" and "transcripts/" in url):
-        return event_text(bank,url,d,title)
+        return event_text(bank,url,d,title,today)
     head=text(d,"//body//text()")[:1450]
     auth=head[:460]
     stamp=""
@@ -388,7 +392,7 @@ def read_text(bank,url,raw,entry=None,fetcher=fetch):
     if re.search(r"testimony|interview|joint statement",title,re.I):
         return None
     info=dict(meeting=day.isoformat(),speaker=name,bank=bank,title=title,source=url)
-    if day>=date.today():
+    if day>=today:
         info["description"]=stamp if bank=="Chicago" else head[:650]
     body=paragraphs(d,nodes+"//p") if nodes else ""
     if bank=="St. Louis" and "View as PDF" not in head:
@@ -400,7 +404,7 @@ def read_text(bank,url,raw,entry=None,fetcher=fetch):
         body=""
     if len(body.split())<200:
         pdf=next(pdf_links(d,url,bank),None)
-        if pdf and day<=date.today():
+        if pdf and day<=today:
             raw_pdf=full_pdf(fetcher(pdf))
             if len(raw_pdf.split())>=150 and (name.split()[-1].lower() in raw_pdf[:2000].lower() or bank=="Boston" and "text" in pdf.lower()):
                 body=raw_pdf

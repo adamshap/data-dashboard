@@ -4,6 +4,7 @@ Run with an input directory to seed from public CSVs, or --refresh for scheduled
 from pathlib import Path
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
+import eastern_date
 from io import BytesIO, StringIO
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -216,12 +217,19 @@ def weekly_issue(key, payload, today, through):
     return ''
 
 
+def coverage_overdue(key, frequency, through, today):
+    # The refresh and independent monitor must agree on the retry threshold.
+    limit = {'Monthly':3, 'Quarterly':6, 'Annual':24, 'Semiannual':7, 'Weekly':1}[frequency]
+    if key in ('termcbccallns','termcbauto48ns'):
+        limit = 5  # Quarterly surveys reported as monthly series.
+    return idx(today.isoformat()) - idx(through) > limit
+
+
 def coverage_issues(catalog, output, today, bea='', jolts='', *, include_groups=True):
     """Check observations as well as HTTP outcomes. Allow slower release schedules."""
     if not include_groups:
         catalog = {k:s for k,s in catalog.items() if not s.get('refresh_group')}
     issues = []
-    month = idx(today.isoformat())
     archives = json.loads(Path(__file__).with_name('series_history.json').read_bytes())
     family = ('a229rx0','total_population','population_growth')
     bea = max([bea] + [catalog[key]['through'] for key in family if key in catalog])
@@ -232,9 +240,6 @@ def coverage_issues(catalog, output, today, bea='', jolts='', *, include_groups=
         if archives.get(key) == through:
             continue
         frequency = row['frequency']
-        limit = {'Monthly':3, 'Quarterly':7, 'Annual':24, 'Semiannual':7, 'Weekly':1}[frequency]
-        if key in ('termcbccallns','termcbauto48ns'):
-            limit = 5  # Quarterly surveys reported as monthly series.
         expected = ''
         if key in family:
             expected = bea
@@ -242,7 +247,7 @@ def coverage_issues(catalog, output, today, bea='', jolts='', *, include_groups=
             expected = jolts
         if row.get('refresh_group') == 'jobs':
             expected = payrolls
-        if through < expected or month-idx(through) > limit:
+        if through < expected or coverage_overdue(key, frequency, through, today):
             issues.append(f'{key} through {through}, expected {expected or "a more recent release"}')
         elif frequency == 'Weekly':
             payload = json.loads((output/(key+'.json')).read_bytes())
@@ -633,6 +638,7 @@ def write_manifest(catalog):
 
 
 def build(cache):
+    today = eastern_date.today()
     sys.path.insert(0,str(ROOT/"automation"))
     previous=json.loads((OUT/'manifest.json').read_bytes()) if (OUT/'manifest.json').exists() else {}
     catalog={s['id']:s for s in previous.get('series',[])}
@@ -707,7 +713,7 @@ def build(cache):
                     older={label(FIRST+old['start']+i-2)+'-01':v for i,v in enumerate(old['values']) if v is not None and FIRST+old['start']+i<2005*12}
                 pts={**older,**pts}
             if code=='GDPPOT':
-                pts={t:v for t,v in pts.items() if t<=date.today().isoformat()}
+                pts={t:v for t,v in pts.items() if t<=today.isoformat()}
             add(*spec,pts,url=BEA_URL if code in households else None)
             if code=='POPTHM':
                 changes={t:round(100*(v/pts[str(int(t[:4])-1)+t[4:]]-1),6) for t,v in pts.items() if str(int(t[:4])-1)+t[4:] in pts}
@@ -739,7 +745,7 @@ def build(cache):
         if cache:
             groups = {code:data(code) for code in CPS_POPULATION}
         else:
-            recent = bls_recent(list(CPS_POPULATION), date.today().year, fetch)
+            recent = bls_recent(list(CPS_POPULATION), today.year, fetch)
             groups = {code:{**previous_points(code.lower()), **recent[code]} for code in CPS_POPULATION}
         population_breakdowns(add, previous_points('civilian_population'), groups)
     run('CPS population', refresh_population)
@@ -785,8 +791,8 @@ def build(cache):
         if not cache:
             old=json.loads((OUT/'union_membership.json').read_bytes())['rates']['reported']
             pts=unpack(old)
-        for start in (range(1983,date.today().year+1,10) if cache else [date.today().year-8]):
-            raw=special('union'+str(start),url+f'?startyear={start}&endyear={min(date.today().year,start+9)}')
+        for start in (range(1983,today.year+1,10) if cache else [today.year-8]):
+            raw=special('union'+str(start),url+f'?startyear={start}&endyear={min(today.year,start+9)}')
             response=json.loads(raw)
             if response.get('status') != 'REQUEST_SUCCEEDED':
                 raise ValueError('Union series unavailable')
@@ -866,7 +872,7 @@ def build(cache):
             jolts_month = max(jolts_month, latest, newest)
             # Bulk files can be valid but frozen. Probe the API even when the
             # national dashboard has yet to ingest the next monthly release.
-            probe = label(idx(date.today().isoformat())-2)
+            probe = label(idx(today.isoformat())-2)
             last = {ids[i]: max(p, default=catalog.get(codes[i].lower(), {}).get('through', ''))
                     for i, p in by_industry.items()}
             missing = [ids[k] for k,p in by_industry.items()
@@ -874,7 +880,7 @@ def build(cache):
             for offset in range(0,len(missing),25):
                 batch = missing[offset:offset+25]
                 try:
-                    recent.update(jolts_updates(batch, date.today().year, last, fetch))
+                    recent.update(jolts_updates(batch, today.year, last, fetch))
                 except Exception as exc:
                     print(f'::warning::JOLTS {kind} batch unavailable ({type(exc).__name__})')
                     issues.append(f'JOLTS {kind} batch {offset//25+1}')
@@ -909,7 +915,7 @@ def build(cache):
     check_histories(catalog, OUT)
     if not cache:
         # The grouped adapters run later. Check their freshness in the combined catalog.
-        issues.extend(coverage_issues(catalog,OUT,date.today(),bea,jolts_month,include_groups=False))
+        issues.extend(coverage_issues(catalog,OUT,today,bea,jolts_month,include_groups=False))
     write_manifest(catalog)
     if issues: raise SystemExit('Sources not refreshed: '+', '.join(issues))
 

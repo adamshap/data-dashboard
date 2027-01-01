@@ -40,22 +40,24 @@ def calendar(raw):
         if links.setdefault(day, url) != url:
             raise ValueError("Conflicting FOMC statements on " + str(day))
     if not links:
-        raise ValueError("No statements on the Board calendar")
+        raise OSError("No statements on the Board calendar")
     return links
 
 
-def announcements(raw, now):
+def announcements(raw, now, pending=None):
     feed = ElementTree.fromstring(raw)
     if not feed.findall(".//item"):
-        raise ValueError("Empty Fed feed")
+        raise OSError("Empty Fed feed")
     for item in feed.findall(".//item"):
         if not re.fullmatch(r"(?:Federal Reserve issues )?FOMC statement", item.findtext("title", "").strip(), re.I):
             continue
         published = parsedate_to_datetime(item.findtext("pubDate", ""))
-        if published > now:
-            continue
         url = item.findtext("link", "").strip()
         day = released(url)
+        if published > now:
+            if pending is not None:
+                pending.add(day)
+            continue
         if published.date() != day:
             raise ValueError("Statement date disagrees with announcement")
         yield day, url
@@ -113,20 +115,29 @@ def refresh(rows, fetcher=tone.fetch, now=None, rebuild=False):
     now = now or datetime.now(timezone.utc)
     if not rebuild:
         validate(rows)
-    links = calendar(fetcher(tone.CALENDAR))
+    try:
+        links = calendar(fetcher(tone.CALENDAR))
+    except (OSError, tone.html.etree.ParserError) as error:
+        if rebuild:
+            raise
+        print("::warning::Statement calendar unavailable, checking announcements", error)
+        links = {}
     if rebuild:
         for year in range(2006, min(links).year):
             links.update(calendar(fetcher(tone.FED + f"/monetarypolicy/fomchistorical{year}.htm")))
     try:
-        for day, url in announcements(fetcher(tone.FEED), now):
+        pending = set()
+        for day, url in announcements(fetcher(tone.FEED), now, pending):
             if links.setdefault(day, url) != url:
                 raise ValueError("Conflicting statement links")
+        for day in pending:
+            links.pop(day, None)
     except (OSError, ElementTree.ParseError) as error:
-        if not rows or max(links).isoformat() <= rows[-1]["meeting"]:
+        if not rows or not links or max(links).isoformat() <= rows[-1]["meeting"]:
             raise RuntimeError("Could not cross-check statements") from error
         print("::warning::Statement feed unavailable, using calendar")
     by_day = {r["meeting"]: r for r in rows}
-    if rows and max(links).isoformat() < rows[-1]["meeting"]:
+    if rows and (not links or max(links).isoformat() < rows[-1]["meeting"]):
         raise ValueError("Calendar and feed do not confirm latest statement")
     dictionary = tone.load()
     for day, url in sorted(links.items()):
@@ -153,5 +164,5 @@ if __name__ == "__main__":
     old = json.loads(OUT.read_bytes()) if OUT.exists() else []
     current = refresh([] if args.rebuild else old, rebuild=args.rebuild)
     if current != old:
-        save(current)
+        save(current, tone.candidate(OUT))
     print("Verified", len(current), "statements through", current[-1]["meeting"])

@@ -138,6 +138,14 @@ function testDailyShortRates() {
  assert.equal(ctx.dailyShortRates(sparse,12).length,3);
  assert.equal(ctx.dailyShortRates(ctx.impliedPathData({daily:source.daily.slice(0,5)}),12).length,0);
  const nominal=JSON.parse(require("node:zlib").gunzipSync(fs.readFileSync(path.join(root,"treasury-curves.json.gz")))).nominal;
+ const archive={tenors:["10 yr","30 yr"],rows:[["2026-12-21",4,5],["2026-12-22",null,6],["2026-12-23",null,null]]};
+ assert.equal(ctx.dailyParYields(archive,["10 yr"],3).observations.length,1);
+ assert.equal(ctx.dailyParYields(archive,archive.tenors,3).observations.length,2);
+ assert.equal(ctx.dailyParYields(archive,["2 yr"],3).observations.length,0);
+ const full=["2026-12-21",...Array(10).fill(4)];
+ const partial={daily:[full,["2026-12-22",5]],bills:[["2026-12-21",3,4],["2026-12-22",3,4]]};
+ assert.equal(ctx.impliedPathData(partial,true).daily.at(-1),full);
+ assert.equal(ctx.dailyShortRates(ctx.impliedPathData(partial),0).length,2);
  const history=ctx.dailyParYields(nominal,nominal.tenors,0);
  assert.equal(history.terms.length,nominal.tenors.length);
  assert.equal(history.observations.length,nominal.rows.length);
@@ -229,6 +237,23 @@ async function testTreasuryCurves() {
   ctx.editCurveText({key:"title",clear:true});
   assert.equal(ctx.currentExportTitle(),original);
  }
+ // A fixed date can temporarily coincide with a rolling comparison.
+ const originalRows=history.nominal.rows;
+ history.nominal.rows=[["2026-10-22",4],["2026-10-23",5],["2026-11-23",6]];
+ const query={mode:"nominal",dates:["latest","1mo-ago","2026-10-23"],curveSlots:[0,1,3]};
+ await ctx.showTreasuryCurve(query,ctx.treasuryCurveChart);
+ assert.equal(ctx.treasuryCurveChart.data.datasets.length,2);
+ assert.deepEqual([...ctx.treasuryCurveQuery.dates],query.dates);
+ assert.deepEqual([...ctx.treasuryCurveQuery.curveSlots],query.curveSlots);
+ history.nominal.rows.push(["2026-11-24",7],["2026-11-25",null]);
+ history.nominal.rows.splice(2,0,["2026-10-24",4.5]);
+ await ctx.showTreasuryCurve(ctx.treasuryCurveQuery);
+ assert.deepEqual([...ctx.treasuryCurveChart.curveDates],["2026-11-24","2026-10-24","2026-10-23"]);
+ history.nominal.rows=[["2026-11-26",null]];
+ const previousChart=ctx.treasuryCurveChart;
+ assert.ok((await ctx.showTreasuryCurve({mode:"nominal",dates:["latest"]})).error);
+ assert.equal(ctx.treasuryCurveChart,previousChart);
+ history.nominal.rows=originalRows;
  ctx.treasuryCurveQuery={mode:"impliedPath"};
  ctx.pathStyleButtons=()=>{};
  ctx.treasuryCurveChart.pathTitle="Treasury-implied rate path";

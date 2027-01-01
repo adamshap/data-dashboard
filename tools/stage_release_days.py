@@ -10,6 +10,7 @@ from pathlib import Path
 from statistics import fmean
 from zoneinfo import ZoneInfo
 
+from forecast_archive import sealed
 from release_comparison import attach
 from gdp_release import EASTERN, PACKETS, folder, validate
 
@@ -266,6 +267,7 @@ def build(site, archive=None):
         "// RELEASE_SHARE", (ROOT / "tools/release-share.js").read_text(encoding="utf8")
     ).replace("RELEASE_DATA", payload)
     if archive is not None:
+        archive = sealed(archive, (site / "assets/dial-details.json").read_bytes())
         encoded = json.dumps(archive, allow_nan=False, separators=(",", ":")).replace("<", r"\u003c")
         html = html.replace("</body>", '<script id="forecast-archive" type="application/json">' + encoded + '</script></body>')
         assert html.count('id="forecast-archive"') == 1

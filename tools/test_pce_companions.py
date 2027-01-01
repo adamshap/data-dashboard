@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from pce_companions import GROUPS, published, should_refresh
+from pce_companions import GROUPS, published, should_refresh, revised
 
 
 class CompanionTiming(unittest.TestCase):
@@ -33,6 +33,34 @@ class CompanionTiming(unittest.TestCase):
         for first in GROUPS:
             self.assertTrue(should_refresh(
                 self.data, lambda repo: "2026-11" if repo == first else "2026-10"))
+
+    def test_same_month_revisions_are_detected_separately_from_new_releases(self):
+        for row in self.data["series"]:
+            row["through"] = "2026-11"
+        rows = [{"date": month, "ismi_headline_ar1_k3": n, "ismi_core_ar1_k3": n}
+                for month, n in [("2026-10", 1), ("2026-11", 0)]]
+        self.assertFalse(revised(self.data, "ismi-webapp", rows))
+        rows[0]["ismi_core_ar1_k3"] = -.01
+        self.assertTrue(revised(self.data, "ismi-webapp", rows))
+        rows[-1]["date"] = "2026-12"
+        self.assertFalse(revised(self.data, "ismi-webapp", rows))
+        newer = [{"date": "2026m11", **{f"{c}_{s}_{r}": "0.0" for c in ("sup", "dem", "amb")
+                                      for s in ("core", "hdln") for r in ("mom", "yoy")}}]
+        self.assertFalse(revised(self.data, "supply-demand-webapp", newer))
+        newer[0]["amb_core_yoy"] = "0.05"
+        self.assertTrue(revised(self.data, "supply-demand-webapp", newer))
+        newer[0]["amb_core_yoy"] = "nan"
+        with self.assertRaises(ValueError):
+            revised(self.data, "supply-demand-webapp", newer)
+
+    def test_revision_outage_cannot_hide_other_publication(self):
+        def check(data, repo):
+            if repo == "ismi-webapp":
+                raise OSError("unavailable")
+            return True
+        for row in self.data["series"]:
+            row["through"] = "2026-11"
+        self.assertTrue(should_refresh(self.data, lambda repo: self.fail(repo), revisions=check))
 
     def test_before_and_after_release(self):
         self.assertFalse(should_refresh(self.data, lambda repo: "2026-10"))

@@ -44,6 +44,9 @@ jobs:
         run: node tools/private-build.cjs restore
       - name: Check for newly published PCE companion charts
         id: companions
+        # Check revisions once a day, keeping release-time checks lightweight.
+        env:
+          CHECK_REVISIONS: ${{ github.event.schedule == '5 17 * * *' }}
         run: python tools/pce_companions.py
       - name: Detect unfinished PCE refresh even outside the release window
         id: pair

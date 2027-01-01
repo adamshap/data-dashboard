@@ -9,6 +9,7 @@ from collections import Counter
 from datetime import date
 from functools import lru_cache
 import json
+import hashlib
 from pathlib import Path
 import re
 import csv
@@ -58,16 +59,37 @@ def extract(source, record, raw):
     return features.select(body, SOURCES[source][1], 5)
 
 
-def evidence(source, records, previous, fetcher=minutes.fetch):
+def vintage(row):
+    return hashlib.sha256(json.dumps(row, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def evidence(source, records, previous, fetcher=minutes.fetch, *, published=None, errors=None, retained=None):
     prior = {r["meeting"]: r for r in previous}
     result = []
     for row in records:
         old = prior.get(row["meeting"])
-        if old and identity(old) == identity(row) and not row.get("preliminary"):
-            excerpts = old["excerpts"]
-        else:
+        baseline = (published or {}).get(row["meeting"])
+        # Legacy AI rows have no fingerprint. Only trust the matching, already
+        # published dictionary vintage when evaluating a staged candidate.
+        same = old and identity(old) == identity(row) and (
+            old["vintage"] == vintage(row) if "vintage" in old else baseline == row)
+        if same and not row.get("preliminary"):
+            result.append(old)
+            continue
+        try:
             excerpts = extract(source, row, fetcher(row["source"]))
-        result.append({**identity(row), "excerpts": excerpts})
+            predictors(source, tuple(excerpts))
+        except Exception as error:
+            if errors is None:
+                raise
+            errors.append(f"{source} {row['meeting']}: {error}")
+            if old and baseline and identity(old) == identity(baseline) and (
+                    "vintage" not in old or old["vintage"] == vintage(baseline)):
+                result.append(old)
+                if retained is not None:
+                    retained.add(row["meeting"])
+            continue
+        result.append({**identity(row), "vintage": vintage(row), "excerpts": excerpts})
     return result
 
 
@@ -182,6 +204,8 @@ def score(source, rows, model):
             numbers = [round(float(n), 6) for n in terms]
             value = round(max(-2., min(2., sum(numbers))), 6)
             out[i] = {**identity(r), "value": value, "parts": numbers, "excerpts": r["excerpts"]}
+            if "vintage" in r:
+                out[i]["vintage"] = r["vintage"]
             if source == "speech":
                 signal, focus = features.speech_signal(r["excerpts"])
                 if signal is None or (signal and signal * value <= 0):
@@ -223,23 +247,46 @@ def run(refresh=False):
     errors = []
     for src, (adapter, _) in SOURCES.items():
         try:
-            records = read(adapter.OUT)
+            published = read(adapter.OUT)
+            adapter.validate(published)
+            path = minutes.candidate(adapter.OUT)
+            staged = refresh and path != adapter.OUT and path.exists()
+            records = read(path) if staged else published
             adapter.validate(records)
             old = previous[src]
+            baseline = {r["meeting"]: r for r in published}
+            by_day = {r["meeting"]: r for r in records}
             if not refresh:
-                by_day = {r["meeting"]: r for r in records}
-                if any(identity(r) != identity(by_day[r["meeting"]]) for r in old):
-                    raise ValueError("AI and Fed metadata differ")
                 inputs = old
             else:
-                inputs = evidence(src, records, old)
+                if not baseline.keys() <= by_day.keys():
+                    raise ValueError("Candidate dropped a published document")
+                retained = set()
+                inputs = evidence(src, records, old, published=baseline, errors=errors, retained=retained)
+                if staged:
+                    # Keep both halves of failed revisions. Never drop existing
+                    # releases or skip a gap in the append-only minutes series.
+                    accepted = {r["meeting"] for r in inputs}
+                    if not baseline.keys() <= accepted or (src == "minutes" and accepted != by_day.keys()):
+                        raise ValueError("Incomplete evidence for " + src)
+                    records = [baseline[day] if day in retained else doc
+                               for day, doc in by_day.items() if day in accepted]
+                    adapter.validate(records)
+            if (list(map(identity, inputs)) != list(map(identity, records)) or
+                    any("vintage" in r and r["vintage"] != vintage(doc)
+                        for r, doc in zip(inputs, records))):
+                raise ValueError("AI and Fed vintages differ")
             result = score(src, inputs, model)
             if not result or [r["meeting"] for r in result] != sorted({r["meeting"] for r in result}):
                 raise ValueError("Incomplete or unordered scores")
+            if any("value" in row and row != scored for row, scored in zip(inputs, result)):
+                raise ValueError("Existing scores do not reproduce")
             if result != old:
                 if not refresh:
                     raise ValueError("Published scores do not reproduce")
                 save(result, FILES[src])
+            if staged and records != published:
+                adapter.save(records)
             print(src, len(result), "verified through", result[-1].get("release", result[-1]["meeting"]))
         except Exception:
             traceback.print_exc()

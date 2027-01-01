@@ -134,7 +134,7 @@ def validate(rows):
         last = stamp
 
 
-def refresh(rows, fetcher=tone.fetch, today=None, reader=extract, rebuild=False):
+def refresh(rows, fetcher=tone.fetch, today=None, reader=extract, rebuild=False, errors=None):
     today = today or datetime.now(timezone.utc).date()
     if not rebuild:
         validate(rows)
@@ -152,13 +152,15 @@ def refresh(rows, fetcher=tone.fetch, today=None, reader=extract, rebuild=False)
         try:
             url = transcript_url(day, fetcher(page))
             raw = fetcher(url)
-        except HTTPError as error:
-            if error.code == 404 and not rebuild and today - day <= timedelta(days=2):
+            by_day[day] = observation(day, url, reader(raw), dictionary)
+        except Exception as error:
+            if isinstance(error, HTTPError) and error.code == 404 and not rebuild and today - day <= timedelta(days=2):
                 error.close()
                 print("Awaiting transcript for", day)
                 continue
-            raise
-        by_day[day] = observation(day, url, reader(raw), dictionary)
+            if rebuild or errors is None:
+                raise
+            errors.append(f"{day}: {error}")
     result = [by_day[d] for d in sorted(by_day)]
     validate(result)
     return result
@@ -178,7 +180,10 @@ if __name__ == "__main__":
     parser.add_argument("--rebuild", action="store_true", help="Re-read all historical Board PDFs")
     args = parser.parse_args()
     previous = json.loads(OUT.read_bytes()) if OUT.exists() else []
-    current = refresh([] if args.rebuild else previous, rebuild=args.rebuild)
+    errors = []
+    current = refresh([] if args.rebuild else previous, rebuild=args.rebuild, errors=errors)
     if current != previous:
-        save(current)
+        save(current, tone.candidate(OUT))
     print("Verified", len(current), "Chair press conferences through", current[-1]["meeting"])
+    if errors:
+        raise RuntimeError("Conference retries required: " + ", ".join(errors))

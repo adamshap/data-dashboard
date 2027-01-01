@@ -541,7 +541,12 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     frame=requestAnimationFrame(resize);
   });
   observer.observe(get("main"));
-  return {ids,preparedInputs:request.preparedInputs,refresh,snapshot:()=>({type:"corePcePath",...settings(),
+  return {ids,preparedInputs:request.preparedInputs,
+    refresh(next,{cpiWeights}={}) {
+      request={...request,cpiWeights};
+      refresh(next);
+    },
+    snapshot:()=>({type:"corePcePath",...settings(),
       panels:{settings:get("settings").open,break:get("break").open}}),
     close(){document.removeEventListener("pointerdown",outside,true);observer.disconnect();cancelAnimationFrame(frame);root.remove();container.classList.remove("show-core-pce-path");}};
 }

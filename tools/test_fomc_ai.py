@@ -40,6 +40,20 @@ class StatementTests(unittest.TestCase):
         self.assertNotIn("Voting", " ".join(pending[0]["excerpts"]))
         self.assertEqual(pending, ai.evidence("statement", rows[-1:], pending, lambda url:self.fail(url)))
 
+    def test_independent_discovery(self):
+        def offline(url):
+            if url == st.tone.CALENDAR:
+                raise OSError("calendar down")
+            return self.files[url]
+        rows = st.refresh(self.rows[:-1], offline, self.now)
+        self.assertEqual(rows[-1]["meeting"],"2026-12-09")
+        self.files[st.tone.CALENDAR] += f'<div><a href="{self.url}">Statement</a></div>'.encode()
+        self.assertEqual(st.refresh(self.rows[:-1],self.files.__getitem__,self.now.replace(hour=18)),self.rows[:-1])
+        self.files[st.tone.FEED] = b"<rss/>"
+        self.assertEqual(st.refresh(self.rows[:-1],self.files.__getitem__,self.now),rows)
+        with self.assertRaises(RuntimeError):
+            st.refresh(self.rows[:-1],offline,self.now)
+
     def test_ignore_stale_pages_and_invalid_metadata(self):
         for fragment in (b"unavailable", self.files[self.url].replace(b"2026", b"2025"),
                          self.files[self.url].replace(b"FOMC statement", b"Implementation note")):
@@ -90,10 +104,56 @@ class ModelTests(unittest.TestCase):
     def test_final_transcript_replaces_preliminary_reading(self):
         row = ai.read(ai.press.OUT)[0]
         prior = dict(ai.read(ai.FILES["press"])[0], preliminary=True)
-        with patch.object(ai, "extract", return_value=["An official revised excerpt."]) as reader:
+        with patch.object(ai, "extract", return_value=["An official revised excerpt about the future of monetary policy."]) as reader:
             final = ai.evidence("press", [row], [prior], lambda url:b"final")
             reader.assert_called_once_with("press",row,b"final")
             self.assertNotIn("preliminary",final[0])
+
+    def test_same_url_revision_and_failed_evidence(self):
+        docs = ai.read(ai.press.OUT)[:3]
+        old = ai.read(ai.FILES["press"])[:1]
+        revised = dict(docs[0], h=docs[0]["h"]+1, pairs=docs[0]["pairs"]+[["inflation","higher",1]])
+        errors = []
+        quote = ["The Committee will review its policy stance at the next meeting."]
+        with patch.object(ai, "extract", side_effect=[OSError("revision"), OSError("new"), quote]) as reader:
+            result = ai.evidence("press", [revised]+docs[1:], old, lambda url:b"pdf",
+                                 published={docs[0]["meeting"]:docs[0]}, errors=errors)
+        self.assertEqual(reader.call_count, 3)
+        self.assertEqual(len(errors), 2)
+        self.assertEqual(result[0],old[0])
+        self.assertEqual(result[1]["meeting"],docs[2]["meeting"])
+        self.assertEqual(result[1]["vintage"],ai.vintage(docs[2]))
+        with patch.object(ai, "extract", return_value=quote):
+            fresh = ai.evidence("press",[revised],old,lambda url:b"pdf")
+        self.assertEqual(fresh[0]["vintage"],ai.vintage(revised))
+        with self.assertRaises(OSError):
+            ai.evidence("press",[docs[0]],fresh,lambda url: (_ for _ in ()).throw(OSError("down")))
+
+    def test_scheduled_revision_failure_retains_pair_and_adds_new_conference(self):
+        # Simulate the runner's two steps with no disk writes or network requests.
+        docs = ai.read(ai.press.OUT)[:2]
+        prior = dict(docs[0], preliminary=True)
+        prior_ai = dict(ai.read(ai.FILES["press"])[0], preliminary=True)
+        new_ai = ai.read(ai.FILES["press"])[1]
+        original = ai.evidence
+        def evidence(src, records, old, **kwargs):
+            return original(src, records, old, lambda _: b"pdf", **kwargs)
+        candidate = ai.press.OUT.with_suffix(".candidate")
+        files = {ai.press.OUT:[prior], candidate:docs, ai.FILES["press"]:[prior_ai],
+                 ai.FILES["minutes"]:[], ai.READERS:[]}
+        with patch.object(ai, "SOURCES", {"press":(ai.press,"C")}), \
+                patch.object(ai, "FILES", {k:ai.FILES[k] for k in ("press","minutes")}), \
+                patch.object(ai.minutes, "candidate", return_value=candidate), \
+                patch.object(type(candidate), "exists", return_value=True), \
+                patch.object(ai, "read", side_effect=files.__getitem__), patch.object(ai, "training"), \
+                patch.object(ai, "evidence", side_effect=evidence), \
+                patch.object(ai, "extract", side_effect=[OSError("down"),new_ai["excerpts"]]), \
+                patch.object(ai, "score", return_value=[prior_ai,dict(new_ai,vintage=ai.vintage(docs[1]))]), \
+                patch.object(ai, "save") as save_ai, patch.object(ai.press, "save") as save_docs:
+            with self.assertRaisesRegex(RuntimeError, "down"):
+                ai.run(refresh=True)
+        save_docs.assert_called_once_with([prior,docs[1]])
+        self.assertEqual(list(map(ai.identity,save_ai.call_args.args[0])),list(map(ai.identity,[prior,docs[1]])))
 
     def test_rejected_moves(self):
         for source in ai.SOURCES:

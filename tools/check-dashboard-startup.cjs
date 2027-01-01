@@ -5,9 +5,9 @@ const os = require("node:os");
 const path = require("node:path");
 const {execFileSync, spawnSync} = require("node:child_process");
 
-const suites = ["data_loader", "view_preferences", "fast_startup", "chart_catalog_refresh", "cache_release"]
+const suites = ["data_loader", "view_preferences", "fast_startup", "chart_catalog_refresh", "cache_release", "barometer_rendering"]
   .map(name => "automation/tests/test_" + name + ".js");
-const inputs = ["app.js", "assets/data-loader.js", "automation/tests/chart_genie_requests.json", ...suites];
+const inputs = ["app.js", "assets/data-loader.js", "assets/barometer.js", "automation/tests/chart_genie_requests.json", ...suites];
 const git = (...args) => execFileSync("git", args, {maxBuffer: 16 * 1024 * 1024});
 
 function check(root) {

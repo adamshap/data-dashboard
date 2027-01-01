@@ -3,6 +3,7 @@ from collections import Counter
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 import json
+import os
 from pathlib import Path
 import re
 import unicodedata
@@ -104,6 +105,14 @@ def fetch(url):
         return response.read()
 
 
+def candidate(path):
+    # The three scheduled readers run in separate steps before NumPy is
+    # installed. Keep unpaired changes outside the checkout until AI succeeds.
+    if os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_TEMP"):
+        return Path(os.environ["RUNNER_TEMP"]) / path.name
+    return path
+
+
 def discovery(fetcher, now):
     """Calendar catches missed meetings. The release feed can arrive before the calendar."""
     releases = {}
@@ -127,14 +136,14 @@ def discovery(fetcher, now):
             raise ValueError("Missing release date for " + path)
         record(path, datetime.strptime(match[1], "%B %d, %Y").date())
     if not releases:
-        raise ValueError("No FOMC minutes in Board calendar")
+        raise OSError("No FOMC minutes in Board calendar")
     return releases
 
 
 def check_feed(fetcher, releases, latest, now):
     feed = ElementTree.fromstring(fetcher(FEED))
     if not feed.findall(".//item"):
-        raise ValueError("Empty Federal Reserve news feed")
+        raise OSError("Empty Federal Reserve news feed")
     for item in feed.findall(".//item"):
         if not item.findtext("title", "").strip().lower().startswith("minutes of the federal open market committee"):
             continue
@@ -143,10 +152,13 @@ def check_feed(fetcher, releases, latest, now):
         if not ref:
             raise ValueError("Unexpected Board press release URL")
         pub = parsedate_to_datetime(item.findtext("pubDate", ""))
-        if pub > now:
-            continue
         released = datetime.strptime(ref[1], "%Y%m%d").date().isoformat()
-        if released <= latest or released in releases.values():
+        if pub > now:
+            for meeting in list(releases):
+                if releases[meeting] == released:
+                    del releases[meeting]
+            continue
+        if released < latest or released in releases.values():
             continue
         links = {a.removeprefix(FED) for a in parse(fetcher(url)).xpath("//a/@href")}
         docs = [DOC.fullmatch(link)[1] for link in links if DOC.fullmatch(link)]
@@ -190,14 +202,24 @@ def refresh(rows, fetcher=fetch, now=None):
     now = now or datetime.now(timezone.utc)
     validate(rows)
     latest = rows[-1]
-    releases = discovery(fetcher, now)
-    if releases.get(latest["meeting"]) != latest["release"]:
-        raise ValueError("Calendar does not confirm the last published minutes")
+    try:
+        releases = discovery(fetcher, now)
+        calendar_available = True
+    except (OSError, html.etree.ParserError) as error:
+        print("::warning::Minutes calendar unavailable, checking announcements", error)
+        releases = {}
+        calendar_available = False
     feed_error = None
     try:
-        check_feed(fetcher, releases, latest["release"], now)
+        combined = releases.copy()
+        check_feed(fetcher, combined, latest["release"], now)
+        releases = combined
     except (OSError, ElementTree.ParseError) as error:
         feed_error = error
+    confirmed = releases.get(latest["meeting"])
+    if confirmed != latest["release"] and (confirmed or calendar_available or not any(
+            m > latest["meeting"] and t > latest["release"] for m,t in releases.items())):
+        raise ValueError("Neither source confirms the latest minutes or a newer release")
     result = list(rows)
     dictionary = load()
     for m,t in sorted(releases.items()):
@@ -231,5 +253,5 @@ if __name__ == "__main__":
     previous = json.loads(OUT.read_bytes())
     current = refresh(previous)
     if current != previous:
-        save(current)
+        save(current, candidate(OUT))
     print("Verified", len(current), "releases through", current[-1]["release"])

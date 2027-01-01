@@ -514,6 +514,40 @@ const source={dates:["2025-10","2025-11","2025-12","2026-01","2026-02","2026-03"
   series:[{id:"unrate",through:"2026-05",rates:{reported:[null,4.5,4.4,4.3,4.4,4.2,4.2,4,null]}},
     {id:"real_gdp",through:"2025-12",rates:{three:[null,null,2]}}]};
 const actuals=publishedQuarters(source);
+{
+  // Exercise the mounted refresh decision with a fixed clock and simulated input.
+  const code=readFileSync(new URL("../../assets/okun.mjs",import.meta.url),"utf8");
+  const handlers={},notice={},base=2025*4+3;
+  const root={querySelector:()=>null,contains:()=>false,addEventListener:(type,fn)=>handlers[type]=fn};
+  const check=runInNewContext(code.slice(code.indexOf("  let touched=root."),code.indexOf("  return {canRefresh,"))+
+    "\ncanRefresh",{root,document:{},snapshot:source,published:actuals,base,first:base-8,baseline:null,
+    get:()=>notice,startingGap,publishedQuarters,baseQuarters:s=>baseQuarters(s,new Date(2026,6,1))});
+  assert.equal(check(source),false);
+  const revision=structuredClone(source);
+  revision.series[1].rates.three[2]=2.1;
+  assert.equal(check(revision),true);
+  revision.series[0].rates.reported[4]=null;
+  assert.equal(check(revision),false);
+  assert.match(notice.textContent,/incomplete/);
+  revision.series[0].rates.reported[4]=4.4;
+  handlers.input();
+  assert.equal(check(revision),false);
+  assert.match(notice.textContent,/Reopen/);
+}
+{
+  const release=structuredClone(source),gdp=release.series[1],now=new Date(2026,6,1);
+  gdp.through="2026-03";
+  gdp.rates.three[5]=null;
+  assert.equal(baseQuarters(release,now).base,2025*4+3);
+  gdp.rates.three[5]=0;
+  assert.equal(baseQuarters(release,now).base,2026*4);
+  gdp.levels=[null,null,100,null,null,null];
+  assert.equal(baseQuarters(release,now).base,2025*4+3);
+  gdp.levels[5]=100;
+  assert.equal(baseQuarters(release,now).base,2026*4);
+  gdp.rates.three[8]=4;
+  assert.equal(baseQuarters(release,now).base,2026*4);
+}
 source.series.push({id:"output_gap",through:"2026-03",rates:{reported:[null,null,-1.52,null,null,0,null,null,3]}});
 assert.equal(startingGap(source,2025*4+3),-1.52);
 assert.equal(startingGap(source,2026*4),0);

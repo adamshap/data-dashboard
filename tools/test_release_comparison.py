@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from unittest import TestCase, main
 from unittest.mock import patch
@@ -29,6 +30,57 @@ class ReleaseComparison(TestCase):
         self.assertIsNone(rc.published(dial, "2026-11", self.release, "k"))
         self.assertIsNone(rc.published(dial, "2026-12", self.release, "pp"))
 
+    def jobs(self, prior=None, events=(), cutoff="2026-11-06T13:30:00Z", payroll=120):
+        packet = dict(period="2026-10", released="2026-11-06",
+                      series=dict(payems_change={"reported": [payroll]}, unrate={"reported": [4]}))
+        html = '<script id="release-data">' + json.dumps({"jobs": prior or {}}) + '</script>'
+        archive = dict(previous=rc.comparison_rows(html), history={
+            ticker: {"2026-10": [["2026-11-06T13:29:00Z", 100, "1-1"],
+                                 ["2026-11-06T14:00:00Z", 200, "2-1"]]}
+            for ticker, _ in rc.FIELDS["jobs"]})
+        with patch.object(rc, "calendar_rows", return_value=events), \
+                patch.object(rc, "fetch", side_effect=AssertionError("unexpected second download")):
+            rc.attach(dict(jobs=packet, gdp=[], pce={}, cpi={}), {"jobs": cutoff}, {},
+                      ZoneInfo("America/New_York"), archive)
+        return packet
+
+    def test_corrected_cutoff_invalidates_cached_forecast_and_survey(self):
+        late = "2026-11-06T15:00:00Z"
+        event = dict(country="US", ticker="ECONOMICS:USNFP", period="Oct 2026",
+                     date=late, actual=101, forecast=90)
+        old = self.jobs(events=[event], cutoff=late)
+        self.assertEqual(old["comparison"][0]["forecast"], 200)
+        same = self.jobs(old, cutoff="2026-11-06T10:00:00-05:00")
+        self.assertEqual(same["comparison"][0]["actual"], 101)
+        corrected = self.jobs(old)["comparison"][0]
+        self.assertEqual(corrected["forecast"], 100)
+        self.assertIsNone(corrected["consensus"])
+        with patch("builtins.print") as warning:
+            self.assertIsNone(self.jobs(old, cutoff="2026-11-06T13:29:00Z")["comparison"][0]["forecast"])
+            warning.assert_any_call("::warning::No pre-release publication for USNFP 2026-10")
+
+    def test_jobs_provisional_actual_recovers_even_after_consensus_arrives(self):
+        event = dict(country="US", ticker="ECONOMICS:USNFP", period="Oct 2026",
+                     date="2026-11-06T13:30:00Z", forecast=90)
+        first = self.jobs()
+        self.assertTrue(first["comparison"][0]["provisional"])
+        partial = self.jobs(first, [event], payroll=130)
+        self.assertEqual(partial["comparison"][0]["actual"], 120)
+        self.assertEqual(partial["comparison"][0]["consensus"], 90)
+        verified = self.jobs(partial, [event | {"actual": 0}])
+        row = verified["comparison"][0]
+        self.assertEqual(row["actual"], 0)
+        self.assertNotIn("provisional", row)
+        self.assertEqual(self.jobs(verified, [event | {"actual": 135}])["comparison"][0], row)
+
+    def test_gdp_revision_never_reuses_an_advance_forecast(self):
+        packet = dict(period="2026Q2", stage=2, released="2026-08-27", series={"A191RL": {"q": [3.2]}})
+        archive = dict(history={}, previous=[["2026Q2", "2026-08-27",
+                                             dict(ticker="USGDPQQ", actual=3, consensus=3, forecast=2)]])
+        rc.attach(dict(jobs={}, cpi={}, pce={}, gdp=[packet]), {}, {}, ZoneInfo("America/New_York"), archive)
+        self.assertIsNone(packet["comparison"][0]["forecast"])
+        self.assertEqual(packet["comparison"][0]["actual"], 3.2)
+
     def test_next_month_and_republication(self):
         packet = dict(period="2026-10", released="2026-11-10")
         reports = dict(cpi=packet, pce={}, jobs={}, gdp=[])
@@ -45,7 +97,6 @@ class ReleaseComparison(TestCase):
         self.assertEqual((row["actual"], row["consensus"], row["forecast"]), (0.2, 0, 0.16))
         self.assertIsNone(core["forecast"])
         self.assertIsNone(core["consensus"])
-        import json
         html = '<script id="release-data">' + json.dumps(reports) + '</script>'
         with patch.object(rc, "fetch", return_value=html), patch.object(rc, "calendar_rows", return_value=[]):
             build()
