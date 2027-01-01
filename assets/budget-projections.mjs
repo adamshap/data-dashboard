@@ -338,7 +338,9 @@ async function q4Item(index,vintage) {
 function checkGdpReleases(keys) {
   if (keys.some(q4Benchmark) && keys.includes("spf"))
     throw new RangeError("Fed SEP and NY Fed DSGE use Q4/Q4 growth. SPF uses annual averages. Choose one.");
-  if (!(keys.length===2 || (keys.length===3 && keys.some(benchmark))) ||
+  const four=keys.length===4 && keys.includes("sep") && keys.includes("dsge") &&
+    ["cbo","omb"].every(agency=>keys.some(k=>typeof k==="string" && k.startsWith(agency+"-")));
+  if (!(keys.length===1 || keys.length===2 || (keys.length===3 && keys.some(benchmark)) || four) ||
       !keys.every(k=>benchmark(k) || (typeof k==="string" && gdpVintage.test(k))))
     throw new TypeError("Choose valid GDP releases.");
   if (new Set(keys).size!==keys.length) throw new RangeError("Choose distinct GDP releases.");
@@ -407,39 +409,43 @@ export function gdpComparisonRows(items) {
   return {years,values,indices};
 }
 
-// Use the newest available GDP growth vintage for each agency independently.
-export async function latestGdpComparison() {
-  const index=await readFile("index.json");
-  // A long-term CBO update may contain annual averages only. Prefer the
-  // newest compatible release from each agency for the opening comparison.
+// The interactive picker deals in sources. Explicit dated requests still use the archive.
+// Annual-only outlooks must not displace the latest Q4/Q4 forecast on a Fed comparison.
+export async function latestGdpComparison(sources) {
   const sep=sepProjection();
-  if (sep) {
-    const available=await gdpVintages(index);
-    const fed=projectionYears(sep);
-    const pair=await Promise.all(["cbo","omb"].map(async agency=>{
-      for (const vintage of available.filter(v=>v.startsWith(agency+"-"))) {
-        const item=await q4Item(index,vintage);
-        const span=item && projectionYears(item);
-        if (span && span.from<=fed.through && span.through>=fed.from) return item;
+  const keys=sources ?? (sep ? ["cbo","omb","sep"] : ["cbo","omb"]);
+  if (!keys.length || new Set(keys).size!==keys.length ||
+      keys.some(k=>!benchmark(k) && k!=="cbo" && k!=="omb"))
+    throw new RangeError("Choose distinct GDP forecast sources.");
+  if (keys.includes("spf") && keys.some(q4Benchmark))
+    throw new RangeError("SPF uses annual averages. Fed SEP and NY Fed DSGE use Q4/Q4 growth.");
+  const index=keys.every(benchmark) ? null : await readFile("index.json");
+  const available=index ? await gdpVintages(index) : [];
+  async function compare(ids) {
+    const q4=ids.some(q4Benchmark);
+    const items=await Promise.all(ids.map(async id=>{
+      if (id==="spf") return spfProjection();
+      if (id==="dsge") return dsgeProjection();
+      if (id==="sep") {
+        if (!sep) throw new RangeError("The Fed SEP is unavailable.");
+        return sep;
       }
+      for (const vintage of available) {
+        if (!vintage.startsWith(id+"-")) continue;
+        const item=await (q4?q4Item:gdpItem)(index,vintage);
+        if (item && projectionYears(item)) return item;
+      }
+      throw new RangeError("No matching GDP forecast is available for "+id.toUpperCase()+".");
     }));
-    if (pair.every(Boolean)) {
-      const items=[...pair,sep];
-      const spans=pair.map(projectionYears);
-      if (spans[0].from<=spans[1].through && spans[1].from<=spans[0].through) return {items,add:false};
-    }
+    sharedGdpYears(items);
+    return {items,add:false};
   }
-  // Preserve the annual comparison if there is no usable SEP overlap.
-  const items=await Promise.all(["cbo","omb"].map(async agency=>{
-    const releases=Object.keys(index).filter(key=>key.startsWith(agency+"-")).sort().reverse();
-    for (const vintage of releases.slice(0,6)) {
-      const found=candidates(await archive(index,vintage),vintage,"gdp growth");
-      if (found.length===1) return found[0];
-      if (found.length) break;
-    }
-    throw Error("No unique GDP growth projection for "+agency);
-  }));
-  return {items,add:false};
+  try {return await compare(keys);}
+  catch (error) {
+    // Only the initial view can fall back. Never silently drop a user's choice.
+    if (sources || !sep || !(error instanceof RangeError)) throw error;
+    return compare(["cbo","omb"]);
+  }
 }
 
 export async function resolve(text, choices) {

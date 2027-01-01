@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {model,settings} from "../../assets/real-activity.mjs";
+import {model,settings,toggleForecast} from "../../assets/real-activity.mjs";
 
 const categories=["computers","accessories","chips","telecom","metals"];
 test("settings normalize selections and leave standard charts to the dashboard",()=>{
@@ -105,4 +105,13 @@ test("AI-sensitive spending uses four-quarter growth and a fixed business invest
   assert.deepEqual(spending("levels",["centers"]).csv[0],
     ["Period","Selected ($ billions SAAR)","Data center construction ($ billions SAAR)"]);
   assert.equal(spending("levels",["chips"]).parts.length,3);
+});
+
+test("GDP source toggles allow any single forecast and keep only compatible comparisons",()=>{
+  const all=["cbo","omb","sep","dsge"];
+  assert.deepEqual(toggleForecast(["cbo","omb","sep"],"dsge"),all);
+  assert.deepEqual(toggleForecast(all,"spf"),["cbo","omb","spf"]);
+  assert.deepEqual(toggleForecast(["spf"],"sep"),["sep"]);
+  assert.deepEqual(toggleForecast(["spf"],"dsge"),["dsge"]);
+  for (const id of [...all,"spf"]) assert.deepEqual(toggleForecast([id],id),[id]);
 });

@@ -104,6 +104,22 @@ function changeModel(state,feed) {
     csv:[["Category",earlier+" (pp)",later+" (pp)","Change (pp)"],...rows.map(r=>[r.label,r.before,r.after,r.value]),
       ["Real GDP growth (%)",feed.gdp[a],feed.gdp[b],diff]]};
 }
+const forecastNames={cbo:"CBO",omb:"OMB",sep:"Fed SEP",spf:"SPF",dsge:"NY Fed DSGE"};
+export const forecastSource=item=>item.vintage.split("-")[0];
+
+// SPF is annual-average growth. SEP and DSGE are Q4/Q4. CBO and OMB have both.
+export function toggleForecast(current,source) {
+  const active=new Set(current);
+  if (active.has(source)) {
+    if (active.size>1) active.delete(source);
+  } else {
+    if (source==="spf") {active.delete("sep");active.delete("dsge");}
+    if (source==="sep" || source==="dsge") active.delete("spf");
+    active.add(source);
+  }
+  return Object.keys(forecastNames).filter(id=>active.has(id));
+}
+
 function projectionModel(state,pack,items) {
   const r=pack.engine.gdpComparisonRows(items);
   const columns=items.map(i=>i.releaseLabel || release(i.vintage));
@@ -169,29 +185,29 @@ export function controls(host,state,pack,items,m,update) {
     return select;
   }
   if (tool==="budget") {
-    const pair=items.slice(0,2).map(item=>item.vintage);
-    const extra=items[2]?.vintage || "none";
-    const labels={sep:"Fed SEP",spf:"SPF",dsge:"NY Fed DSGE",none:"None"};
-    const bench=pack.sep?["sep","spf","dsge"]:["spf","dsge"];
-    const format=id=>labels[id] || release(id);
-    // The two Q4/Q4 benchmarks can share a chart. SPF requires annual averages.
-    function compatible(others) {
-      const active=others.filter(id=>bench.includes(id));
-      return bench.filter(id=>!active.includes(id) && (!active.length || (id!=="spf" && !active.includes("spf"))));
+    const current=items.map(forecastSource);
+    const group=doc.createElement("div");
+    group.className="forecast-sources";
+    group.setAttribute("role","group");
+    group.setAttribute("aria-label","GDP forecast sources");
+    for (const [source,label] of Object.entries(forecastNames)) {
+      const b=doc.createElement("button");
+      b.type="button";b.textContent=label;b.dataset.control=source;
+      const on=current.includes(source);
+      b.setAttribute("aria-label",label);
+      b.setAttribute("aria-pressed",String(on));
+      b.disabled=(on && current.length===1) || (source==="sep" && !pack.sep);
+      const next=toggleForecast(current,source);
+      const replaced=current.filter(id=>id!==source && !next.includes(id));
+      if (replaced.length) {
+        const hint="Switches to "+(source==="spf"?"annual averages":"Q4/Q4")+" and replaces "+
+          replaced.map(id=>forecastNames[id]).join(" and ")+".";
+        b.title=hint;b.setAttribute("aria-description",hint);
+      }
+      b.onclick=()=>update({},next);
+      group.append(b);
     }
-    const choose=pair=>update({},extra==="none"?pair:[...pair,extra]);
-    for (const i of [0,1]) {
-      const other=pair[1-i];
-      const options=[...pack.vintages,...compatible([other,extra])];
-      field(i?"second":"first",i?"Second":"First",options,pair[i],format,d=>d===other,
-        id=>choose(i?[other,id]:[id,other]));
-    }
-    const choices=compatible(pair);
-    if (choices.length) {
-      const compare=field("compare","Compare with",[...choices,"none"],extra,format,()=>false,
-        id=>update({},id==="none"?pair:[...pair,id]));
-      compare.parentNode.className="activity-compare";
-    }
+    fields.append(group);
   }
   if (m?.type==="change") {
     const dates=pack.dates.slice().reverse();
@@ -251,8 +267,9 @@ export function configuration(m,exporting=false) {
       componentOf:aggregate,data:rows.map(r=>r.values[j]),
       backgroundColor:p.color,borderColor:p.color}))
   ]:index?m.columns.map((label,j)=>{
-    const color=["#19598f","#a14247","#087d72"][j];
-    return {...line,label,borderColor:color,backgroundColor:color,borderDash:j?[(j===1?7:2)*scale,4*scale]:[],
+    const color=["#19598f","#a14247","#087d72","#77528e"][j];
+    const borderDash=[[],[7,4],[2,4],[8,3,2,3]][j].map(n=>n*scale);
+    return {...line,label,borderColor:color,backgroundColor:color,borderDash,
       data:rows.map(r=>r.values[j])};
   }):[{...bars,label:"Change (pp)",backgroundColor:rows.map(r=>r.color),
     data:rows.map(r=>r.value)}];
