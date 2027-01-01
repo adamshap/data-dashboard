@@ -123,7 +123,7 @@
                 <div class="tool-group chart-sections" id="chart-sections">
                   <section class="chart-topic">
                     <h3>Inflation</h3>
-                    <button class="topic-toggle" type="button" aria-controls="topic-inflation" aria-expanded="false">Inflation<span aria-hidden="true">11</span></button>
+                    <button class="topic-toggle" type="button" aria-controls="topic-inflation" aria-expanded="false">Inflation<span aria-hidden="true">10</span></button>
                     <div class="topic-charts" id="topic-inflation">
                       <button data-preset="inflation" type="button" data-request="Contributions to headline PCE" data-keywords="cpi pce drivers breakdown basket"><svg aria-hidden="true"><use href="assets/genie-menu.svg#inflation"/></svg>Inflation contributions</button>
                       <button data-preset="waterfall" type="button" data-keywords="waterfall monthly changes contribution"><svg aria-hidden="true"><use href="assets/genie-menu.svg#waterfall"/></svg>Inflation change by category</button>
@@ -132,8 +132,7 @@
                       <button data-preset="trend" type="button" data-request="Show me the PCE trend bar chart" data-keywords="persistence trend annualized 3 6 12 months"><svg aria-hidden="true"><use href="assets/genie-menu.svg#trend"/></svg>Inflation rates by horizon</button>
                       <button data-preset="inflation-timing" type="button" data-keywords="timing rolling 3 month period decomposition"><svg aria-hidden="true"><use href="assets/genie-menu.svg#inflation-timing"/></svg>12-month inflation by 3-month period</button>
                       <button data-preset="cyclical-pce" type="button" data-keywords="persistence cyclical core pce"><svg aria-hidden="true"><use href="assets/genie-menu.svg#cyclical-pce"/></svg>Cyclical and acyclical inflation</button>
-                      <button data-preset="expectations" type="button" data-keywords="survey markets breakeven"><svg aria-hidden="true"><use href="assets/genie-menu.svg#expectations"/></svg>Inflation expectations</button>
-                      <button data-preset="forecast" type="button" data-keywords="consumer prices inflation forecast"><svg aria-hidden="true"><use href="assets/genie-menu.svg#forecast"/></svg>CPI and PCE forecasts</button>
+                      <button data-preset="expectations" type="button" data-keywords="survey markets breakeven spf consumer prices cpi and pce forecasts"><svg aria-hidden="true"><use href="assets/genie-menu.svg#expectations"/></svg>Inflation expectations</button>
                       <a href="https://econheatmap.org/ismi/" title="Inflation Shock Momentum Index" data-keywords="inflation shock momentum index"><svg aria-hidden="true"><use href="assets/genie-menu.svg?v=3#ismi"/></svg>ISMI</a>
                       <a href="https://econheatmap.org/supply-demand/" data-keywords="pce inflation supply demand driven"><svg aria-hidden="true"><use href="assets/genie-menu.svg?v=3#supply-demand"/></svg>Supply and demand drivers</a>
                     </div>
@@ -683,6 +682,7 @@
               <button type="button" data-expect-view="change" aria-pressed="false">Change</button>
               <button type="button" data-expect-view="history" aria-pressed="false">History</button>
               <button type="button" data-expect-view="range" aria-pressed="false">SPF range</button>
+              <button type="button" data-expect-view="forecast" data-preset="forecast" aria-pressed="false" title="CPI and PCE forecasts">Forecasts</button>
             </div>
             <div class="expectations-fields">
               <label id="expectations-picker">Survey month <select id="expectations-month"></select></label>
