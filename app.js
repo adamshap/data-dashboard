@@ -5084,15 +5084,15 @@ function clearSeriesLabelSpot(lines,area,placed,x,y,width,height,inset) {
 
 function directLabelSpace(ctx,datasets,size,exporting=false) {
   const basket=datasets.some(d=>d.basketLabel || d.laborLabel || d.seriesId?.startsWith("above_"));
-  if (chartText.seriesLabels!=="direct" || datasets.some(d=>d.yAxisID==="right") ||
-      (!basket && !datasets.some(d=>d.stack==="contributions"))) return 0;
+  const bars=datasets.some(d=>d.type==="bar" || d.stack==="contributions");
+  if (chartText.seriesLabels!=="direct" || (!bars && (!basket || chartText.latestValues || datasets.some(d=>d.yAxisID==="right")))) return 0;
   ctx.save();
   ctx.font="600 "+size+"px Source Sans, sans-serif";
   const width=Math.max(...datasets.map(d=>ctx.measureText(
     chartText.seriesLabelText?.["series:"+d.seriesId] || d.directLabel || d.label).width));
   ctx.restore();
   const limit=basket ? (!exporting && window.innerWidth<=640 ? 8 : 16) : 10;
-  const space=Math.ceil(Math.min(width,size*limit)+size*(datasets.some(d=>d.labelSwatch) ? 3 : 2));
+  const space=Math.ceil(Math.min(width,size*limit)+size*(!chartText.latestValues && datasets.some(d=>d.labelSwatch) ? 3 : 2));
   // Keep room for the plot when a phone user enlarges a long sidebar label.
   return !exporting && chartText.seriesLabelSize ? Math.min(space,Math.floor(window.innerWidth*.45)) : space;
 }
@@ -5118,6 +5118,8 @@ const directSeriesLabelsPlugin={
     if (!options.enabled && !instance.data.datasets.some(d=>d.chartLabel || d.referenceLabel)) return;
     const {ctx,chartArea:{top,bottom,right,left}}=instance;
     const usePositions=options.fontSize || state;
+    const keyRows=instance.barLabelRows;
+    keyRows?.centers.clear();
     // A shared axis title cannot disambiguate a monthly line from a yearly one.
     // Keep the suffix out of the editable name so it follows subsequent rate changes.
     const horizons=instance.data.datasets.map((d,i)=>{
@@ -5136,13 +5138,14 @@ const directSeriesLabelsPlugin={
       if (i<0) return [];
       const key=dataset.isAnalysis ? "analysis:"+(chartAnalysis[dataset.analysisIndex]?.label || dataset.label) :
         "series:"+dataset.seriesId;
-      if(chartText.hiddenSeriesLabels?.[key])return [];
+      const hidden=chartText.hiddenSeriesLabels?.[key];
+      if (hidden && !keyRows) return [];
       const position=usePositions && (state?.drag?.key===key && state.drag.position || chartText.seriesLabelPositions?.[key]);
       const y=dataset.stack==="contributions" ? (points[i].base+points[i].y)/2 : points[i].y;
       const custom=chartText.seriesLabelText?.[key];
       const name=individual || dataset.directLabel || dataset.label;
-      return [{key,meta,name,custom,position,horizon:mixed && horizons[index],swatch:dataset.labelSwatch,
-        x:points[i].x,y:Math.min(bottom,Math.max(top,y)),text:custom || (dataset.headlineBenchmark ? name : compactSeriesLabel(name)),
+      return [{key,index,hidden,meta,name,custom,position,horizon:mixed && horizons[index],swatch:dataset.labelSwatch,
+        x:points[i].x,barWidth:meta.type==="bar"?points[i].width:0,y:Math.min(bottom,Math.max(top,y)),text:custom || (dataset.headlineBenchmark ? name : compactSeriesLabel(name)),
         color:dataset.labelInk || dataset.sfTextColor ||
           (typeof SFFedFormat!=="undefined" ? SFFedFormat.labelColor(dataset.borderColor) : dataset.borderColor)}];
     }).sort((a,b)=>a.y-b.y);
@@ -5153,11 +5156,16 @@ const directSeriesLabelsPlugin={
       if (!label.custom && names.indexOf(label.text)!==names.lastIndexOf(label.text)) label.text=label.name;
     let size=options.fontSize || chartText.seriesLabelSize || 12;
     const inset=options.fontSize ? 8 : 4;
-    const gutter=options.gutter || 0;
-    const marker=gutter && labels.some(label=>label.swatch) ? size : 0;
-    const width=gutter ? gutter-size*1.5-marker : Math.min(right-left-2*inset,Math.max((right-left)*.3,11*size));
+    const gutter=keyRows?.gutter ?? (options.gutter || 0);
+    // The margin starts after any secondary axis and its tick labels.
+    const column=gutter && instance.width ? instance.width-gutter-(keyRows ? instance.readingWidth : 0) : right;
+    // A colored leader already identifies the paired name and number.
+    const marker=gutter && !keyRows && labels.some(label=>label.swatch) ? size : 0;
+    if (keyRows) size=Math.min(size,Math.max(8,Math.floor(gutter/4)));
+    let width=gutter ? gutter-size*1.5-marker : Math.min(right-left-2*inset,Math.max((right-left)*.3,11*size));
     if (width<10) return;
     const setLines=()=>{
+      if (keyRows) width=gutter-size*1.5;
       ctx.font="600 "+size+"px Source Sans, sans-serif";
       for (const label of labels) {
         const suffix=label.horizon && !label.text.includes(label.horizon) ? " · "+label.horizon : "";
@@ -5166,12 +5174,13 @@ const directSeriesLabelsPlugin={
     };
     ctx.save();
     setLines();
-    const height=()=>labels.reduce((sum,label)=>sum+label.lines.length*(size+2)+3,0);
+    const rowHeight=label=>Math.max(label.lines.length*(size+2),keyRows ? size*1.45 : 0)+(keyRows ? size*.28 : 3);
+    const height=()=>labels.reduce((sum,label)=>sum+rowHeight(label),0);
     while (height()>bottom-top && size>8) {size--;setLines();}
     const step=size+2;
     let next=top;
     for (const label of labels) {
-      label.h=label.lines.length*step+3;
+      label.h=rowHeight(label);
       label.top=Math.max(next,Math.min(label.y-label.h/2,bottom-label.h));
       next=label.top+label.h;
     }
@@ -5190,9 +5199,17 @@ const directSeriesLabelsPlugin={
       const gap=options.fontSize ? 16 : 8;
       const preferredX=label.position ? left+label.position[0]*(right-left) :
         label.x+textWidth+gap+inset<=right ? label.x+gap : label.x-textWidth-gap;
-      const preferredLeft=gutter && !label.position ? right+size+marker :
+      const preferredLeft=gutter && !label.position ? column+size+marker :
         Math.max(left+inset,Math.min(right-textWidth-inset,preferredX));
-      const preferredTop=label.position ? top+label.position[1]*(bottom-top) : label.top;
+      const center=label.top+label.h/2;
+      if (keyRows) {
+        // The readings plugin runs next. Use the same row for each name and
+        // value, including when several small segments have nearly equal y.
+        keyRows.centers.set(label.index,{center,size,color:label.color});
+        if (label.hidden) continue;
+      }
+      const preferredTop=label.position ? top+label.position[1]*(bottom-top) :
+        keyRows ? center-labelHeight/2 : label.top;
       const preferredY=Math.max(top,Math.min(bottom-labelHeight,preferredTop));
       // Prefer open space across all traces. In a crowded chart the label
       // must still clear its own line, even when other lines fill the plot.
@@ -5201,7 +5218,7 @@ const directSeriesLabelsPlugin={
         preferredLeft,preferredY,textWidth,labelHeight,inset);
       let spot=gutter && !label.position ? {x:preferredLeft,y:preferredY} : findSpot(lines,placed);
       if (!spot && lines.length>own.length) spot=findSpot(own,placed);
-      if (!spot && gutter) spot={x:right+size+marker,y:preferredY};
+      if (!spot && gutter) spot={x:column+size+marker,y:preferredY};
       // A wide custom name may span every peak. Try fitting the same
       // text into a narrower space before giving up label separation.
       while (!spot && textWidth>size*4) {
@@ -5217,7 +5234,9 @@ const directSeriesLabelsPlugin={
       if (!label.position) {
         const edge=Math.max(labelX,Math.min(labelX+textWidth,label.x));
         const edgeY=Math.max(labelTop,Math.min(labelTop+labelHeight,label.y));
-        ctx.beginPath();ctx.moveTo(label.x,label.y);ctx.lineTo(edge-(label.swatch?marker:0),marker ? y : edgeY);ctx.stroke();
+        const anchor=column>right+1 ? column : Math.min(right,label.x+(label.barWidth || 0)/2);
+        ctx.beginPath();ctx.moveTo(anchor,label.y);
+        ctx.lineTo(edge-(label.swatch?marker:0)-(gutter?size*.2:0),keyRows ? center : marker ? y : edgeY);ctx.stroke();
         if (marker && label.swatch) {
           ctx.fillStyle=label.swatch;
           ctx.fillRect(labelX-marker,y-size*.35,size*.7,size*.7);
@@ -5941,17 +5960,27 @@ function readingOptions(datasets,exporting=false) {
 const chartReadingsPlugin={
   id:"chartReadings",
   beforeLayout(c,_,o) {
+    c.barLabelRows=null;
     if (!o.enabled) return;
+    const direct=c.options.plugins?.directSeriesLabels;
+    const paired=direct?.enabled && direct.gutter && !c.data.stackAverage;
+    const size=paired ? Math.min(o.size,(direct.fontSize || chartText.seriesLabelSize || 12)*1.1) : o.size;
     const ctx=c.ctx;
     ctx.save();
-    ctx.font='700 '+o.size+'px "Source Sans"';
+    ctx.font='700 '+size+'px "Source Sans"';
     const widths=c.data.datasets.map((d,i)=>{
       if (!c.isDatasetVisible(i) || !hasReading(d)) return 0;
       return ctx.measureText(endpointText(d,d.data.findLast(Number.isFinite))).width;
     });
     ctx.restore();
-    c.readingWidth=Math.min(c.width*.31,Math.ceil(Math.max(0,...widths)+o.size));
-    c.options.layout.padding.right=c.readingWidth;
+    c.readingWidth=Math.min(c.width*.31,Math.ceil(Math.max(0,...widths)+size));
+    // Share one margin on bar charts. Cap its width on small screens so
+    // custom labels wrap instead of displacing the plot.
+    if (paired) {
+      const gutter=Math.min(direct.gutter,Math.max(0,Math.floor(c.width*.5)-c.readingWidth));
+      c.barLabelRows={gutter,centers:new Map()};
+    }
+    c.options.layout.padding.right=c.readingWidth+(c.barLabelRows?.gutter || 0);
   },
   afterDataLimits(c,{scale},{guide}) {
     if (!guide || scale.id!==guide.axis) return;
@@ -6000,7 +6029,7 @@ const chartReadingsPlugin={
       const point=meta.data[i];
       if (!Number.isFinite(point.y) || !(point.y>=a.top-.5 && point.y<=a.bottom+.5)) return;
       const color=meta.type==="bar" ? point.options.backgroundColor : d.borderColor;
-      rows.push({point,color,key,text:endpointText(d,d.data[i])});
+      rows.push({point,color,key,text:endpointText(d,d.data[i]),label:c.barLabelRows?.centers.get(j)});
     });
     if (!rows.length) return;
     rows.sort((x,y)=>x.point.y-y.point.y);
@@ -6009,24 +6038,28 @@ const chartReadingsPlugin={
     ctx.font='700 '+size+'px "Source Sans"';
     ctx.textAlign="left";ctx.textBaseline="middle";
     let next=a.top;
-    rows.forEach(({point:p,key,text,color},i)=>{
+    rows.forEach(({point:p,key,text,color,label},i)=>{
       const top=Math.min(a.bottom-step*(rows.length-i),Math.max(next,p.y-step/2));
       next=top+step;
+      const font=label ? Math.min(size,label.size*1.1) : size;
+      const cell=label ? Math.min(step,font*1.25) : step;
+      ctx.font='700 '+font+'px "Source Sans"';
       const pos=(state?.drag?.key===key && state.drag.position) || chartText.seriesLabelPositions?.[key];
-      const width=Math.max(1,Math.min(ctx.measureText(text).width,c.readingWidth-size*.8));
+      const width=Math.max(1,Math.min(ctx.measureText(text).width,c.readingWidth-font*.8));
       const edge=c.data.stackAverage ? a.right : c.width;
       const x=pos ? a.left+Math.max(0,edge-a.left-width)*pos[0] :
+        label ? c.width-width-font*.28 :
         c.data.stackAverage ? Math.max(a.left,a.right-width-size*.6) : c.width-c.readingWidth+size*.65;
-      const y=pos ? Math.min(a.bottom-step,a.top+a.height*pos[1]) : top;
-      ctx.strokeStyle=ctx.fillStyle=color;
+      const y=pos ? Math.min(a.bottom-cell,a.top+a.height*pos[1]) : label ? label.center-cell/2 : top;
+      ctx.strokeStyle=ctx.fillStyle=label?.color || color;
       ctx.lineWidth=size*.07;
-      if (pos || Math.abs(y+step/2-p.y)>size*.35) {
-        ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(x+(x<p.x ? width : 0),y+step/2);ctx.stroke();
+      if (pos || (!label && Math.abs(y+cell/2-p.y)>size*.35)) {
+        ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(x+(x<p.x ? width : 0),y+cell/2);ctx.stroke();
       }
-      ctx.beginPath();ctx.arc(p.x,p.y,size*.21,0,2*Math.PI);ctx.fill();
+      if (!label || pos) {ctx.beginPath();ctx.arc(p.x,p.y,size*.21,0,2*Math.PI);ctx.fill();}
       ctx.strokeStyle="white";ctx.lineWidth=size*.19;
-      ctx.strokeText(text,x,y+step/2,width);ctx.fillText(text,x,y+step/2,width);
-      state?.boxes.push({key,reading:true,text,size,x,y,right:x+width,bottom:y+step});
+      ctx.strokeText(text,x,y+cell/2,width);ctx.fillText(text,x,y+cell/2,width);
+      state?.boxes.push({key,reading:true,text,size:font,x,y,right:x+width,bottom:y+cell});
     });
     ctx.beginPath();
     ctx.restore();
@@ -6609,7 +6642,7 @@ function draw() {
     // Keep overlays at their own values when the contribution scale stacks bars.
     cfg.datasets.forEach((dataset,i)=>{if (!dataset.stack) dataset.stack="overlay-"+i;});
   }
-  const gutter=directLabels && !chartText.latestValues ? directLabelSpace($("chart").getContext("2d"),cfg.datasets,chartText.seriesLabelSize || 12) : 0;
+  const gutter=directLabels && !cfg.stackAverage ? directLabelSpace($("chart").getContext("2d"),cfg.datasets,chartText.seriesLabelSize || 12) : 0;
   // Custom activity plugins and axis types belong only to their original chart.
   if (chart && (chart.activity || chartText.sfFed || chart.config.plugins?.some(p=>p.id==="sfFedLayout"))) {
     chart.destroy();chart=undefined;
@@ -9263,7 +9296,7 @@ async function createChartPNG(title = currentExportTitle()) {
   plot.height = plotHeight;
   const datasets=chart.data.datasets.filter(d=>d.data.some(Number.isFinite)).map(pngDataset);
   const labelSize=Math.round((chartText.seriesLabelSize || 12)*4.2);
-  const gutter=chartText.latestValues ? 0 : directLabelSpace(ctx,datasets,labelSize,true);
+  const gutter=chart.data.stackAverage ? 0 : directLabelSpace(ctx,datasets,labelSize,true);
   const scales=valueScales(52,datasets,chartYBounds,chartText.valueLabelSizes);
   for (const [id,scale] of Object.entries(scales)) {
     if (datasets.some(d=>d.yAxisID===id && d.basketAxis)) continue;
