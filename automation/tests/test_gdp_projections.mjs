@@ -127,6 +127,7 @@ try {
     assert.equal(sepProjection(bad),undefined);
   globalThis.document={getElementById:id=>id==="okun-sep"?{textContent:JSON.stringify(sep)}:null};
   const forecasts=(await gdpComparison(cbo,omb,"sep")).items;
+  assert.deepEqual(await latestGdpComparison(),{items:forecasts,add:false});
   assert.equal(forecasts[2].url,"https://www.federalreserve.gov/monetarypolicy/fomcprojtabl20261209.htm");
   const projected=gdpComparisonRows(forecasts);
   assert.deepEqual(projected.years,sep.years);
@@ -157,6 +158,12 @@ try {
   await assert.rejects(gdpComparison("omb-2017",cbo),/no overlapping/);
   await assert.rejects(gdpComparison("omb-2099",cbo),/annual calendar-year/);
   await assert.rejects(gdpComparison("cbo-2099-01",cbo),/annual calendar-year/);
+  // A later annual-only outlook must not displace the most recent
+  // quarterly release or silently switch the comparison back to averages.
+  fixture("cbo-2026-03",[items[0]]);
+  globalThis.document={getElementById:()=>({textContent:JSON.stringify(sep)})};
+  assert.deepEqual(await latestGdpComparison(),{items:forecasts,add:false});
+  delete globalThis.document;
   console.log("GDP projection checks passed for "+vintages.length+" vintages.");
 } finally {
   globalThis.fetch=originalFetch;

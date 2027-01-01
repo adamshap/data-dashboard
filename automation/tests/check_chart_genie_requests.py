@@ -1474,7 +1474,8 @@ def check_tool_transitions(page, spec, initial):
         const activity={
             gdp:()=>selected.includes("real_gdp") && stackedChartDatasets().length===4,
             imports:()=>selected.join()==="ai_sensitive_imports",
-            budget:()=>selected.length===2 && selected.every(id=>data.series.find(s=>s.id===id)?.projection_vintage),
+            budget:()=>selected.length===3 && selected.includes("projection_sep_gdp") &&
+                selected.every(id=>data.series.find(s=>s.id===id)?.projection_vintage),
         };
         const shortcuts={
             histogram:()=>briefingView?.model.kind==="unemploymentHistogram"
@@ -9542,6 +9543,15 @@ def run_chart_case(page, case, url, *, live=False):
     if case.get("openCyclicalLink"):
         url += ("&" if "?" in url else "?") + "chart=cyclical-pce"
     open_chart(page, url, live=live)
+    if case.get("toolButton")=="GDP forecasts":
+        # Assert the dated label even when a new Fed release rolls in.
+        release=page.evaluate("JSON.parse($('okun-sep').textContent).date")
+        label=datetime.fromisoformat(release).strftime("Fed SEP %b %Y")
+        def dated(labels):
+            return [label if name=="Fed SEP (latest)" else name for name in labels]
+        case={**case,"result":{**case["result"],"projectionVintages":dated(case["result"]["projectionVintages"])}}
+        if hover:=case.get("checkMobileHover"):
+            case["checkMobileHover"]={**hover,"labels":dated(hover["labels"])}
     if case.get("checkDirectInput"):
         # Observe genuine form submissions, leaving the actual search and its timing intact.
         page.evaluate("""() => {
@@ -12516,8 +12526,7 @@ def run_chart_case(page, case, url, *, live=False):
         else:
             expect(panel.locator('[data-control="gap"]')).to_have_count(0)
             sep=panel.locator('[data-control="sep"]')
-            sep.click()
-            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected.length===3")
+            expect(sep).to_be_checked()
             if not page.evaluate("""()=>{
                 const fed=JSON.parse($('okun-sep').textContent),d=chart.data.datasets;
                 return d.length===3 && d.every(s=>s.data.length===fed.years.length) &&
@@ -12549,6 +12558,8 @@ def run_chart_case(page, case, url, *, live=False):
             panel.locator('[data-control="second"]').select_option("omb-2027")
             page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[1].startsWith('projection_omb_2027_')")
             panel.locator('[data-control="growth"]').click()
+            sep.click()
+            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected.length===3")
     if spec := case.get("checkToolTransitions"):
         if problem := check_tool_transitions(page,spec,prior_series):
             return "miss", problem, case["request"]

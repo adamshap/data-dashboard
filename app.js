@@ -21347,6 +21347,9 @@ function recommendedTopic(q,split) {
     return "oil";
   if (/\b(?:treasur(?:y|ies|y bond) (?:yields?|interest rates?|rates?|curve|term structure)|yield curves?|term structure of (?:treasury |interest )?rates|government yields?|yields? (?:by|across) maturit(?:y|ies))\b/.test(q))
     return "path";
+  if (/^(?:show (?:me )?)?(?:the )?(?:real )?gdp (?:growth )?(?:forecasts|projections)$/.test(q) ||
+      (/\b(?:sep|summary of economic projections)\b/.test(q) && /\bgdp\b/.test(q) && /\b(?:forecasts?|projections?|outlook)\b/.test(q)))
+    return "budget";
   if (/\b(?:cbo|omb|budget office)\b/.test(q) && /\b(?:gdp|growth|projections?|forecasts?|cbo vs omb)\b/.test(q))
     return "budget";
   if (/\b(?:gdp|economic growth|gross domestic product)\b/.test(q) && components) return "gdp";
@@ -24045,7 +24048,7 @@ function mobileChartTitle() {
     if (briefingView.command.kind==="spfOutlook") return "Forecasts";
     return chartText.title || briefingView.model.title;
   }
-  if (activityState()) return {imports:"AI-sensitive imports",gdp:"GDP contributions",budget:"GDP projections"}[chartText.activity.tool];
+  if (activityState()) return {imports:"AI-sensitive imports",gdp:"GDP contributions",budget:"GDP forecasts"}[chartText.activity.tool];
   if (!$("inflation-builder").hidden) return "Custom inflation";
   if (!$("inflation-bands").hidden) return "Inflation breadth";
   if (!$("cyclical-pce").hidden) return "Cyclical inflation";

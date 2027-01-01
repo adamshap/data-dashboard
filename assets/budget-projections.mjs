@@ -239,8 +239,8 @@ async function gdpItem(index,vintage) {
   return item && {...item,vintage};
 }
 
-export async function gdpVintages() {
-  const index=await readFile("index.json");
+export async function gdpVintages(index) {
+  index ??= await readFile("index.json");
   const releases=Object.keys(index).filter(key=>gdpVintage.test(key));
   for (const vintage of releases) {
     const {version}=index[vintage];
@@ -369,6 +369,26 @@ export function gdpComparisonRows(items) {
 // Use the newest available GDP growth vintage for each agency independently.
 export async function latestGdpComparison() {
   const index=await readFile("index.json");
+  // A long-term CBO update may contain annual averages only. Prefer the
+  // newest compatible release from each agency for the opening comparison.
+  const sep=sepProjection();
+  if (sep) {
+    const available=await gdpVintages(index);
+    const fed=projectionYears(sep);
+    const pair=await Promise.all(["cbo","omb"].map(async agency=>{
+      for (const vintage of available.filter(v=>v.startsWith(agency+"-"))) {
+        const item=await q4Item(index,vintage);
+        const span=item && projectionYears(item);
+        if (span && span.from<=fed.through && span.through>=fed.from) return item;
+      }
+    }));
+    if (pair.every(Boolean)) {
+      const items=[...pair,sep];
+      const spans=pair.map(projectionYears);
+      if (spans[0].from<=spans[1].through && spans[1].from<=spans[0].through) return {items,add:false};
+    }
+  }
+  // Preserve the annual comparison if there is no usable SEP overlap.
   const items=await Promise.all(["cbo","omb"].map(async agency=>{
     const releases=Object.keys(index).filter(key=>key.startsWith(agency+"-")).sort().reverse();
     for (const vintage of releases.slice(0,6)) {
