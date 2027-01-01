@@ -458,6 +458,7 @@ for (const command of ["headline PCE","core CPI","CPI","show core PCE","plot cor
 console.log(substitutions.size+" measure substitutions preserved both the trend and forecast charts.");
 const spf=read("automation/spf-inflation.json");
 const chart=makeModel(outlook,{...inflation,spf_inflation:spf},null,()=>false);
+assert.equal(chart.barTitle,"SPF expectations");
 assert.equal(chart.dates.length,120);
 assert.equal(csvRows(chart).length,247);
 for (const [i,key] of ["cpi","pce"].entries()) {

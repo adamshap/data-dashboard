@@ -16,7 +16,7 @@ const sources={
   nextCore:{label:"SPF core PCE",title:"SPF core PCE",terms:{"Next Q":"exp_spf_core_pce_next"},note:"Next quarter’s core PCE inflation at an annual rate."},
   model:{label:"EconHeatmap",title:"EconHeatmap",terms:{"3M":3,"12M":12},
     note:"Annualized 3-month or 12-month growth after each series’ latest release."},
-  spf:{label:"SPF",title:"SPF forecasts",terms:{"1Y":1,"5Y":5,"10Y":10}}
+  spf:{label:"SPF",title:"SPF expectations",terms:{"1Y":1,"5Y":5,"10Y":10}}
 };
 const forwardTerms = {
   "3y2y":/\b3\s*(?:y|yrs?|years?)?\s*(?:forward\s*)?2\s*(?:y|yrs?|years?)\b/,
@@ -231,9 +231,9 @@ export function forecastBars(command,snapshot,lines,series,sep) {
     const fiveYear=terms.length===1 && terms[0]==="5Y";
     const subtitle=fiveYear
       ? [spf.survey+" SPF 5-year median",...lines.map((line,index)=>line.label+" "+bars[index].forecasts[0].estimate.toFixed(1)+"%")].join(" · ")
-      : spf.survey+" SPF · Whiskers show the 25th–75th percentiles of forecasts.";
+      : spf.survey+" SPF · Whiskers show the 25th–75th percentiles of responses.";
     return {...info,bars,date:spf.survey,subtitle,
-      note:fiveYear ? "The five-year average starts in "+year+". Whiskers show the 25th–75th percentiles of forecasts." :
+      note:fiveYear ? "The five-year average starts in "+year+". Whiskers show the 25th–75th percentiles of responses." :
         terms.some(t=>t.startsWith("q") || t.startsWith("y"))?
         "Quarterly forecasts are annualized. Calendar-year forecasts are Q4/Q4.":
         "1Y compounds the next four quarterly medians. 5Y and 10Y start in "+year+
