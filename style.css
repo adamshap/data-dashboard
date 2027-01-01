@@ -4971,13 +4971,21 @@ button.activity-chip[aria-pressed=false] i {background:#fff;box-shadow:inset 0 0
   #fomc-counts {font-size:13px;}
 }
 
-/* Keep History centered under the reading. Compare occupies the free space on its right. */
+/* Give the two controls equal halves of one centered row. Keep the history
+   chart and the comparison panel at their original widths. */
 .market-comparison[hidden], .market-detail[hidden] { display:none; }
 .market-comparison { position:relative; height:0; z-index:4; }
 .barometer-grid[aria-busy="true"] .market-comparison { visibility:hidden; }
+@media (min-width:641px) {
+  .market-comparison:not([hidden]) + .barometer-history > summary,
+  .market-comparison .market-inline { box-sizing:border-box; width:5.5em; }
+  .market-comparison:not([hidden]) + .barometer-history > summary {
+    margin:0 50% 0 auto; justify-content:flex-start; padding:0 0 0 6px;
+  }
+}
 .market-comparison .market-inline {
-  position:absolute; left:calc(50% + 39px); top:0; display:flex; align-items:center;
-  justify-content:center; gap:6px; padding:0 4px; min-height:28px;
+  position:absolute; left:50%; top:0; display:flex; align-items:center;
+  justify-content:flex-end; gap:6px; padding:0 6px 0 0; min-height:28px;
   color:var(--dash-accent); background:none; border:none; box-shadow:none; cursor:pointer;
   font:400 13px/1.2 "Source Sans",sans-serif;
 }
@@ -5004,7 +5012,6 @@ button.activity-chip[aria-pressed=false] i {background:#fff;box-shadow:inset 0 0
 .market-row strong { text-align:right; font-weight:620; white-space:nowrap; }
 .market-detail .market-caption { margin:5px 0 0; padding-top:7px; border-top:1px solid var(--dash-line); }
 @media (min-width:641px) and (max-width:810px) {
-  .market-comparison .market-inline { font-size:11px; left:calc(50% + 33px); gap:4px; }
   .market-comparison .market-detail { left:0; transform:none; }
 }
 @media (max-width:640px) {

@@ -581,7 +581,7 @@ def check_latest_update_label(plot, row):
 def check_update_charts(page, label):
     """Exercise each disclosure against the actual release served to this tab."""
     cards = page.locator('section.inflation-barometer')
-    # Phones use the reading as a tap target. Desktop keeps a History link below it.
+    # Phones use the reading as a tap target. On desktop, center the visible controls together.
     misplaced = cards.evaluate_all("""cards => cards.filter(card => {
         const reading = card.querySelector('.barometer-reading').getBoundingClientRect();
         const summary = card.querySelector('.barometer-history > summary');
@@ -595,9 +595,13 @@ def check_update_charts(page, label):
         }
         const text = document.createRange();
         text.selectNodeContents(summary);
+        const compare = card.querySelector('.market-inline')?.getBoundingClientRect();
+        if (compare?.width && (compare.left < link.right - 0.5 ||
+            Math.abs(compare.top - link.top) > 2 || Math.abs(compare.bottom - link.bottom) > 2)) return true;
+        const right = compare?.width ? compare.right : link.right;
         return summary.textContent.trim() !== 'History' || text.getBoundingClientRect().width < 20 ||
             link.top < reading.bottom - 2 || link.top > reading.bottom + 12 ||
-            Math.abs((link.left + link.right - reading.left - reading.right) / 2) > 2;
+            Math.abs((link.left + right - reading.left - reading.right) / 2) > 2;
     }).map(card => card.id)""")
     assert not misplaced, (label, 'Missing history control at its reading', misplaced)
     measures = ['headline', 'core', 'cpi', 'core_cpi'] if label == 'Inflation' else [None]
