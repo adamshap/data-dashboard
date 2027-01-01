@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {gunzipSync} from "node:zlib";
-import {gdpVintages,gdpComparison,gdpComparisonRows,latestGdpComparison} from "../../assets/budget-projections.mjs";
+import {gdpVintages,gdpComparison,gdpComparisonRows,latestGdpComparison,sepProjection,snapshot,restore} from "../../assets/budget-projections.mjs";
 
 const root=new URL("../../projection-data/",import.meta.url);
 const index=JSON.parse(readFileSync(new URL("index.json",root)));
@@ -51,6 +51,7 @@ try {
     const file=url.pathname.split("/").pop();
     calls.push(file);
     if (file==="index.json") return Response.json(index);
+    if (file==="spf-gdp.json") return new Response(fixtures.get(file) ?? readFileSync(url));
     assert.equal(url.searchParams.get("v"),index[file.split(".")[0]].version);
     return new Response(fixtures.get(file) ?? readFileSync(url));
   };
@@ -65,14 +66,14 @@ try {
   assert.deepEqual(items,[expected.get(cbo),expected.get(omb)]);
   const rows=gdpComparisonRows(items);
   assert.deepEqual(rows.years,Array.from({length:11},(_,i)=>2026+i));
-  assert.deepEqual(rows.first.slice(0,2),[2.364,1.861]);
-  assert.deepEqual(rows.second.slice(0,2),[3.1,3.1]);
-  assert.ok(Math.abs(rows.gap[0]-.736)<1e-12);
-  assert.ok(Math.abs(rows.firstIndex[1]-104.26899404)<1e-10);
-  assert.ok(Math.abs(rows.secondIndex[1]-106.2961)<1e-10);
+  assert.deepEqual(rows.values[0].slice(0,2),[2.364,1.861]);
+  assert.deepEqual(rows.values[1].slice(0,2),[3.1,3.1]);
+  assert.ok(!Object.hasOwn(rows,"gap"));
+  assert.ok(Math.abs(rows.indices[0][1]-104.26899404)<1e-10);
+  assert.ok(Math.abs(rows.indices[1][1]-106.2961)<1e-10);
   const reversed=gdpComparisonRows((await gdpComparison(omb,cbo)).items);
-  assert.deepEqual(reversed.gap,rows.gap.map(x=>-x));
-  assert.deepEqual(reversed.secondIndex,rows.firstIndex);
+  assert.deepEqual(reversed.values,rows.values.slice().reverse());
+  assert.deepEqual(reversed.indices[1],rows.indices[0]);
   assert.deepEqual(calls.splice(0),["index.json"]);
   const latest=await latestGdpComparison();
   assert.equal(latest.add,false);
@@ -93,7 +94,7 @@ try {
     }
     const result=gdpComparisonRows([first,second]);
     assert.deepEqual(result.years,Array.from({length:through-from+1},(_,i)=>from+i));
-    for (const series of Object.values(result)) {
+    for (const series of [result.years,...result.values,...result.indices]) {
       assert.equal(series.length,result.years.length);
       assert.ok(series.every(Number.isFinite));
     }
@@ -118,7 +119,47 @@ try {
   assert.throws(()=>gdpComparisonRows([{...items[0],basis:"Fiscal year"},items[1]]),/invalid/);
   const single=gdpComparisonRows(sample([["2025-12",5],["2026-12",0]]));
   assert.deepEqual(single.years,[2026]);
-  assert.deepEqual(single.firstIndex,[100]);
+  assert.deepEqual(single.indices[0],[100]);
+
+  const sep={date:"2026-12-09",years:[2026,2027,2028,2029],growth:[2.9,2.5,2.2,2.3],longG:2.2};
+  assert.equal(sepProjection(),undefined);
+  for (const bad of ["{","null",JSON.stringify({...sep,growth:[1,2,null,3]}),
+      JSON.stringify({...sep,years:[2026,2027,2029,2030]}),JSON.stringify({...sep,growth:[2]})])
+    assert.equal(sepProjection(bad),undefined);
+  globalThis.document={getElementById:id=>id==="okun-sep"?{textContent:JSON.stringify(sep)}:null};
+  const forecasts=(await gdpComparison(cbo,omb,"sep")).items;
+  assert.deepEqual(await latestGdpComparison(),{items:forecasts,add:false});
+  assert.equal(forecasts[2].url,"https://www.federalreserve.gov/monetarypolicy/fomcprojtabl20261209.htm");
+  const projected=gdpComparisonRows(forecasts);
+  assert.deepEqual(projected.years,sep.years);
+  assert.deepEqual(projected.values[2],sep.growth);
+  assert.ok(Math.abs(projected.values[0][0]-100*(24573.2/24037.6-1))<1e-10);
+  assert.deepEqual(projected.values[1],[3.5,3.1,3.1,3.1]);
+  assert.ok(Math.abs(projected.indices[2][1]-102.9*1.025)<1e-10);
+  const ids=snapshot(forecasts).snapshot.series.map(s=>s.id);
+  assert.deepEqual(await restore(ids),forecasts);
+  assert.deepEqual(gdpComparisonRows((await gdpComparison("sep","cbo-2025-09")).items).years,[2026,2027,2028]);
+  await assert.rejects(gdpComparison("sep","cbo-2025-03"),/no Q4/);
+  assert.throws(()=>gdpComparisonRows([...items,forecasts[2]]),/invalid/);
+  await assert.rejects(gdpComparison(cbo,omb,"cbo-2024-02"),/valid GDP/);
+  assert.deepEqual((await gdpComparison(cbo,omb)).items,items);
+  await assert.rejects(gdpComparison("spf","sep"),/annual averages/);
+  const survey=JSON.parse(readFileSync(new URL("../../assets/spf-gdp.json",import.meta.url)));
+  assert.equal(survey.growth.length,4);
+  fixtures.set("spf-gdp.json",JSON.stringify({year:2026,quarter:4,growth:[2.4,2.3,2.1,2.2]}));
+  const annual=(await gdpComparison(cbo,omb,"spf")).items;
+  assert.deepEqual(annual.slice(0,2),items);
+  const spf=gdpComparisonRows(annual);
+  assert.deepEqual(spf.years,[2026,2027,2028,2029]);
+  assert.deepEqual(spf.values[2],[2.4,2.3,2.1,2.2]);
+  assert.equal(annual[2].releaseLabel,"SPF Q4 2026");
+  assert.ok(Math.abs(spf.indices[2][1]-102.4*1.023)<1e-9);
+  assert.deepEqual(await restore(snapshot(annual).snapshot.series.map(s=>s.id)),annual);
+  assert.deepEqual((await gdpComparison("spf",cbo)).items,[annual[2],items[0]]);
+  fixtures.set("spf-gdp.json",JSON.stringify({year:2026,quarter:4,growth:[2.4,null,2.1,2.2]}));
+  await assert.rejects(gdpComparison(cbo,"spf"),/unavailable/);
+  fixtures.delete("spf-gdp.json");
+  delete globalThis.document;
 
   // New archives and replacements are discovered without scanning unchanged releases.
   fixture("omb-2017",[{...items[1],dates:[["2016-12",2]]}]);
@@ -134,6 +175,12 @@ try {
   await assert.rejects(gdpComparison("omb-2017",cbo),/no overlapping/);
   await assert.rejects(gdpComparison("omb-2099",cbo),/annual calendar-year/);
   await assert.rejects(gdpComparison("cbo-2099-01",cbo),/annual calendar-year/);
+  // A later annual-only outlook must not displace the most recent
+  // quarterly release or silently switch the comparison back to averages.
+  fixture("cbo-2026-03",[items[0]]);
+  globalThis.document={getElementById:()=>({textContent:JSON.stringify(sep)})};
+  assert.deepEqual(await latestGdpComparison(),{items:forecasts,add:false});
+  delete globalThis.document;
   console.log("GDP projection checks passed for "+vintages.length+" vintages.");
 } finally {
   globalThis.fetch=originalFetch;

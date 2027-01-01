@@ -80,16 +80,15 @@ test("GDP comparison resolves missing or reversed endpoints to an ordered pair",
   }
 });
 
-test("budget gaps are second minus first and only the index adds a common base year",()=>{
+test("retired GDP gap view defaults to growth and the index adds a common base year",()=>{
   const items=[{vintage:"cbo-2024-02",source:"CBO"},{vintage:"omb-2025",source:"OMB"}];
   const pack={engine:{gdpComparisonRows(input){
     assert.deepEqual(input,items);
-    return {years:[2025,2026],gap:[1,-2],firstIndex:[102,105.06],secondIndex:[103,104.03]};
+    return {years:[2025,2026],indices:[[102,105.06],[103,104.03]]};
   }}};
   const project=mode=>model(settings("budget",{mode}),pack,items);
-  assert.deepEqual(project("gap").csv,[
-    ["Calendar year","OMB FY2025 minus CBO Feb 2024 (pp)"],["2025",1],["2026",-2]
-  ]);
+  assert.equal(settings("budget",{mode:"gap"}).mode,"growth");
+  assert.equal(project("gap"),null);
   const index=project("index");
   assert.deepEqual(index.columns,["CBO Feb 2024","OMB FY2025"]);
   assert.deepEqual(index.csv.slice(1),[["2024",100,100],["2025",102,103],["2026",105.06,104.03]]);

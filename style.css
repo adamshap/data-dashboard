@@ -4863,6 +4863,8 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 .activity-row,.activity-fields,.activity-fields label,.activity-key {display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
 .activity-row {justify-content:space-between;}
 .activity-fields label {font-size:14px;color:#45617a;}
+.activity-fields label.activity-compare {grid-column:1/-1;flex-direction:row;align-items:center;gap:8px;}
+.activity-fields .activity-compare select {width:auto;min-width:108px;}
 .activity-fields select {border:1px solid #cadbe8;background:#f6f9fc;border-radius:8px;min-height:38px;font:inherit;color:#143650;max-width:100%;padding:4px 7px;}
 .activity-views {display:flex;gap:2px;background:#f0f4f8;border-radius:10px;padding:3px;max-width:100%;}
 .activity-views button {font:inherit;font-size:15px;padding:7px 15px;min-height:34px;border:0;background:transparent;border-radius:8px;color:#254b6b;}

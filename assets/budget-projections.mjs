@@ -2,7 +2,7 @@ const root = new URL("../projection-data/", import.meta.url);
 const cache = new Map();
 const months = ["january","february","march","april","may","june","july","august","september","october","november","december"];
 const agencyPattern = /\b(cbo|omb|congressional budget office|office of management and budget|president'?s budget)\b/gi;
-const idPattern = /^projection_(cbo_\d{4}_\d{2}|omb_\d{4})_([a-f0-9]{16})$/;
+const idPattern = /^projection_(cbo_\d{4}_\d{2}|omb_\d{4}|sep|spf)_([a-f0-9]{16}|q4|gdp)$/;
 const origin = "Budget projections";
 
 const normalize = text => text.toLowerCase().replace(/['’]/g,"").replace(/[^a-z0-9]+/g," ").trim();
@@ -239,8 +239,8 @@ async function gdpItem(index,vintage) {
   return item && {...item,vintage};
 }
 
-export async function gdpVintages() {
-  const index=await readFile("index.json");
+export async function gdpVintages(index) {
+  index ??= await readFile("index.json");
   const releases=Object.keys(index).filter(key=>gdpVintage.test(key));
   for (const vintage of releases) {
     const {version}=index[vintage];
@@ -253,18 +253,87 @@ export async function gdpVintages() {
     .sort((a,b)=>a.slice(0,3).localeCompare(b.slice(0,3)) || b.localeCompare(a));
 }
 
-function checkGdpPair(first,second) {
-  if (![first,second].every(key=>typeof key==="string" && gdpVintage.test(key)))
-    throw new TypeError("Choose two valid CBO or OMB GDP releases.");
-  if (first===second) throw new RangeError("Choose two distinct GDP releases.");
+// Use the same dated public SEP as the Okun calculator. The longer-run
+// median has no calendar year, so it cannot extend the forecast path.
+export function sepProjection(raw=globalThis.document?.getElementById("okun-sep")?.textContent) {
+  if (!raw) return;
+  let data;
+  try {data=JSON.parse(raw);} catch {return;}
+  const {date,years,growth}=data || {};
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) ||
+      !Array.isArray(years) || !years.length || !Array.isArray(growth) || years.length!==growth.length ||
+      !years.every((year,i)=>year===Number(date.slice(0,4))+i && Number.isFinite(growth[i]))) return;
+  const release=new Date(date).toLocaleDateString("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
+  return {vintage:"sep",key:"gdp",code:"sep_real_gdp_median",releaseLabel:"Fed SEP "+release,
+    name:"Real GDP growth, Q4/Q4",frequency:"Annual",basis:"Calendar year",unit:"Percent",q4:true,
+    dates:years.map((year,i)=>[year+"-12",growth[i]]),source:"Federal Reserve · Summary of Economic Projections",
+    url:"https://www.federalreserve.gov/monetarypolicy/fomcprojtabl"+date.replaceAll("-","")+".htm"};
 }
 
-export async function gdpComparison(first,second) {
-  checkGdpPair(first,second);
+// SPF publishes four annual-average growth rates. Load them only on demand,
+// so an unavailable survey cannot interfere with the default SEP chart.
+async function spfProjection() {
+  const url=new URL("./spf-gdp.json",import.meta.url);
+  const data=globalThis.DashboardData?.download
+    ? await DashboardData.download(url,"no-cache") : await (await fetch(url)).json();
+  const {year,quarter,growth}=data || {};
+  if (!Number.isInteger(year) || year<2000 || year>2099 || ![1,2,3,4].includes(quarter) ||
+      !Array.isArray(growth) || growth.length!==4 || !growth.every(n=>Number.isFinite(n) && Math.abs(n)<100))
+    throw new RangeError("The Philadelphia Fed SPF forecast is unavailable.");
+  return {vintage:"spf",key:"gdp",code:"spf_real_gdp_growth",releaseLabel:"SPF Q"+quarter+" "+year,
+    name:"Real GDP growth, year/year",frequency:"Annual",basis:"Calendar year",unit:"Percent",
+    dates:growth.map((v,i)=>[(year+i)+"-12",v]),source:"Philadelphia Fed · Survey of Professional Forecasters",
+    url:"https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/spf-q"+quarter+"-"+year};
+}
+
+async function q4Item(index,vintage) {
+  if (vintage==="sep") return sepProjection();
+  if (!index[vintage]) return;
+  const rows=(await archive(index,vintage)).filter(r=>r.basis==="Calendar year");
+  const name="Real GDP growth, Q4/Q4";
+  if (vintage.startsWith("omb-")) {
+    const row=rows.find(r=>r.name===name && r.unit==="Percent" && r.frequency==="Annual");
+    return row && {...row,vintage,q4:true,key:"q4"};
+  }
+  // CBO publishes quarterly real levels at annual rates. Compare like
+  // quarters exactly one year apart, never adjacent available observations.
+  const row=rows.find(r=>r.code==="economic_projections_quarterly_real_gdp" && r.frequency==="Quarterly");
+  if (!row) return;
+  const levels=new Map(),dates=[];
+  for (const [d,v] of row.dates) {
+    if (!/^\d{4}-12$/.test(d)) continue;
+    if (levels.has(d) || !Number.isFinite(v) || v<=0) return;
+    levels.set(d,v);
+  }
+  for (const [d,v] of levels) {
+    const previous=levels.get((Number(d.slice(0,4))-1)+"-12");
+    if (previous) dates.push([d,100*(v/previous-1)]);
+  }
+  return dates.length ? {...row,vintage,q4:true,key:"q4",code:"cbo_real_gdp_q4_growth",
+    name,unit:"Percent",frequency:"Annual",dates} : undefined;
+}
+
+function checkGdpReleases(keys) {
+  if (keys.includes("sep") && keys.includes("spf"))
+    throw new RangeError("The Fed SEP uses Q4/Q4 growth. SPF uses annual averages. Choose one.");
+  if (!(keys.length===2 || (keys.length===3 && (keys.includes("sep") || keys.includes("spf")))) ||
+      !keys.every(k=>k==="sep" || k==="spf" || (typeof k==="string" && gdpVintage.test(k))))
+    throw new TypeError("Choose valid GDP releases.");
+  if (new Set(keys).size!==keys.length) throw new RangeError("Choose distinct GDP releases.");
+}
+
+export async function gdpComparison(...keys) {
+  checkGdpReleases(keys);
   const index=await readFile("index.json");
-  const items=await Promise.all([first,second].map(async vintage=>{
-    const item=await gdpItem(index,vintage);
-    if (!item) throw new RangeError("No annual calendar-year real GDP growth projection for "+releaseLabel(vintage)+".");
+  const q4=keys.includes("sep");
+  const items=await Promise.all(keys.map(async vintage=>{
+    if (vintage==="spf") return spfProjection();
+    const item=await (q4?q4Item:gdpItem)(index,vintage);
+    if (!item) {
+      if (vintage==="sep") throw new RangeError("The Fed SEP is unavailable.");
+      if (q4) throw new RangeError(releaseLabel(vintage)+" has no Q4/Q4 forecast. Choose another release to compare with the Fed SEP.");
+      throw new RangeError("No annual calendar-year real GDP growth projection for "+releaseLabel(vintage)+".");
+    }
     return item;
   }));
   sharedGdpYears(items);
@@ -272,10 +341,10 @@ export async function gdpComparison(first,second) {
 }
 
 // Keep the original archive items intact for snapshots, including their history.
-function projectionYears({vintage,dates,frequency,basis,unit,name}) {
+function projectionYears({vintage,dates,frequency,basis,unit,name,q4}) {
   if (!Array.isArray(dates) || (frequency && frequency!=="Annual") || (basis && basis!=="Calendar year") ||
-      (unit && unit!=="Percent") || /\bQ4\b/i.test(name)) return null;
-  const start=Number(vintage.slice(4,8))-(vintage.startsWith("omb-") ? 1 : 0);
+      (unit && unit!=="Percent") || Boolean(q4)!==/\bQ4\b/i.test(name)) return null;
+  const start=(vintage==="sep" || vintage==="spf")?0:Number(vintage.slice(4,8))-(vintage.startsWith("omb-") ? 1 : 0);
   const values=new Map();
   for (const point of dates) {
     if (!Array.isArray(point)) return null;
@@ -292,39 +361,53 @@ function projectionYears({vintage,dates,frequency,basis,unit,name}) {
 }
 
 function sharedGdpYears(items) {
-  const [a,b]=items.map(item=>{
+  const q4=items.some(i=>i.vintage==="sep");
+  const spans=items.map(item=>{
     const years=projectionYears(item);
-    if (!years) throw new RangeError("Missing, duplicate or invalid annual GDP projections for "+releaseLabel(item.vintage)+".");
+    if (Boolean(item.q4)!==q4 || !years)
+      throw new RangeError("Missing, duplicate or invalid annual GDP projections for "+(item.releaseLabel || releaseLabel(item.vintage))+".");
     return years;
   });
-  if (a.from>b.through || b.from>a.through)
-    throw new RangeError("These releases have no overlapping calendar-year GDP projections.");
-  return {from:Math.max(a.from,b.from),through:Math.min(a.through,b.through),left:a.values,right:b.values};
+  const from=Math.max(...spans.map(s=>s.from)),through=Math.min(...spans.map(s=>s.through));
+  if (from>through) throw new RangeError("These releases have no overlapping calendar-year GDP projections.");
+  return {from,through,spans};
 }
 
 export function gdpComparisonRows(items) {
-  if (!Array.isArray(items) || items.length!==2) throw new TypeError("Expected two GDP projections.");
-  checkGdpPair(items[0]?.vintage,items[1]?.vintage);
-  const {from,through,left,right}=sharedGdpYears(items);
-  const years=[],first=[],second=[],gap=[],firstIndex=[],secondIndex=[];
-  let a=100,b=100;
-  for (let year=from;year<=through;year++) {
-    const x=left.get(year),y=right.get(year);
-    years.push(year);
-    first.push(x);
-    second.push(y);
-    gap.push(y-x);
-    a*=1+x/100;
-    b*=1+y/100;
-    firstIndex.push(a);
-    secondIndex.push(b);
-  }
-  return {years,first,second,gap,firstIndex,secondIndex};
+  checkGdpReleases(items.map(i=>i?.vintage));
+  const {from,through,spans}=sharedGdpYears(items);
+  const years=Array.from({length:through-from+1},(_,i)=>from+i);
+  const values=spans.map(s=>years.map(year=>s.values.get(year)));
+  const indices=values.map(series=>{
+    let level=100;
+    return series.map(rate=>level*=1+rate/100);
+  });
+  return {years,values,indices};
 }
 
 // Use the newest available GDP growth vintage for each agency independently.
 export async function latestGdpComparison() {
   const index=await readFile("index.json");
+  // A long-term CBO update may contain annual averages only. Prefer the
+  // newest compatible release from each agency for the opening comparison.
+  const sep=sepProjection();
+  if (sep) {
+    const available=await gdpVintages(index);
+    const fed=projectionYears(sep);
+    const pair=await Promise.all(["cbo","omb"].map(async agency=>{
+      for (const vintage of available.filter(v=>v.startsWith(agency+"-"))) {
+        const item=await q4Item(index,vintage);
+        const span=item && projectionYears(item);
+        if (span && span.from<=fed.through && span.through>=fed.from) return item;
+      }
+    }));
+    if (pair.every(Boolean)) {
+      const items=[...pair,sep];
+      const spans=pair.map(projectionYears);
+      if (spans[0].from<=spans[1].through && spans[1].from<=spans[0].through) return {items,add:false};
+    }
+  }
+  // Preserve the annual comparison if there is no usable SEP overlap.
   const items=await Promise.all(["cbo","omb"].map(async agency=>{
     const releases=Object.keys(index).filter(key=>key.startsWith(agency+"-")).sort().reverse();
     for (const vintage of releases.slice(0,6)) {
@@ -386,7 +469,7 @@ export async function resolve(text, choices) {
 }
 
 function seriesMetadata(item) {
-  const vintage = releaseLabel(item.vintage);
+  const vintage = item.releaseLabel || releaseLabel(item.vintage);
   const unit = item.unit.replace(/billions_of_dollars/gi,"Billions of dollars")
     .replace(/Billions of \$/gi,"Billions of dollars");
   return {
@@ -415,6 +498,9 @@ export async function restore(ids) {
   const index = await readFile("index.json");
   const restored = await Promise.all(targets.map(async ([,release,key])=>{
     const vintage=release.replaceAll("_","-");
+    if (vintage==="sep") return key==="gdp"?sepProjection():undefined;
+    if (vintage==="spf") return key==="gdp"?spfProjection():undefined;
+    if (key==="q4") return q4Item(index,vintage);
     const item=(await archive(index,vintage)).find(item=>item.key===key);
     return item && {...item,vintage};
   }));

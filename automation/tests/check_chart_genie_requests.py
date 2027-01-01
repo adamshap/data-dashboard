@@ -1474,7 +1474,8 @@ def check_tool_transitions(page, spec, initial):
         const activity={
             gdp:()=>selected.includes("real_gdp") && stackedChartDatasets().length===4,
             imports:()=>selected.join()==="ai_sensitive_imports",
-            budget:()=>selected.length===2 && selected.every(id=>data.series.find(s=>s.id===id)?.projection_vintage),
+            budget:()=>selected.length===3 && selected.includes("projection_sep_gdp") &&
+                selected.every(id=>data.series.find(s=>s.id===id)?.projection_vintage),
         };
         const shortcuts={
             histogram:()=>briefingView?.model.kind==="unemploymentHistogram"
@@ -9542,6 +9543,15 @@ def run_chart_case(page, case, url, *, live=False):
     if case.get("openCyclicalLink"):
         url += ("&" if "?" in url else "?") + "chart=cyclical-pce"
     open_chart(page, url, live=live)
+    if case.get("toolButton")=="GDP forecasts":
+        # Assert the dated label even when a new Fed release rolls in.
+        release=page.evaluate("JSON.parse($('okun-sep').textContent).date")
+        label=datetime.fromisoformat(release).strftime("Fed SEP %b %Y")
+        def dated(labels):
+            return [label if name=="Fed SEP (latest)" else name for name in labels]
+        case={**case,"result":{**case["result"],"projectionVintages":dated(case["result"]["projectionVintages"])}}
+        if hover:=case.get("checkMobileHover"):
+            case["checkMobileHover"]={**hover,"labels":dated(hover["labels"])}
     if case.get("checkDirectInput"):
         # Observe genuine form submissions, leaving the actual search and its timing intact.
         page.evaluate("""() => {
@@ -12514,8 +12524,50 @@ def run_chart_case(page, case, url, *, live=False):
             if not page.evaluate("!$('date-slider').hidden && stackedChartDatasets().length===4"):
                 return "miss","GDP history controls did not return",tool
         else:
-            if not check_activity_mode("gap"):
-                return "miss","GDP growth gap or export",tool
+            expect(panel.locator('[data-control="gap"]')).to_have_count(0)
+            compare=panel.locator('[data-control="compare"]')
+            expect(compare).to_have_value("sep")
+            if not page.evaluate("""()=>{
+                const fed=JSON.parse($('okun-sep').textContent),d=chart.data.datasets;
+                return d.length===3 && d.every(s=>s.data.length===fed.years.length) &&
+                    chart.scales.x.ticks.length===fed.years.length &&
+                    d[2].data.every((v,i)=>Math.abs(v-fed.growth[i])<1e-6) &&
+                    $('activity-tools').innerText.includes("Q4 over previous Q4") &&
+                    $('activity-note').querySelector("a")?.href.endsWith("fomcprojtabl"+fed.date.replaceAll("-","")+".htm");
+            }"""):
+                return "miss","GDP projections must compare the same Q4 periods as the Fed SEP",tool
+            if not check_activity_mode("index") or not page.evaluate("""()=>{
+                const m=chart.activity.model;
+                return m.csv[1].length===4 && m.csv[1].slice(1).every(x=>x===100) &&
+                    m.subtitle.includes("Q4") && new Set(chart.data.datasets.map(d=>d.borderColor)).size===3;
+            }"""):
+                return "miss","SEP index, base quarter or exports",tool
+            compare.select_option("spf")
+            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[2]==='projection_spf_gdp'")
+            if not check_activity_mode("index") or not page.evaluate("""async()=>{
+                const survey=await presetFile("spf-gdp"),m=chart.activity.model;
+                let index=100;
+                return m.columns[2]==="SPF Q"+survey.quarter+" "+survey.year && !m.subtitle.includes("Q4 ") &&
+                    m.csv[1][3]===100 && m.rows.slice(1).every((r,i)=>{
+                        index*=1+survey.growth[Number(r.label)-survey.year]/100;
+                        return Math.abs(index-m.csv[i+2][3])<1e-7;
+                    }) && $('activity-note').querySelector('a').href.endsWith("/spf-q"+survey.quarter+"-"+survey.year);
+            }"""):
+                return "miss","SPF index, base year, citation or export",tool
+            panel.locator('[data-control="growth"]').click()
+            if not page.evaluate("""async()=>{
+                const survey=await presetFile("spf-gdp");
+                return !selected.some(id=>id.endsWith("_q4")) && $('activity-tools').innerText.includes("Annual average") &&
+                    chart.data.datasets.length===3 && chart.data.labels.length>0 &&
+                    chart.data.datasets[2].data.every((v,i)=>v===survey.growth[Number(chart.data.labels[i].slice(0,4))-survey.year]);
+            }"""):
+                return "miss","SPF and budget forecasts must share annual-average growth",tool
+            compare.select_option("none")
+            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected.length===2")
+            panel.locator('[data-control="index"]').click()
+            if not page.evaluate("chart.activity.model.rows.length>5 && !chart.activity.model.subtitle.includes('Q4')"):
+                return "miss","Annual projections did not return after removing SEP",tool
+            panel.locator('[data-control="growth"]').click()
             panel.locator('[data-control="second"]').select_option("cbo-2025-01")
             page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[1].startsWith('projection_cbo_2025_01_')")
             if not check_activity_mode("index") or not page.evaluate("""()=>{
@@ -12527,6 +12579,8 @@ def run_chart_case(page, case, url, *, live=False):
             panel.locator('[data-control="second"]').select_option("omb-2027")
             page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[1].startsWith('projection_omb_2027_')")
             panel.locator('[data-control="growth"]').click()
+            compare.select_option("sep")
+            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[2]==='projection_sep_gdp'")
     if spec := case.get("checkToolTransitions"):
         if problem := check_tool_transitions(page,spec,prior_series):
             return "miss", problem, case["request"]

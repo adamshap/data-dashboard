@@ -2,7 +2,7 @@
 const modes={
   imports:{levels:"Levels",growth:"Growth",share:"Import share"},
   gdp:{broad:"Broad",detail:"Detailed",change:"Change"},
-  budget:{growth:"Growth",gap:"Gap",index:"GDP index"}
+  budget:{growth:"Growth",index:"GDP index"}
 };
 const importNames={computers:"Computers",accessories:"Accessories",chips:"Chips",telecom:"Telecom",metals:"Metals"};
 const gdpNames={consumption:"Consumption",business:"Business",housing:"Housing",inventories:"Inventories",trade:"Net exports",government:"Government"};
@@ -76,17 +76,15 @@ function changeModel(state,feed) {
 }
 function projectionModel(state,pack,items) {
   const r=pack.engine.gdpComparisonRows(items);
-  const [first,second]=items.map(i=>release(i.vintage));
-  const gap=state.mode==="gap", base=r.years[0]-1;
-  const columns=gap?[second+" minus "+first+" (pp)"]:[first,second];
-  const rows=r.years.map((y,i)=>({label:String(y),values:gap?[r.gap[i]]:[r.firstIndex[i],r.secondIndex[i]]}));
-  if (!gap) rows.unshift({label:String(base),values:[100,100]});
-  const title=gap?"Real GDP growth gap":"Projected real GDP";
-  const subtitle=gap?second+" minus "+first+" · Percentage points":"GDP index · "+base+" = 100";
+  const columns=items.map(i=>i.releaseLabel || release(i.vintage));
+  const q4=items[0].q4,base=(q4?"Q4 ":"")+(r.years[0]-1);
+  const rows=r.years.map((y,i)=>({label:String(y),values:r.indices.map(series=>series[i])}));
+  rows.unshift({label:String(r.years[0]-1),values:columns.map(()=>100)});
+  const title="Projected real GDP",subtitle="GDP index · "+base+" = 100";
   return {kind:"activity",tool:"budget",mode:state.mode,type:state.mode,title,subtitle,rows,columns,
-    source:[...new Set(items.map(i=>i.source))].join(", "),note:gap?"Annual real growth in common calendar years.":
-      "Both paths compound annual growth from a common base.",
-    csv:[["Calendar year",...columns.map(c=>gap?c:c+" ("+base+" = 100)")],...rows.map(r=>[r.label,...r.values])]};
+    source:[...new Set(items.map(i=>i.source))].join(", "),
+    note:"Each path compounds "+(q4?"Q4/Q4":"annual average")+" growth from a common base.",
+    csv:[[q4?"Year (Q4)":"Calendar year",...columns.map(c=>c+" ("+base+" = 100)")],...rows.map(r=>[r.label,...r.values])]};
 }
 export function model(state,pack,items,start,end) {
   if (state.tool==="budget") return state.mode==="growth"?null:projectionModel(state,pack,items);
@@ -97,8 +95,7 @@ function readout(m,i) {
   const r=m.rows[i];
   if (!r) return "No observations in this period.";
   if (m.type==="change") return m.summary;
-  if (m.type==="index") return r.label+" · Index gap  "+signed(r.values[1]-r.values[0],1)+" pts";
-  if (m.type==="gap") return r.label+" · Gap  "+signed(r.values[0])+" pp";
+  if (m.type==="index") return "";
   const value=m.unitLine==="$ billions"?"$"+number(r.value)+"B":(m.mode==="share"?number(r.value):signed(r.value,1))+"%";
   return r.label+" · "+m.line+"  "+value;
 }
@@ -137,10 +134,22 @@ export function controls(host,state,pack,items,m,update) {
     return select;
   }
   if (tool==="budget") {
-    const [left,right]=items.map(item=>item.vintage);
-    const options=pack.vintages;
-    field("first","First",options,left,release,d=>d===right,id=>update({},[id,right]));
-    field("second","Second",options,right,release,d=>d===left,id=>update({},[left,id]));
+    const pair=items.slice(0,2).map(item=>item.vintage);
+    const extra=items[2]?.vintage || "none";
+    const bench=pack.sep?["sep","spf"]:["spf"];
+    const format=id=>id==="sep"?"Fed SEP":id==="spf"?"SPF":id==="none"?"None":release(id);
+    const choose=pair=>update({},extra==="none"?pair:[...pair,extra]);
+    for (const i of [0,1]) {
+      const other=pair[1-i];
+      const options=extra!=="none" || bench.includes(other)?pack.vintages:[...pack.vintages,...bench];
+      field(i?"second":"first",i?"Second":"First",options,pair[i],format,d=>d===other,
+        id=>choose(i?[other,id]:[id,other]));
+    }
+    if (!pair.some(id=>bench.includes(id))) {
+      const compare=field("compare","Compare with",[...bench,"none"],extra,format,()=>false,
+        id=>update({},id==="none"?pair:[...pair,id]));
+      compare.parentNode.className="activity-compare";
+    }
   }
   if (m?.type==="change") {
     const dates=pack.dates.slice().reverse();
@@ -148,8 +157,10 @@ export function controls(host,state,pack,items,m,update) {
     field("to","To",dates,m.to,quarter,d=>d<=m.from,to=>update({from:m.from,to}));
   }
   const show=m?.type==="stack";
-  info.hidden=note.hidden=!m;
-  note.textContent=m?.subtitle || "";
+  info.hidden=!m || tool==="budget";
+  note.hidden=!m && tool!=="budget";
+  note.textContent=m?.subtitle || (tool==="budget"
+    ? "Real GDP growth · "+(items[0].q4?"Q4 over previous Q4 (%)":"Annual average (%)"):"");
   key.hidden=!show;
   const values=[];
   if (show) for (const part of m.all) {
@@ -197,11 +208,11 @@ export function configuration(m,exporting=false) {
       componentOf:m.tool==="imports"?"ai_sensitive_imports":"real_gdp",data:rows.map(r=>r.values[j]),
       backgroundColor:p.color,borderColor:p.color}))
   ]:index?m.columns.map((label,j)=>{
-    const color=j?"#a14247":"#19598f";
-    return {...line,label,borderColor:color,backgroundColor:color,borderDash:j?[7*scale,4*scale]:[],
+    const color=["#19598f","#a14247","#087d72"][j];
+    return {...line,label,borderColor:color,backgroundColor:color,borderDash:j?[(j===1?7:2)*scale,4*scale]:[],
       data:rows.map(r=>r.values[j])};
-  }):[{...bars,label:change?"Change (pp)":"Gap (pp)",backgroundColor:change?rows.map(r=>r.color):colors[0],
-    data:rows.map(r=>change?r.value:r.values[0])}];
+  }):[{...bars,label:"Change (pp)",backgroundColor:rows.map(r=>r.color),
+    data:rows.map(r=>r.value)}];
   const category={...axis,stacked:stack,grid:{display:false},ticks:{...axis.ticks,autoSkip:!change,
     ...(change?{}:{maxTicksLimit:ctx=>exporting?12:Math.max(2,Math.floor(ctx.chart.width/(stack?85:55)))})}};
   const numeric={...axis,stacked:stack,grid,grace:change?"18%":"5%",
