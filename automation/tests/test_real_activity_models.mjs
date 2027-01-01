@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {model,settings} from "../../assets/real-activity.mjs";
+import {model,settings,toggleForecast} from "../../assets/real-activity.mjs";
 
 const categories=["computers","accessories","chips","telecom","metals"];
 test("settings normalize selections and leave standard charts to the dashboard",()=>{
@@ -92,4 +92,26 @@ test("retired GDP gap view defaults to growth and the index adds a common base y
   const index=project("index");
   assert.deepEqual(index.columns,["CBO Feb 2024","OMB FY2025"]);
   assert.deepEqual(index.csv.slice(1),[["2024",100,100],["2025",102,103],["2026",105.06,104.03]]);
+});
+
+test("AI-sensitive spending uses four-quarter growth and a fixed business investment denominator",()=>{
+  const feed={dates:["2020-03","2020-06","2020-09","2020-12","2021-03"],
+    equipment:[20,22,24,27,30],software:[40,40,40,40,45],centers:[5,5,5,5,10],business:[150,150,160,160,200]};
+  const spending=(mode,keep)=>model(settings("spending",{mode,keep}),feed,[],"2020-03","2021-03");
+  const levels=spending("levels");
+  assert.deepEqual(levels.rows.at(-1),{date:"2021-03",label:"Q1 2021",values:[30,45,10],value:85});
+  assert.deepEqual(spending("share",["software","centers"]).csv.at(-1),["2021-03",27.5,22.5,5]);
+  assert.deepEqual(spending("growth",["equipment","centers"]).csv.slice(1),[["2021-03",60,40,20]]);
+  assert.deepEqual(spending("levels",["centers"]).csv[0],
+    ["Period","Selected ($ billions SAAR)","Data center construction ($ billions SAAR)"]);
+  assert.equal(spending("levels",["chips"]).parts.length,3);
+});
+
+test("GDP source toggles allow any single forecast and keep only compatible comparisons",()=>{
+  const all=["cbo","omb","sep","dsge"];
+  assert.deepEqual(toggleForecast(["cbo","omb","sep"],"dsge"),all);
+  assert.deepEqual(toggleForecast(all,"spf"),["cbo","omb","spf"]);
+  assert.deepEqual(toggleForecast(["spf"],"sep"),["sep"]);
+  assert.deepEqual(toggleForecast(["spf"],"dsge"),["dsge"]);
+  for (const id of [...all,"spf"]) assert.deepEqual(toggleForecast([id],id),[id]);
 });

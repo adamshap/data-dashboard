@@ -1,10 +1,14 @@
 // These three presets share controls but retain their own units and source calendars.
 const modes={
   imports:{levels:"Levels",growth:"Growth",share:"Import share"},
+  spending:{levels:"Levels",growth:"Growth",share:"Investment share"},
   gdp:{broad:"Broad",detail:"Detailed",change:"Change"},
   budget:{growth:"Growth",index:"GDP index"}
 };
-const importNames={computers:"Computers",accessories:"Accessories",chips:"Chips",telecom:"Telecom",metals:"Metals"};
+const importNames={computers:"Computers",accessories:"Computer parts & peripherals",chips:"Chips",telecom:"Telecom",metals:"Metals"};
+const spendingNames={equipment:"Information processing equipment",software:"Software",centers:"Data center construction"};
+const aiCategories={imports:importNames,spending:spendingNames};
+const spendingSource="https://www.bea.gov/itable/national-gdp-and-personal-income";
 const gdpNames={consumption:"Consumption",business:"Business",housing:"Housing",inventories:"Inventories",trade:"Net exports",government:"Government"};
 const colors=["#2d5b83","#8fad3c","#ffc428","#82cdec","#ad171a","#555555"];
 const total=a=>a.reduce((s,v)=>s+v,0);
@@ -19,42 +23,68 @@ const list=names=>Object.entries(names).map(([id,label],i)=>entry(id,label,i));
 export function settings(tool,state={}) {
   if (!Object.hasOwn(modes,tool)) return;
   const mode=Object.hasOwn(modes[tool],state.mode)?state.mode:Object.keys(modes[tool])[0];
-  if (tool==="imports") {
-    const keep=Object.keys(importNames).filter(k=>Array.isArray(state.keep) && state.keep.includes(k));
-    return {tool,mode,keep:keep.length?keep:Object.keys(importNames)};
+  if (aiCategories[tool]) {
+    const keys=Object.keys(aiCategories[tool]);
+    const keep=keys.filter(k=>Array.isArray(state.keep) && state.keep.includes(k));
+    const result={tool,mode,keep:keep.length?keep:keys};
+    if (Array.isArray(state.otherKeep)) result.otherKeep=state.otherKeep;
+    return result;
   }
   if (tool==="gdp") return {tool,mode,from:state.from,to:state.to};
   return {tool,mode};
 }
+// Derive the full series from the same components used by the chart.
+export function spendingCatalog(pack) {
+  const origin="AI-sensitive spending",dates=pack.dates,keys=Object.keys(spendingNames);
+  const reported=dates.map((d,i)=>{
+    const values=keys.map(key=>pack[key][i]);
+    if (d!==quarterEnd(i) || !values.every(v=>Number.isFinite(v) && v>0) ||
+        !(pack.business[i]>total(values))) throw Error("Invalid investment quarter");
+    return total(values);
+  });
+  function quarterEnd(i) {
+    return (2020+Math.floor(i/4))+"-"+["03","06","09","12"][i%4];
+  }
+  const item={id:"ai_sensitive_spending",name:origin,provider_name:origin,group:origin,family:origin,
+    source:"BEA fixed investment",source_url:spendingSource,frequency:"Quarterly",unit:"usd_billions",
+    definition:"U.S. investment in information processing equipment, software and data center structures, in billions of current dollars at annual rates.",
+    horizon:"Billions of dollars",through:dates.at(-1),measure_type:"published_finance",
+    chart_only:true,quarter_aggregation:"last",rates:{reported}};
+  return {origin,version:pack.released,snapshot:{dates,series:[item],groups:[[origin,[item.id],origin]]}};
+}
 function makeStack({tool,mode,keep},feed,start,end) {
-  const ai=tool==="imports",growth=ai && mode==="growth",share=mode==="share";
-  const all=list(ai?importNames:gdpNames),parts=ai?all.filter(o=>keep.includes(o.id)):all;
-  const rows=[];
-  const dates=feed.dates;
-  for (let i=growth?12:0;i<dates.length;i++) {
+  const ai=!!aiCategories[tool],imports=tool==="imports",growth=ai && mode==="growth",share=mode==="share";
+  const all=list(aiCategories[tool] || gdpNames),parts=ai?all.filter(o=>keep.includes(o.id)):all;
+  const rows=[],dates=feed.dates,lag=imports?12:4;
+  const base=imports?feed.goods:feed.business;
+  for (let i=growth?lag:0;i<dates.length;i++) {
     const date=dates[i];
     if (date<start || date>end) continue;
     const raw=parts.map(p=>feed[p.id][i]);
-    const prior=growth?parts.map(p=>feed[p.id][i-12]):[];
+    const prior=growth?parts.map(p=>feed[p.id][i-lag]):[];
     if (!raw.every(Number.isFinite) || !prior.every(Number.isFinite)) continue;
-    if (growth && (Number(date.slice(0,4))-Number(dates[i-12].slice(0,4))!==1 ||
-        date.slice(5)!==dates[i-12].slice(5) || total(prior)<=0)) continue;
-    if (share && !(feed.goods[i]>0)) continue;
+    if (growth && (Number(date.slice(0,4))-Number(dates[i-lag].slice(0,4))!==1 ||
+        date.slice(5)!==dates[i-lag].slice(5) || total(prior)<=0)) continue;
+    if (share && !(base[i]>0)) continue;
     const values=growth?raw.map((v,j)=>100*(v-prior[j])/total(prior)):
-      share?raw.map(v=>100*v/feed.goods[i]):raw;
-    rows.push({date,label:ai?month(date):quarter(date),values,value:ai?total(values):feed.gdp[i]});
+      share?raw.map(v=>100*v/base[i]):raw;
+    rows.push({date,label:imports?month(date):quarter(date),values,value:ai?total(values):feed.gdp[i]});
   }
-  const unit=ai?(growth?"Growth · % y/y and contributions in pp":share?"Share of U.S. goods imports · %":"Monthly imports · $ billions"):
-    "Real GDP growth · Annualized % and contributions in pp";
+  const unit=!ai?"Real GDP growth · Annualized % and contributions in pp":
+    growth?"Growth · % y/y and contributions in pp":
+    share?(imports?"Share of U.S. goods imports · %":"Share of U.S. private nonresidential fixed investment · %"):
+    imports?"Monthly imports · $ billions":"Quarterly investment · $ billions at annual rates";
   const line=ai?(parts.length===all.length?"Total":"Selected"):"Real GDP";
-  const unitPart=ai?(growth?"pp":share?"%":"$ billions"):"pp", unitLine=ai && !share && !growth?"$ billions":"%";
-  const title=ai?"AI-sensitive imports · "+modes.imports[mode]:"Contributions to real GDP growth";
-  const note=ai?"Seasonally adjusted. These categories include non-AI uses.":
-    "Quarterly contributions. Totals may differ slightly due to rounding.";
+  const unitPart=growth || !ai?"pp":share?"%":"$ billions",unitLine=ai && !share && !growth?"$ billions":"%";
+  const title=ai?"AI-sensitive "+tool+" · "+modes[tool][mode]:"Contributions to real GDP growth";
+  const note=!ai?"Quarterly contributions. Totals may differ slightly due to rounding.":
+    imports?"Seasonally adjusted. These categories include non-AI uses.":
+    "U.S. private investment in current dollars, seasonally adjusted at annual rates. Includes non-AI uses. Some purchases also count as imports.";
+  const source=imports?"U.S. Census Bureau and BEA":ai?"BEA · Tables 5.3.5 and 5.4.5U":"BEA · NIPA Table 1.1.2";
+  const csvUnit=u=>tool==="spending" && u==="$ billions"?"$ billions SAAR":u;
   return {kind:"activity",type:"stack",tool,mode,parts,all,line,title,subtitle:unit,unitLine,unitPart,rows,
-    note,source:ai?"U.S. Census Bureau and BEA":"BEA · NIPA Table 1.1.2",
-    sourceUrl:ai?"https://www.bea.gov/international/detailed-trade-data":"https://www.bea.gov/itable/national-gdp-and-personal-income",
-    csv:[["Period",line+" ("+unitLine+")",...parts.map(o=>o.label+" ("+unitPart+")")],
+    note,source,sourceUrl:imports?"https://www.bea.gov/international/detailed-trade-data":spendingSource,
+    csv:[["Period",line+" ("+csvUnit(unitLine)+")",...parts.map(o=>o.label+" ("+csvUnit(unitPart)+")")],
       ...rows.map(r=>[r.date,r.value,...r.values])]};
 }
 function changeModel(state,feed) {
@@ -74,6 +104,22 @@ function changeModel(state,feed) {
     csv:[["Category",earlier+" (pp)",later+" (pp)","Change (pp)"],...rows.map(r=>[r.label,r.before,r.after,r.value]),
       ["Real GDP growth (%)",feed.gdp[a],feed.gdp[b],diff]]};
 }
+const forecastNames={cbo:"CBO",omb:"OMB",sep:"Fed SEP",spf:"SPF",dsge:"NY Fed DSGE"};
+export const forecastSource=item=>item.vintage.split("-")[0];
+
+// SPF is annual-average growth. SEP and DSGE are Q4/Q4. CBO and OMB have both.
+export function toggleForecast(current,source) {
+  const active=new Set(current);
+  if (active.has(source)) {
+    if (active.size>1) active.delete(source);
+  } else {
+    if (source==="spf") {active.delete("sep");active.delete("dsge");}
+    if (source==="sep" || source==="dsge") active.delete("spf");
+    active.add(source);
+  }
+  return Object.keys(forecastNames).filter(id=>active.has(id));
+}
+
 function projectionModel(state,pack,items) {
   const r=pack.engine.gdpComparisonRows(items);
   const columns=items.map(i=>i.releaseLabel || release(i.vintage));
@@ -96,7 +142,7 @@ function readout(m,i) {
   if (!r) return "No observations in this period.";
   if (m.type==="change") return m.summary;
   if (m.type==="index") return "";
-  const value=m.unitLine==="$ billions"?"$"+number(r.value)+"B":(m.mode==="share"?number(r.value):signed(r.value,1))+"%";
+  const value=m.unitLine==="$ billions"?"$"+r.value.toLocaleString("en-US",{minimumFractionDigits:1,maximumFractionDigits:1})+"B":(m.mode==="share"?number(r.value):signed(r.value,1))+"%";
   return r.label+" · "+m.line+"  "+value;
 }
 function reading(m,v) {
@@ -104,21 +150,26 @@ function reading(m,v) {
 }
 export function controls(host,state,pack,items,m,update) {
   const doc=host.ownerDocument;
-  const modesBar=host.querySelector(".activity-views"),fields=host.querySelector(".activity-fields");
+  const measure=host.querySelector(".activity-measures"),modesBar=host.querySelector(".activity-views:not(.activity-measures)"),fields=host.querySelector(".activity-fields");
   const focused=host.contains(doc.activeElement)?doc.activeElement.dataset.control:null;
   const key=host.querySelector(".activity-key"),info=host.querySelector(".activity-reading");
   const note=host.querySelector(".activity-unit");
   const tool=state.tool;
   host.dataset.tool=tool;
   host.dataset.mode=state.mode;
-  for (const el of [modesBar,fields,key]) el.replaceChildren();
-  for (const [mode,label] of Object.entries(modes[tool])) {
-    const b=doc.createElement("button");
-    b.type="button";b.textContent=label;b.dataset.control=mode;
-    b.setAttribute("aria-pressed",String(mode===state.mode));
-    b.onclick=()=>{if (state.mode!==mode) update({mode});};
-    modesBar.append(b);
+  for (const el of [measure,modesBar,fields,key]) el.replaceChildren();
+  function buttons(bar,options,current,field) {
+    for (const [id,label] of Object.entries(options)) {
+      const b=doc.createElement("button");
+      b.type="button";b.textContent=label;b.dataset.control=id;
+      b.setAttribute("aria-pressed",String(id===current));
+      b.onclick=()=>{if (current!==id) update({[field]:id});};
+      bar.append(b);
+    }
   }
+  measure.hidden=!aiCategories[tool];
+  if (!measure.hidden) buttons(measure,{imports:"Imports",spending:"Spending"},tool,"tool");
+  buttons(modesBar,modes[tool],state.mode,"mode");
   function field(name,label,options,current,format,disabled,pick) {
     const el=doc.createElement("label"),select=doc.createElement("select");
     el.textContent=label;select.dataset.control=name;
@@ -134,29 +185,29 @@ export function controls(host,state,pack,items,m,update) {
     return select;
   }
   if (tool==="budget") {
-    const pair=items.slice(0,2).map(item=>item.vintage);
-    const extra=items[2]?.vintage || "none";
-    const labels={sep:"Fed SEP",spf:"SPF",dsge:"NY Fed DSGE",none:"None"};
-    const bench=pack.sep?["sep","spf","dsge"]:["spf","dsge"];
-    const format=id=>labels[id] || release(id);
-    // The two Q4/Q4 benchmarks can share a chart. SPF requires annual averages.
-    function compatible(others) {
-      const active=others.filter(id=>bench.includes(id));
-      return bench.filter(id=>!active.includes(id) && (!active.length || (id!=="spf" && !active.includes("spf"))));
+    const current=items.map(forecastSource);
+    const group=doc.createElement("div");
+    group.className="forecast-sources";
+    group.setAttribute("role","group");
+    group.setAttribute("aria-label","GDP forecast sources");
+    for (const [source,label] of Object.entries(forecastNames)) {
+      const b=doc.createElement("button");
+      b.type="button";b.textContent=label;b.dataset.control=source;
+      const on=current.includes(source);
+      b.setAttribute("aria-label",label);
+      b.setAttribute("aria-pressed",String(on));
+      b.disabled=(on && current.length===1) || (source==="sep" && !pack.sep);
+      const next=toggleForecast(current,source);
+      const replaced=current.filter(id=>id!==source && !next.includes(id));
+      if (replaced.length) {
+        const hint="Switches to "+(source==="spf"?"annual averages":"Q4/Q4")+" and replaces "+
+          replaced.map(id=>forecastNames[id]).join(" and ")+".";
+        b.title=hint;b.setAttribute("aria-description",hint);
+      }
+      b.onclick=()=>update({},next);
+      group.append(b);
     }
-    const choose=pair=>update({},extra==="none"?pair:[...pair,extra]);
-    for (const i of [0,1]) {
-      const other=pair[1-i];
-      const options=[...pack.vintages,...compatible([other,extra])];
-      field(i?"second":"first",i?"Second":"First",options,pair[i],format,d=>d===other,
-        id=>choose(i?[other,id]:[id,other]));
-    }
-    const choices=compatible(pair);
-    if (choices.length) {
-      const compare=field("compare","Compare with",[...choices,"none"],extra,format,()=>false,
-        id=>update({},id==="none"?pair:[...pair,id]));
-      compare.parentNode.className="activity-compare";
-    }
+    fields.append(group);
   }
   if (m?.type==="change") {
     const dates=pack.dates.slice().reverse();
@@ -171,7 +222,7 @@ export function controls(host,state,pack,items,m,update) {
   key.hidden=!show;
   const values=[];
   if (show) for (const part of m.all) {
-    const toggle=tool==="imports";
+    const toggle=!!aiCategories[tool];
     const el=doc.createElement(toggle?"button":"span");
     const swatch=doc.createElement("i"),value=doc.createElement("b");
     el.className="activity-chip";
@@ -208,15 +259,17 @@ export function configuration(m,exporting=false) {
   const rows=m.rows;
   const bars={type:"bar",borderWidth:0,categoryPercentage:1,barPercentage:.84,maxBarThickness:46*scale};
   const line={type:"line",borderWidth:2.3*scale,pointRadius:rows.length<=14?2.8*scale:0,order:-1,pointHitRadius:8,pointHoverRadius:4};
+  const aggregate=aiCategories[m.tool]?"ai_sensitive_"+m.tool:"real_gdp";
   const datasets=stack?[
-    {...line,label:m.line,seriesId:m.tool==="imports"?"ai_sensitive_imports":"real_gdp",
+    {...line,label:m.line,seriesId:aggregate,
       data:rows.map(r=>r.value),stack:"total",borderColor:"#172e41",backgroundColor:"#172e41"},
     ...m.parts.map((p,j)=>({...bars,label:p.label,stack:"components",componentId:p.id,
-      componentOf:m.tool==="imports"?"ai_sensitive_imports":"real_gdp",data:rows.map(r=>r.values[j]),
+      componentOf:aggregate,data:rows.map(r=>r.values[j]),
       backgroundColor:p.color,borderColor:p.color}))
   ]:index?m.columns.map((label,j)=>{
-    const color=["#19598f","#a14247","#087d72"][j];
-    return {...line,label,borderColor:color,backgroundColor:color,borderDash:j?[(j===1?7:2)*scale,4*scale]:[],
+    const color=["#19598f","#a14247","#087d72","#77528e"][j];
+    const borderDash=[[],[7,4],[2,4],[8,3,2,3]][j].map(n=>n*scale);
+    return {...line,label,borderColor:color,backgroundColor:color,borderDash,
       data:rows.map(r=>r.values[j])};
   }):[{...bars,label:"Change (pp)",backgroundColor:rows.map(r=>r.color),
     data:rows.map(r=>r.value)}];

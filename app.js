@@ -2216,10 +2216,12 @@ async function removeChartItem(target,label) {
   if (typeof target==="number") {
     removeChartAnalysis(target);
     draw();renderSources();
-  } else if (activityState()?.tool==="budget" && selected.length===3 && selected.includes(target)) {
+  } else if (activityState()?.tool==="budget" && selected.includes(target)) {
     // Recompute the growth basis when the comparison changes.
-    const items=projectionPair(activityPacks.get("budget").pack);
-    return changeActivity({},items.filter((_,i)=>selected[i]!==target).map(i=>i.vintage));
+    if (selected.length===1) return;
+    const {engine,pack}=activityPacks.get("budget");
+    const sources=forecastItems(pack).filter((_,i)=>selected[i]!==target).map(engine.forecastSource);
+    return changeActivity({},sources);
   } else if (!await changeSelection((pendingSelection || selected).filter(id=>id!==target))) return;
   if (!before || !rememberChartEdit(before)) return;
   const feedback=$("chart-history-feedback");
@@ -5084,15 +5086,15 @@ function clearSeriesLabelSpot(lines,area,placed,x,y,width,height,inset) {
 
 function directLabelSpace(ctx,datasets,size,exporting=false) {
   const basket=datasets.some(d=>d.basketLabel || d.laborLabel || d.seriesId?.startsWith("above_"));
-  if (chartText.seriesLabels!=="direct" || datasets.some(d=>d.yAxisID==="right") ||
-      (!basket && !datasets.some(d=>d.stack==="contributions"))) return 0;
+  const bars=datasets.some(d=>d.type==="bar" || d.stack==="contributions");
+  if (chartText.seriesLabels!=="direct" || (!bars && (!basket || chartText.latestValues || datasets.some(d=>d.yAxisID==="right")))) return 0;
   ctx.save();
   ctx.font="600 "+size+"px Source Sans, sans-serif";
   const width=Math.max(...datasets.map(d=>ctx.measureText(
     chartText.seriesLabelText?.["series:"+d.seriesId] || d.directLabel || d.label).width));
   ctx.restore();
   const limit=basket ? (!exporting && window.innerWidth<=640 ? 8 : 16) : 10;
-  const space=Math.ceil(Math.min(width,size*limit)+size*(datasets.some(d=>d.labelSwatch) ? 3 : 2));
+  const space=Math.ceil(Math.min(width,size*limit)+size*(!chartText.latestValues && datasets.some(d=>d.labelSwatch) ? 3 : 2));
   // Keep room for the plot when a phone user enlarges a long sidebar label.
   return !exporting && chartText.seriesLabelSize ? Math.min(space,Math.floor(window.innerWidth*.45)) : space;
 }
@@ -5118,6 +5120,8 @@ const directSeriesLabelsPlugin={
     if (!options.enabled && !instance.data.datasets.some(d=>d.chartLabel || d.referenceLabel)) return;
     const {ctx,chartArea:{top,bottom,right,left}}=instance;
     const usePositions=options.fontSize || state;
+    const keyRows=instance.barLabelRows;
+    keyRows?.centers.clear();
     // A shared axis title cannot disambiguate a monthly line from a yearly one.
     // Keep the suffix out of the editable name so it follows subsequent rate changes.
     const horizons=instance.data.datasets.map((d,i)=>{
@@ -5136,13 +5140,14 @@ const directSeriesLabelsPlugin={
       if (i<0) return [];
       const key=dataset.isAnalysis ? "analysis:"+(chartAnalysis[dataset.analysisIndex]?.label || dataset.label) :
         "series:"+dataset.seriesId;
-      if(chartText.hiddenSeriesLabels?.[key])return [];
+      const hidden=chartText.hiddenSeriesLabels?.[key];
+      if (hidden && !keyRows) return [];
       const position=usePositions && (state?.drag?.key===key && state.drag.position || chartText.seriesLabelPositions?.[key]);
       const y=dataset.stack==="contributions" ? (points[i].base+points[i].y)/2 : points[i].y;
       const custom=chartText.seriesLabelText?.[key];
       const name=individual || dataset.directLabel || dataset.label;
-      return [{key,meta,name,custom,position,horizon:mixed && horizons[index],swatch:dataset.labelSwatch,
-        x:points[i].x,y:Math.min(bottom,Math.max(top,y)),text:custom || (dataset.headlineBenchmark ? name : compactSeriesLabel(name)),
+      return [{key,index,hidden,meta,name,custom,position,horizon:mixed && horizons[index],swatch:dataset.labelSwatch,
+        x:points[i].x,barWidth:meta.type==="bar"?points[i].width:0,y:Math.min(bottom,Math.max(top,y)),text:custom || (dataset.headlineBenchmark ? name : compactSeriesLabel(name)),
         color:dataset.labelInk || dataset.sfTextColor ||
           (typeof SFFedFormat!=="undefined" ? SFFedFormat.labelColor(dataset.borderColor) : dataset.borderColor)}];
     }).sort((a,b)=>a.y-b.y);
@@ -5153,11 +5158,16 @@ const directSeriesLabelsPlugin={
       if (!label.custom && names.indexOf(label.text)!==names.lastIndexOf(label.text)) label.text=label.name;
     let size=options.fontSize || chartText.seriesLabelSize || 12;
     const inset=options.fontSize ? 8 : 4;
-    const gutter=options.gutter || 0;
-    const marker=gutter && labels.some(label=>label.swatch) ? size : 0;
-    const width=gutter ? gutter-size*1.5-marker : Math.min(right-left-2*inset,Math.max((right-left)*.3,11*size));
+    const gutter=keyRows?.gutter ?? (options.gutter || 0);
+    // The margin starts after any secondary axis and its tick labels.
+    const column=gutter && instance.width ? instance.width-gutter-(keyRows ? instance.readingWidth : 0) : right;
+    // A colored leader already identifies the paired name and number.
+    const marker=gutter && !keyRows && labels.some(label=>label.swatch) ? size : 0;
+    if (keyRows) size=Math.min(size,Math.max(8,Math.floor(gutter/4)));
+    let width=gutter ? gutter-size*1.5-marker : Math.min(right-left-2*inset,Math.max((right-left)*.3,11*size));
     if (width<10) return;
     const setLines=()=>{
+      if (keyRows) width=gutter-size*1.5;
       ctx.font="600 "+size+"px Source Sans, sans-serif";
       for (const label of labels) {
         const suffix=label.horizon && !label.text.includes(label.horizon) ? " · "+label.horizon : "";
@@ -5166,12 +5176,13 @@ const directSeriesLabelsPlugin={
     };
     ctx.save();
     setLines();
-    const height=()=>labels.reduce((sum,label)=>sum+label.lines.length*(size+2)+3,0);
+    const rowHeight=label=>Math.max(label.lines.length*(size+2),keyRows ? size*1.45 : 0)+(keyRows ? size*.28 : 3);
+    const height=()=>labels.reduce((sum,label)=>sum+rowHeight(label),0);
     while (height()>bottom-top && size>8) {size--;setLines();}
     const step=size+2;
     let next=top;
     for (const label of labels) {
-      label.h=label.lines.length*step+3;
+      label.h=rowHeight(label);
       label.top=Math.max(next,Math.min(label.y-label.h/2,bottom-label.h));
       next=label.top+label.h;
     }
@@ -5190,9 +5201,17 @@ const directSeriesLabelsPlugin={
       const gap=options.fontSize ? 16 : 8;
       const preferredX=label.position ? left+label.position[0]*(right-left) :
         label.x+textWidth+gap+inset<=right ? label.x+gap : label.x-textWidth-gap;
-      const preferredLeft=gutter && !label.position ? right+size+marker :
+      const preferredLeft=gutter && !label.position ? column+size+marker :
         Math.max(left+inset,Math.min(right-textWidth-inset,preferredX));
-      const preferredTop=label.position ? top+label.position[1]*(bottom-top) : label.top;
+      const center=label.top+label.h/2;
+      if (keyRows) {
+        // The readings plugin runs next. Use the same row for each name and
+        // value, including when several small segments have nearly equal y.
+        keyRows.centers.set(label.index,{center,size,color:label.color});
+        if (label.hidden) continue;
+      }
+      const preferredTop=label.position ? top+label.position[1]*(bottom-top) :
+        keyRows ? center-labelHeight/2 : label.top;
       const preferredY=Math.max(top,Math.min(bottom-labelHeight,preferredTop));
       // Prefer open space across all traces. In a crowded chart the label
       // must still clear its own line, even when other lines fill the plot.
@@ -5201,7 +5220,7 @@ const directSeriesLabelsPlugin={
         preferredLeft,preferredY,textWidth,labelHeight,inset);
       let spot=gutter && !label.position ? {x:preferredLeft,y:preferredY} : findSpot(lines,placed);
       if (!spot && lines.length>own.length) spot=findSpot(own,placed);
-      if (!spot && gutter) spot={x:right+size+marker,y:preferredY};
+      if (!spot && gutter) spot={x:column+size+marker,y:preferredY};
       // A wide custom name may span every peak. Try fitting the same
       // text into a narrower space before giving up label separation.
       while (!spot && textWidth>size*4) {
@@ -5217,7 +5236,9 @@ const directSeriesLabelsPlugin={
       if (!label.position) {
         const edge=Math.max(labelX,Math.min(labelX+textWidth,label.x));
         const edgeY=Math.max(labelTop,Math.min(labelTop+labelHeight,label.y));
-        ctx.beginPath();ctx.moveTo(label.x,label.y);ctx.lineTo(edge-(label.swatch?marker:0),marker ? y : edgeY);ctx.stroke();
+        const anchor=column>right+1 ? column : Math.min(right,label.x+(label.barWidth || 0)/2);
+        ctx.beginPath();ctx.moveTo(anchor,label.y);
+        ctx.lineTo(edge-(label.swatch?marker:0)-(gutter?size*.2:0),keyRows ? center : marker ? y : edgeY);ctx.stroke();
         if (marker && label.swatch) {
           ctx.fillStyle=label.swatch;
           ctx.fillRect(labelX-marker,y-size*.35,size*.7,size*.7);
@@ -5941,17 +5962,27 @@ function readingOptions(datasets,exporting=false) {
 const chartReadingsPlugin={
   id:"chartReadings",
   beforeLayout(c,_,o) {
+    c.barLabelRows=null;
     if (!o.enabled) return;
+    const direct=c.options.plugins?.directSeriesLabels;
+    const paired=direct?.enabled && direct.gutter && !c.data.stackAverage;
+    const size=paired ? Math.min(o.size,(direct.fontSize || chartText.seriesLabelSize || 12)*1.1) : o.size;
     const ctx=c.ctx;
     ctx.save();
-    ctx.font='700 '+o.size+'px "Source Sans"';
+    ctx.font='700 '+size+'px "Source Sans"';
     const widths=c.data.datasets.map((d,i)=>{
       if (!c.isDatasetVisible(i) || !hasReading(d)) return 0;
       return ctx.measureText(endpointText(d,d.data.findLast(Number.isFinite))).width;
     });
     ctx.restore();
-    c.readingWidth=Math.min(c.width*.31,Math.ceil(Math.max(0,...widths)+o.size));
-    c.options.layout.padding.right=c.readingWidth;
+    c.readingWidth=Math.min(c.width*.31,Math.ceil(Math.max(0,...widths)+size));
+    // Share one margin on bar charts. Cap its width on small screens so
+    // custom labels wrap instead of displacing the plot.
+    if (paired) {
+      const gutter=Math.min(direct.gutter,Math.max(0,Math.floor(c.width*.5)-c.readingWidth));
+      c.barLabelRows={gutter,centers:new Map()};
+    }
+    c.options.layout.padding.right=c.readingWidth+(c.barLabelRows?.gutter || 0);
   },
   afterDataLimits(c,{scale},{guide}) {
     if (!guide || scale.id!==guide.axis) return;
@@ -6000,7 +6031,7 @@ const chartReadingsPlugin={
       const point=meta.data[i];
       if (!Number.isFinite(point.y) || !(point.y>=a.top-.5 && point.y<=a.bottom+.5)) return;
       const color=meta.type==="bar" ? point.options.backgroundColor : d.borderColor;
-      rows.push({point,color,key,text:endpointText(d,d.data[i])});
+      rows.push({point,color,key,text:endpointText(d,d.data[i]),label:c.barLabelRows?.centers.get(j)});
     });
     if (!rows.length) return;
     rows.sort((x,y)=>x.point.y-y.point.y);
@@ -6009,24 +6040,28 @@ const chartReadingsPlugin={
     ctx.font='700 '+size+'px "Source Sans"';
     ctx.textAlign="left";ctx.textBaseline="middle";
     let next=a.top;
-    rows.forEach(({point:p,key,text,color},i)=>{
+    rows.forEach(({point:p,key,text,color,label},i)=>{
       const top=Math.min(a.bottom-step*(rows.length-i),Math.max(next,p.y-step/2));
       next=top+step;
+      const font=label ? Math.min(size,label.size*1.1) : size;
+      const cell=label ? Math.min(step,font*1.25) : step;
+      ctx.font='700 '+font+'px "Source Sans"';
       const pos=(state?.drag?.key===key && state.drag.position) || chartText.seriesLabelPositions?.[key];
-      const width=Math.max(1,Math.min(ctx.measureText(text).width,c.readingWidth-size*.8));
+      const width=Math.max(1,Math.min(ctx.measureText(text).width,c.readingWidth-font*.8));
       const edge=c.data.stackAverage ? a.right : c.width;
       const x=pos ? a.left+Math.max(0,edge-a.left-width)*pos[0] :
+        label ? c.width-width-font*.28 :
         c.data.stackAverage ? Math.max(a.left,a.right-width-size*.6) : c.width-c.readingWidth+size*.65;
-      const y=pos ? Math.min(a.bottom-step,a.top+a.height*pos[1]) : top;
-      ctx.strokeStyle=ctx.fillStyle=color;
+      const y=pos ? Math.min(a.bottom-cell,a.top+a.height*pos[1]) : label ? label.center-cell/2 : top;
+      ctx.strokeStyle=ctx.fillStyle=label?.color || color;
       ctx.lineWidth=size*.07;
-      if (pos || Math.abs(y+step/2-p.y)>size*.35) {
-        ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(x+(x<p.x ? width : 0),y+step/2);ctx.stroke();
+      if (pos || (!label && Math.abs(y+cell/2-p.y)>size*.35)) {
+        ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(x+(x<p.x ? width : 0),y+cell/2);ctx.stroke();
       }
-      ctx.beginPath();ctx.arc(p.x,p.y,size*.21,0,2*Math.PI);ctx.fill();
+      if (!label || pos) {ctx.beginPath();ctx.arc(p.x,p.y,size*.21,0,2*Math.PI);ctx.fill();}
       ctx.strokeStyle="white";ctx.lineWidth=size*.19;
-      ctx.strokeText(text,x,y+step/2,width);ctx.fillText(text,x,y+step/2,width);
-      state?.boxes.push({key,reading:true,text,size,x,y,right:x+width,bottom:y+step});
+      ctx.strokeText(text,x,y+cell/2,width);ctx.fillText(text,x,y+cell/2,width);
+      state?.boxes.push({key,reading:true,text,size:font,x,y,right:x+width,bottom:y+cell});
     });
     ctx.beginPath();
     ctx.restore();
@@ -6067,21 +6102,26 @@ function positionChartOptions() {
   }
 }
 function matchesActivity(tool,ids=selected) {
-  if (tool==="imports") return ids.length===1 && ids[0]==="ai_sensitive_imports";
+  if (tool==="imports" || tool==="spending") return ids.length===1 && ids[0]==="ai_sensitive_"+tool;
   if (tool==="gdp") return ids.length===5 && ids.includes("real_gdp") &&
     ["consumption","investment","net_exports","government"].every(k=>ids.includes("gdp_contrib_"+k));
   if (tool!=="budget" || !ids.every(id=>id.startsWith("projection_"))) return false;
   const fed=id=>id==="projection_sep_gdp" || id==="projection_dsge_gdp";
   const q4=ids.some(fed);
-  return (ids.length===2 || ((q4 || ids.includes("projection_spf_gdp")) && ids.length===3)) &&
+  return ids.length>=1 && ids.length<=4 &&
+    (!q4 || !ids.includes("projection_spf_gdp")) &&
     ids.every(id=>fed(id) || id.endsWith("_q4")===q4);
 }
 async function prepareActivity(tool) {
   const [engine,source]=await Promise.all([activityModule(),tool==="budget"?budgetProjections():
-    presetFile(tool==="imports"?"ai-imports":"gdp-contributions")]);
-  const pack=tool==="budget"?{engine:source,vintages:await source.gdpVintages(),sep:source.sepProjection()}:source;
-  if (tool!=="budget" && !(pack.dates?.length>=(tool==="gdp"?2:13))) throw Error("Incomplete chart history");
-  activityPacks.set(tool,{engine,pack});
+    tool==="spending" && !data ? DashboardData.download("assets/ai-spending.json","no-store") :
+    presetFile(tool==="gdp"?"gdp-contributions":"ai-"+tool)]);
+  const pack=tool==="budget"?{engine:source,sep:source.sepProjection()}:source;
+  if (tool!=="budget" && !(pack.dates?.length>=({gdp:2,spending:5,imports:13})[tool])) throw Error("Incomplete chart history");
+  const old=activityPacks.get(tool);
+  if (tool==="spending" && old && JSON.stringify(old.pack)===JSON.stringify(pack)) return engine;
+  const catalog=tool==="spending"?engine.spendingCatalog(pack):undefined;
+  activityPacks.set(tool,{engine,pack,catalog});
   return engine;
 }
 function activityState() {
@@ -6089,23 +6129,56 @@ function activityState() {
   if (!state || !activityPacks.has(state.tool) || !matchesActivity(state.tool) || briefingView || scatterView || treasuryCurveQuery || recessionQuery) return;
   return state;
 }
-function projectionPair(pack) {
+function forecastItems(pack) {
   const series=pack.engine.snapshot(projectionItems).snapshot.series;
   return selected.map(id=>projectionItems[series.findIndex(s=>s.id===id)]);
 }
-async function changeActivity(fields,pair) {
+async function changeActivity(fields,sources) {
   const settings=activityState();
   if (!settings) return;
   const {engine,pack}=activityPacks.get(settings.tool);
   const before=captureChartEdit(),host=$("activity-tools"),notice=host.querySelector(".activity-error");
   if (host.hasAttribute("aria-busy")) return;
   notice.hidden=true;
+  if (fields.tool) {
+    // Going from months to quarters changes the date slider and the export series.
+    const edit=startChartEditLoad();
+    const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years;
+    host.setAttribute("aria-busy","true");
+    try {
+      const target=fields.tool;
+      await prepareActivity(target);
+      if (target==="spending" && !appliedCatalogs.includes(activityPacks.get(target).catalog)) await load();
+      if (edit.stale || activityState()!==settings) return;
+      const id="ai_sensitive_"+target;
+      if (!data.series.some(s=>s.id===id)) throw Error("Missing AI series");
+      await DashboardData.ensure(data,[id]);
+      if (edit.stale || activityState()!==settings) return;
+      applySelection([id],{newChart:true,standalone:true,deferRender:true});
+      chartText.activity=engine.settings(target,{mode:settings.mode,keep:settings.otherKeep,otherKeep:settings.keep});
+      setRangeInputs(years || "3");
+      draw();renderSources();
+      document.querySelector(".chart-commands .command-result").textContent="Showing AI-sensitive "+target+".";
+      rememberChartEdit(before);
+      rememberViewPreferences();
+      host.querySelector('[data-control="'+target+'"]')?.focus({preventScroll:true});
+    } catch (error) {
+      if (!edit.stale) {
+        notice.textContent="Could not load AI-sensitive "+fields.tool+". Try again.";
+        notice.hidden=false;
+      }
+    } finally {
+      host.removeAttribute("aria-busy");
+      edit.finish();
+    }
+    return;
+  }
   const next=engine.settings(settings.tool,{...settings,...fields});
-  if (pair) {
+  if (sources) {
     host.setAttribute("aria-busy","true");
     const edit=startChartEditLoad();
     try {
-      const result=await pack.engine.gdpComparison(...pair);
+      const result=await pack.engine.latestGdpComparison(sources);
       if (edit.stale || activityState()!==settings) return;
       const outcome=await plotBudgetProjection("",{gdpPreset:true,comparison:result});
       if (edit.stale || outcome.cancelled) return;
@@ -6131,7 +6204,7 @@ function drawActivity() {
   if (!state) return false;
   const {engine,pack}=activityPacks.get(state.tool);
   const host=$("activity-tools"),note=$("activity-note");
-  const items=state.tool==="budget"?projectionPair(pack):[];
+  const items=state.tool==="budget"?forecastItems(pack):[];
   const model=engine.model(state,pack,items,$("start").value,$("end").value);
   if (model && pack.dates && pack.dates.at(-1)<latest())
     model.note="Breakdown available through "+chartDateLabel(pack.dates.at(-1))+". "+model.note;
@@ -6143,7 +6216,7 @@ function drawActivity() {
     const has=id=>items.some(i=>i.vintage===id);
     if (has("sep")) note.append("The Fed SEP line shows the median projection. ");
     if (has("dsge")) note.append("NY Fed DSGE shows the mean of an unofficial research forecast. ");
-    if (has("spf")) note.append("SPF shows median forecasts of annual-average growth. ");
+    if (has("spf")) note.append("SPF shows median annual-average growth. It replaces Fed SEP and NY Fed DSGE because they use Q4/Q4 growth. ");
     if (items.some(i=>i.q4 && i.vintage.startsWith("cbo-"))) note.append("CBO growth uses fourth-quarter GDP levels. ");
     const link=(url,label)=>{
       const a=document.createElement("a");
@@ -6166,7 +6239,7 @@ function drawActivity() {
   const timeseries=model.type==="stack";
   document.querySelector(".presets").hidden=!timeseries;
   if (timeseries) {
-    const calendar=pack.dates.slice(state.mode==="growth"?12:0);
+    const calendar=pack.dates.slice(state.mode==="growth"?(state.tool==="spending"?4:12):0);
     syncDateSlider(true,null,calendar);
   } else $("date-slider").hidden=true;
   $("legend").hidden=true;
@@ -6387,6 +6460,7 @@ function draw() {
     if (cycle) name.textContent=s.id===cycleSeries[cycle][0]?"Cyclical":"Acyclical";
     if (s.projection_vintage && chartText.activity?.tool==="budget") {
       name.setAttribute("aria-label",name.textContent);
+      if (selected.length===1) remove.hidden=remove.disabled=true;
       name.textContent=s.projection_vintage;
       d.directLabel=s.projection_vintage;
     }
@@ -6609,7 +6683,7 @@ function draw() {
     // Keep overlays at their own values when the contribution scale stacks bars.
     cfg.datasets.forEach((dataset,i)=>{if (!dataset.stack) dataset.stack="overlay-"+i;});
   }
-  const gutter=directLabels && !chartText.latestValues ? directLabelSpace($("chart").getContext("2d"),cfg.datasets,chartText.seriesLabelSize || 12) : 0;
+  const gutter=directLabels && !cfg.stackAverage ? directLabelSpace($("chart").getContext("2d"),cfg.datasets,chartText.seriesLabelSize || 12) : 0;
   // Custom activity plugins and axis types belong only to their original chart.
   if (chart && (chart.activity || chartText.sfFed || chart.config.plugins?.some(p=>p.id==="sfFedLayout"))) {
     chart.destroy();chart=undefined;
@@ -8038,7 +8112,7 @@ async function load(initial = false,recheck) {
     !chartAnalysis.length && !scatterView && !savedView.treasuryCurveQuery && !savedView.recessionQuery &&
     !savedView.briefing && !savedView.basket && !savedView.labor && !savedView.flow && !savedView.calculator &&
     !savedView.contributionStack && !linkedPreset && !window.location?.search?.includes("calculator=") &&
-    !selected.some(id=>id.startsWith("projection_")) ? {} : null;
+    !selected.some(id=>id.startsWith("projection_") || id==="ai_sensitive_spending") ? {} : null;
   const catalogsReady=includeCommandCatalogs ? refreshCommandCatalogs(initial,recheck,opening) : [];
   // A failed inflation check must not discard a successful labor update.
   const primary=cached && recheck ? manifest.catch(()=>cached.manifest) : manifest;
@@ -8068,6 +8142,14 @@ async function load(initial = false,recheck) {
       } catch { /* Keep the last complete file and retry on the next refresh. */ }
       if (request!==loadRequest) return;
     }
+  }
+  if (chartGenie && typeof activityPacks!=="undefined") {
+    if (initial && selected.includes("ai_sensitive_spending")) {
+      try {await prepareActivity("spending");}
+      catch { $("chart-feedback").textContent="Could not restore AI-sensitive spending. Reopen the chart to retry."; }
+    }
+    const spending=activityPacks.get("spending")?.catalog;
+    if (spending) refreshed=[...refreshed,spending];
   }
   if (version===m.version && refreshed.length===appliedCatalogs.length &&
       refreshed.every((catalog,i)=>catalog===appliedCatalogs[i])) {
@@ -9263,7 +9345,7 @@ async function createChartPNG(title = currentExportTitle()) {
   plot.height = plotHeight;
   const datasets=chart.data.datasets.filter(d=>d.data.some(Number.isFinite)).map(pngDataset);
   const labelSize=Math.round((chartText.seriesLabelSize || 12)*4.2);
-  const gutter=chartText.latestValues ? 0 : directLabelSpace(ctx,datasets,labelSize,true);
+  const gutter=chart.data.stackAverage ? 0 : directLabelSpace(ctx,datasets,labelSize,true);
   const scales=valueScales(52,datasets,chartYBounds,chartText.valueLabelSizes);
   for (const [id,scale] of Object.entries(scales)) {
     if (datasets.some(d=>d.yAxisID===id && d.basketAxis)) continue;
@@ -18193,6 +18275,17 @@ async function restoreOpenChartGenieView(saved) {
     if (activity && matchesActivity(activity.tool)) {
       try {
         const engine=await prepareActivity(activity.tool);
+        if (activity.tool==="budget") {
+          // Saved interactive charts follow releases. Dated command charts retain their original vintages.
+          const pack=activityPacks.get("budget").pack;
+          const savedItems=forecastItems(pack);
+          const sources=[...new Set(savedItems.map(engine.forecastSource))];
+          const comparison=await pack.engine.latestGdpComparison(sources);
+          if (sources.length!==selected.length || comparison.items.some((item,i)=>item.vintage!==savedItems[i].vintage)) {
+            const outcome=await plotBudgetProjection("",{gdpPreset:true,comparison});
+            if (outcome.error || outcome.cancelled) throw Error("GDP forecasts unavailable");
+          }
+        }
         chartText.activity=engine.settings(activity.tool,activity);
         draw();
       } catch { $("chart-feedback").textContent="Could not reload the interactive options. Reopen the chart to retry."; }
@@ -20796,10 +20889,14 @@ async function runChartPreset(key,request) {
     case "inflation":
     case "inflation-timing":
     case "budget":
+    case "spending":
     case "imports": {
-      const activity=["imports","gdp","budget"].includes(key);
+      const activity=["imports","spending","gdp","budget"].includes(key);
       if (activity) {
-        try {await prepareActivity(key);}
+        try {
+          await prepareActivity(key);
+          if (key==="spending" && !appliedCatalogs.includes(activityPacks.get(key).catalog)) await load();
+        }
         catch {return {error:"Could not load the real activity chart. Try again.",keepChart:true};}
       }
       const previous=briefingView;
@@ -20814,11 +20911,11 @@ async function runChartPreset(key,request) {
         if (key==="inflation-timing") outcome=await showInflationTiming("headline",true);
         if (key==="inflation") outcome=await showContributions({action:"contributions",target:"headline"},"replace");
         if (key==="budget") outcome=await plotBudgetProjection("",{gdpPreset:true});
-        if (key==="imports") {
-          const item=data.series.find(s=>s.id==="ai_sensitive_imports");
+        if (key==="imports" || key==="spending") {
+          const item=data.series.find(s=>s.id==="ai_sensitive_"+key);
           if (item && await changeSelection([item.id],{newChart:true,standalone:true})) {
             outcome={message:"Showing "+legendSeriesName(item)+"."};
-          } else outcome={error:"Could not load AI-sensitive imports.",keepChart:true};
+          } else outcome={error:"Could not load AI-sensitive "+key+".",keepChart:true};
         }
       } finally {
         if (!outcome || outcome.error) briefingView=previous;
@@ -20828,7 +20925,7 @@ async function runChartPreset(key,request) {
         if (treasuryCurveQuery || recessionQuery) showPrimaryChart();
         if (activity && !outcome.cancelled && matchesActivity(key)) {
           chartText.activity=activityPacks.get(key).engine.settings(key);
-          if (key==="imports") setRangeInputs("3");
+          if (key==="imports" || key==="spending") setRangeInputs("3");
           if (key==="gdp") setRangeInputs("1");
           draw();renderSources();
         }
@@ -20902,6 +20999,8 @@ function fomcToneShortcut(text) {
   return match ? {action:"preset",key:"fomc-tone",years:Number(match[1]||0)} : null;
 }
 async function runChartCommand(input,prepared) {
+  if (chartGenie && /^(?:(?:show|chart|plot|open)(?: me)? )?(?:the )?ai[- ]sensitive spending[.!?]?$/i.test(input.trim()))
+    prepared={action:"preset",key:"spending"};
   if (chartGenie && prepared==null) prepared=fomcToneShortcut(input) || prepared;
   // Direct commands can arrive without the form's parsed action. Resolve a named
   // breadth chart before a generic series lookup or an edit to the current view.
@@ -24056,7 +24155,7 @@ function mobileChartTitle() {
     if (briefingView.command.kind==="spfOutlook") return "Forecasts";
     return chartText.title || briefingView.model.title;
   }
-  if (activityState()) return {imports:"AI-sensitive imports",gdp:"GDP contributions",budget:"GDP forecasts"}[chartText.activity.tool];
+  if (activityState()) return {imports:"AI-sensitive imports",spending:"AI-sensitive spending",gdp:"GDP contributions",budget:"GDP forecasts"}[chartText.activity.tool];
   if (!$("inflation-builder").hidden) return "Custom inflation";
   if (!$("inflation-bands").hidden) return "Inflation breadth";
   if (!$("cyclical-pce").hidden) return "Cyclical inflation";
@@ -24329,6 +24428,7 @@ function initChartCommands() {
   // Keep the status live for assistive technology. Only collapse confirmations
   // that literally repeat the visible controls, never warnings or follow-ups.
   function repeatsSelection(text) {
+    if (activityState() && /^Showing AI-sensitive (imports|spending)\.$/.test(text)) return true;
     if (/^Showing [^.]+ contributions\.$/.test(text)) return true;
     if (briefingView && !$("trend-control").hidden) {
       const {title,date}=briefingView.model;
@@ -24779,13 +24879,14 @@ function initChartCommands() {
         return;
       }
       if (!button || input.readOnly) return;
-      const request=button.dataset.request || button.textContent;
+      const spending=button.dataset.preset==="imports" && /\b(spend\w*|investment|software|data cent\w*)/i.test($("chart-filter").value);
+      const request=spending?"AI-sensitive spending":button.dataset.request || button.textContent;
       tools.open=false;
       tools.querySelector("summary").focus({preventScroll:true});
       pendingOperand=pendingSeries=pendingTradeGold=pendingReference=pendingStyle=pendingDetrend=undefined;
       correctableEdit=undefined;
       const draft=input.value;
-      const preset=button.dataset.preset;
+      const preset=spending?"spending":button.dataset.preset;
       const direct=preset ? {action:"preset",key:preset} : tools.id==="menu-calculators" ?
         {action:"calculatorPreset",inflationPath:button.hasAttribute("data-inflation-path")} : null;
       const commands=direct ? new Map([[request,direct]]) : undefined;

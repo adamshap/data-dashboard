@@ -12483,6 +12483,17 @@ def run_chart_case(page, case, url, *, live=False):
                     csv.length>=m.rows.length+1 && (await createChartPNG()).size>5000;
             }""")
         if tool=="imports":
+            if label := case.get("importPartsLabel"):
+                parts=panel.locator('[data-control="accessories"]')
+                expect(parts).to_have_accessible_name(label)
+                expect(parts).to_contain_text(label)
+                if not page.evaluate("""label=>{
+                    const {engine,model:m}=chart.activity;
+                    const named=d=>d.componentId==="accessories" && d.label===label;
+                    return chart.data.datasets.some(named) && engine.configuration(m,true).data.datasets.some(named) &&
+                        m.csv[0].includes(label+" ($ billions)");
+                }""",label):
+                    return "miss","Computer parts label must match on screen and in both exports",label
             if not check_activity_mode("levels") or not page.evaluate("""()=>{
                 const s=data.series.find(s=>s.id==="ai_sensitive_imports");
                 const [line,...bars]=chart.data.datasets;
@@ -12504,6 +12515,43 @@ def run_chart_case(page, case, url, *, live=False):
                     return "miss","Selected import basket, comparison or download",mode
             panel.locator('[data-control="metals"]').click()
             panel.locator('[data-control="levels"]').click()
+            if categories := case.get("spendingCategories"):
+                panel.locator('[data-control="spending"]').click()
+                expect(panel).to_have_attribute("data-tool","spending",timeout=15000)
+                expect(panel.locator(".activity-key button")).to_have_count(len(categories))
+                for label in categories:
+                    button=panel.get_by_role("button",name=label,exact=True)
+                    expect(button).to_have_attribute("aria-pressed","true")
+                    button.click()
+                    expect(button).to_have_attribute("aria-pressed","false")
+                    button.click()
+                panel.locator('[data-control="software"]').click()
+                for mode in ("levels","growth","share"):
+                    if not check_activity_mode(mode) or not page.evaluate("""()=>{
+                        const m=chart.activity.model,p=activityPacks.get("spending").pack;
+                        const sum=i=>p.equipment[i]+p.centers[i];
+                        return selected.join()==="ai_sensitive_spending" && m.parts.length===2 &&
+                            !m.csv[0].join().includes("Software") && m.rows.every((r,j)=>{
+                            const i=p.dates.indexOf(r.date),v=m.mode==="share"?100*sum(i)/p.business[i]:
+                                m.mode==="growth"?100*(sum(i)/sum(i-4)-1):sum(i);
+                            return r.label.startsWith("Q") && Math.abs(v-m.csv[j+1][1])<1e-6 &&
+                                Math.abs(v-chart.data.datasets[0].data[j])<1e-6;
+                        });
+                    }"""):
+                        return "miss","Quarterly AI-sensitive investment, selection or download",mode
+                panel.locator('[data-control="levels"]').click()
+                panel.locator('[data-control="imports"]').click()
+                expect(panel).to_have_attribute("data-tool","imports",timeout=15000)
+                expect(panel.locator('[data-control="metals"]')).to_have_attribute("aria-pressed","true")
+        elif tool=="spending":
+            if not check_activity_mode("levels") or not page.evaluate("""()=>{
+                const p=activityPacks.get("spending").pack,m=chart.activity.model;
+                const series=data.series.find(s=>s.id==="ai_sensitive_spending");
+                return m.parts.length===3 && m.rows.at(-1).date===p.dates.at(-1) &&
+                    m.rows.every((r,j)=>Math.abs(r.value-series.rates.reported[data.dates.indexOf(r.date)])<1e-6 &&
+                        Math.abs(r.value-r.values.reduce((a,b)=>a+b,0))<1e-6);
+            }"""):
+                return "miss","AI-sensitive spending must open on the latest complete BEA quarter",tool
         elif tool=="gdp":
             if not page.evaluate("""()=>{
                 const range=chartRangeSnapshot(), dates=chart.data.labels;
@@ -12539,8 +12587,20 @@ def run_chart_case(page, case, url, *, live=False):
                 return "miss","Returning to Broad reset the selected GDP range",tool
         else:
             expect(panel.locator('[data-control="gap"]')).to_have_count(0)
-            compare=panel.locator('[data-control="compare"]')
-            expect(compare).to_have_value("sep")
+            sources=panel.locator(".forecast-sources")
+            expect(panel.locator(".activity-fields select")).to_have_count(0)
+            if sources.locator("button").evaluate_all("els=>els.map(b=>b.dataset.control)")!=case["forecastSources"]:
+                return "miss","GDP forecast sources must appear exactly once",tool
+            def pick(source, active):
+                sources.locator(f'[data-control="{source}"]').click()
+                page.wait_for_function("""ids=>{
+                    const host=$('activity-tools');
+                    const picked=Array.from(host.querySelectorAll('.forecast-sources [aria-pressed=true]'),b=>b.dataset.control);
+                    return !host.hasAttribute('aria-busy') && picked.join()===ids.join() &&
+                        selected.map(id=>id.split('_')[1]).join()===ids.join() &&
+                        chart.data.datasets.length===ids.length && host.querySelector('.activity-error').hidden;
+                }""",arg=active.split(),timeout=12000)
+            expect(sources.locator('[aria-pressed="true"]')).to_have_count(3)
             if not page.evaluate("""()=>{
                 const fed=JSON.parse($('okun-sep').textContent),d=chart.data.datasets;
                 return d.length===3 && d.every(s=>s.data.length===fed.years.length) &&
@@ -12556,8 +12616,14 @@ def run_chart_case(page, case, url, *, live=False):
                     m.subtitle.includes("Q4") && new Set(chart.data.datasets.map(d=>d.borderColor)).size===3;
             }"""):
                 return "miss","SEP index, base quarter or exports",tool
-            compare.select_option("dsge")
-            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[2]==='projection_dsge_gdp'")
+            pick("dsge","cbo omb sep dsge")
+            if not check_activity_mode("index") or not page.evaluate("""()=>{
+                const m=chart.activity.model;
+                return m.csv[1].length===5 && m.csv[1].slice(1).every(x=>x===100) &&
+                    new Set(chart.data.datasets.map(d=>d.borderColor)).size===4;
+            }"""):
+                return "miss","Four-source Q4 comparison or export",tool
+            pick("sep","cbo omb dsge")
             if not check_activity_mode("index") or not page.evaluate("""async()=>{
                 const f=await presetFile("dsge-gdp"),m=chart.activity.model;
                 let level=100;
@@ -12577,15 +12643,13 @@ def run_chart_case(page, case, url, *, live=False):
                     chart.data.datasets[2].data.every((v,i)=>v===f.growth[Number(chart.data.labels[i].slice(0,4))-f.year]);
             }"""):
                 return "miss","DSGE must use Q4/Q4 GDP growth",tool
-            panel.locator('[data-control="second"]').select_option("sep")
-            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[1]==='projection_sep_gdp'")
+            pick("omb","cbo dsge")
+            pick("sep","cbo sep dsge")
             if not page.evaluate("""()=>selected[2]==="projection_dsge_gdp" &&
                 $('activity-note').querySelectorAll("a").length===2"""):
                 return "miss","Joint SEP and NY Fed DSGE comparison",tool
-            panel.locator('[data-control="second"]').select_option("omb-2027")
-            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[1].startsWith('projection_omb_2027_')")
-            compare.select_option("spf")
-            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[2]==='projection_spf_gdp'")
+            pick("omb","cbo omb sep dsge")
+            pick("spf","cbo omb spf")
             if not check_activity_mode("index") or not page.evaluate("""async()=>{
                 const survey=await presetFile("spf-gdp"),m=chart.activity.model;
                 let index=100;
@@ -12604,25 +12668,29 @@ def run_chart_case(page, case, url, *, live=False):
                     chart.data.datasets[2].data.every((v,i)=>v===survey.growth[Number(chart.data.labels[i].slice(0,4))-survey.year]);
             }"""):
                 return "miss","SPF and budget forecasts must share annual-average growth",tool
-            compare.select_option("none")
-            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected.length===2")
+            pick("spf","cbo omb")
             panel.locator('[data-control="index"]').click()
             if not page.evaluate("chart.activity.model.rows.length>5 && !chart.activity.model.subtitle.includes('Q4')"):
                 return "miss","Annual projections did not return after removing SEP",tool
             panel.locator('[data-control="growth"]').click()
-            panel.locator('[data-control="second"]').select_option("cbo-2025-01")
-            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[1].startsWith('projection_cbo_2025_01_')")
+            pick("omb","cbo")
+            expect(sources.locator('[data-control="cbo"]')).to_be_disabled()
             if not check_activity_mode("index") or not page.evaluate("""()=>{
                 const m=chart.activity.model;
-                return m.csv[1][1]===100 && m.csv[1][2]===100 &&
-                    m.columns.every(v=>v.startsWith("CBO")) && m.rows.at(-1).values.every(Number.isFinite);
+                return m.csv[1].length===2 && m.csv[1][1]===100 && m.columns[0].startsWith("CBO") &&
+                    m.rows.at(-1).values.every(Number.isFinite);
             }"""):
-                return "miss","Budget releases or indexed growth",tool
-            panel.locator('[data-control="second"]').select_option("omb-2027")
-            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[1].startsWith('projection_omb_2027_')")
+                return "miss","Single-source budget projection or indexed growth",tool
             panel.locator('[data-control="growth"]').click()
-            compare.select_option("sep")
-            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[2]==='projection_sep_gdp'")
+            pick("omb","cbo omb")
+            pick("cbo","omb")
+            pick("spf","omb spf")
+            pick("omb","spf")
+            pick("dsge","dsge")
+            pick("sep","sep dsge")
+            pick("dsge","sep")
+            pick("cbo","cbo sep")
+            pick("omb","cbo omb sep")
     if spec := case.get("checkToolTransitions"):
         if problem := check_tool_transitions(page,spec,prior_series):
             return "miss", problem, case["request"]
@@ -14822,6 +14890,46 @@ def run_chart_case(page, case, url, *, live=False):
             "element => getComputedStyle(element).backgroundImage"
         ) != background:
             problem = "color spectrum disappears on hover"
+    if not problem and case.get("checkBarLabelRows"):
+        issue=page.evaluate("""async()=>{
+            const toggle=$("series-label-toggle"),latest=$("latest-values");
+            if (chartText.seriesLabels!=="direct") toggle.click();
+            if (!latest.checked) latest.click();
+            function verify(c,boxes) {
+                const names=boxes.filter(b=>!b.reading),values=boxes.filter(b=>b.reading);
+                if (names.length!==c.data.datasets.length || names.length!==values.length)
+                    return "Missing labels or latest values";
+                if (boxes.some(b=>b.x<c.chartArea.right || b.right>c.width+.5 ||
+                    b.y<c.chartArea.top-.5 || b.bottom>c.chartArea.bottom+.5)) return "Label outside margin";
+                for (const n of names) {
+                    const v=values.find(b=>b.key===n.key.replace("series:","value:"));
+                    if (!v || v.x<n.right+3 || Math.abs((n.y+n.bottom)-(v.y+v.bottom))>1)
+                        return "Name and value do not share a row: "+n.text;
+                    if (names.some(other=>other!==n && other.y<n.bottom && n.y<other.bottom))
+                        return "Overlapping names";
+                }
+            }
+            const error=verify(chart,seriesLabelInteractions.get(chart).boxes);
+            if (error) return error;
+            // Inspect the actual PNG canvas before Chart.js releases it.
+            let pngError="Missing export";
+            const probe={id:"verifyBarLabelRows",beforeDatasetsDraw(c){
+                if (c!==chart && c.options.plugins.directSeriesLabels?.fontSize)
+                    seriesLabelInteractions.set(c,{boxes:[],events:new AbortController()});
+            },afterDraw(c){
+                if (c!==chart && seriesLabelInteractions.has(c))
+                    pngError=verify(c,seriesLabelInteractions.get(c).boxes);
+            }};
+            Chart.register(probe);
+            try {await createChartPNG();} finally {Chart.unregister(probe);}
+            if (pngError) return "PNG: "+pngError;
+            latest.click();
+            if (seriesLabelInteractions.get(chart).boxes.some(b=>b.reading || b.x<chart.chartArea.right))
+                return "Turning off latest values misplaced names";
+            toggle.click();
+        }""")
+        if issue:
+            return "miss", "Bar label placement", issue
     if not problem and (readings := case.get("checkLatestValues")):
         open_chart_menu(page, "#chart-options")
         target = page.locator("#inflation-target")

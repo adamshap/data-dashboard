@@ -2089,7 +2089,7 @@
         const jobs = page === 2, gdp = page === 3;
         const labels = jobs ? ["Payrolls", "Jobless rate"] : gdp ? ["Real GDP"] : ["Headline", "Core"];
         const dash = "—";
-        current.comparison.forEach(({actual, consensus, forecast, ticker}, i) => {
+        current.comparison.forEach(({actual, consensus, consensusAt, forecast, ticker}, i) => {
           const payroll = ticker === "USNFP";
           const row = body.insertRow();
           const label = document.createElement("th");
@@ -2103,6 +2103,13 @@
           }
           for (const [index, value] of [actual, consensus, forecast].entries())
             row.insertCell().textContent = show(value, payroll ? 0 : index === 2 ? 2 : 1, payroll ? "k" : "%");
+          if (consensusAt && Number.isFinite(consensus)) {
+            const when = new Date(consensusAt).toLocaleString("en-US", {
+              timeZone:"America/New_York", month:"short", day:"numeric", year:"numeric",
+              hour:"numeric", minute:"2-digit", second:"2-digit", timeZoneName:"short"
+            });
+            row.cells[2].title = "Consensus saved " + when;
+          }
           // Subtract at reported precision, including when the printed result is zero.
           const scale = payroll ? 1 : 10;
           const delta = Number.isFinite(actual) && Number.isFinite(consensus)

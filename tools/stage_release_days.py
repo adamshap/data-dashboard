@@ -11,6 +11,7 @@ from statistics import fmean
 from zoneinfo import ZoneInfo
 
 from forecast_archive import sealed
+from consensus_history import read as read_surveys
 from release_comparison import attach
 from gdp_release import EASTERN, PACKETS, folder, validate
 
@@ -217,7 +218,7 @@ def render_pdfs(site, reports):
         raise ValueError("Incomplete release PDF set")
 
 
-def build(site, archive=None):
+def build(site, archive=None, observations=()):
     inflation = load(site / "data.json")
     labor = load(site / "labor-data.json")
     jobs = next(s["through"] for s in labor["series"] if s["id"] == "payems")
@@ -256,7 +257,7 @@ def build(site, archive=None):
         else:
             series = "cpi" if tab == "cpi" else "empsit"
             packet["source"] = f"https://www.bls.gov/news.release/archives/{series}_{published:%m%d%Y}.htm"
-    attach(reports, timestamps, prices, EASTERN, archive)
+    attach(reports, timestamps, prices, EASTERN, archive, observations)
     template = (ROOT / "tools/release-day.html").read_text(encoding="utf-8-sig")
     payload = json.dumps(reports, allow_nan=False, separators=(",", ":")).replace("<", r"\u003c")
     assert template.count("RELEASE_DATA") == 1 and template.count("PDF_VERSION") == 1
@@ -292,4 +293,5 @@ def build(site, archive=None):
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]), load(Path(sys.argv[2])) if len(sys.argv) > 2 else None)
+    build(Path(sys.argv[1]), load(Path(sys.argv[2])) if len(sys.argv) > 2 else None,
+          read_surveys(sys.argv[3])["observations"] if len(sys.argv) > 3 else ())

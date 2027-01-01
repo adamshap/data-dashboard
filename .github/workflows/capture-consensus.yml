@@ -1,0 +1,30 @@
+name: Capture pre-release consensus
+on:
+  workflow_dispatch:
+  schedule:
+    # Regular coverage, plus extra starts around 08:30 Eastern in either season.
+    - cron: '17 */3 * * *'
+    - cron: '9,21,26 12,13 * * 1-5'
+permissions:
+  contents: write
+concurrency:
+  group: release-consensus-history
+  cancel-in-progress: false
+jobs:
+  capture:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: consensus-history
+          path: _survey
+      - name: Save only observations received before the event
+        run: |
+          git -C _survey config user.name 'github-actions[bot]'
+          git -C _survey config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          python3 tools/consensus_history.py _survey --push --watch
