@@ -118,6 +118,11 @@ jobs:
         run: |
           python -m unittest discover -s automation/tests -p test_okun_sep.py
           python automation/report_refresh.py "FOMC SEP medians" python -u automation/okun_sep.py
+      - name: Refresh quarterly AI-sensitive spending from BEA
+        if: steps.fetch.outcome == 'success'
+        id: aispending
+        continue-on-error: true
+        run: python tools/ai_spending.py
       - name: Refresh Philadelphia Fed GDP forecasts for Chart Genie
         if: steps.slot.outputs.covered != 'true' && inputs.rebuild_barometer != true
         id: spfgdp
@@ -194,6 +199,9 @@ jobs:
           if [[ "${{ inputs.rebuild_inflation_barometer }}" == "true" ]]; then
             git add .github/build-inputs/barometer-config.json.enc .github/build-inputs/barometer-state.json.enc barometer.json barometer-quarter.json barometer-year.json barometer-measures.json
           fi
+          if [ "${{ steps.aispending.outcome }}" = success ]; then
+            git add assets/ai-spending.json
+          fi
           git add spending-data.json spending-manifest.json spending.csv spending.xlsx gdp-forecast.json gdp-year-forecast.json .github/build-inputs/gdp-claims-monthly.json.enc .github/build-inputs/gdp-activity-releases.json.enc activity-barometer.json .github/build-inputs/activity-potential.json.enc .github/build-inputs/okun-sep.json.enc assets/briefing-compensation.json assets/spf-gdp.json assets/dsge-gdp.json bea-quantity-data.json.gz bea-quantity-manifest.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
@@ -222,6 +230,11 @@ jobs:
             echo "::error::FOMC projections failed. See the run summary for the affected source."
             exit 1
           fi
+      - name: Verify quarterly AI-sensitive spending
+        if: always() && !cancelled() && steps.aispending.outcome == 'failure'
+        run: |
+          echo "::error::BEA investment data could not be verified. The last verified quarter was retained."
+          exit 1
       - name: Verify SPF GDP forecasts
         if: always() && !cancelled() && steps.spfgdp.outcome == 'failure'
         run: |

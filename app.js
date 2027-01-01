@@ -6067,7 +6067,7 @@ function positionChartOptions() {
   }
 }
 function matchesActivity(tool,ids=selected) {
-  if (tool==="imports") return ids.length===1 && ids[0]==="ai_sensitive_imports";
+  if (tool==="imports" || tool==="spending") return ids.length===1 && ids[0]==="ai_sensitive_"+tool;
   if (tool==="gdp") return ids.length===5 && ids.includes("real_gdp") &&
     ["consumption","investment","net_exports","government"].every(k=>ids.includes("gdp_contrib_"+k));
   if (tool!=="budget" || !ids.every(id=>id.startsWith("projection_"))) return false;
@@ -6078,10 +6078,14 @@ function matchesActivity(tool,ids=selected) {
 }
 async function prepareActivity(tool) {
   const [engine,source]=await Promise.all([activityModule(),tool==="budget"?budgetProjections():
-    presetFile(tool==="imports"?"ai-imports":"gdp-contributions")]);
+    tool==="spending" && !data ? DashboardData.download("assets/ai-spending.json","no-store") :
+    presetFile(tool==="gdp"?"gdp-contributions":"ai-"+tool)]);
   const pack=tool==="budget"?{engine:source,vintages:await source.gdpVintages(),sep:source.sepProjection()}:source;
-  if (tool!=="budget" && !(pack.dates?.length>=(tool==="gdp"?2:13))) throw Error("Incomplete chart history");
-  activityPacks.set(tool,{engine,pack});
+  if (tool!=="budget" && !(pack.dates?.length>=({gdp:2,spending:5,imports:13})[tool])) throw Error("Incomplete chart history");
+  const old=activityPacks.get(tool);
+  if (tool==="spending" && old && JSON.stringify(old.pack)===JSON.stringify(pack)) return engine;
+  const catalog=tool==="spending"?engine.spendingCatalog(pack):undefined;
+  activityPacks.set(tool,{engine,pack,catalog});
   return engine;
 }
 function activityState() {
@@ -6100,6 +6104,39 @@ async function changeActivity(fields,pair) {
   const before=captureChartEdit(),host=$("activity-tools"),notice=host.querySelector(".activity-error");
   if (host.hasAttribute("aria-busy")) return;
   notice.hidden=true;
+  if (fields.tool) {
+    // Going from months to quarters changes the date slider and the export series.
+    const edit=startChartEditLoad();
+    const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years;
+    host.setAttribute("aria-busy","true");
+    try {
+      const target=fields.tool;
+      await prepareActivity(target);
+      if (target==="spending" && !appliedCatalogs.includes(activityPacks.get(target).catalog)) await load();
+      if (edit.stale || activityState()!==settings) return;
+      const id="ai_sensitive_"+target;
+      if (!data.series.some(s=>s.id===id)) throw Error("Missing AI series");
+      await DashboardData.ensure(data,[id]);
+      if (edit.stale || activityState()!==settings) return;
+      applySelection([id],{newChart:true,standalone:true,deferRender:true});
+      chartText.activity=engine.settings(target,{mode:settings.mode,keep:settings.otherKeep,otherKeep:settings.keep});
+      setRangeInputs(years || "3");
+      draw();renderSources();
+      document.querySelector(".chart-commands .command-result").textContent="Showing AI-sensitive "+target+".";
+      rememberChartEdit(before);
+      rememberViewPreferences();
+      host.querySelector('[data-control="'+target+'"]')?.focus({preventScroll:true});
+    } catch (error) {
+      if (!edit.stale) {
+        notice.textContent="Could not load AI-sensitive "+fields.tool+". Try again.";
+        notice.hidden=false;
+      }
+    } finally {
+      host.removeAttribute("aria-busy");
+      edit.finish();
+    }
+    return;
+  }
   const next=engine.settings(settings.tool,{...settings,...fields});
   if (pair) {
     host.setAttribute("aria-busy","true");
@@ -6166,7 +6203,7 @@ function drawActivity() {
   const timeseries=model.type==="stack";
   document.querySelector(".presets").hidden=!timeseries;
   if (timeseries) {
-    const calendar=pack.dates.slice(state.mode==="growth"?12:0);
+    const calendar=pack.dates.slice(state.mode==="growth"?(state.tool==="spending"?4:12):0);
     syncDateSlider(true,null,calendar);
   } else $("date-slider").hidden=true;
   $("legend").hidden=true;
@@ -8038,7 +8075,7 @@ async function load(initial = false,recheck) {
     !chartAnalysis.length && !scatterView && !savedView.treasuryCurveQuery && !savedView.recessionQuery &&
     !savedView.briefing && !savedView.basket && !savedView.labor && !savedView.flow && !savedView.calculator &&
     !savedView.contributionStack && !linkedPreset && !window.location?.search?.includes("calculator=") &&
-    !selected.some(id=>id.startsWith("projection_")) ? {} : null;
+    !selected.some(id=>id.startsWith("projection_") || id==="ai_sensitive_spending") ? {} : null;
   const catalogsReady=includeCommandCatalogs ? refreshCommandCatalogs(initial,recheck,opening) : [];
   // A failed inflation check must not discard a successful labor update.
   const primary=cached && recheck ? manifest.catch(()=>cached.manifest) : manifest;
@@ -8068,6 +8105,14 @@ async function load(initial = false,recheck) {
       } catch { /* Keep the last complete file and retry on the next refresh. */ }
       if (request!==loadRequest) return;
     }
+  }
+  if (chartGenie && typeof activityPacks!=="undefined") {
+    if (initial && selected.includes("ai_sensitive_spending")) {
+      try {await prepareActivity("spending");}
+      catch { $("chart-feedback").textContent="Could not restore AI-sensitive spending. Reopen the chart to retry."; }
+    }
+    const spending=activityPacks.get("spending")?.catalog;
+    if (spending) refreshed=[...refreshed,spending];
   }
   if (version===m.version && refreshed.length===appliedCatalogs.length &&
       refreshed.every((catalog,i)=>catalog===appliedCatalogs[i])) {
@@ -20796,10 +20841,14 @@ async function runChartPreset(key,request) {
     case "inflation":
     case "inflation-timing":
     case "budget":
+    case "spending":
     case "imports": {
-      const activity=["imports","gdp","budget"].includes(key);
+      const activity=["imports","spending","gdp","budget"].includes(key);
       if (activity) {
-        try {await prepareActivity(key);}
+        try {
+          await prepareActivity(key);
+          if (key==="spending" && !appliedCatalogs.includes(activityPacks.get(key).catalog)) await load();
+        }
         catch {return {error:"Could not load the real activity chart. Try again.",keepChart:true};}
       }
       const previous=briefingView;
@@ -20814,11 +20863,11 @@ async function runChartPreset(key,request) {
         if (key==="inflation-timing") outcome=await showInflationTiming("headline",true);
         if (key==="inflation") outcome=await showContributions({action:"contributions",target:"headline"},"replace");
         if (key==="budget") outcome=await plotBudgetProjection("",{gdpPreset:true});
-        if (key==="imports") {
-          const item=data.series.find(s=>s.id==="ai_sensitive_imports");
+        if (key==="imports" || key==="spending") {
+          const item=data.series.find(s=>s.id==="ai_sensitive_"+key);
           if (item && await changeSelection([item.id],{newChart:true,standalone:true})) {
             outcome={message:"Showing "+legendSeriesName(item)+"."};
-          } else outcome={error:"Could not load AI-sensitive imports.",keepChart:true};
+          } else outcome={error:"Could not load AI-sensitive "+key+".",keepChart:true};
         }
       } finally {
         if (!outcome || outcome.error) briefingView=previous;
@@ -20828,7 +20877,7 @@ async function runChartPreset(key,request) {
         if (treasuryCurveQuery || recessionQuery) showPrimaryChart();
         if (activity && !outcome.cancelled && matchesActivity(key)) {
           chartText.activity=activityPacks.get(key).engine.settings(key);
-          if (key==="imports") setRangeInputs("3");
+          if (key==="imports" || key==="spending") setRangeInputs("3");
           draw();renderSources();
         }
       }
@@ -20901,6 +20950,8 @@ function fomcToneShortcut(text) {
   return match ? {action:"preset",key:"fomc-tone",years:Number(match[1]||0)} : null;
 }
 async function runChartCommand(input,prepared) {
+  if (chartGenie && /^(?:(?:show|chart|plot|open)(?: me)? )?(?:the )?ai[- ]sensitive spending[.!?]?$/i.test(input.trim()))
+    prepared={action:"preset",key:"spending"};
   if (chartGenie && prepared==null) prepared=fomcToneShortcut(input) || prepared;
   // Direct commands can arrive without the form's parsed action. Resolve a named
   // breadth chart before a generic series lookup or an edit to the current view.
@@ -24055,7 +24106,7 @@ function mobileChartTitle() {
     if (briefingView.command.kind==="spfOutlook") return "Forecasts";
     return chartText.title || briefingView.model.title;
   }
-  if (activityState()) return {imports:"AI-sensitive imports",gdp:"GDP contributions",budget:"GDP forecasts"}[chartText.activity.tool];
+  if (activityState()) return {imports:"AI-sensitive imports",spending:"AI-sensitive spending",gdp:"GDP contributions",budget:"GDP forecasts"}[chartText.activity.tool];
   if (!$("inflation-builder").hidden) return "Custom inflation";
   if (!$("inflation-bands").hidden) return "Inflation breadth";
   if (!$("cyclical-pce").hidden) return "Cyclical inflation";
@@ -24328,6 +24379,7 @@ function initChartCommands() {
   // Keep the status live for assistive technology. Only collapse confirmations
   // that literally repeat the visible controls, never warnings or follow-ups.
   function repeatsSelection(text) {
+    if (activityState() && /^Showing AI-sensitive (imports|spending)\.$/.test(text)) return true;
     if (/^Showing [^.]+ contributions\.$/.test(text)) return true;
     if (briefingView && !$("trend-control").hidden) {
       const {title,date}=briefingView.model;
@@ -24778,13 +24830,14 @@ function initChartCommands() {
         return;
       }
       if (!button || input.readOnly) return;
-      const request=button.dataset.request || button.textContent;
+      const spending=button.dataset.preset==="imports" && /\b(spend\w*|investment|software|data cent\w*)/i.test($("chart-filter").value);
+      const request=spending?"AI-sensitive spending":button.dataset.request || button.textContent;
       tools.open=false;
       tools.querySelector("summary").focus({preventScroll:true});
       pendingOperand=pendingSeries=pendingTradeGold=pendingReference=pendingStyle=pendingDetrend=undefined;
       correctableEdit=undefined;
       const draft=input.value;
-      const preset=button.dataset.preset;
+      const preset=spending?"spending":button.dataset.preset;
       const direct=preset ? {action:"preset",key:preset} : tools.id==="menu-calculators" ?
         {action:"calculatorPreset",inflationPath:button.hasAttribute("data-inflation-path")} : null;
       const commands=direct ? new Map([[request,direct]]) : undefined;
