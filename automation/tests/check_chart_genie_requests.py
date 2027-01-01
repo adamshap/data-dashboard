@@ -14876,6 +14876,46 @@ def run_chart_case(page, case, url, *, live=False):
             "element => getComputedStyle(element).backgroundImage"
         ) != background:
             problem = "color spectrum disappears on hover"
+    if not problem and case.get("checkBarLabelRows"):
+        issue=page.evaluate("""async()=>{
+            const toggle=$("series-label-toggle"),latest=$("latest-values");
+            if (chartText.seriesLabels!=="direct") toggle.click();
+            if (!latest.checked) latest.click();
+            function verify(c,boxes) {
+                const names=boxes.filter(b=>!b.reading),values=boxes.filter(b=>b.reading);
+                if (names.length!==c.data.datasets.length || names.length!==values.length)
+                    return "Missing labels or latest values";
+                if (boxes.some(b=>b.x<c.chartArea.right || b.right>c.width+.5 ||
+                    b.y<c.chartArea.top-.5 || b.bottom>c.chartArea.bottom+.5)) return "Label outside margin";
+                for (const n of names) {
+                    const v=values.find(b=>b.key===n.key.replace("series:","value:"));
+                    if (!v || v.x<n.right+3 || Math.abs((n.y+n.bottom)-(v.y+v.bottom))>1)
+                        return "Name and value do not share a row: "+n.text;
+                    if (names.some(other=>other!==n && other.y<n.bottom && n.y<other.bottom))
+                        return "Overlapping names";
+                }
+            }
+            const error=verify(chart,seriesLabelInteractions.get(chart).boxes);
+            if (error) return error;
+            // Inspect the actual PNG canvas before Chart.js releases it.
+            let pngError="Missing export";
+            const probe={id:"verifyBarLabelRows",beforeDatasetsDraw(c){
+                if (c!==chart && c.options.plugins.directSeriesLabels?.fontSize)
+                    seriesLabelInteractions.set(c,{boxes:[],events:new AbortController()});
+            },afterDraw(c){
+                if (c!==chart && seriesLabelInteractions.has(c))
+                    pngError=verify(c,seriesLabelInteractions.get(c).boxes);
+            }};
+            Chart.register(probe);
+            try {await createChartPNG();} finally {Chart.unregister(probe);}
+            if (pngError) return "PNG: "+pngError;
+            latest.click();
+            if (seriesLabelInteractions.get(chart).boxes.some(b=>b.reading || b.x<chart.chartArea.right))
+                return "Turning off latest values misplaced names";
+            toggle.click();
+        }""")
+        if issue:
+            return "miss", "Bar label placement", issue
     if not problem and (readings := case.get("checkLatestValues")):
         open_chart_menu(page, "#chart-options")
         target = page.locator("#inflation-target")
