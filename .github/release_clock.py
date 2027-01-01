@@ -21,7 +21,7 @@ RECOVERY = "recover-dashboard-updates.yml"
 # Primary windows and independent catch-up opportunities. Source calendars
 # still decide which data are due. All existing cron entries remain active.
 SLOTS = {
-    "08:15": (LABOR,),
+    "08:15": (LABOR, "capture-consensus.yml"),
     "08:30": (PRICES, LABOR, ACTIVITY, GDP),
     "08:36": (MARKETS,),
     "08:45": (PRICES, LABOR, ACTIVITY, GDP),
