@@ -1069,15 +1069,15 @@ def check_phone_basket(page, size):
         if not menu.evaluate("""menu=>{
             const panel=menu.querySelector(".command-tools-panel").getBoundingClientRect();
             const buttons=[...menu.querySelectorAll(".topic-toggle")];
-            return buttons.length===3 && buttons.every(button=>{
+            return buttons.length===4 && buttons.every(button=>{
                 const r=button.getBoundingClientRect();
                 const expected=button.getAttribute("aria-controls")==="topic-inflation";
                 return button.getAttribute("aria-expanded")===String(expected) && r.height>=44 &&
                     r.top>=Math.max(0,panel.top) && r.bottom<=Math.min(innerHeight,panel.bottom);
             });
         }"""):
-            return "All three headings should fit and Inflation should stay expanded on reopening"
-        for topic in ("topic-markets", "topic-labor"):
+            return "All four headings should fit and Inflation should stay expanded on reopening"
+        for topic in ("topic-markets", "topic-activity", "topic-labor"):
             toggle = menu.locator(f'[aria-controls="{topic}"]')
             toggle.click()
             if (toggle.get_attribute("aria-expanded")!="true" or not menu.locator("#"+topic).is_visible()
@@ -1470,21 +1470,39 @@ def check_tool_transitions(page, spec, initial):
                 loadChartSeries=load;
             }
         }
-        const routes=spec.refreshDuring ? [...spec.next,spec.refreshDuring] : spec.next;
+        // These shortcuts open editable series or a forecast histogram. They
+        // do not have a dedicated control panel like the other charts.
+        const shortcuts={
+            gdp:()=>selected.includes("real_gdp") && stackedChartDatasets().length===4,
+            imports:()=>selected.join()==="ai_sensitive_imports",
+            budget:()=>selected.length===2 && selected.every(id=>data.series.find(s=>s.id===id)?.projection_vintage),
+            histogram:()=>briefingView?.model.kind==="unemploymentHistogram"
+        };
+        const matches=key=>shortcuts[key] ? shortcuts[key]() : key==="forecast" ?
+            briefingView?.model.kind==="spfOutlook" : visible($(controls[key]));
+        const tools=spec.next.filter(key=>!shortcuts[key]);
+        const refresh=spec.refreshDuring ? tools.length : -1;
+        if (spec.refreshDuring) tools.push(spec.refreshDuring);
+        const routes=tools.concat(spec.next.filter(key=>shortcuts[key]));
         for(const [i,key] of routes.entries()) {
-            const route=spec.first+" then "+key+(i===spec.next.length?" during refresh":"");
+            const route=spec.first+" then "+key+(i===refresh?" during refresh":"");
             if (i && (await open(spec.first))?.error) return "Could not reopen "+spec.first;
-            if (!visible($(controls[spec.first]))) return "Missing original control before "+route;
-            const result=i===spec.next.length ? await openDuringRefresh(key) : await open(key);
+            if (!matches(spec.first)) return "Missing original control before "+route;
+            const result=i===refresh ? await openDuringRefresh(key) : await open(key);
             if (result?.error) return route+" failed: "+result.error;
             const shown=[...new Set(Object.values(controls))].filter(id=>visible($(id)));
             if (visible($("expectations-note"))!==(key==="expectations"))
                 return "Incorrect survey footnote after "+route;
-            if (shown.join()!==controls[key] || (key==="inflation-timing")!==visible($("timing-key")))
+            if (!matches(key) || shown.join()!==(controls[key] || "") || (key==="inflation-timing")!==visible($("timing-key")))
                 return route+" showed "+shown.join();
             const target=key==="path"?"treasury-curve-canvas":key==="job-flows"?"fd-chart":"chart";
             if (!await settle(()=>visible($(target))) || document.documentElement.scrollWidth>innerWidth+1)
                 return route+" has a missing plot or horizontal overflow";
+            if (shortcuts[key]) {
+                if (!visible($("chart-command")) || !visible(run) || !visible($("menu-interactive")))
+                    return route+" did not allow editing or choosing another chart";
+                continue;
+            }
             const exits=["return-to-series","briefing-exit","treasury-curve-close"].map($)
                 .filter(el=>visible(el) && el.textContent==="Back to time series");
             if (phone) {
@@ -1503,6 +1521,11 @@ def check_tool_transitions(page, spec, initial):
                     visible($("chart-command")) && visible(run)))))
                 return route+" did not finish returning";
             const restored=[selected,$("start").value,$("end").value,chartText.title,chart.data.datasets[0].borderColor];
+            if (shortcuts[spec.first]) {
+                if (spec.first!=="histogram" && !matches(spec.first)) return route+" lost the starting series";
+                if (Object.values(controls).some(id=>visible($(id)))) return route+" left controls behind";
+                continue;
+            }
             if (JSON.stringify(restored)!==JSON.stringify(initial) || Object.values(controls).some(id=>visible($(id))))
                 return route+" returned to "+JSON.stringify(restored)+" instead of "+JSON.stringify(initial);
         }
@@ -9384,6 +9407,8 @@ def check_genie_navigation(page, case):
         first = menu.locator('[data-preset="inflation"]')
         summary.press("Enter")
         page.keyboard.press("Tab")
+        expect(menu.get_by_role("searchbox")).to_be_focused()
+        page.keyboard.press("Tab")
         expect(toggle if mobile else first).to_be_focused()
         try:
             page.set_viewport_size({"width": 1280 if mobile else 390, "height": 800})
@@ -9544,7 +9569,8 @@ def run_chart_case(page, case, url, *, live=False):
                 const entry = history.state?.chartGenieEntry;
                 const saved = entry && JSON.parse(sessionStorage.getItem(viewStorageKey + ":" + entry));
                 return saved?.selected.join()===ids.join() && selected.join()===ids.join() &&
-                    (key==="inflation" ? stackedChartDatasets().length===5 : !$('job-flows').hidden);
+                    (key==="inflation" ? stackedChartDatasets().length===5 :
+                     key==="gdp" ? selected.includes("real_gdp") && stackedChartDatasets().length===4 : !$('job-flows').hidden);
             }""", [original, preset]):
                 return "miss", "The linked chart did not survive a reload", original
             expect(menu).to_have_js_property("open", False)
@@ -9552,7 +9578,7 @@ def run_chart_case(page, case, url, *, live=False):
         page.keyboard.press("Escape")
         expect(menu).to_have_js_property("open", False)
         expect(menu.locator("[data-linked]")).to_have_count(0)
-        if preset:
+        if preset and preset!="gdp":
             return_to_series(page, page.locator("#return-to-series"))
     if case.get("openCyclicalLink") and not page.evaluate("""()=>
         $("cyclical-pce").offsetWidth>0 && selected.join()==="pce_contrib_cyclical,pce_contrib_acyclical" &&
@@ -9772,15 +9798,15 @@ def run_chart_case(page, case, url, *, live=False):
             edits = page.locator("#help-edits button[data-command]:visible").all_text_contents()
             if edits!=case["helpEdits"]:
                 return "miss", "Unexpected Chart edits menu", edits
-            tabs.nth(1).press("ArrowRight")
-            if page.locator(".featured-charts button:visible").count()!=5:
-                return "miss", "Missing featured charts in Help", None
+            expect(page.locator(".command-guide [data-preset]")).to_have_count(0)
             if tab := case.get("rememberHelpTab"):
                 guide = page.locator(".command-guide summary")
                 guide.click()
                 guide.click()
                 expect(page.locator("#"+tab)).to_have_attribute("aria-selected","true")
-                expect(page.locator("#help-featured")).to_be_visible()
+                expect(page.locator("#help-edits")).to_be_visible()
+            tabs.last.press("ArrowRight")
+            expect(tabs.first).to_have_attribute("aria-selected","true")
             tabs.last.press("Home")
             if page.locator('.command-guide [role=tabpanel]:visible').count()!=1:
                 return "miss", "Show one Help section at a time", None
@@ -9934,15 +9960,29 @@ def run_chart_case(page, case, url, *, live=False):
         }"""):
             return "miss", "Chart menu buttons clipped or too small", headings
         section = case.get("toolSection", "Interactive charts")
-        menu = page.locator({"Interactive charts":"#menu-interactive", "Calculators":"#menu-calculators",
-                             "Featured charts":".command-guide"}[section])
+        menu = page.locator({"Interactive charts":"#menu-interactive", "Calculators":"#menu-calculators"}[section])
         if menu.locator("summary").first.text_content().strip() != case.get("toolMenu",section):
             return "miss", "Wrong menu for chart", section
         open_genie_menu(page, menu)
-        if section=="Featured charts":
-            menu.get_by_role("tab",name="Featured",exact=True).click()
-            if menu.locator(".featured-charts button:visible").count()!=5 or menu.locator(".featured-charts h3").text_content()!="Featured charts":
-                return "miss", "Expected five charts in the Featured tab", section
+        if searches := case.get("checkChartSearch"):
+            finder=menu.get_by_role("searchbox",name="Search charts by name or topic")
+            before=menu.locator(".topic-toggle").evaluate_all("ts=>ts.map(t=>t.ariaExpanded)")
+            finder.fill("no-such-chart")
+            expect(menu.locator(".no-charts")).to_be_visible()
+            expect(menu.locator(".chart-topic:visible")).to_have_count(0)
+            finder.press("Escape")
+            expect(finder).to_have_value("")
+            expect(menu).to_have_js_property("open", True)
+            for query, expected in searches.items():
+                finder.fill(query)
+                actual=menu.locator(".topic-charts > :visible").evaluate_all("items=>items.map(b=>b.dataset.preset)")
+                if actual!=expected:
+                    return "miss", "Incorrect chart matches for "+query, actual
+                if query!=list(searches)[-1]:
+                    menu.get_by_role("button",name="Clear search").click()
+                    expect(finder).to_be_focused()
+                    if before!=menu.locator(".topic-toggle").evaluate_all("ts=>ts.map(t=>t.ariaExpanded)"):
+                        return "miss", "Search changed the expanded topic", query
         if first := case.get("firstInteractiveCharts"):
             order = page.locator("#menu-interactive .tool-group").first.locator("button[data-preset]").evaluate_all(
                 "buttons => buttons.map(button => button.dataset.preset)")
@@ -9953,8 +9993,8 @@ def run_chart_case(page, case, url, *, live=False):
                 group.querySelector("h3").textContent,
                 [...group.querySelectorAll("[data-preset]")].map(b=>b.dataset.preset)
             ]))""")
-            if actual!=topics or menu.locator("input").count() or menu.locator("[data-preset] svg use").count()!=sum(map(len,topics.values())):
-                return "miss", "Expected all charts grouped by topic with thumbnails and no search field", actual
+            if actual!=topics or menu.get_by_role("searchbox").count()!=1 or menu.locator("[data-preset] svg use").count()!=sum(map(len,topics.values())):
+                return "miss", "Expected all charts grouped by topic with thumbnails and one search field", actual
             if links := case.get("chartDashboardLinks"):
                 inflation = menu.locator("#topic-inflation")
                 dashboards = inflation.locator("a").evaluate_all("""links=>links.map(a=>[
@@ -9967,11 +10007,12 @@ def run_chart_case(page, case, url, *, live=False):
                     return "miss", "Inflation chart count must include the full dashboards", count
             if not menu.evaluate("""menu=>{
                 const topics=[...menu.querySelectorAll(".chart-topic")];
-                const [a,b,c]=topics.map(t=>t.getBoundingClientRect());
+                const [a,b,c,d]=topics.map(t=>t.getBoundingClientRect());
+                if (topics.some(t=>Number(t.querySelector(".topic-toggle span").textContent)!==t.querySelector(".topic-charts").children.length)) return false;
                 return menu.querySelector(".topic-toggle").offsetWidth ?
                     topics.every(t=>!!t.querySelector(".topic-charts").offsetWidth===
                         (t.querySelector(".topic-charts").id==="topic-inflation")) :
-                    a.right<=b.left && b.bottom<=c.top && Math.abs(a.top-b.top)<1;
+                    a.right<=b.left && b.bottom<=c.top && c.bottom<=d.top && Math.abs(a.top-b.top)<1;
             }"""):
                 return "miss", "Expected two columns on desktop and the last inflation topic on mobile", None
             if sizes := case.get("fitChartMenu"):
@@ -10037,6 +10078,8 @@ def run_chart_case(page, case, url, *, live=False):
         menu.locator(".tool-group").get_by_role("button", name=case["toolButton"], exact=True).click()
         # Calculators deliberately leave the reply empty. Check the actual view below.
         page.wait_for_function("""() => !document.querySelector('#chart-command').readOnly""", timeout=30_000)
+        if case.get("checkChartSearch"):
+            expect(menu.locator("#chart-filter")).to_have_value("")
         # Existing basket-edit scenarios start with one unmodified headline series.
         default_baskets=case.get("checkVolatilityDefault") or (
             "checkBasketExport" in case and not case["checkBasketExport"].get("index"))
@@ -10599,6 +10642,8 @@ def run_chart_case(page, case, url, *, live=False):
             expect(charts.locator("summary")).to_be_focused()
             page.keyboard.press("Enter")
             page.keyboard.press("Tab")
+            expect(charts.get_by_role("searchbox")).to_be_focused()
+            page.keyboard.press("Tab")
             topic = charts.locator(".topic-toggle").first
             expect(topic).to_be_focused()
             expect(topic).to_have_attribute("aria-expanded", "false")
@@ -10928,7 +10973,7 @@ def run_chart_case(page, case, url, *, live=False):
         fills = page.evaluate("stackedChartDatasets().map(d=>d.backgroundColor)")
         if fills != palette:
             return "miss", "Expected contrasting stacked bar colors", fills
-    if case.get("group")=="Phone rotation and short menus" and case.get("toolButton") in ("Inflation breadth","Inflation contributions","Custom inflation","Cyclical and acyclical inflation","Crude oil futures curve","Treasury Yield Curve") and page.viewport_size["width"]<640:
+    if case.get("group")=="Phone rotation and short menus" and case.get("toolButton") in ("Inflation breadth","Inflation contributions","Custom inflation","Cyclical and acyclical inflation","Crude oil futures curve","Treasury yield curve") and page.viewport_size["width"]<640:
         original=page.viewport_size
         export=open_chart_menu(page,"#chart-export")
         field=export.locator("#png-title")

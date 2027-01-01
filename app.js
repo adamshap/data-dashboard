@@ -8016,7 +8016,7 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
     document.body.removeAttribute("data-chart-loading");
     if (initial && window.location?.search) {
       const topic=new URLSearchParams(window.location.search).get("topic");
-      if (["inflation","labor"].includes(topic)) {
+      if (["inflation","labor","activity"].includes(topic)) {
         // Open only the linked topic, keeping any saved chart underneath.
         const menu=$("menu-interactive"), section=$("topic-"+topic).closest(".chart-topic");
         for (const toggle of menu.querySelectorAll(".topic-toggle"))
@@ -12699,7 +12699,7 @@ function renderRecessionComparison({name,source,unit,quarterly,offsets,paths}) {
       document.querySelector(".command-result").textContent="";
       rememberChartEdit(before);
       rememberViewPreferences();
-      document.querySelector(".chart-commands input")?.focus();
+      $("chart-command")?.focus();
     };
   }
   panel.hidden=false;
@@ -23796,9 +23796,65 @@ function mobileChartTitle() {
 }
 // The two tool menus double as phone navigation. First visit chooses a tool,
 // returning restores it, and the active section opens its picker.
+function initChartFinder(menu) {
+  const panel=menu.querySelector(".command-tools-panel"), field=$("chart-filter");
+  const clear=panel.querySelector(".filter-clear"), status=panel.querySelector('[role="status"]');
+  const empty=panel.querySelector(".no-charts");
+  const normalize=text=>text.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+  const topics=Array.from(menu.querySelectorAll(".chart-topic"),section=>{
+    const heading=section.querySelector("h3").textContent;
+    const items=Array.from(section.querySelectorAll("[data-keywords]"),item=>({
+      item, text:normalize([heading,item.textContent,item.dataset.keywords].join(" "))
+    }));
+    return {section,items};
+  });
+  // Filter across topics without changing the accordion or Ask Genie draft.
+  function filter() {
+    const query=normalize(field.value), words=query.split(" ");
+    panel.classList.toggle("filtered",Boolean(query));
+    clear.hidden=!field.value;
+    let total=0;
+    for (const {section,items} of topics) {
+      let count=0;
+      for (const {item,text} of items) {
+        item.hidden=!words.every(word=>text.includes(word));
+        if (!item.hidden) count++;
+      }
+      section.hidden=!count;
+      total+=count;
+    }
+    empty.hidden=total>0;
+    status.textContent=!query ? "" : total ? total+(total===1?" chart":" charts") : empty.textContent;
+    panel.scrollTop=0;
+  }
+  function reset() {
+    field.value="";
+    filter();
+  }
+  field.addEventListener("input",filter);
+  clear.addEventListener("click",()=>{reset();field.focus();});
+  field.addEventListener("keydown",event=>{
+    if (event.isComposing || !field.value) return;
+    if (event.key==="Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      reset();
+    } else if (event.key==="Enter") {
+      const matches=menu.querySelectorAll("[data-keywords]:not([hidden])");
+      if (matches.length===1) {
+        event.preventDefault();
+        matches[0].click();
+      }
+    }
+  });
+  menu.addEventListener("toggle",()=>{
+    if (!menu.open && field.value) reset();
+  });
+}
 function initGenieSections(phone,panel,input,guide) {
   const ask=$("genie-ask"), askTitle=$("genie-ask-title"), title=$("mobile-chart-title");
   const charts=$("menu-interactive"), calculators=$("menu-calculators");
+  initChartFinder(charts);
   const tabs={ask,charts:charts.querySelector("summary"),calculators:calculators.querySelector("summary")};
   // A shorter window or a second row of navigation can push the last
   // dashboard out of view after the picker has already opened.
@@ -23937,7 +23993,7 @@ function initChartCommands() {
   eventLegend.setAttribute("aria-label","Chart events");
   eventLegend.hidden=true;
   $("chart").parentElement.before(legend,eventLegend);
-  const input=panel.querySelector("input");
+  const input=$("chart-command");
   const followupHint=panel.querySelector(".command-followup-hint");
   const form=panel.querySelector("form");
   const submit=form.querySelector('button[type="submit"]');
@@ -24437,7 +24493,7 @@ function initChartCommands() {
         const expand=button.getAttribute("aria-expanded")!=="true";
         for (const toggle of group.querySelectorAll(".topic-toggle"))
           toggle.setAttribute("aria-expanded",String(expand && button===toggle));
-        group.scrollIntoView({block:"nearest"});
+        tools.querySelector(".command-tools-panel").scrollIntoView({block:"nearest"});
         // Touch users choose a topic before a chart and have no hover lead time.
         // Share pending requests with the normal click path. Avoid speculative
         // transfers on constrained connections or after the topic has closed.

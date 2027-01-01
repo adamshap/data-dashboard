@@ -91,7 +91,8 @@ async () => {
     const labor = document.body.dataset.dashboard==='labor';
     group('.barometer-dial', 'barometer dials');
     group('.release-head h2, .release-head select, .release-links a', 'release links');
-    const chartTopic = labor ? 'labor' : document.querySelector('#inflation-barometer') ? 'inflation' : null;
+    const chartTopic = labor ? 'labor' : document.querySelector('#inflation-barometer') ? 'inflation' :
+      document.querySelector('#activity-pressure-heading') ? 'activity' : null;
     if (chartTopic && !visible('.release-links a[href="chart-genie.html?topic='+chartTopic+'"]').length)
       errors.push('missing interactive chart link for '+chartTopic);
     if (labor) {
