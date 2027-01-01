@@ -24,6 +24,58 @@ class SpeechTests(unittest.TestCase):
             speech.fetch(url)
         self.assertEqual(run.call_count, 3)
 
+    def test_event_and_turn_boundaries(self):
+        url="https://www.frbsf.org/news-and-media/events/2030/01/mary-c-daly-panel/"
+        page=b"""<main><h1>Mary C. Daly at a policy forum</h1><p>Date</p><p>Jan 5, 2030</p>
+        <div class="sffed__accordion_item_container"><h4 class="sffed__accordion_title">Transcript</h4>
+        <div class="sffed__accordion_body"><p>Host:</p><p>I expect rate cuts.</p>
+        <p>Mary C. Daly:</p><p>First answer.</p><p>Continuation.</p>
+        <p>Audience Member 1:</p><p>Lower rates now!</p><p>Mary Daly:</p><p>Second answer.</p></div></div></main>"""
+        doc,body=speech.read_text("San Francisco",url,page)
+        self.assertEqual(body,"First answer. Continuation. Second answer.")
+        self.assertEqual(doc["meeting"],"2030-01-05")
+        self.assertTrue(doc["transcript"])
+        self.assertFalse(speech.read_text("San Francisco",url,page.replace(b"Daly:",b"Smith:"))[1])
+        nodes=speech.tone.parse(b"<div><p><strong>Host:</strong> Our view.</p><p><strong>Alberto Musalem:</strong> My view.</p><p><strong>Other:</strong> Cut rates.</p></div>").xpath("//p")
+        self.assertEqual(speech.transcript_turns(nodes,"Alberto Musalem"),"My view.")
+
+    def test_speech_policy_evidence(self):
+        f=ai.features
+        for sentence in ("Asset purchases can provide additional monetary stimulus at the effective lower bound.",
+                         "In my view, cutting rates could do more harm than good.",
+                         "I believe it would be unadvisable to lower the policy rate.",
+                         "Market participants expect the Fed will raise rates this year.",
+                         "I expect that higher tariff rates will affect the price level.",
+                         "I would like to see stronger evidence before considering reducing the policy rate.",
+                         "I believe we should not raise interest rates.",
+                         "We raised rates last year in response to inflation."):
+            self.assertIsNone(f.speech_view(sentence),sentence)
+        for expected,sentence in [(1,"I believe that raising the policy rate is needed to bring inflation down."),
+                                  (-1,"I expect we will cut the federal funds rate at the next meeting."),
+                                  (0,"I believe the best course is to hold rates steady.")]:
+            value,focus=f.speech_signal([sentence])
+            self.assertIsNotNone(focus,sentence)
+            self.assertEqual(value,expected*2)
+
+    def test_regional_history(self):
+        rows=ai.read(speech.AI)
+        by_speaker={(r["speaker"],r["meeting"]):r for r in rows}
+        for who,day in [("Mary Daly","2026-11-12"),("Mary Daly","2026-11-13"),
+                        ("Neel Kashkari","2026-09-30"),("Alberto Musalem","2026-05-06"),
+                        ("Cheryl Venable","2026-05-18")]:
+            self.assertTrue(by_speaker[who,day]["transcript"])
+        self.assertEqual({r["bank"]for r in rows if r["meeting"].startswith("2026")},set(speech.HOSTS))
+        self.assertIsNone(by_speaker["Beth Hammack","2026-11-17"]["value"])
+        self.assertGreater(by_speaker["Beth Hammack","2026-11-05"]["value"],0)
+        self.assertEqual(by_speaker["Beth Hammack","2026-02-10"]["value"],0)
+        for r in rows:
+            if r["value"] is None:
+                self.assertEqual(r["parts"],[None]*3)
+                self.assertNotIn("focus",r)
+            else:
+                self.assertIn("focus",r)
+                self.assertIn(r["focus"]["index"],range(len(r["excerpts"])))
+
     def test_published_history(self):
         rows=ai.read(speech.OUT)
         speech.validate(rows)

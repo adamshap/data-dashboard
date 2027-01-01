@@ -151,6 +151,19 @@ for (const toneMethod of ["apel","auto"]) {
     assert.ok(config.options.plugins.tooltip.callbacks.title([{dataIndex:i}]).join(" ").includes(r.speaker));
     if (i) assert.ok(data[i].x>data[i-1].x);
   });
+  for (const bank of new Set(history.map(r=>r.bank))) {
+    const m=fomcModel({...speechRequest,toneMethod,speechFilter:bank},history);
+    assert.deepEqual(m.rows.map(r=>r.source),history.filter(r=>r.bank===bank).slice(-30).map(r=>r.source));
+    assert.ok(m.title.includes(bank));
+  }
+  const presidents=fomcModel({...speechRequest,toneMethod,speechFilter:"presidents",years:0},history);
+  assert.equal(new Set(presidents.rows.map(r=>r.bank)).size,12);
+  assert.ok(!presidents.rows.some(r=>r.bank==="Board of Governors"));
+  const daly=fomcModel({...speechRequest,toneMethod,speechFilter:"Mary Daly",years:0},history);
+  assert.ok(daly.rows.every(r=>r.speaker==="Mary Daly"));
+  assert.ok(daly.rows.some(r=>r.meeting==="2026-11-12" && r.transcript));
+  assert.equal(daly.rows.filter(r=>r.meeting==="2026-04-08").length,1);
+  assert.throws(()=>fomcModel({...speechRequest,toneMethod,speechFilter:"Invalid"},history));
   const twins=history.filter(r=>r.meeting==="2026-11-19");
   assert.ok(twins.length>=2);
   for (const row of twins) {

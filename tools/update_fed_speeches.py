@@ -19,16 +19,16 @@ EASTERN=ZoneInfo("America/New_York")
 ARCHIVES={
     "Boston":("/sitemap.xml",r"/speeches/\d{4}/"),
     "New York":("/newsevents/speeches",r"/newsevents/speeches/\d{4}/"),
-    "Philadelphia":("/sitemap.xml",r"/monetary-policy/[^/]+$"),
+    "Philadelphia":("/sitemap.xml",r"/(?:monetary-policy/[^/]+|the-economy/[^/]+/\d{6}-[^/]+)$"),
     "Cleveland":("/sitemap.xml",r"/collections/speeches/\d{4}/"),
     "Richmond":("/sitemap.xml",r"/press_room/speeches/[^/]+/\d{4}/"),
-    "Atlanta":("/-/media/Project/Atlanta/FRBA/Documents/sitemap.xml",r"/news-and-events/speeches/\d{4}/"),
+    "Atlanta":("/-/media/Project/Atlanta/FRBA/Documents/sitemap.xml",r"/news-and-events/(?:speeches/\d{4}/|events/\d{4}/.+/transcripts/)"),
     "Chicago":("/sitemap.xml",r"/publications/speeches/\d{4}/"),
     "St. Louis":("/sitemap.xml",r"/from-the-president/remarks/\d{4}/"),
     "Minneapolis":("/sitemap.xml",r"/speeches/\d{4}/"),
     "Kansas City":("/sitemap.xml",r"/speeches/[^/]+/"),
     "Dallas":("/sitemap.xml",r"/news/speeches/(?!speeches-leaders/)[^/]+/\d{4}/"),
-    "San Francisco":("/sffed_speeches-sitemap1.xml",r"/speeches/(?!system-speeches/)[^/]+/\d{4}/"),
+    "San Francisco":("/sffed_speeches-sitemap1.xml",r"/(?:speeches/(?!system-speeches/)[^/]+|news-and-media/events)/\d{4}/"),
 }
 DIRECT={
     "Chicago":"/utilities/about-us/office-of-the-president/office-of-the-president-speaking",
@@ -101,6 +101,13 @@ def candidate_urls(bank,now,fetcher,errors):
     pages=links(ARCHIVES[bank][0])
     if not pages and not errors:
         errors.append((root+ARCHIVES[bank][0],"Empty speech index"))
+    if bank=="San Francisco":
+        # Daly's System Speeches pages point to transcripts in Events.
+        # Discover those directly to avoid including other districts' speeches.
+        events=links("/sffed_events-sitemap1.xml")
+        if not events:
+            errors.append((root+"/sffed_events-sitemap1.xml","No events returned"))
+        pages.extend(events)
     if bank=="Kansas City":
         pages=pages[-36:]
     if bank=="New York":
@@ -113,6 +120,12 @@ def candidate_urls(bank,now,fetcher,errors):
         direct=links(DIRECT[bank])[:18]
     year=now.astimezone(EASTERN).year
     for url in dict.fromkeys(direct+pages):
+        if bank=="San Francisco" and "/events/" in url:
+            stamp=re.search(r"/events/(\d{4})/(\d{2})/",url)
+            if not stamp or stamp[1]+"-"+stamp[2] < (now-timedelta(days=100)).strftime("%Y-%m"):
+                continue
+            yield url
+            continue
         if bank=="Kansas City" or url in direct or any(
                 "/"+str(y)+"/" in url or bank=="Philadelphia" and re.search("/"+str(y)[2:]+r"\d{4}-",url)
                 for y in range((now-timedelta(days=90)).year,year+2)):
@@ -186,7 +199,8 @@ def refresh(now,fetcher=speech.fetch):
                     # A stale event must not outlive its scheduled start. Keep
                     # future entries if one of the two listing pages was down.
                     root="https://"+speech.HOSTS[bank]
-                    missing_index=root+ARCHIVES[bank][0] in failed or root+DIRECT.get(bank,"") in failed
+                    missing_index=(root+ARCHIVES[bank][0] in failed or root+DIRECT.get(bank,"") in failed
+                                   or root+"/sffed_events-sitemap1.xml" in failed)
                     seen={e["source"] for e in events}
                     agenda.extend(e for e in existing if e["bank"]==bank and e["source"] not in seen
                                   and (missing_index or e["source"] in failed) and upcoming(e,now))
@@ -200,7 +214,10 @@ def refresh(now,fetcher=speech.fetch):
     lex=speech.tone.load()
     duplicates={(r["speaker"],r["meeting"],r["title"].lower()) for r in old}
     evidence={(r["speaker"],r["meeting"],tuple(r["excerpts"])) for r in inputs}
-    for info,body in sorted(additions,key=lambda z:(not bool(z[0].get("pdf")),z[0]["source"])):
+    prepared={(r["speaker"],r["meeting"]) for r in old if not r.get("transcript")}
+    for info,body in sorted(additions,key=lambda z:(bool(z[0].get("transcript")),not bool(z[0].get("pdf")),z[0]["source"])):
+        if info.get("transcript") and (info["speaker"],info["meeting"]) in prepared:
+            continue
         key=info["speaker"],info["meeting"],info["title"].lower()
         if info["bank"]!=BOARD and key in duplicates:
             continue
@@ -215,6 +232,8 @@ def refresh(now,fetcher=speech.fetch):
                 old.append(doc)
                 inputs.append({**ai.identity(doc),"excerpts":excerpts})
                 duplicates.add(key)
+                if not info.get("transcript"):
+                    prepared.add(key[:2])
         except Exception as e:
             errors.append((info["source"],type(e).__name__))
     if len(old)>len(known):
