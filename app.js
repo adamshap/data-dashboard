@@ -16016,6 +16016,25 @@ async function showTreasuryCurve(command,origin,edit,editedDate=-1) {
   }
   if (previousChart && previousChart!==treasuryCurveChart) return {cancelled:true,keepChart:true};
   if (!history) return {error:"The Treasury curve data could not be loaded. Try again.",keepChart:true,downloadFailed:true};
+  // A catalog refresh may have started before the date picker opened.
+  // Recheck after the download, before rebuilding the controls or plot.
+  if (origin && !edit && command===treasuryCurveQuery) {
+    const host=$("curve-dates");
+    const field=host?.querySelector(":scope > input, input:focus");
+    if (host?.inert || field) {
+      // A committed date loads the full archive. If the user abandons the
+      // edit instead, resume the refresh on the same still-open chart.
+      if (field && !field.refreshPending) {
+        field.refreshPending=true;
+        field.addEventListener("blur",()=>{
+          field.refreshPending=false;
+          if (!host.inert && origin===treasuryCurveChart && command===treasuryCurveQuery)
+            void refreshTreasuryChart();
+        },{once:true});
+      }
+      return {cancelled:true,keepChart:true};
+    }
+  }
   // Apply a pending date edit to the current labels and legend visibility.
   if (edit) command=edit(treasuryCurveQuery);
   const mode=command.mode;

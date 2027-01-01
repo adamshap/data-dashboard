@@ -4958,6 +4958,11 @@ def check_yield_dates(page):
     if not dates.is_visible() or page.locator("#curve-compare").count():
         return "Expected editable Treasury dates without a disclosure"
     page.locator("#curve-add-date").click()
+    # A slow catalog can finish while the user is still choosing the date.
+    page.evaluate("() => refreshTreasuryChart()")
+    if (dates.locator("input").count()!=4 or dates.locator("input").last.input_value()
+            or plotted()!=original):
+        return "Refreshing the catalog interrupted an open yield date picker"
     dates.locator("input").last.fill("2020-03-14")
     ready(4)
     added=plotted()
