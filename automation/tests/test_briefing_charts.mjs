@@ -67,6 +67,12 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolv
   assert.equal(edit("since 2007",pinned).expectStart,"2007-01");
   assert.equal(edit("past 2 years",pinned).expectYears,"2");
   assert.equal(edit("all history",pinned).expectEnd,undefined);
+  const saved={...pinned,end:"1981-08"};
+  assert.match(edit("as of August 2024",saved).error,/Bar chart/);
+  assert.equal(edit("through August 2024",saved).expectEnd,"2024-08");
+  assert.equal(edit("through August 2024",saved).end,saved.end);
+  assert.equal(edit("latest month",saved).expectEnd,undefined);
+  assert.equal(saved.expectEnd,"2023-10");
   const lines=makeModel(history,snapshot);
   assert.deepEqual(csvRows(lines)[1],["2024-02","5 years","",1]);
   assert.deepEqual(lines.lines.map(l=>l.label),["NY Fed*","Market-based"]);

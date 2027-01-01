@@ -11747,6 +11747,13 @@ def run_chart_case(page, case, url, *, live=False):
             reply=page.evaluate("q=>runChartCommand(q)",spec["followup"])
             if not reply.get("clarification") or spec["clarify"] not in reply.get("error",""):
                 return "miss","A date edit should explain how to pick a survey month",(view,reply)
+            if view=="history" and spec.get("historyThrough"):
+                if not page.evaluate("d=>briefingView.command.end===d && !briefingView.command.expectEnd",spec["returnTo"]):
+                    return "miss","Survey clarification changed the saved month or History endpoint",view
+                limited=page.evaluate("q=>runChartCommand(q)",spec["historyThrough"])
+                if limited.get("error") or not page.evaluate("""([end,survey])=>briefingView.model.view==="history" &&
+                        briefingView.command.end===survey && briefingView.model.date===end""",[spec["historyEnd"],spec["returnTo"]]):
+                    return "miss","Explicit History end changed the saved survey month",limited
             latest=page.evaluate("q=>runChartCommand(q)",spec["latest"])
             if latest.get("error") or not page.evaluate("""([v,d])=>briefingView.model.view===v &&
                     briefingView.command.end===d""",[view,spec["returnTo"]]):

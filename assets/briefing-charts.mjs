@@ -204,8 +204,11 @@ export function edit(text,previous) {
   const date=q.match(new RegExp("^(?:(?:use|same|set (?:the )?month to|switch to|as of|through) )?("+dateText+")$"));
   if (previous.kind!=="labor" && (date || /^(?:use )?(?:latest|last print|latest month)$/.test(q))) {
     // The saved bar month is independent of History's calendar.
-    if (previous.kind==="expectations" && previous.expectView==="history")
+    if (previous.kind==="expectations" && previous.expectView==="history") {
+      if (date && q.startsWith("as of "))
+        return {error:"Choose Bar chart to select a survey month. To end History at that month, say “through "+date[1]+"”."};
       return {...previous,expectEnd:date?dateKey(date[1],true):undefined};
+    }
     if (previous.kind==="expectations" && ["change","range"].includes(previous.expectView))
       return date ? {error:"This view ends at the latest survey. Choose Bar chart to select a survey month."} : {...previous};
     const end=date?dateKey(date[1],true):null;
