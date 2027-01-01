@@ -71,7 +71,6 @@ const activityPacks=new Map();
 const projectionOrigin="Budget projections";
 let projectionCatalog, projectionItems=[];
 let chicagoLaborForecastEdition;
-const chicagoLaborSource="https://www.chicagofed.org/research/data/chicago-fed-labor-market-indicators/latest-release";
 let catalogRequest, includeCommandCatalogs=chartGenie, appliedCatalogs=[];
 const downloadPrefix = chartGenie ? "chart-genie" : laborView ? "labor-market" : spendingView ? "real-activity" : "inflation";
 // Discrete shades of the inflation heatmap. Keep the two hottest bands at
@@ -4610,12 +4609,61 @@ function showExpectationControls(view) {
     list.append(term,number);
   }
 }
+function probabilityCaption(m) {
+  return "Chicago Fed · "+month(m.date)+" · "+m.series.map(s=>s.label).join(" vs. ");
+}
+function showProbabilityControls(view) {
+  const tools=$("probability-tools"), source=$("probability-source");
+  const active=view?.model.kind==="unemploymentHistogram";
+  tools.hidden=source.hidden=!active;
+  if (!active) return;
+  const {engine,model:m,command}=view;
+  const period=$("probability-month"),release=$("probability-release");
+  const direction=$("probability-direction"),change=$("probability-change"),note=$("probability-status");
+  period.replaceChildren(...m.dates.map(date=>new Option(month(date),date)));
+  period.value=m.date;
+  const labels={advance:"Advance",final:"Final",revised:"Revised",compare:"Compare both"};
+  release.replaceChildren(...m.choices.map(key=>new Option(labels[key],key)));
+  release.value=m.edition;
+  release.disabled=m.choices.length===1;
+  direction.disabled=!m.canGroup;
+  change.setAttribute("aria-pressed",String(!m.direction));
+  direction.setAttribute("aria-pressed",String(m.direction));
+  note.textContent=!m.canGroup?"This release groups increases and decreases together.":
+    release.disabled?labels[m.edition]+" release only.":"";
+  note.hidden=!note.textContent;
+  source.querySelector("span").textContent=m.note;
+  $("probability-data").href=m.workbook;
+  function select(fields) {
+    if (briefingView!==view) return;
+    const before=captureChartEdit();
+    const next={...command,date:m.date,edition:m.edition,direction:m.direction,...fields};
+    let model=engine.makeModel(next,data,m.history);
+    if (fields.date && model.edition!==m.edition && model.choices.includes(m.edition)) {
+      next.edition=m.edition;
+      model=engine.makeModel(next,data,m.history);
+    }
+    next.edition=model.edition;
+    next.direction=model.direction;
+    briefingView={engine,model,command:next};
+    chicagoLaborForecastEdition=model.edition==="compare"?"final":model.edition;
+    draw();
+    document.querySelector(".chart-commands .command-result").textContent=probabilityCaption(model);
+    rememberChartEdit(before);
+    rememberViewPreferences();
+  }
+  period.onchange=()=>select({date:period.value,edition:null,monthNumber:null,bareMonth:null});
+  release.onchange=()=>select({edition:release.value});
+  change.onclick=()=>{if(m.direction) select({direction:false});};
+  direction.onclick=()=>{if(!m.direction) select({direction:true});};
+}
 function drawBriefing() {
   const header=$("briefing-heading");
   if (!header) return false;
   // Oil controls are rebuilt on each draw, including the switch moved to Options.
   $("oil-labels")?.parentElement.remove();
   header.hidden=!briefingView;
+  showProbabilityControls(briefingView);
   showExpectationControls(briefingView);
   const tone=briefingView?.model.kind==="fomcTone";
   $("fomc-tools").hidden=$("fomc-detail").hidden=$("fomc-method").hidden=!tone;
@@ -4651,6 +4699,7 @@ function drawBriefing() {
   const title=comparison ? "Inflation change by category · "+model.measure : model.title;
   $("briefing-title").textContent=chartText.sfFed ? chartTitle() : chartText.title || title;
   $("briefing-subtitle").textContent=comparison ? "12-month inflation (%) · Changes in percentage points" : model.subtitle;
+  if (model.kind==="unemploymentHistogram") $("briefing-subtitle").textContent="Probabilities for the U.S. unemployment rate";
   if (model.kind==="oilCurve") oilControls(model);
   $("briefing-exit").onclick=async ()=>{
     // Opening a briefing clears custom titles. A true return restores the
@@ -4717,11 +4766,13 @@ function drawBriefing() {
   $("chart-note").textContent=model.note+" Source: "+model.source+".";
   $("chart-context-note").hidden=!["waterfall","bars","oilCurve","fomcTone"].includes(model.kind);
   $("chart-context-note").textContent=model.kind==="bars" ? model.note : $("chart-note").textContent;
-  if (["bars","waterfall","oilCurve","expectations","fomcTone"].includes(model.kind)) renderSources();
+  if (["bars","waterfall","oilCurve","expectations","fomcTone","unemploymentHistogram"].includes(model.kind)) renderSources();
   updateChartDownloadControls(true,[]);
   const canvas=$("chart");
   canvas.setAttribute("aria-label",(chartText.title || model.title)+". "+model.subtitle+
     (model.displayOnly?". Hover or tap to view settlements.":". Values are available in the CSV download."));
+  if (model.kind==="unemploymentHistogram") canvas.setAttribute("aria-label",[model.title,model.subtitle,
+    ...model.series.map(s=>s.label+" "+s.bins.map(([label,value])=>label+" "+value+"%").join(", ")),model.source].join(". "));
   chart?.destroy();
   let pickTone;
   if (tone) {
@@ -4784,6 +4835,7 @@ function drawBriefing() {
   return true;
 }
 function briefingAsset(command,engine) {
+  if (command.kind==="unemploymentHistogram") return "chicago-fed-labor-probabilities";
   if (command.kind==="fomcTone" && command.toneCompare) {
     const types=new Set(engine.toneKeys(command).map(key=>key.split(":")[0]));
     return Object.fromEntries([...types].map(toneSource=>[toneSource,fomcDataFile({...command,toneSource})]));
@@ -4805,7 +4857,7 @@ async function executeBriefing(command,engine,{newChart=false,origin,unlock}={})
   if (command.kind==="exit") {
     if (!briefingView) return {error:"There is no briefing chart open.",keepChart:true};
     // The typed exit should restore the same time series as the Back button.
-    if (["spfOutlook","expectations","oilCurve","fomcTone"].includes(briefingView.command.kind) && standardSeriesView) {
+    if (["spfOutlook","expectations","oilCurve","fomcTone","unemploymentHistogram"].includes(briefingView.command.kind) && standardSeriesView) {
       const reply=await restoreChartEdit(structuredClone(standardSeriesView));
       return {keepChart:true,...(reply.error ? reply : {message:restoredChartMessage()})};
     }
@@ -4840,12 +4892,12 @@ async function executeBriefing(command,engine,{newChart=false,origin,unlock}={})
     scatterView=undefined;displayedScatter=undefined;
     // Preserve the tool that this overlay replaces, independently of the
     // toolbar shortcut back to the original time series. Keep one level.
-    if (newChart && ["waterfall","oilCurve","expectations","fomcTone"].includes(command.kind)) {
+    if (newChart && ["waterfall","oilCurve","expectations","fomcTone","unemploymentHistogram"].includes(command.kind)) {
       if (treasuryCurveQuery && interactiveChartOpen()) command={...command,previousTool:{path:treasuryCurveQuery}};
       else if (briefingView) {
         const {previousTool,...prior}=briefingView.command;
         if (prior.kind===command.kind) command={...command,previousTool};
-        else if (["waterfall","oilCurve","expectations","fomcTone"].includes(prior.kind)) command={...command,previousTool:{briefing:prior}};
+        else if (["waterfall","oilCurve","expectations","fomcTone","unemploymentHistogram"].includes(prior.kind)) command={...command,previousTool:{briefing:prior}};
       }
     }
     if (treasuryCurveQuery || recessionQuery) showPrimaryChart(false);
@@ -4874,6 +4926,10 @@ async function executeBriefing(command,engine,{newChart=false,origin,unlock}={})
     if (briefingView?.refreshWarning) $("chart-feedback").textContent="";
     briefingView={model,engine,command};
     draw();
+    if (command.kind==="unemploymentHistogram") {
+      chicagoLaborForecastEdition=model.edition==="compare"?"final":model.edition;
+      return {message:probabilityCaption(model),keepChart:true};
+    }
     if (command.kind==="spfOutlook") renderSources();
     if (command.kind==="oilCurve")
       return {message:oilSummary(model),keepChart:true};
@@ -8039,7 +8095,7 @@ async function load(initial = false,recheck) {
     if (chartGenie && request===loadRequest) {
       if (activityChanged) draw();
       if (typeof briefingView!=="undefined" && (briefingView?.refreshWarning ||
-          ["oilCurve","fomcTone"].includes(briefingView?.command.kind))) {
+          ["oilCurve","fomcTone","unemploymentHistogram"].includes(briefingView?.command.kind))) {
         const view=briefingView, command=view.command;
         const result=await updatedBriefing(view,data,appliedCatalogs);
         if (request!==loadRequest || briefingView!==view || view.command!==command) return;
@@ -8087,6 +8143,10 @@ function applyBriefingUpdate(view,{model,warning}) {
   view.refreshWarning=warning;
   if (!model) return;
   // Replace a stale numerical reply only if the user hasn't asked something else.
+  if (model.kind==="unemploymentHistogram") {
+    const reply=document.querySelector(".chart-commands .command-result");
+    if (reply?.textContent===probabilityCaption(view.model)) reply.textContent=probabilityCaption(model);
+  }
   if (model.kind==="waterfall") {
     const reply=document.querySelector(".chart-commands .command-result");
     if (reply?.textContent===view.model.summary) reply.textContent=model.summary;
@@ -8118,7 +8178,7 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
     if(chartGenie && savedView && !savedView.fromDefinition && !cycleView()) resetReopenedContributionColors(savedView,next.series);
   }
   // A selection can change while the new release is downloading.
-  const activeBriefing=()=>chartGenie && ["headline","components","waterfall","expectations","spfOutlook","fomcTone","oilCurve","labor"]
+  const activeBriefing=()=>chartGenie && ["headline","components","waterfall","expectations","spfOutlook","fomcTone","oilCurve","labor","unemploymentHistogram"]
     .includes(briefingView?.command.kind) ? briefingView : null;
   const required=()=>[...new Set([...chartInputIds(pendingSelection || selected,next.series),
     ...(chartGenie && $("job-flows")?.hidden===false ? jobFlowInputs($("job-flows").dataset.measure) : []),
@@ -8632,6 +8692,7 @@ function interactiveExportSuffix() {
   if (kind) return kind.toLowerCase().replace(/[^a-z0-9-]+/g,"-")+"-"+$("start").value+"-to-"+$("end").value;
 }
 function briefingExportSuffix(model) {
+  if (model?.kind==="unemploymentHistogram") return ["chicago-fed-unemployment",model.date,model.edition,model.direction?"direction":"change"].join("-");
   if (model?.kind==="fomcTone") return ("fomc-"+model.documentType+"-"+model.method+"-tone-")+model.rows[0].release+"-to-"+model.date;
   if (model?.kind==="line" && model.dates?.length) {
     const start=model.dates[0];
@@ -16572,9 +16633,7 @@ async function restoreChartEdit(previous) {
     if (!previous.briefing) briefingView=undefined;
     else if (JSON.stringify(briefingView?.command)!==JSON.stringify(previous.briefing)) {
       const b=previous.briefing;
-      const reply=b.kind==="unemploymentHistogram"
-        ? await showChicagoHistogram({requestedEdition:b.edition,period:b.date,restoreStyle:true})
-        : await executeBriefing(b,await briefingModule());
+      const reply=await executeBriefing(b,await briefingModule());
       if (reply.error) return reply;
     }
     const controls=await restoreLaborControls(previous);
@@ -18169,10 +18228,7 @@ async function restoreOpenChartGenieView(saved) {
       const controls=await restoreLaborControls(saved);
       if (!controls.error) draw();
     }
-    if (briefing?.kind==="unemploymentHistogram") {
-      await chicagoLaborRequest("Chicago Fed unemployment histogram "+briefing.edition+" "+briefing.date,
-        {restoreStyle:true});
-    } else if (["headline","components","labor","spfOutlook","waterfall","oilCurve","expectations","fomcTone"].includes(briefing?.kind)) {
+    if (["headline","components","labor","spfOutlook","waterfall","oilCurve","expectations","fomcTone","unemploymentHistogram"].includes(briefing?.kind)) {
       const reply=await executeBriefing(briefing,await briefingModule());
       if (!curve && !recession) {
         if (reply.error && briefing.kind==="oilCurve") marketFailure(briefing.benchmark==="brent"?"Brent futures curve":"WTI futures curve");
@@ -20743,7 +20799,7 @@ async function runChartPreset(key,request) {
     case "oil":
       return executeBriefing(request?.oilRequest || {kind:"oilCurve",benchmark:"brent"},await briefingModule(),{newChart:true});
     case "histogram":
-      return showChicagoHistogram({requestedEdition:"final"});
+      return executeBriefing({kind:"unemploymentHistogram",edition:"final"},await briefingModule(),{newChart:true});
     case "path":
     case "implied-path":
       const curve=key==="implied-path" || request?.daily==="impliedPath" ?
@@ -22578,7 +22634,7 @@ function resolvePriceBasisComparison(command) {
   const [first,second]=command.nominalFirst ? [nominal,real] : [real,nominal];
   return {...command,action:"compare",series:"["+first.id+"]",other:"["+second.id+"]"};
 }
-async function chicagoLaborRequest(input,{restoreStyle=false}={}) {
+async function chicagoLaborRequest(input) {
   input=input.replace(/\b(?:chi|chigaco|chicgao|chcago)[ .-]+fed\b/gi,"Chicago Fed")
     .replace(/\b(?:unememployment|unemployement|unemplyment|unemploymnt|unemp)\b/gi,"unemployment")
     .replace(/\b(?:hist|histgram|histogarm|histogra[mn]m|historgam)\b/gi,"histogram")
@@ -22613,7 +22669,12 @@ async function chicagoLaborRequest(input,{restoreStyle=false}={}) {
         ? new Date(Date.UTC(Number(activeHistogram.date.slice(0,4)),Number(activeHistogram.date.slice(5))-2,1)).toISOString().slice(0,7)
         : null;
     const sameMonth=followup && /^(?:advance|final|revised)$/i.test(followup[1]) ? activeHistogram.date : null;
-    return showChicagoHistogram({requestedEdition,period,prior,sameMonth,monthNumber,bareMonth,restoreStyle});
+    const command={kind:"unemploymentHistogram"};
+    if (requestedEdition) command.edition=requestedEdition;
+    if (period || prior || sameMonth) command.date=period || prior || sameMonth;
+    if (monthNumber) Object.assign(command,{monthNumber,bareMonth});
+    if (activeHistogram?.direction) command.direction=true;
+    return executeBriefing(command,await briefingModule(),{newChart:!activeHistogram});
   }
   const editions=["advance","final","revised"];
   const edition=explicitEdition || editions.filter(type=>data.series.some(item=>item.id==="cflmi_ur_"+type+"_50"))
@@ -22641,36 +22702,6 @@ async function chicagoLaborRequest(input,{restoreStyle=false}={}) {
   }
   draw();renderSources();
   return {message:"Showing the Chicago Fed "+edition+" unemployment forecast"+(one?".":" at the 16th, 25th, 50th, 75th, and 84th percentiles.")};
-}
-
-async function showChicagoHistogram({requestedEdition,period,prior,sameMonth,monthNumber,bareMonth,restoreStyle}) {
-  try {
-    const history=await DashboardData.download("assets/chicago-fed-labor-probabilities.json","no-store");
-    const date=period || prior || sameMonth || Object.keys(history).sort().reverse().find(date=>
-      (!monthNumber || date.endsWith("-"+monthNumber)) && (!requestedEdition || history[date][requestedEdition]));
-    const releases=history[date];
-    const edition=requestedEdition || (releases?.final ? "final" : releases?.advance ? "advance" : "revised");
-    const bins=releases?.[edition];
-    if (!bins?.length) return {error:"No published "+edition+" probability histogram is available"+(date?" for "+month(date):bareMonth?" for "+bareMonth:"")+".",keepChart:true};
-    const model={kind:"unemploymentHistogram",title:"Unemployment rate forecast probabilities",
-      subtitle:month(date)+" · "+edition[0].toUpperCase()+edition.slice(1)+" release",date,edition,bins,
-      note:"The bars show the published probabilities for changes from the last reported BLS unemployment rate.",
-      source:"Federal Reserve Bank of Chicago · Labor Market Indicators"};
-    const engine=await briefingModule();
-    chicagoLaborForecastEdition=edition;
-    displayBriefingHistogram(model,engine,restoreStyle);
-    return {message:model.title+" · "+model.subtitle+".",links:[["Chicago Fed release",chicagoLaborSource]],keepChart:true};
-  } catch (error) {
-    console.error("Chicago Fed forecast probabilities unavailable",error);
-    return {error:"The Chicago Fed forecast probabilities couldn’t be loaded.",keepChart:true,downloadFailed:true};
-  }
-}
-function displayBriefingHistogram(model,engine,restoreStyle) {
-  scatterView=undefined;displayedScatter=undefined;
-  if (treasuryCurveQuery || recessionQuery) showPrimaryChart();
-  if (!restoreStyle) clearCustomChartText();
-  briefingView={model,engine,command:{kind:"unemploymentHistogram",edition:model.edition,date:model.date}};
-  draw();
 }
 
 async function plotBudgetProjection(input,{gdpPreset=false,comparison}={}) {
@@ -23903,7 +23934,7 @@ function reportChartSubmission(text,outcome,reason,failedStep) {
 function interactiveChartOpen({underCalculator=false}={}) {
   if ((calculatorView && !underCalculator) || recessionQuery || scatterView) return false;
   if (treasuryCurveQuery) return ["nominal","impliedPath"].includes(treasuryCurveQuery.mode);
-  if (briefingView) return ["headline","components","spfOutlook","waterfall","oilCurve","expectations","fomcTone"].includes(briefingView.command.kind);
+  if (briefingView) return ["headline","components","spfOutlook","waterfall","oilCurve","expectations","fomcTone","unemploymentHistogram"].includes(briefingView.command.kind);
   return Boolean(chartText.activity && matchesActivity(chartText.activity.tool)) ||
     ["inflation-builder","inflation-bands","cyclical-pce","basket-control","job-flows","labor-outcomes"]
     .some(id=>$(id)?.hidden===false);
@@ -24014,6 +24045,7 @@ function mobileChartTitle() {
   if (briefingView) {
     if (briefingView.command.kind==="waterfall") return "Inflation change";
     if (briefingView.command.kind==="spfOutlook") return "Forecasts";
+    if (briefingView.command.kind==="unemploymentHistogram") return "Unemployment forecasts";
     return chartText.title || briefingView.model.title;
   }
   if (activityState()) return {imports:"AI-sensitive imports",gdp:"GDP contributions",budget:"GDP projections"}[chartText.activity.tool];
@@ -24120,6 +24152,7 @@ function initGenieSections(phone,panel,input,guide) {
     const model=briefingView?.model;
     if (model?.kind==="fomcTone") return "Select a release to see its score details.";
     if (model?.kind==="expectations") return expectationCaption(model);
+    if (model?.kind==="unemploymentHistogram") return probabilityCaption(model);
     if (model?.kind==="oilCurve") return oilSummary(model);
     if (model?.kind==="waterfall") return model.summary;
     if (model) return model.title+" · "+model.date+".";

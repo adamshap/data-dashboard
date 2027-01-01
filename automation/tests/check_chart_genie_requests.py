@@ -1435,7 +1435,7 @@ def check_tool_transitions(page, spec, initial):
         page.wait_for_selector("body:not([data-chart-loading])",timeout=20000)
     return page.evaluate("""async ([spec,initial])=>{
         const controls={
-            gdp:"activity-tools",imports:"activity-tools",budget:"activity-tools",
+            gdp:"activity-tools",imports:"activity-tools",budget:"activity-tools",histogram:"probability-month",
             expectations:"expectations-month","fomc-tone":"fomc-release",
             inflation:"contribution-basket","inflation-timing":"contribution-basket","inflation-bands":"band-index",
             "custom-inflation":"basket-rate",waterfall:"waterfall-measure",trend:"trend-category",
@@ -1476,16 +1476,12 @@ def check_tool_transitions(page, spec, initial):
             imports:()=>selected.join()==="ai_sensitive_imports",
             budget:()=>selected.length===2 && selected.every(id=>data.series.find(s=>s.id===id)?.projection_vintage),
         };
-        const shortcuts={
-            histogram:()=>briefingView?.model.kind==="unemploymentHistogram"
-        };
         const matches=key=>activity[key] ? visible($("activity-tools")) && $("activity-tools").dataset.tool===key && activity[key]() :
-            shortcuts[key] ? shortcuts[key]() : key==="forecast" ?
+            key==="histogram" ? briefingView?.model.kind==="unemploymentHistogram" && visible($(controls[key])) : key==="forecast" ?
             briefingView?.model.kind==="spfOutlook" : visible($(controls[key]));
-        const tools=spec.next.filter(key=>!shortcuts[key]);
-        const refresh=spec.refreshDuring ? tools.length : -1;
-        if (spec.refreshDuring) tools.push(spec.refreshDuring);
-        const routes=tools.concat(spec.next.filter(key=>shortcuts[key]));
+        const routes=spec.next.slice();
+        const refresh=spec.refreshDuring ? routes.length : -1;
+        if (spec.refreshDuring) routes.push(spec.refreshDuring);
         for(const [i,key] of routes.entries()) {
             const route=spec.first+" then "+key+(i===refresh?" during refresh":"");
             if (i && (await open(spec.first))?.error) return "Could not reopen "+spec.first;
@@ -1500,11 +1496,6 @@ def check_tool_transitions(page, spec, initial):
             const target=key==="path"?"treasury-curve-canvas":key==="job-flows"?"fd-chart":"chart";
             if (!await settle(()=>visible($(target))) || document.documentElement.scrollWidth>innerWidth+1)
                 return route+" has a missing plot or horizontal overflow";
-            if (shortcuts[key]) {
-                if (!visible($("chart-command")) || !visible(run) || !visible($("menu-interactive")))
-                    return route+" did not allow editing or choosing another chart";
-                continue;
-            }
             const exits=["return-to-series","briefing-exit","treasury-curve-close"].map($)
                 .filter(el=>visible(el) && el.textContent==="Back to time series");
             if (phone) {
@@ -1523,11 +1514,6 @@ def check_tool_transitions(page, spec, initial):
                     visible($("chart-command")) && visible(run)))))
                 return route+" did not finish returning";
             const restored=[selected,$("start").value,$("end").value,chartText.title,chart.data.datasets[0].borderColor];
-            if (shortcuts[spec.first]) {
-                if (spec.first!=="histogram" && !matches(spec.first)) return route+" lost the starting series";
-                if (Object.values(controls).some(id=>visible($(id)))) return route+" left controls behind";
-                continue;
-            }
             if (JSON.stringify(restored)!==JSON.stringify(initial) || Object.values(controls).some(id=>visible($(id))))
                 return route+" returned to "+JSON.stringify(restored)+" instead of "+JSON.stringify(initial);
         }
@@ -6220,7 +6206,7 @@ def check_command_box(page, case):
     def phone():
         return page.evaluate("matchMedia('(max-width:640px), (max-width:960px) and (max-height:500px) and (pointer:coarse)').matches")
 
-    def layout(section, ask_heading="Time series", *, histogram=False):
+    def layout(section, ask_heading="Time series"):
         wait_for_genie_section(page)
         mobile = phone()
         expect(page.locator("#command-toggle")).to_have_count(0)
@@ -6234,10 +6220,7 @@ def check_command_box(page, case):
             expect(ask).to_have_accessible_name("Ask Genie")
             expect(page.locator("#return-to-series")).to_be_hidden()
             back = page.get_by_role("button", name=re.compile(r"^Back to (chart|time series)$", re.I))
-            expect(back).to_have_count(1 if histogram else 0)
-            if histogram:
-                expect(back).to_have_id("briefing-exit")
-                expect(back).to_have_accessible_name("Back to time series")
+            expect(back).to_have_count(0)
             if not panel.evaluate("""el => {
                 const row = ["#genie-ask","#menu-interactive > summary","#menu-calculators > summary"]
                     .map(s => el.querySelector(s).getBoundingClientRect());
@@ -6506,10 +6489,7 @@ def check_command_box(page, case):
             expand_chart_topic(page, button)
             button.click()
             page.wait_for_function("!$('chart-command').readOnly", timeout=PRESET_COMMAND_TIMEOUT_MS)
-            # The forecast histogram still uses Ask Genie. The three real
-            # activity presets have their own controls and return action.
-            ask_options = case["askOptions"].get(key)
-            if issue := layout("ask" if ask_options else "charts", histogram=key=="histogram"):
+            if issue := layout("charts"):
                 return f"{key}: {issue}"
             expect(field).to_have_value(draft)
             if key=="job-flows":
@@ -6523,29 +6503,23 @@ def check_command_box(page, case):
                 expect(page.locator("#chart-options:visible,#chart-history-options:visible")).to_have_count(1)
                 menu = open_chart_menu(page, history)
                 expect(menu.locator("summary")).to_have_accessible_name("Options")
-                if ask_options:
-                    expected_menu = "chart-history-options" if key=="histogram" else "chart-options"
-                    expect(menu).to_have_id(expected_menu)
-                    expect(menu.locator("#edit-in-genie")).to_be_hidden()
-                rows=menu.evaluate("""(menu,inChart)=>{
+                rows=menu.evaluate("""menu=>{
                     const box=el=>el.getBoundingClientRect(), title=box($("mobile-chart-title"));
                     const trigger=box(menu.querySelector("summary")), panel=box(menu.querySelector(".control-panel"));
-                    if (inChart && (Math.abs(title.top+title.height/2-trigger.top-trigger.height/2)>3 ||
-                        trigger.left<title.right-1)) return [];
+                    if (Math.abs(title.top+title.height/2-trigger.top-trigger.height/2)>3 ||
+                        trigger.left<title.right-1) return [];
                     if (trigger.height<44 || trigger.left<0 || trigger.right>innerWidth || panel.right>innerWidth || panel.left<0 ||
                         Math.abs(panel.right-trigger.right)>2 || panel.top<trigger.bottom) return [];
                     const items=[...menu.querySelectorAll("input,button,#fomc-style")].filter(el=>el.checkVisibility());
                     const visual=items.slice().sort((a,b)=>box(a).top-box(b).top || box(a).left-box(b).left);
                     if (items.some((el,i)=>el!==visual[i])) return "Tab order differs from the visible order";
                     return items.map(el=>el.id);
-                }""",ask_options is None)
+                }""")
                 shared=case["sharedOptionOrder"]
                 settings=[]
                 if key in ("inflation","inflation-bands"):
                     settings.append("stack-show")
-                if ask_options:
-                    settings,shared=ask_options,[]
-                elif key=="forecast":
+                if key=="forecast":
                     settings=case["forecastOptions"]
                 elif key in ("path","oil"):
                     settings.append("curve-labels" if key=="path" else "oil-labels")
@@ -12563,11 +12537,45 @@ def run_chart_case(page, case, url, *, live=False):
         problem = check_stack_drag(page)
         if problem:
             return "miss", problem, case["request"]
+    if case.get("checkProbabilityControls"):
+        month=page.locator("#probability-month")
+        release=page.locator("#probability-release")
+        source=page.locator("#probability-source")
+        expect(source).to_be_visible()
+        expect(source).to_contain_text("Federal Reserve Bank of Chicago")
+        expect(source).to_contain_text("Real-Time Unemployment Rate Forecast")
+        expect(source.locator("#probability-data")).to_have_attribute("href","https://api.data.chicagofed.org/CFLMI/chi-labor-market-indicators.xlsx")
+        expect(source.get_by_text("Methodology")).to_have_attribute("href",re.compile(r"chicagofed.org/.+/forecast-details$"))
+        month.select_option("2026-11")
+        release.select_option("advance")
+        release.select_option("compare")
+        if not page.evaluate("""async()=>{
+            const {model:m,engine}=briefingView,rows=engine.csvRows(m);
+            return m.date==="2026-11" && m.edition==="compare" && chart.data.datasets.length===2 &&
+                chart.data.datasets.every((ds,i)=>ds.data.join()===m.history[m.date][i?"final":"advance"].map(x=>x[1]).join()) &&
+                rows.length===15 && rows[1][1]==="advance" && rows[8][1]==="final" &&
+                rows[8][3]===4.1 && rows[8][4].includes("Federal Reserve Bank of Chicago") &&
+                (await createChartPNG()).size>5000 && document.documentElement.scrollWidth<=innerWidth+1;
+        }"""):
+            return "miss","Chicago Fed comparison, source or download",case["request"]
+        direction=page.locator("#probability-direction")
+        direction.click()
+        if not page.evaluate("""()=>chart.data.labels.join()==="Lower,No change,Higher" &&
+                chart.data.datasets[1].data.join()==="32,29.5,38.4" &&
+                briefingView.engine.csvRows(briefingView.model).length===7"""):
+            return "miss","Chicago Fed direction probability totals",case["request"]
+        month.select_option("2025-10")
+        expect(direction).to_be_disabled()
+        expect(page.locator("#probability-change")).to_have_attribute("aria-pressed","true")
+        expect(page.locator("#probability-status")).to_be_visible()
+        month.select_option("2026-11")
+        release.select_option("final")
     if case.get("checkHistogramRecessions"):
         control = page.locator("label.recession-option")
         if control.is_visible() or page.locator("#chart-options").is_visible():
             return "miss", "Recessions shown on unemployment histogram", case["request"]
-        page.locator("#briefing-exit").click()
+        return_to_series(page, page.locator("#briefing-exit"))
+        page.wait_for_function("!briefingView && !historyBusy && !pendingChartLoad()")
         open_chart_menu(page, "#chart-options")
         if not control.is_visible():
             return "miss", "Recessions missing after returning to time series", case["request"]

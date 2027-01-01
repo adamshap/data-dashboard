@@ -653,6 +653,15 @@
             <p id="briefing-subtitle"></p>
           </div>
           <button id="briefing-exit" type="button">Back to time series</button>
+          <div id="probability-tools" hidden>
+            <label>Forecast month<select id="probability-month"></select></label>
+            <label>Release<select id="probability-release"></select></label>
+            <div class="activity-views" role="group" aria-label="Unemployment rate change">
+              <button id="probability-change" type="button">Change (pp)</button>
+              <button id="probability-direction" type="button">Direction</button>
+            </div>
+            <span id="probability-status" role="status" hidden></span>
+          </div>
           <div id="fomc-tools" hidden>
             <label>Source<select id="fomc-document"><option value="minutes">FOMC minutes</option><option value="press">Chair press conferences</option><option value="statement">FOMC statements</option><option value="speech">Speeches</option></select></label>
             <label id="fomc-speaker-label" hidden>Speaker<select id="fomc-speaker"></select></label>
@@ -780,6 +789,11 @@
           </div>
         </div>
         <p class="note" id="expectations-note" hidden></p>
+        <div class="note" id="probability-source" hidden>
+          <span></span>
+          <div>Source · Federal Reserve Bank of Chicago<a class="probability-publication" href="https://www.chicagofed.org/research/data/chicago-fed-labor-market-indicators/latest-release" target="_blank" rel="noopener">Chicago Fed Labor Market Indicators</a></div>
+          <div>Real-Time Unemployment Rate Forecast<span class="probability-links"><a id="probability-data" target="_blank" rel="noopener">Workbook, sheet 4</a> · <a href="https://www.chicagofed.org/research/data/chicago-fed-labor-market-indicators/forecast-details" target="_blank" rel="noopener">Methodology</a></span></div>
+        </div>
         <p class="note" id="activity-note" hidden></p>
         <div class="range-group">
           <label>From<span id="mobile-start" aria-hidden="true">Choose month</span><input type="month" id="start" /></label

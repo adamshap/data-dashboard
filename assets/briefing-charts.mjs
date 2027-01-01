@@ -243,7 +243,7 @@ const outlookMeasures={
   core:{label:"Core PCE",source:"BEA",color:"#c05a34"}
 };
 export function seriesIds(command) {
-  if (command.kind==="fomcTone") return [];
+  if (command.kind==="fomcTone" || command.kind==="unemploymentHistogram") return [];
   if (command.kind==="expectations") return expectationIds;
   if (command.kind==="waterfall") {
     const core=command.only==="core", cpi=command.family==="cpi";
@@ -368,7 +368,48 @@ function inflationWaterfall(command,snapshot,cpiWeights) {
 function signedPoints(value) {
   return (Math.abs(value)<.005?"":value>0?"+":"−")+Math.abs(value).toFixed(2);
 }
+// The workbook's bins vary by month. In particular, October 2025 has one
+// interval spanning zero. Never split that probability across outcomes.
+function directionBins(bins) {
+  const zero=bins.findIndex(([label])=>label==="No change");
+  if (zero<=0 || zero>=bins.length-1) return null;
+  const totals=[0,0,0];
+  for (const [i,[label,value]] of bins.entries()) {
+    const numbers=label.replaceAll("−","-").match(/[+-]?\d+(?:\.\d+)?/g)?.map(Number);
+    if (i!==zero && (!numbers || numbers.some(x=>i<zero?x>=0:x<=0))) return null;
+    totals[i<zero?0:i===zero?1:2]+=value;
+  }
+  return ["Lower","No change","Higher"].map((label,i)=>[label,Number(totals[i].toFixed(1))]);
+}
+function unemploymentProbabilities(command,history) {
+  const dates=Object.keys(history).filter(d=>/^\d{4}-\d\d$/.test(d)).sort().reverse();
+  const date=command.date || dates.find(d=>(!command.monthNumber || d.endsWith("-"+command.monthNumber)) &&
+    (!command.edition || history[d][command.edition]?.length));
+  const releases=history[date] || {};
+  const choices=["advance","final","revised"].filter(key=>releases[key]?.length);
+  const edition=command.edition || (choices.includes("final")?"final":choices[0]);
+  const comparable=choices.includes("advance") && choices.includes("final") &&
+    releases.advance.length===releases.final.length &&
+    releases.advance.every(([label],i)=>releases.final[i][0]===label);
+  if (comparable) choices.push("compare");
+  if (!choices.includes(edition)) throw new RangeError("No published "+(edition || "unemployment")+
+    " probability histogram is available"+(date?" for "+monthLabel(date):command.bareMonth?" for "+command.bareMonth:"")+".");
+  const keys=edition==="compare"?["advance","final"]:[edition];
+  const groups=keys.map(key=>directionBins(releases[key]));
+  const canGroup=groups.every(Boolean), direction=!!command.direction && canGroup;
+  const series=keys.map((key,i)=>({key,label:key[0].toUpperCase()+key.slice(1),bins:direction?groups[i]:releases[key]}));
+  const release=series.map(s=>s.label).join(" vs. ");
+  return {kind:"unemploymentHistogram",history,dates,date,choices,edition,series,canGroup,direction,bins:series[0].bins,
+    title:"Chicago Fed unemployment forecast",
+    subtitle:monthLabel(date)+" · "+release+" · "+(direction?"Probability by direction":"Probability by change in percentage points"),
+    note:"Changes are relative to the last reported BLS unemployment rate."+
+      (direction?" EconHeatmap sums the published probabilities by direction.":""),
+    source:"Federal Reserve Bank of Chicago · Chicago Fed Labor Market Indicators · Real-Time Unemployment Rate Forecast, sheet 4",
+    workbook:"https://api.data.chicagofed.org/CFLMI/chi-labor-market-indicators.xlsx"};
+}
+
 export function makeModel(command,snapshot,extra,recessions) {
+  if (command.kind==="unemploymentHistogram") return unemploymentProbabilities(command,extra);
   if (command.kind==="fomcTone") return fomcModel(command,extra);
   if (command.kind==="expectations") return expectationModel(command,snapshot);
   if (command.kind==="waterfall") return inflationWaterfall(command,snapshot,extra);
@@ -551,8 +592,8 @@ export function csvRows(model) {
       c.estimated?"Estimated from archived chart":"Published workbook",model.source]))];
   if (model.kind==="spfOutlook") return outlookCSV(model);
   if(model.kind==="unemploymentHistogram")
-    return [["Forecast month","Release","Change in unemployment rate","Probability (%)"],
-      ...model.bins.map(([label,value])=>[model.date,model.edition,label,value])];
+    return [["Forecast month","Release",model.direction?"Direction":"Change in unemployment rate","Probability (%)","Source","Workbook"],
+      ...model.series.flatMap(s=>s.bins.map(([label,value])=>[model.date,s.key,label,value,model.source,model.workbook]))];
   if(model.kind==="bars") {
     const coverage=model.benchmarkCoverage;
     return [["Measure","Observation month","Category",...model.labels,
@@ -1404,18 +1445,27 @@ export function configuration(model,exporting=false) {
   }
   if (model.kind==="spfOutlook") return model.difference ? spfDifferenceConfig(model,exporting) : outlookConfig(model,exporting);
   if(model.kind==="unemploymentHistogram") {
+    const compare=model.series.length>1;
     return {type:"bar",plugins:[briefingLabels],data:{
-      labels:model.bins.map(([label])=>label.replace(/ pp/g,"").replace("No change","0.0").replace(/-/g,"−")),
-      datasets:[{label:"Forecast probability",shortLabel:"",data:model.bins.map(([,value])=>value),
-        backgroundColor:"#346c92",borderRadius:2,categoryPercentage:.92,barPercentage:.93}]
+      labels:model.bins.map(([label])=>model.direction?label:label.replace(/ pp/g,"").replace("No change","0.0").replace(/-/g,"−").replace(" to ","…")),
+      datasets:model.series.map(s=>({label:s.label,shortLabel:"",data:s.bins.map(([,value])=>value),
+        backgroundColor:compare && s.key==="advance"?"#91b8ce":"#25587f",borderRadius:2,
+        maxBarThickness:exporting?206:86,categoryPercentage:.84,barPercentage:.91}))
     },options:{responsive:!exporting,maintainAspectRatio:false,animation:false,devicePixelRatio:exporting?1:undefined,
+      interaction:{mode:"index",axis:"x",intersect:false},
       layout:{padding:{top:exporting?55:22,left:4,right:10}},
-      plugins:{legend:{display:false},briefingLabels:{enabled:true,exporting},tooltip:{callbacks:{
+      plugins:{legend:{display:compare,onClick:()=>{},labels:{boxWidth:exporting?30:14,boxHeight:exporting?18:9,font:{size:exporting?28:13}}},
+        briefingLabels:{enabled:true,exporting,panel:model.direction,unit:"%"},tooltip:{callbacks:{
         title:([point])=>model.bins[point.dataIndex][0],
-        label:({parsed})=>parsed.y.toFixed(1)+"% probability"
+        label:({dataset,parsed})=>dataset.label+"  "+parsed.y.toFixed(1)+"%",
+        footer:points=>{
+          if (points.length!==2) return "";
+          const gap=Number((points[1].parsed.y-points[0].parsed.y).toFixed(1));
+          return "Revision  "+(gap>0?"+":"")+gap.toFixed(1)+" pp";
+        }
       }}},
-      scales:{x:{grid:{display:false},ticks:{maxRotation:0,autoSkip:model.bins.length>8,font:{size:exporting?29:11}},
-        title:{display:true,text:exporting?"Change in unemployment rate (percentage points)":"Unemployment rate change (pp)",font:{size:exporting?28:12}}},
+      scales:{x:{grid:{display:false},ticks:{maxRotation:0,autoSkip:true,font:{size:exporting?29:11}},
+        title:{display:!model.direction,text:exporting?"Change in unemployment rate (percentage points)":"Unemployment rate change (pp)",font:{size:exporting?28:12}}},
         y:{beginAtZero:true,grace:"15%",ticks:{callback:value=>value+"%",font:{size:exporting?28:12}},
           grid:{color:"#e4eaef"}}}
     }};

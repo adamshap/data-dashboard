@@ -5,6 +5,41 @@ import "./test_inflation_expectations_history.mjs";
 import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel,resolveOilMonth,comparisonMonth} from "../../assets/briefing-charts.mjs";
 
 {
+  const history=JSON.parse(readFileSync(new URL("../../assets/chicago-fed-labor-probabilities.json",import.meta.url)));
+  const kind="unemploymentHistogram";
+  const probabilities=(date,edition,direction=false,source=history)=>makeModel({kind,date,edition,direction},{},source);
+  assert.deepEqual(seriesIds({kind}),[]);
+  for(const [date,editions] of Object.entries(history)) {
+    for(const [edition,bins] of Object.entries(editions)) {
+      const m=probabilities(date,edition);
+      assert.deepEqual(m.bins,bins);
+      assert.deepEqual(configuration(m,true).data.datasets[0].data,bins.map(row=>row[1]));
+      assert.deepEqual(csvRows(m).slice(1).map(r=>r.slice(2,4)),bins);
+      assert.ok(m.source.includes("Federal Reserve Bank of Chicago") && m.source.includes("sheet 4"));
+      const grouped=probabilities(date,edition,true);
+      if(grouped.canGroup) {
+        const total=values=>values.reduce((sum,row)=>sum+row[1],0);
+        assert.equal(grouped.bins.length,3);
+        assert.ok(Math.abs(total(grouped.bins)-total(bins))<1e-8);
+      }
+    }
+  }
+  const compare=probabilities("2026-11","compare",true);
+  assert.deepEqual(compare.series[1].bins,[["Lower",32],["No change",29.5],["Higher",38.4]]);
+  const onscreen=configuration(compare).data, png=configuration(compare,true).data;
+  assert.deepEqual(onscreen.labels,png.labels);
+  assert.deepEqual(onscreen.datasets.map(d=>({...d,maxBarThickness:Math.round(d.maxBarThickness*2.4)})),png.datasets);
+  assert.equal(csvRows(compare).length,7);
+  assert.equal(probabilities("2025-10","compare",true).direction,false);
+  const one={"2026-11":history["2026-11"],"2026-12":{advance:history["2026-11"].advance}};
+  assert.equal(probabilities(null,"final",false,one).date,"2026-11");
+  assert.deepEqual(probabilities("2026-12","advance",false,one).choices,["advance"]);
+  assert.throws(()=>probabilities("2026-12","compare",false,one),/No published/);
+  const mismatch={"2026-11":{advance:history["2026-11"].advance,final:history["2025-10"].final}};
+  assert.throws(()=>probabilities("2026-11","compare",false,mismatch),/No published/);
+}
+
+{
   const request={kind:"expectations"};
   const snapshot={dates:["2024-02","2024-05","2024-08"],
     spf_inflation:{survey:"2024 Q2",pce:{1:{estimate:2.14}}},
