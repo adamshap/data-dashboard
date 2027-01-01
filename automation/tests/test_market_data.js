@@ -15,6 +15,15 @@ vm.runInContext(extract("function stockCloseDates(","function visibleDates(")+
   extract("function plottedSubtraction(","async function subtractPlottedLines("),context);
 const indexes=["NASDAQCOM","SP500"];
 const stock=text=>request({indexes},text);
+for (const [instant,expected] of [["2027-01-01T00:05:38Z","2026"],["2027-01-01T05:00:00Z","2027"]]) {
+  const market=vm.runInNewContext(read("assets/stock-indexes.js")+"\nStockIndexes",{
+    Date:class extends Date { constructor(){super(instant);} }
+  });
+  const ytd=market.request({indexes},"Nasdaq YTD");
+  assert.deepEqual([...ytd.period],[expected,expected]);
+  assert.equal(ytd.currentMarketYear,true);
+  assert.equal(market.request({indexes},"Nasdaq last year").currentMarketYear,false);
+}
 const year=Number(new Date().toLocaleDateString("sv-SE",{timeZone:"America/New_York"}).slice(0,4));
 for (const term of ["YTD","this year","year to date","last year","last calendar year"]) {
   const y=String(year-Number(term.startsWith("last")));
@@ -42,4 +51,24 @@ const difference=(ids,period)=>[...context.stockCloseGap({ids,period},days).valu
 assert.deepEqual(difference(indexes),[3,null,null,-2]);
 assert.deepEqual(difference([...indexes].reverse()),[-3,null,null,2]);
 assert.deepEqual(difference(indexes,["2020-03","2020-03"]),[3,null,null,null]);
-console.log("Market date windows, operand order and daily close differences passed.");
+async function testFirstClose() {
+  const series=indexes.map(id=>({id,through:"2026-12",stock_closes:[["2026-12-31",12]]}));
+  const changes=[];
+  const market=vm.runInNewContext(read("assets/stock-indexes.js")+"\nStockIndexes",{
+    Date:class extends Date { constructor(){super("2027-01-01T05:00:00Z");} },
+    data:{series},chartAnalysis:[],DashboardData:{ensure:async()=>{}},
+    ChartCommands:{bounds:([a,b])=>[a+"-01",b+"-12"]},
+    changeSelection:async ids=>{changes.push([...ids]);return true;},
+    setCommandDateRange:range=>changes.push([...range]),draw:()=>changes.push("draw")
+  });
+  const cmd=market.request({indexes},"Nasdaq and S&P 500 YTD");
+  const notice=await market.show(cmd);
+  assert.equal(notice.error,"No stock index closes are available here for 2027 yet.");
+  assert.equal(notice.keepChart,true);
+  assert.deepEqual(changes,[]);
+  for (const s of series) s.stock_closes.push(["2027-01-04",13]);
+  assert.match((await market.show(cmd)).message,/2027-01-04/);
+  assert.deepEqual(changes,[indexes,["2027-01","2027-12"],"draw"]);
+}
+testFirstClose().then(()=>console.log("Market date windows, first close, operand order and daily close differences passed."))
+  .catch(error=>{console.error(error);process.exitCode=1;});
