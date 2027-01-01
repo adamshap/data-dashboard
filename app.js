@@ -20926,6 +20926,7 @@ async function runChartPreset(key,request) {
         if (activity && !outcome.cancelled && matchesActivity(key)) {
           chartText.activity=activityPacks.get(key).engine.settings(key);
           if (key==="imports" || key==="spending") setRangeInputs("3");
+          if (key==="gdp") setRangeInputs("1");
           draw();renderSources();
         }
       }

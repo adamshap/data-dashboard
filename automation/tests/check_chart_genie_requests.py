@@ -12553,11 +12553,23 @@ def run_chart_case(page, case, url, *, live=False):
             }"""):
                 return "miss","AI-sensitive spending must open on the latest complete BEA quarter",tool
         elif tool=="gdp":
+            if not page.evaluate("""()=>{
+                const range=chartRangeSnapshot(), dates=chart.data.labels;
+                return range.years==="1" && range.followLatest && dates.length===5 &&
+                    dates[0]===range.start && dates.at(-1)===range.end &&
+                    stackedChartDatasets().every(d=>d.data.filter(Number.isFinite).length===dates.length);
+            }"""):
+                return "miss","GDP contributions must open at 1Y through the latest quarter",page.evaluate("chartRangeSnapshot()")
             if not check_activity_mode("detail") or not page.evaluate("""()=>{
                 const m=chart.activity.model;
                 return m.parts.length===6 && m.rows.every(r=>Math.abs(r.value-r.values.reduce((a,b)=>a+b,0))<.09);
             }"""):
                 return "miss","GDP contributions did not reconcile",tool
+            if not page.evaluate('chartRangeSnapshot().years==="1" && chart.activity.model.rows.length===5'):
+                return "miss","Detailed GDP lost the default year",tool
+            choose_chart_window(page, {"years":"2"})
+            if not page.evaluate("chart.activity.model.rows.length===9"):
+                return "miss","GDP history did not expand to 2Y",tool
             if not check_activity_mode("change"):
                 return "miss","Missing GDP comparison or export",tool
             panel.locator('[data-control="from"]').select_option(index=5)
@@ -12571,6 +12583,8 @@ def run_chart_case(page, case, url, *, live=False):
             panel.locator('[data-control="broad"]').click()
             if not page.evaluate("!$('date-slider').hidden && stackedChartDatasets().length===4"):
                 return "miss","GDP history controls did not return",tool
+            if not page.evaluate('chartRangeSnapshot().years==="2" && chart.data.labels.length===9'):
+                return "miss","Returning to Broad reset the selected GDP range",tool
         else:
             expect(panel.locator('[data-control="gap"]')).to_have_count(0)
             sources=panel.locator(".forecast-sources")
