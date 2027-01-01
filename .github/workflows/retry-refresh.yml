@@ -1,5 +1,8 @@
 name: Retry temporary dashboard source failures
 on:
+  push:
+    branches: [main]
+    paths: ['.github/build-inputs/source.enc', 'tools/recheck_sources.py']
   workflow_run:
     workflows:
       - "Update ICE Brent curve"
@@ -22,6 +25,7 @@ permissions:
 jobs:
   retry:
     if: >-
+      github.event_name == 'workflow_run' &&
       github.repository == 'adamshap/data-dashboard' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.conclusion == 'failure' &&
@@ -46,3 +50,27 @@ jobs:
         run: |
           sleep 60
           python tools/retry_refresh.py
+  source-recheck:
+    if: >-
+      github.repository == 'adamshap/data-dashboard' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: recheck-updated-dashboard-sources
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/retry_refresh.py
+            /tools/recheck_sources.py
+            /tools/test_source_recheck.py
+      - name: Check recovery safeguards
+        run: python tools/test_source_recheck.py
+      - name: Recheck failed feeds with newer source code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/recheck_sources.py
