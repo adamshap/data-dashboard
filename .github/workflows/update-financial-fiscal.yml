@@ -43,6 +43,10 @@ jobs:
         id: financial
         continue-on-error: true
         run: python automation/report_refresh.py "financial indicators" python -u automation/financial_fiscal.py --only financial
+      - name: Refresh AI-sensitive import components
+        id: imports
+        continue-on-error: true
+        run: python tools/ai_imports.py
       - name: Refresh fiscal indicators
         id: fiscal
         continue-on-error: true
@@ -54,6 +58,11 @@ jobs:
         id: commit
         run: |
           git add assets/wti-futures.json financial-data.json financial-manifest.json fiscal-data.json fiscal-manifest.json assets/chicago-fed-labor-probabilities.json
+          if [ "${{ steps.imports.outcome }}" = success ]; then
+            git add assets/ai-imports.json
+          else
+            echo "::warning::Keeping the previous AI-sensitive import components."
+          fi
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else

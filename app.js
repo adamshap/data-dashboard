@@ -66,6 +66,8 @@ const dashboardSources = [
 ];
 const foreignCatalogs=new Map();
 const budgetProjections=()=>import("./assets/budget-projections.mjs?v="+chartCommandParserVersion);
+const activityModule=()=>import("./assets/real-activity.mjs?v="+chartCommandParserVersion);
+const activityPacks=new Map();
 const projectionOrigin="Budget projections";
 let projectionCatalog, projectionItems=[];
 let chicagoLaborForecastEdition;
@@ -878,6 +880,7 @@ function chartSeries(ids=selected) {
 }
 function chartDateLabel(date) {
   if (date?.length===10) return date;
+  if (typeof chartText!=="undefined" && chartText.activity?.tool==="budget" && date?.endsWith("-12")) return date.slice(0,4);
   return quarterlyChart() ? `Q${+date.slice(5)/3} ${date.slice(0,4)}` : month(date);
 }
 function jobOpeningsLabel(s) {
@@ -2102,13 +2105,14 @@ function stockCloseDates(items,start,end) {
 }
 function visibleDates() {
   const start=$("start").value,end=$("end").value,quarterly=quarterlyChart();
+  const annual=typeof chartText!=="undefined" && chartText.activity?.tool==="budget" && !chartAnalysis.length;
   if (!quarterly && chartAnalysis.every(supportsCloseDates)) {
     const items=chartSeries(chartInputIds());
     if (items.length && items.every(s=>s.stock_closes)) return stockCloseDates(items,start,end);
   }
   return data.dates
     .map((d, i) => ({ d, i }))
-    .filter((x) => x.d >= start && x.d <= end && (!quarterly || +x.d.slice(5) % 3 === 0));
+    .filter((x) => x.d >= start && x.d <= end && (!annual || x.d.endsWith("-12")) && (!quarterly || +x.d.slice(5) % 3 === 0));
 }
 function supportsCloseDates(line) {
   return line.kind==="reference" || (line.selectedGap && line.kind==="subtract");
@@ -2289,6 +2293,7 @@ function retainSeriesColors(next) {
   }
 }
 function applySelection(next,{preserveDateRange=false,newChart=false,standalone=false,analysis=[],deferRender=false}={}) {
+  if (chartText.activity && !matchesActivity(chartText.activity.tool,next)) delete chartText.activity;
   if (newChart) {
     // Sharing a headline series does not make a new chart a custom basket.
     const builder=typeof chartGenie!=="undefined" && chartGenie && $("inflation-builder");
@@ -3351,7 +3356,7 @@ function compactHoverReading(text) {
 }
 function mobileHoverRows(entries,points,mobile=true) {
   const limit=mobile ? 24 : 46;
-  const gdp=entries.every(e=>/^Real GDP(?:, percentage change \(annual rate\)| growth, year\/year) · (CBO |OMB )/.test(e.name));
+  const gdp=entries.every(e=>/^(?:Real GDP, percentage change \(annual rate\)|Real GDP growth, year\/year|Growth of real GDP) · (CBO |OMB )/i.test(e.name));
   // Put a shared measure in the heading. The distinguishing group, age
   // range and state must remain visible even when there is only one line.
   const debt=entries.every(e=>/^Projected debt held by the public \(end of year\) · (?:CBO |OMB )/.test(e.name));
@@ -6055,6 +6060,106 @@ function positionChartOptions() {
     menu.querySelector("summary").focus({preventScroll:true});
   }
 }
+function matchesActivity(tool,ids=selected) {
+  if (tool==="imports") return ids.length===1 && ids[0]==="ai_sensitive_imports";
+  if (tool==="gdp") return ids.length===5 && ids.includes("real_gdp") &&
+    ["consumption","investment","net_exports","government"].every(k=>ids.includes("gdp_contrib_"+k));
+  return tool==="budget" && ids.length===2 && ids.every(id=>id.startsWith("projection_"));
+}
+async function prepareActivity(tool) {
+  const [engine,source]=await Promise.all([activityModule(),tool==="budget"?budgetProjections():
+    presetFile(tool==="imports"?"ai-imports":"gdp-contributions")]);
+  const pack=tool==="budget"?{engine:source,vintages:await source.gdpVintages()}:source;
+  if (tool!=="budget" && !(pack.dates?.length>=(tool==="gdp"?2:13))) throw Error("Incomplete chart history");
+  activityPacks.set(tool,{engine,pack});
+  return engine;
+}
+function activityState() {
+  const state=chartText.activity;
+  if (!state || !activityPacks.has(state.tool) || !matchesActivity(state.tool) || briefingView || scatterView || treasuryCurveQuery || recessionQuery) return;
+  return state;
+}
+function projectionPair(pack) {
+  const series=pack.engine.snapshot(projectionItems).snapshot.series;
+  return selected.map(id=>projectionItems[series.findIndex(s=>s.id===id)]);
+}
+async function changeActivity(fields,pair) {
+  const settings=activityState();
+  if (!settings) return;
+  const {engine,pack}=activityPacks.get(settings.tool);
+  const before=captureChartEdit(),host=$("activity-tools"),notice=host.querySelector(".activity-error");
+  if (host.hasAttribute("aria-busy")) return;
+  notice.hidden=true;
+  const next=engine.settings(settings.tool,{...settings,...fields});
+  if (pair) {
+    host.setAttribute("aria-busy","true");
+    const edit=startChartEditLoad();
+    try {
+      const result=await pack.engine.gdpComparison(...pair);
+      if (edit.stale || activityState()!==settings) return;
+      const outcome=await plotBudgetProjection("",{gdpPreset:true,comparison:result});
+      if (edit.stale || outcome.cancelled) return;
+      if (outcome.error) throw Error(outcome.error);
+    } catch (error) {
+      if (!edit.stale && activityState()===settings) {
+        draw();
+        notice.textContent=error instanceof RangeError?error.message:"Couldn’t load those releases. Try again.";
+        notice.hidden=false;
+      }
+      return;
+    } finally {
+      host.removeAttribute("aria-busy");
+      edit.finish();
+    }
+  }
+  chartText.activity=next;
+  draw();renderSources();
+  rememberChartEdit(before);
+}
+function drawActivity() {
+  const state=activityState();
+  if (!state) return false;
+  const {engine,pack}=activityPacks.get(state.tool);
+  const host=$("activity-tools"),note=$("activity-note");
+  const items=state.tool==="budget"?projectionPair(pack):[];
+  const model=engine.model(state,pack,items,$("start").value,$("end").value);
+  if (model && pack.dates && pack.dates.at(-1)<latest())
+    model.note="Breakdown available through "+chartDateLabel(pack.dates.at(-1))+". "+model.note;
+  host.hidden=false;
+  engine.controls(host,state,pack,items,model,changeActivity);
+  if (!model) return false; // The editable GDP stack and growth lines keep their existing tools.
+  const timeseries=model.type==="stack";
+  document.querySelector(".presets").hidden=!timeseries;
+  if (timeseries) {
+    const calendar=pack.dates.slice(state.mode==="growth"?12:0);
+    syncDateSlider(true,null,calendar);
+  } else $("date-slider").hidden=true;
+  $("legend").hidden=true;
+  $("legend").replaceChildren();
+  syncMobileKey($("legend"),true);
+  $("recessions").closest("label").hidden=true;
+  $("chart-style-hint").hidden=true;
+  $("chart-tooltip").hidden=true;
+  $("empty-chart").hidden=true;
+  $("chart-note").textContent=model.note+" Source: "+model.source+".";
+  note.hidden=false;
+  note.textContent=model.note+" ";
+  if (model.sourceUrl) {
+    const link=document.createElement("a");
+    link.href=model.sourceUrl;link.target="_blank";link.rel="noopener";link.textContent=model.source;
+    note.append(link);
+  } else note.append(model.source);
+  const config=engine.configuration(model);
+  configurePresetBars(config,true);
+  labeledAxes(config.options.scales,12);
+  const canvas=$("chart");
+  canvas.setAttribute("aria-label",model.title+". "+model.subtitle+". "+host.querySelector(".activity-reading").textContent);
+  chart?.destroy();
+  chart=new Chart(canvas,config);
+  chart.activity={engine,model};
+  updateChartDownloadControls(model.rows.length>0,selected);
+  return true;
+}
 function draw() {
   const laborPeriod=chartGenie && syncLaborSelection();
   if (chartGenie) {syncJobFlows();syncInflationBands();}
@@ -6079,7 +6184,12 @@ function draw() {
   if (coverage) coverage.hidden=true;
   if (stackControls && (briefingView || scatterView)) StackAverage.sync(false);
   if (chartGenie && (briefingView || scatterView)) syncReadingOptions([]);
-  if (chartGenie && (drawBriefing() || drawScatter())) {
+  if (chartGenie) {
+    $("activity-tools").hidden=$("activity-note").hidden=true;
+    $("activity-tools").querySelector(".activity-error").hidden=true;
+  }
+  if (chartGenie && (drawBriefing() || drawScatter() || drawActivity())) {
+    if (chart?.activity) { StackAverage.sync(false);syncReadingOptions([]); }
     // The covered time series keeps its analysis, but its edit and remove
     // buttons belong only to that chart. renderChartAnalysis rebuilds them.
     const analysisLegend=$("chart-analysis-legend");
@@ -6239,6 +6349,11 @@ function draw() {
     name.textContent=(d.stack==="contributions" ? pickerSeriesName(s) : legendSeriesName(s))+
       (s.seasonal_adjustment === "NSA" && !(s.timing_scope && s.contribution_scope) ? " (NSA)" : "");
     if (cycle) name.textContent=s.id===cycleSeries[cycle][0]?"Cyclical":"Acyclical";
+    if (s.projection_vintage && chartText.activity?.tool==="budget") {
+      name.setAttribute("aria-label",name.textContent);
+      name.textContent=s.projection_vintage;
+      d.directLabel=s.projection_vintage;
+    }
     const brief=laborPanel?.shortLabels?.get(s.id);
     if (d.laborLabel || d.shareLabel) {
       if (d.laborLabel) {
@@ -6459,7 +6574,8 @@ function draw() {
     cfg.datasets.forEach((dataset,i)=>{if (!dataset.stack) dataset.stack="overlay-"+i;});
   }
   const gutter=directLabels && !chartText.latestValues ? directLabelSpace($("chart").getContext("2d"),cfg.datasets,chartText.seriesLabelSize || 12) : 0;
-  if (chart && (chartText.sfFed || chart.config.plugins?.some(p=>p.id==="sfFedLayout"))) {
+  // Custom activity plugins and axis types belong only to their original chart.
+  if (chart && (chart.activity || chartText.sfFed || chart.config.plugins?.some(p=>p.id==="sfFedLayout"))) {
     chart.destroy();chart=undefined;
   }
   if (chart) {
@@ -6620,12 +6736,13 @@ function dateSliderState(dates,min,max,start,end,quarterly) {
   return {months,start:Math.min(first,last),end:last};
 }
 let sliderMonths=[],sliderDrawPending=false;
-function syncDateSlider(hasDatasets,history) {
+function syncDateSlider(hasDatasets,history,calendar) {
   const host=$("date-slider");
   if(!host) return;
   const state=history ? {months:history.calendar,start:history.calendar.indexOf(history.months[0]),
     end:history.calendar.indexOf(history.date)} :
-    dateSliderState(data.dates,$("start").min || chartHistoryStart(),latest(),$("start").value,$("end").value,quarterlyChart());
+    dateSliderState(calendar || data.dates,calendar?.[0] || $("start").min || chartHistoryStart(),
+      calendar?.at(-1) || latest(),$("start").value,$("end").value,quarterlyChart());
   host.hidden=!hasDatasets || state.months.length<2;
   sliderMonths=host.hidden ? [] : state.months;
   if (host.hidden) {closeDateRange();return;}
@@ -7902,10 +8019,25 @@ async function load(initial = false,recheck) {
     } catch (error) {console.error("Saved budget projections unavailable",error);}
   }
   if (typeof projectionCatalog!=="undefined" && projectionCatalog) refreshed=[...refreshed,projectionCatalog];
+  // BEA component files can change independently of the dashboard manifests.
+  let activityChanged=false;
+  if (!initial && chartGenie && typeof activityPacks!=="undefined" && request===loadRequest) {
+    const state=activityState();
+    if (state && state.tool!=="budget") {
+      const old=activityPacks.get(state.tool).pack;
+      try {
+        await prepareActivity(state.tool);
+        const fresh=activityPacks.get(state.tool).pack;
+        activityChanged=old!==fresh && JSON.stringify(old)!==JSON.stringify(fresh);
+      } catch { /* Keep the last complete file and retry on the next refresh. */ }
+      if (request!==loadRequest) return;
+    }
+  }
   if (version===m.version && refreshed.length===appliedCatalogs.length &&
       refreshed.every((catalog,i)=>catalog===appliedCatalogs[i])) {
     // Market files can publish independently of the monthly catalogs.
     if (chartGenie && request===loadRequest) {
+      if (activityChanged) draw();
       if (typeof briefingView!=="undefined" && (briefingView?.refreshWarning ||
           ["oilCurve","fomcTone"].includes(briefingView?.command.kind))) {
         const view=briefingView, command=view.command;
@@ -8444,6 +8576,10 @@ if (!overviewPage) $("csv").onclick = async () => {
   }
   const ids=briefingView ? [] : displayedScatter ? scatterInputIds(displayedScatter) : chartInputIds();
   if (briefingView?.model.displayOnly || chartCSVRestricted(ids)) return;
+  if (!briefingView && !displayedScatter && chart?.activity) {
+    const m=chart.activity.model;
+    return saveChartCSV(m.csv,m.tool+"-"+m.mode);
+  }
   let rows;
   if (briefingView) rows=briefingView.engine.csvRows(briefingView.model);
   else if (displayedScatter) {
@@ -8958,6 +9094,7 @@ function laborExportTitle() {
 function currentExportTitle() {
   if (typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery) return $("treasury-curve-title").textContent;
   if (typeof recessionChart!=="undefined" && recessionChart) return $("recession-comparison-title").textContent;
+  if (typeof chart!=="undefined" && chart?.activity) return chartText.title || chart.activity.model.title;
   const title=chartText.title || laborExportTitle() || chartTitle();
   if (chartGenie && !chartText.title && !briefingView && !displayedScatter && chartText.seriesLabels==="direct") {
     const label=pngSharedHorizon(title);
@@ -9033,6 +9170,7 @@ async function createChartPNG(title = currentExportTitle()) {
     return createPathPNG(recessionChart,title,$("recession-caption").textContent);
   if (typeof briefingView!=="undefined" && briefingView) return createBriefingPNG(briefingView,title);
   if (displayedScatter) return createScatterPNG(displayedScatter,title);
+  if (chart?.activity) return createBriefingPNG(chart.activity,title);
   const canvas = document.createElement("canvas");
   canvas.width = 2400;
   canvas.height = 1400;
@@ -9195,7 +9333,7 @@ async function createBriefingPNG({engine,model},title) {
   labeledAxes(config.options.scales,38);
   applyAxisTickSizes(config.options.scales,"briefing",28/12);
   // These charts supply their own colors and draw their own keys.
-  if (chartText.sfFed && model.kind!=="expectations" && !(model.kind==="fomcTone" && model.series))
+  if (chartText.sfFed && !["expectations","activity"].includes(model.kind) && !(model.kind==="fomcTone" && model.series))
     SFFedFormat.apply(config,{briefing:model,exporting:true});
   drawExportPlot(ctx,plot,config,90,subtitleY+24);
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("PNG export failed")),"image/png"));
@@ -18015,6 +18153,14 @@ async function restoreOpenChartGenieView(saved) {
   }
   try {
     const {briefing,treasuryCurveQuery:curve,recessionQuery:recession}=saved;
+    const activity=saved.chartText?.activity;
+    if (activity && matchesActivity(activity.tool)) {
+      try {
+        const engine=await prepareActivity(activity.tool);
+        chartText.activity=engine.settings(activity.tool,activity);
+        draw();
+      } catch { $("chart-feedback").textContent="Could not reload the interactive options. Reopen the chart to retry."; }
+    }
     // Rebuild the time-series controls first, including when Back is the
     // only way to reach them from a comparison or an oil curve.
     if (cycleView()) document.querySelector(".chart-commands .command-result").textContent=cycleNote;
@@ -20615,6 +20761,11 @@ async function runChartPreset(key,request) {
     case "inflation-timing":
     case "budget":
     case "imports": {
+      const activity=["imports","gdp","budget"].includes(key);
+      if (activity) {
+        try {await prepareActivity(key);}
+        catch {return {error:"Could not load the real activity chart. Try again.",keepChart:true};}
+      }
       const previous=briefingView;
       briefingView=undefined;
       try {
@@ -20639,6 +20790,11 @@ async function runChartPreset(key,request) {
       if (!outcome.error) {
         if (scatterView) {scatterView=undefined;displayedScatter=undefined;draw();}
         if (treasuryCurveQuery || recessionQuery) showPrimaryChart();
+        if (activity && !outcome.cancelled && matchesActivity(key)) {
+          chartText.activity=activityPacks.get(key).engine.settings(key);
+          if (key==="imports") setRangeInputs("3");
+          draw();renderSources();
+        }
       }
       break;
     }
@@ -20726,7 +20882,7 @@ async function runChartCommand(input,prepared) {
   // Some interactive requests return before the ordinary command handler records a change.
   // A command applied to several plotted series records one edit in the outer dispatcher.
   const revision=historyRevision, before=chartGenie && !chartEditDepth && captureChartEdit();
-  const plain=before && !before.briefing && !before.basket && !before.flow && !before.labor &&
+  const plain=before && !before.chartText?.activity && !before.briefing && !before.basket && !before.flow && !before.labor &&
     !before.treasuryCurveQuery && !before.recessionQuery && !before.scatterView &&
     $("basket-control")?.hidden && $("inflation-bands")?.hidden && $("cyclical-pce")?.hidden!==false;
   const outcome=prepared?.action==="preset" ? await runChartPreset(prepared.key,prepared) : await runChartRequest(input,prepared);
@@ -22517,11 +22673,11 @@ function displayBriefingHistogram(model,engine,restoreStyle) {
   draw();
 }
 
-async function plotBudgetProjection(input,{gdpPreset=false}={}) {
+async function plotBudgetProjection(input,{gdpPreset=false,comparison}={}) {
   const engine=await budgetProjections();
   if (!gdpPreset && !engine.isProjectionRequest(input)) return null;
   try {
-    const result=gdpPreset ? await engine.latestGdpComparison() : await engine.resolve(input,commandChoiceOverrides);
+    const result=comparison || (gdpPreset ? await engine.latestGdpComparison() : await engine.resolve(input,commandChoiceOverrides));
     if (result.error) return result;
     const incoming=engine.snapshot(result.items).snapshot.series;
     const next=result.add ? [...new Set([...selected,...incoming.map(item=>item.id)])] : incoming.map(item=>item.id);
@@ -22530,8 +22686,9 @@ async function plotBudgetProjection(input,{gdpPreset=false}={}) {
     projectionCatalog=engine.snapshot(projectionItems);
     await load();
     if (!await changeSelection(next,{newChart:!result.add})) return {error:"Could not load the budget projections."};
-    const first=result.items.map(item=>item.dates[0][0]).sort()[0];
-    const last=incoming.map(item=>item.through).sort().at(-1);
+    const years=gdpPreset?engine.gdpComparisonRows(result.items).years:null;
+    const first=years?years[0]+"-12":result.items.map(item=>item.dates[0][0]).sort()[0];
+    const last=years?years.at(-1)+"-12":incoming.map(item=>item.through).sort().at(-1);
     if (result.add) setCommandDateRange([[$("start").value,first].sort()[0],[$("end").value,last].sort().at(-1)]);
     else {chartAnalysis.length=0;setAutomaticDateRange([first,last]);}
     draw();renderSources();
@@ -23747,7 +23904,8 @@ function interactiveChartOpen({underCalculator=false}={}) {
   if ((calculatorView && !underCalculator) || recessionQuery || scatterView) return false;
   if (treasuryCurveQuery) return ["nominal","impliedPath"].includes(treasuryCurveQuery.mode);
   if (briefingView) return ["headline","components","spfOutlook","waterfall","oilCurve","expectations","fomcTone"].includes(briefingView.command.kind);
-  return ["inflation-builder","inflation-bands","cyclical-pce","basket-control","job-flows","labor-outcomes"]
+  return Boolean(chartText.activity && matchesActivity(chartText.activity.tool)) ||
+    ["inflation-builder","inflation-bands","cyclical-pce","basket-control","job-flows","labor-outcomes"]
     .some(id=>$(id)?.hidden===false);
 }
 function initChartExportLayout(mobile) {
@@ -23858,6 +24016,7 @@ function mobileChartTitle() {
     if (briefingView.command.kind==="spfOutlook") return "Forecasts";
     return chartText.title || briefingView.model.title;
   }
+  if (activityState()) return {imports:"AI-sensitive imports",gdp:"GDP contributions",budget:"GDP projections"}[chartText.activity.tool];
   if (!$("inflation-builder").hidden) return "Custom inflation";
   if (!$("inflation-bands").hidden) return "Inflation breadth";
   if (!$("cyclical-pce").hidden) return "Cyclical inflation";
@@ -24098,6 +24257,7 @@ function initChartCommands() {
       const overlay=treasuryCurveQuery ? $("treasury-curve-close") : briefingView && $("briefing-exit");
       const nested=active && overlay && (
         (treasuryCurveQuery && briefingView) || briefingView?.command.previousTool ||
+        (chartText.activity && matchesActivity(chartText.activity.tool)) ||
         ["inflation-builder","job-flows","labor-outcomes"].some(id=>!$(id).hidden) ||
         cycleView() || selected.some(id=>/^(?:bands_|above_|timing_)/.test(id)) ||
         chartSeries().some(s=>contributionBreakdowns[s.contribution_scope]));

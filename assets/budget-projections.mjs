@@ -202,6 +202,126 @@ export function isProjectionRequest(text) {
     /\b(?:cbo|omb|budget office|management and budget|budget)\b/i.test(text);
 }
 
+// The public index has content revisions but no series metadata. Refresh these
+// sets with node automation/tests/test_gdp_projections.mjs --print-index.
+// New and revised releases are checked on demand until the next refresh.
+const withGdp = new Set([
+  "34b46d61a578ef21","b250ea44bdb6ba0f","50bb4bd0a98e5974","ce0b3366345f1d80","be0e5156b04de168",
+  "5d464e509200bca7","df402acbfcedbdec","286c3de72cdd4bfc","c7562303fc326408","c63d1680248b4c75",
+  "ef54697ad69c2843","e5e3a75919f133a6","65703b658db84c66","03b18b9f35f05aa8","e5c76a54b94fc9da",
+  "a200190a0b291d45"
+]);
+const withoutGdp = new Set([
+  "dc8739d26e268c93","d392af825f8d1582","4739d45f84ecfb70","f6af20ab3820dd55","48c13c39702d4f21",
+  "2f7f3921209db1bc","60dbf10747485ebc","6c5b106b9dd58fd2","3b7be8df32dd6f9b","be4b96a60c2c6432",
+  "83bee81249649565","ad52a9e141c73efc","1799f3ba06736970","f0564bfd5fe80eeb","c843f13752c7c2dc",
+  "19c36e06ac24f5e5","88c94f5fb3fb21de","1eabdf53d2e332bf","97a37d044916bbb5","7ef74edc6bdace9c",
+  "59241bf33fb1cb27","ccde032f6e2f2fd2","38f00eaf593c49bf","1789c69b1f3b83ce","f70a9060f86c996f",
+  "3480056f3f209231","f950beb4eb913b41","b0c66609261c28c6","e15309a80f5df76f","d4c11a25f10623bf",
+  "2c8f87c58611882d","6492dc2f45ed9ed7","4cae1a458eab90b0","88f6a3efc3aad3d3","a0e72d59ef40c025",
+  "d8b04fc6e8ca2518","7647123281180b4f","cf4b723e641c73f8","0f0046f51c50039a","5b27667fa01529ca",
+  "4ca1210aecd988ca","a51958446cb028b6","957f7d2a4573bdf0","d07b6ba965f81173","78fd4dd8ba4e3abc",
+  "c821c7e5d56e70d8","eba76dd7018bbfef","255b8eb759f9c051","851827674eadf50e","746d8477e190e9b3"
+]);
+
+const gdpVintage = /^(?:cbo-\d{4}-(?:0[1-9]|1[0-2])|omb-\d{4})$/;
+
+async function gdpItem(index,vintage) {
+  if (!index[vintage] || withoutGdp.has(index[vintage].version)) return;
+  const rows=await archive(index,vintage);
+  // OMB also labels Q4/Q4 growth as annual, calendar-year data. Match the
+  // year/year title explicitly. Prefer CBO's regular outlook when both exist.
+  const annual=rows.filter(row=>row.frequency==="Annual" && row.basis==="Calendar year" && row.unit==="Percent");
+  const item=vintage.startsWith("omb-")
+    ? annual.find(row=>row.name==="Real GDP growth, year/year")
+    : annual.find(row=>row.code==="economic_projections_calendar_real_gdp_pct_change") ??
+      annual.find(row=>row.code==="long_term_economic_rates_real_gdp_growth");
+  return item && {...item,vintage};
+}
+
+export async function gdpVintages() {
+  const index=await readFile("index.json");
+  const releases=Object.keys(index).filter(key=>gdpVintage.test(key));
+  for (const vintage of releases) {
+    const {version}=index[vintage];
+    if (withGdp.has(version) || withoutGdp.has(version)) continue;
+    const item=await gdpItem(index,vintage);
+    if (item && projectionYears(item)) withGdp.add(version);
+    else withoutGdp.add(version);
+  }
+  return releases.filter(key=>withGdp.has(index[key].version))
+    .sort((a,b)=>a.slice(0,3).localeCompare(b.slice(0,3)) || b.localeCompare(a));
+}
+
+function checkGdpPair(first,second) {
+  if (![first,second].every(key=>typeof key==="string" && gdpVintage.test(key)))
+    throw new TypeError("Choose two valid CBO or OMB GDP releases.");
+  if (first===second) throw new RangeError("Choose two distinct GDP releases.");
+}
+
+export async function gdpComparison(first,second) {
+  checkGdpPair(first,second);
+  const index=await readFile("index.json");
+  const items=await Promise.all([first,second].map(async vintage=>{
+    const item=await gdpItem(index,vintage);
+    if (!item) throw new RangeError("No annual calendar-year real GDP growth projection for "+releaseLabel(vintage)+".");
+    return item;
+  }));
+  sharedGdpYears(items);
+  return {items};
+}
+
+// Keep the original archive items intact for snapshots, including their history.
+function projectionYears({vintage,dates,frequency,basis,unit,name}) {
+  if (!Array.isArray(dates) || (frequency && frequency!=="Annual") || (basis && basis!=="Calendar year") ||
+      (unit && unit!=="Percent") || /\bQ4\b/i.test(name)) return null;
+  const start=Number(vintage.slice(4,8))-(vintage.startsWith("omb-") ? 1 : 0);
+  const values=new Map();
+  for (const point of dates) {
+    if (!Array.isArray(point)) return null;
+    const [date,value]=point;
+    if (!/^\d{4}(?:-12)?$/.test(date)) return null;
+    const year=Number(String(date).slice(0,4));
+    if (year<start) continue;
+    if (!Number.isFinite(value) || values.has(year)) return null;
+    values.set(year,value);
+  }
+  if (!values.size) return null;
+  const from=Math.min(...values.keys()), through=Math.max(...values.keys());
+  return through-from+1===values.size ? {from,through,values} : null;
+}
+
+function sharedGdpYears(items) {
+  const [a,b]=items.map(item=>{
+    const years=projectionYears(item);
+    if (!years) throw new RangeError("Missing, duplicate or invalid annual GDP projections for "+releaseLabel(item.vintage)+".");
+    return years;
+  });
+  if (a.from>b.through || b.from>a.through)
+    throw new RangeError("These releases have no overlapping calendar-year GDP projections.");
+  return {from:Math.max(a.from,b.from),through:Math.min(a.through,b.through),left:a.values,right:b.values};
+}
+
+export function gdpComparisonRows(items) {
+  if (!Array.isArray(items) || items.length!==2) throw new TypeError("Expected two GDP projections.");
+  checkGdpPair(items[0]?.vintage,items[1]?.vintage);
+  const {from,through,left,right}=sharedGdpYears(items);
+  const years=[],first=[],second=[],gap=[],firstIndex=[],secondIndex=[];
+  let a=100,b=100;
+  for (let year=from;year<=through;year++) {
+    const x=left.get(year),y=right.get(year);
+    years.push(year);
+    first.push(x);
+    second.push(y);
+    gap.push(y-x);
+    a*=1+x/100;
+    b*=1+y/100;
+    firstIndex.push(a);
+    secondIndex.push(b);
+  }
+  return {years,first,second,gap,firstIndex,secondIndex};
+}
+
 // Use the newest available GDP growth vintage for each agency independently.
 export async function latestGdpComparison() {
   const index=await readFile("index.json");

@@ -1,0 +1,140 @@
+// Run with node automation/tests/test_gdp_projections.mjs. Add --print-index
+// to regenerate the two revision sets in assets/budget-projections.mjs.
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {readFileSync} from "node:fs";
+import {gunzipSync} from "node:zlib";
+import {gdpVintages,gdpComparison,gdpComparisonRows,latestGdpComparison} from "../../assets/budget-projections.mjs";
+
+const root=new URL("../../projection-data/",import.meta.url);
+const index=JSON.parse(readFileSync(new URL("index.json",root)));
+const start=v=>v.startsWith("omb") ? Number(v.slice(4))-1 : Number(v.slice(4,8));
+const end=item=>Number(item.dates.at(-1)[0].slice(0,4));
+
+// Check the public archives locally by title, independently of the lookup codes.
+const expected=new Map(),withGdp=[],withoutGdp=[];
+for (const [vintage,{file,version}] of Object.entries(index)) {
+  const rows=JSON.parse(gunzipSync(readFileSync(new URL(file,root))));
+  const annual=rows.filter(r=>r.frequency==="Annual" && r.basis==="Calendar year" && r.unit==="Percent");
+  const item=vintage.startsWith("omb-") ? annual.find(r=>r.name==="Real GDP growth, year/year") :
+    annual.find(r=>r.name==="Real GDP, percentage change (annual rate)") ?? annual.find(r=>r.name==="Growth of real GDP");
+  const dates=item?.dates.filter(([date])=>Number(date.slice(0,4))>=start(vintage));
+  if (dates?.length && dates.every(([date,value],i)=>date===(start(vintage)+i)+"-12" && Number.isFinite(value))) {
+    expected.set(vintage,{...item,vintage});
+    withGdp.push(version);
+  } else withoutGdp.push(version);
+}
+
+function formatRevisions(name,versions) {
+  const lines=[];
+  for(let i=0;i<versions.length;i+=5) lines.push("  "+versions.slice(i,i+5).map(v=>JSON.stringify(v)).join(","));
+  return "const "+name+" = new Set([\n"+lines.join(",\n")+"\n]);";
+}
+
+if (process.argv.includes("--print-index")) {
+  console.log(formatRevisions("withGdp",withGdp));
+  console.log(formatRevisions("withoutGdp",withoutGdp));
+  process.exit(0);
+}
+
+const calls=[],fixtures=new Map();
+function fixture(vintage,rows) {
+  const body=JSON.stringify(rows);
+  const file=vintage+".json.gz";
+  index[vintage]={file,version:createHash("sha256").update(body).digest("hex").slice(0,16)};
+  fixtures.set(file,body);
+}
+
+const originalFetch=globalThis.fetch;
+try {
+  globalThis.fetch=async url=>{
+    const file=url.pathname.split("/").pop();
+    calls.push(file);
+    if (file==="index.json") return Response.json(index);
+    assert.equal(url.searchParams.get("v"),index[file.split(".")[0]].version);
+    return new Response(fixtures.get(file) ?? readFileSync(url));
+  };
+
+  const vintages=await gdpVintages();
+  const sorted=[...expected.keys()].sort().reverse();
+  assert.deepEqual(vintages,["cbo","omb"].flatMap(agency=>sorted.filter(v=>v.startsWith(agency))));
+  assert.deepEqual(calls.splice(0),["index.json"],"Refresh the revision sets with --print-index");
+  const cbo="cbo-2026-02",omb="omb-2027";
+  const {items}=await gdpComparison(cbo,omb);
+  assert.deepEqual(calls.splice(0),["index.json",index[cbo].file,index[omb].file]);
+  assert.deepEqual(items,[expected.get(cbo),expected.get(omb)]);
+  const rows=gdpComparisonRows(items);
+  assert.deepEqual(rows.years,Array.from({length:11},(_,i)=>2026+i));
+  assert.deepEqual(rows.first.slice(0,2),[2.364,1.861]);
+  assert.deepEqual(rows.second.slice(0,2),[3.1,3.1]);
+  assert.ok(Math.abs(rows.gap[0]-.736)<1e-12);
+  assert.ok(Math.abs(rows.firstIndex[1]-104.26899404)<1e-10);
+  assert.ok(Math.abs(rows.secondIndex[1]-106.2961)<1e-10);
+  const reversed=gdpComparisonRows((await gdpComparison(omb,cbo)).items);
+  assert.deepEqual(reversed.gap,rows.gap.map(x=>-x));
+  assert.deepEqual(reversed.secondIndex,rows.firstIndex);
+  assert.deepEqual(calls.splice(0),["index.json"]);
+  const latest=await latestGdpComparison();
+  assert.equal(latest.add,false);
+  assert.deepEqual(latest.items,["cbo","omb"].map(agency=>expected.get(vintages.find(v=>v.startsWith(agency)))));
+  const ombPair=await gdpComparison("omb-2018",omb);
+  assert.deepEqual(gdpComparisonRows(ombPair.items).years,[2026,2027]);
+  const cboPair=await gdpComparison(cbo,"cbo-2025-09");
+  assert.deepEqual(gdpComparisonRows(cboPair.items).years,[2026,2027,2028]);
+
+  // Exercise each release through the loader and every distinct pair in memory.
+  for (const first of expected.values()) for (const second of expected.values()) {
+    if (first===second) continue;
+    const from=Math.max(start(first.vintage),start(second.vintage));
+    const through=Math.min(end(first),end(second));
+    if (from>through) {
+      assert.throws(()=>gdpComparisonRows([first,second]),/no overlapping/);
+      continue;
+    }
+    const result=gdpComparisonRows([first,second]);
+    assert.deepEqual(result.years,Array.from({length:through-from+1},(_,i)=>from+i));
+    for (const series of Object.values(result)) {
+      assert.equal(series.length,result.years.length);
+      assert.ok(series.every(Number.isFinite));
+    }
+  }
+
+  for (const vintage of vintages) {
+    const partner=vintages.find(v=>v!==vintage && start(v)<=end(expected.get(vintage)) &&
+      start(vintage)<=end(expected.get(v)));
+    if (!partner) continue;
+    const {items}=await gdpComparison(vintage,partner);
+    assert.deepEqual(items,[expected.get(vintage),expected.get(partner)]);
+  }
+
+  await assert.rejects(gdpComparison(cbo,cbo),/distinct/);
+  await assert.rejects(gdpComparison(cbo,"omb-2017"),/annual calendar-year/);
+  await assert.rejects(gdpComparison(cbo,"omb-1000"),/annual calendar-year/);
+  const sample=dates=>[{vintage:cbo,dates},items[1]];
+  assert.throws(()=>gdpComparisonRows(sample([["2026-12",1],["2028-12",1]])),/Missing/);
+  assert.throws(()=>gdpComparisonRows(sample([["2026-12",null]])),/Missing/);
+  assert.throws(()=>gdpComparisonRows(sample([["2026-12",1],["2026-12",2]])),/duplicate/);
+  assert.throws(()=>gdpComparisonRows([items[0],{...items[1],name:"Real GDP growth, Q4/Q4"}]),/invalid/);
+  assert.throws(()=>gdpComparisonRows([{...items[0],basis:"Fiscal year"},items[1]]),/invalid/);
+  const single=gdpComparisonRows(sample([["2025-12",5],["2026-12",0]]));
+  assert.deepEqual(single.years,[2026]);
+  assert.deepEqual(single.firstIndex,[100]);
+
+  // New archives and replacements are discovered without scanning unchanged releases.
+  fixture("omb-2017",[{...items[1],dates:[["2016-12",2]]}]);
+  fixture("omb-2099",[{...items[1],name:"Real GDP growth, Q4/Q4",dates:[["2098-12",2]]}]);
+  fixture("cbo-2099-01",[{...items[0],basis:"Fiscal year",dates:[["2099-09",3]]}]);
+  fixture("omb-2098",[{...items[1],dates:[["2097-12",2],["2099-12",2]]}]);
+  calls.length=0;
+  const updated=await gdpVintages();
+  assert.deepEqual(updated,[...vintages,"omb-2017"]);
+  assert.deepEqual(calls.splice(0),["index.json","omb-2017.json.gz","omb-2099.json.gz","cbo-2099-01.json.gz","omb-2098.json.gz"]);
+  assert.deepEqual(await gdpVintages(),updated);
+  assert.deepEqual(calls,["index.json"]);
+  await assert.rejects(gdpComparison("omb-2017",cbo),/no overlapping/);
+  await assert.rejects(gdpComparison("omb-2099",cbo),/annual calendar-year/);
+  await assert.rejects(gdpComparison("cbo-2099-01",cbo),/annual calendar-year/);
+  console.log("GDP projection checks passed for "+vintages.length+" vintages.");
+} finally {
+  globalThis.fetch=originalFetch;
+}

@@ -2452,7 +2452,7 @@ body[data-dashboard="genie"] .chart-commands {
 .chart-section:has(> .recession-comparison:not([hidden])) > .chart-tools > .toolbar,
 .chart-section:has(> .recession-comparison:not([hidden])) >
   :is(.chart-legend-row, #chart-analysis-legend, #chart-event-legend, .scatter-heading, .canvas-wrap, .presets, .date-slider, .range-group, .sources, #chart-style-hint,
-      #inflation-controls, #inflation-builder, #inflation-bands, #cyclical-pce, #inflation-coverage, #job-flows, #labor-outcomes) {
+      #inflation-controls, #inflation-builder, #inflation-bands, #cyclical-pce, #inflation-coverage, #job-flows, #labor-outcomes, #activity-tools, #activity-note) {
   display: none !important;
 }
 #treasury-curve .recession-comparison-header {position:relative; align-items:end; gap:8px; margin-bottom:12px}
@@ -4856,6 +4856,45 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   #fomc-next-speaker {font-size:13px;}
   #fomc-next-speaker span {margin-left:0;}
 }
+/* Real activity presets use the same compact view switch on all screens. */
+#activity-tools {margin:10px 0 6px;color:#173957;min-width:0;font-variant-numeric:tabular-nums;}
+#activity-tools[hidden],#activity-tools [hidden],#activity-note[hidden] {display:none!important;}
+#activity-tools:not([hidden]) ~ .chart-tools .series-control {display:none;}
+.activity-row,.activity-fields,.activity-fields label,.activity-key {display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
+.activity-row {justify-content:space-between;}
+.activity-fields label {font-size:14px;color:#45617a;}
+.activity-fields select {border:1px solid #cadbe8;background:#f6f9fc;border-radius:8px;min-height:38px;font:inherit;color:#143650;max-width:100%;padding:4px 7px;}
+.activity-views {display:flex;gap:2px;background:#f0f4f8;border-radius:10px;padding:3px;max-width:100%;}
+.activity-views button {font:inherit;font-size:15px;padding:7px 15px;min-height:34px;border:0;background:transparent;border-radius:8px;color:#254b6b;}
+.activity-views button[aria-pressed=true] {background:#fff;color:#113956;box-shadow:0 1px 4px #173e6530;font-weight:600;}
+.activity-unit,.activity-error {margin-top:10px;font-size:14px;color:#536d86;}
+.activity-error {color:#993735;}
+.activity-reading {font-weight:600;font-size:17px;margin:3px 0 7px;}
+.activity-key {gap:5px;}
+#activity-tools .activity-chip {display:inline-flex;align-items:center;gap:6px;min-height:34px;border:1px solid #d4e2ed;background:#fff;border-radius:8px;padding:5px 9px;color:#183950;font:inherit;font-size:14px;}
+.activity-chip i {height:14px;width:14px;flex:none;border-radius:3px;background:var(--activity-color);display:grid;place-items:center;}
+.activity-chip b {font-weight:600;margin-left:auto;}
+button.activity-chip[aria-pressed=true] i:after {content:"";width:5px;height:8px;border:solid white;border-width:0 2px 2px 0;transform:rotate(43deg) translate(-1px,-1px);}
+button.activity-chip[aria-pressed=true]:is(:nth-child(2),:nth-child(3),:nth-child(4)) i:after {border-color:#213950;}
+button.activity-chip[aria-pressed=false] i {background:#fff;box-shadow:inset 0 0 0 1px #98b3cb;}
+#activity-tools button.activity-chip:hover {border-color:#7faacc;}
+#activity-tools[aria-busy=true] .activity-row {pointer-events:none;opacity:.65;}
+@media(max-width:640px) {
+  .activity-fields:not(:empty),.activity-key:not(:empty) {width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}
+  .activity-fields label {flex-direction:column;align-items:stretch;gap:3px;min-width:0;}
+  .activity-fields select {min-width:0;padding-inline:4px;font-size:16px;min-height:44px;}
+  .activity-views button {font-size:14px;padding-inline:10px;min-height:38px;}
+  #activity-tools .activity-chip {font-size:13px;gap:4px;padding-inline:6px;}
+  #activity-tools button.activity-chip {min-height:44px;}
+  .activity-unit {font-size:13px;}
+  .activity-reading {font-size:16px;}
+}
+@media(max-width:365px) {
+  #activity-tools .activity-chip {font-size:12px;gap:3px;padding-inline:4px;}
+  .activity-chip i {height:11px;width:11px;}
+  .activity-views button {padding-inline:8px;}
+}
+
 /* An editable key replaces the second legend on comparison charts. */
 #fomc-tools label[hidden],#fomc-appearance label[hidden],#fomc-tools select[hidden],
 #fomc-tools:not([data-comparing]) .compare-lines {display:none!important;}

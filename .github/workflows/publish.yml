@@ -34,6 +34,7 @@ jobs:
           python tools/test_incidents.py
           python tools/test_refresh_slot.py
           node tools/check-dashboard-startup.cjs
+          node --test tools/test_gdp_contributions.mjs automation/tests/test_gdp_projections.mjs automation/tests/test_real_activity_models.mjs
           node --check tools/private-build.cjs
           node tools/test-private-build.cjs
           node automation/tests/test_chart_axes.js
@@ -54,7 +55,8 @@ jobs:
           python-version: '3.13'
       - name: Verify public data adapters and committed histories
         run: |
-          python -m pip install openpyxl==3.1.5 xlrd==2.0.2 lxml==6.1.1
+          python -m pip install openpyxl==3.1.5 xlrd==2.0.2 lxml==6.1.1 requests==2.34.2
+          python automation/tests/testAiImports.py
           python automation/tests/test_chart_genie_test_plan.py
           python tools/test_fomc_tone.py
           python -m pip install numpy==2.4.6

@@ -520,6 +520,16 @@
           <button type="button">Use available dates</button>
         </div>
         <p class="chart-pending" role="status">Loading chart…</p>
+        <section id="activity-tools" aria-label="Real activity chart controls" hidden>
+          <div class="activity-row">
+            <div class="activity-views" role="group" aria-label="View"></div>
+            <div class="activity-fields"></div>
+          </div>
+          <div class="activity-unit"></div>
+          <div class="activity-reading"></div>
+          <div class="activity-key"></div>
+          <div class="activity-error" role="status" hidden></div>
+        </section>
         <div class="chart-tools">
           <div class="toolbar">
             <div class="series-control">
@@ -770,6 +780,7 @@
           </div>
         </div>
         <p class="note" id="expectations-note" hidden></p>
+        <p class="note" id="activity-note" hidden></p>
         <div class="range-group">
           <label>From<span id="mobile-start" aria-hidden="true">Choose month</span><input type="month" id="start" /></label
           ><label>To<span id="mobile-end" aria-hidden="true">Choose month</span><input type="month" id="end" /></label>
