@@ -138,6 +138,7 @@ jobs:
           python tools/test_incidents.py
           python tools/test_refresh_slot.py
           python tools/test_monitor_release.py
+          python tools/test_public_automatic_repair.py
           python tools/test_recover_genie_data.py
           python -m unittest discover -s automation/tests
           python automation/validate_barometers.py --group inflation
@@ -216,7 +217,6 @@ jobs:
           printf 'catalogs=%s\n' "$catalogs" >> "$GITHUB_OUTPUT"
           release="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           python automation/dial_details.py _site/assets/dial-details.json "$RUNNER_TEMP/previous-dials.json"
-          cp _site/assets/dial-details.json "$RUNNER_TEMP/candidate-dials.json"
           printf '%s\n' "$release" > _site/chart-genie-release.txt
           # Queued publications build current main, which can be newer than the triggering SHA.
           printf '%s %s\n' "$release" "$(git rev-parse HEAD)" > _site/release-revision.txt
@@ -226,6 +226,9 @@ jobs:
         id: forecasts
         run: |
           python tools/test_forecast_checks.py
+          GH_TOKEN="${{ github.token }}" python tools/repair_forecasts.py \
+            "$RUNNER_TEMP/previous-dials.json" _site/assets/dial-details.json
+          cp _site/assets/dial-details.json "$RUNNER_TEMP/candidate-dials.json"
           python automation/tests/check_forecast_disclosures.py \
             --previous "$RUNNER_TEMP/previous-dials.json" --candidate "$RUNNER_TEMP/candidate-dials.json"
           echo "sha=$(sha256sum "$RUNNER_TEMP/candidate-dials.json" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
