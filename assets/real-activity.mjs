@@ -278,7 +278,7 @@ export function configuration(m,exporting=false) {
   const numeric={...axis,stacked:stack,grid,grace:change?"18%":"5%",
     ticks:{...axis.ticks,maxTicksLimit:6,callback:n=>Number(n.toFixed(2))}};
   const plugins=[];
-  if (change) plugins.push({id:"activityChange",afterDatasetsDraw(chart){
+  if (change && m.showValues!==false) plugins.push({id:"activityChange",afterDatasetsDraw(chart){
     const {ctx,chartArea:a}=chart;
     ctx.save();
     ctx.font="600 "+12*scale+'px "Source Sans"';

@@ -300,7 +300,7 @@ function comparisonConfig(model,exporting,palette) {
       const y=chart.scales.y.getPixelForValue(i)/k;
       const color=range?blue:palette[r.index];
       if (!range) {ctx.fillStyle=color;ctx.fillRect(2,y-7,4,14);}
-      text(r.label,range?2:11,y,"left",ink,false,left-(range?14:24));
+      if (model.showLabels!==false) text(r.label,range?2:11,y,"left",ink,false,left-(range?14:24));
       const a=range?r.p25:r.before,b=range?r.p75:r.after;
       if (a!==null && b!==null) {
         ctx.fillStyle=range?band:color;
@@ -314,7 +314,7 @@ function comparisonConfig(model,exporting,palette) {
         if(b!==null) dot(x(b),y,color,false,a!==null && Math.abs(x(a)-x(b))<5?2.7:5);
       }
       const numbers=range?[rate(b),rate(r.estimate),rate(a)]:[signed(r.delta),rate(b),rate(a)];
-      numbers.slice(0,count).forEach((s,j)=>text(s,column(j),y,"right",j===1?ink:muted,j===1,col-2));
+      if (model.showValues!==false) numbers.slice(0,count).forEach((s,j)=>text(s,column(j),y,"right",j===1?ink:muted,j===1,col-2));
     });
     ctx.restore();
   }};
@@ -421,12 +421,12 @@ export function expectationConfig(model,exporting,palette) {
         ctx.fillStyle="#fff";
         ctx.fillRect(x-width/2,baseline-(phone?11:13),width,phone?14:16);
         ctx.fillStyle=focused?"#154974":ink;
-        ctx.fillText(value,x,baseline,dx-2);
+        if (model.showValues!==false) ctx.fillText(value,x,baseline,dx-2);
         ctx.font=(focused?"600 ":"")+size+'px "Source Sans", sans-serif';
         ctx.fillStyle=focused?"#154974":"#405c73";
         const name=b.label.replace("-","- ");
         const label=dx<51 ? name.replace("Michigan","Mich.").replace("Cleveland","Cleve.") : name;
-        label.split(" ").forEach((line,j)=>ctx.fillText(line,x,g.bottom+(phone?14:19)+j*(size+1),dx-2));
+        if (model.showLabels!==false) label.split(" ").forEach((line,j)=>ctx.fillText(line,x,g.bottom+(phone?14:19)+j*(size+1),dx-2));
       }
       ctx.restore();
     }

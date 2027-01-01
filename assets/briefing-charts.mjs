@@ -1,5 +1,5 @@
 import {switchOutlook,forecastBars,forecastDifference,referenceIds,spfInflationRequest} from "./outlook-sources.mjs";
-import {expectationIds,expectationModel,expectationRows,expectationConfig} from "./inflation-expectations.mjs?v=14";
+import {expectationIds,expectationModel,expectationRows,expectationConfig} from "./inflation-expectations.mjs?v=15";
 import {fomcModel,fomcRows,fomcConfig,toneControls} from "./fomc-tone.mjs?v=10";
 export {comparisonControls} from "./comparison-series.mjs?v=1";
 export {toneKeys} from "./fomc-tone.mjs?v=10";
@@ -568,7 +568,7 @@ const groupedBarWidth=720;
 const briefingLabels={
   id:"briefingLabels",
   afterDatasetsDraw(chart,_,opts) {
-    if(!opts.enabled || (!opts.panel && chart.width<groupedBarWidth))return;
+    if(!opts.enabled || (!opts.panel && chart.width<groupedBarWidth && chart.data.datasets.length>1))return;
     const ctx=chart.ctx, size=opts.exporting?25:11;
     ctx.save();
     ctx.font=opts.panel ? "600 "+(opts.exporting?28:13)+"px Source Sans, sans-serif" : size+"px Source Sans, sans-serif";
@@ -587,11 +587,11 @@ const briefingLabels={
       const slot=neighbor ? Math.abs(neighbor.x-bar.x) : chart.chartArea.width;
       const width=Math.max(1,slot-size*.4);
       if (opts.panel) {
-        ctx.fillText(label,bar.x,bar.y+sign*(opts.exporting?23:10),width);
+        if (opts.showValues!==false) ctx.fillText(label,bar.x,bar.y+sign*(opts.exporting?23:10),width);
         return;
       }
-      ctx.fillText(dataset.shortLabel,bar.x,bar.y+sign*(size+6),width);
-      ctx.fillText(label,bar.x,bar.y+sign*5+(value<0?size*2+3:0),width);
+      if (opts.showLabels!==false) ctx.fillText(dataset.shortLabel,bar.x,bar.y+sign*(size+6),width);
+      if (opts.showValues!==false) ctx.fillText(label,bar.x,bar.y+sign*5+(value<0?size*2+3:0),width);
     }));
     ctx.restore();
   }
@@ -932,6 +932,7 @@ function waterfallConfig(model,exporting) {
         labelY=height+sign*(size*.25+length+font*.75);
       }
       ctx.strokeStyle="#fff";ctx.lineWidth=size*.29;ctx.setLineDash([]);
+      if (model.showValues===false) return;
       ctx.strokeText(reading(b),rect.x,labelY,labelWidth);
       ctx.fillText(reading(b),rect.x,labelY,labelWidth);
     });
@@ -1127,6 +1128,16 @@ async function prepareBrentHistory(model) {
     const top=(high-block.high)/(high-low),height=(block.high-block.low)/(high-low);
     layers.forEach((layer,i)=>traceBrentInk(mask,i,block,layer,top,height));
     // Keep at most the active tooltip image decoded, even for many years.
+    // Keep the last display tile for the optional end labels and PNG.
+    if (block===model.blocks.at(-1)) {
+      const column=model.rows.length-1-block.index;
+      layers.forEach((layer,i)=>{
+        const tile=document.createElement("canvas");
+        tile.width=128;tile.height=64;
+        tile.getContext("2d").drawImage(picture,column*128,1152+i*64,128,64,0,0,128,64);
+        layer.tile=tile;
+      });
+    }
     picture.removeAttribute("src");
   }
   for (const {path,end} of layers) path.lineTo(model.rows.length-1,end);
@@ -1159,10 +1170,10 @@ function brentHistoryLayer(model,exporting) {
       ctx.strokeStyle=model.lines[i].color;
       ctx.lineWidth=chart.data.datasets[i].borderWidth;
       ctx.stroke(line);
-      points.push({x:right,y:y0+height*end});
+      points.push({x:right,y:y0+height*end,tile:layers[i].tile});
     });
     ctx.restore();
-    drawOilDates(chart,{directLabels:model.directLabels,curves},exporting,points);
+    drawOilDates(chart,{directLabels:model.directLabels,showValues:model.showValues,curves},exporting,points);
     if (exporting || hover==null || !model.rows[hover]) return;
     const block=model.blocks.find(b=>b.dates[hover-b.index]);
     if (activeBlock!==block) {
@@ -1196,20 +1207,20 @@ function oilHistoryConfig(model,exporting) {
     backgroundColor:l.color,borderColor:l.color,borderWidth:exporting?4:2,
     spanGaps:false,pointRadius:exporting?6:2.5,pointHitRadius:6}));
   const ends={id:"oilHistoryEnds",afterDatasetsDraw(chart) {
-    if (!model.directLabels) return;
+    if (!model.directLabels && !model.showValues) return;
     const points=[],curves=[];
     for (const [i,line] of lines.entries()) {
       const point=chart.getDatasetMeta(i).data.findLast(p=>!p.skip);
       if (point) {
-        points.push(point);
+        points.push({x:point.x,y:point.y,value:chart.data.datasets[i].data.findLast(Number.isFinite)});
         curves.push({caption:line.name,color:chart.data.datasets[i].borderColor});
       }
     }
-    drawOilDates(chart,{directLabels:true,curves},exporting,points);
+    drawOilDates(chart,{directLabels:model.directLabels,showValues:model.showValues,curves},exporting,points);
   }};
   return {type:"line",plugins:displayOnly?[brentHistoryLayer(model,exporting)]:[briefingLabels,ends],data:{labels,datasets},
     options:{responsive:!exporting,maintainAspectRatio:false,animation:false,
-      layout:{padding:{right:model.directLabels?(exporting?143:64):0}},
+      layout:{padding:{right:model.showValues?(exporting?193:84):model.directLabels?(exporting?143:64):0}},
       interaction:{mode:"index",axis:"x",intersect:false},
       plugins:{briefingLabels:{enabled:false},legend:{display:!model.directLabels,labels:{font:{size},boxWidth:size*1.5},onClick:()=>{}},
         tooltip:{enabled:!displayOnly,callbacks:{
@@ -1228,20 +1239,21 @@ function oilHistoryConfig(model,exporting) {
 
 function oilLayout(model,exporting) {
   const compact=typeof window!=="undefined" && window.innerWidth<560;
-  return {padding:{right:model.directLabels?(exporting?236:compact?65:100):0}};
+  return {padding:{right:model.showValues?(exporting?236:compact?84:105):model.directLabels?(exporting?236:compact?65:100):0}};
 }
 
 function drawOilDates(chart,model,exporting,points) {
-  if (!model.directLabels) return;
+  if (!model.directLabels && !model.showValues) return;
   const {ctx,chartArea:area,width}=chart, size=exporting?28:12;
-  const rows=points.map(({x,y},i)=>({x,y,anchor:y,curve:model.curves[i]})).sort((a,b)=>a.y-b.y);
-  const gap=Math.min(size*1.5,(area.height-size)/Math.max(1,rows.length-1));
+  const rows=points.map(({x,y,tile,value},i)=>({x,y,tile,value,anchor:y,curve:model.curves[i]})).sort((a,b)=>a.y-b.y);
+  const extra=model.showValues && model.directLabels ? size*1.45 : 0;
+  const gap=Math.min(size*1.5+extra,(area.height-size-extra)/Math.max(1,rows.length-1));
   let edge=area.top+size/2;
   for (const row of rows) {
     row.y=Math.max(edge,row.y);
     edge=row.y+gap;
   }
-  edge=area.bottom-size/2;
+  edge=area.bottom-size/2-extra;
   for (let i=rows.length-1;i>=0;i--) {
     rows[i].y=Math.min(edge,rows[i].y);
     edge=rows[i].y-gap;
@@ -1252,7 +1264,7 @@ function drawOilDates(chart,model,exporting,points) {
   ctx.textBaseline="middle";
   ctx.lineWidth=size/10;
   const left=area.right+size;
-  for (const {x,y,anchor,curve} of rows) {
+  for (const {x,y,anchor,curve,tile,value} of rows) {
     ctx.fillStyle=ctx.strokeStyle=curve.color;
     // Shorter contracts can end several ticks before the rightmost point.
     // A dotted leader keeps that gap distinct from observed prices.
@@ -1262,7 +1274,15 @@ function drawOilDates(chart,model,exporting,points) {
     ctx.lineTo(left-size/4,y);
     ctx.stroke();
     const date=curve.caption || (!exporting && width<560 ? curve.through.slice(0,3)+" ’"+curve.asOf.slice(2,4) : curve.through);
-    ctx.fillText((curve.estimated?"≈ ":"")+date,left,y,width-left-2);
+    if (model.directLabels) ctx.fillText((curve.estimated?"≈ ":"")+date,left,y,width-left-2);
+    if (model.showValues) {
+      // Licensed settlements remain display images. Only WTI has numeric observations.
+      const price=value ?? curve.points?.at(-1)?.[1];
+      if (tile) ctx.drawImage(tile,left,y+extra-size*1.17,size*4.68,size*2.34);
+      else if (curve.months) ctx.drawImage(brentImages.get(curve).layer,(curve.months.length-1)*128,1024,128,64,
+        left,y+extra-size*1.17,size*4.68,size*2.34);
+      else if (Number.isFinite(price)) ctx.fillText((curve.estimated?"≈ ":"")+"$"+price.toFixed(2),left,y+extra,width-left-2);
+    }
   }
   ctx.restore();
 }
@@ -1382,7 +1402,7 @@ export function configuration(model,exporting=false) {
       pointRadius:exporting?6:2.5,pointHoverRadius:5
     }));
     const dates={id:"oilDates",afterDatasetsDraw(chart){
-      if (model.directLabels) drawOilDates(chart,model,exporting,
+      if (model.directLabels || model.showValues) drawOilDates(chart,model,exporting,
         model.curves.map((_,i)=>chart.getDatasetMeta(i).data.at(-1)));
     }};
     return {type:"line",plugins:[briefingLabels,dates],data:{labels,datasets},
