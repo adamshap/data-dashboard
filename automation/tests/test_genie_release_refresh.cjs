@@ -31,7 +31,7 @@ vm.runInContext([
   section("function briefingAsset(","const seriesLabelInteractions="),
   section("function fomcDataFile(","function fomcToneShortcut("),
   section("function setRangeInputs(","function setRange("),
-  "async function poll(request,m,refreshed){"+section("  if (version===m.version && refreshed.length","  const needed=chartInputIds(pendingSelection")+"}",
+  "async function poll(request,m,refreshed,initial=false){"+section("  let activityChanged=false;","  const needed=chartInputIds(pendingSelection")+"}",
   section("async function refreshTreasuryChart(","function save(blob"),
   section("const cpiBasketWeights=","async function showCpiBasket(")
 ].join("\n"),ctx);
@@ -165,6 +165,25 @@ async function check() {
   assert(refreshed);
   assert(!ctx.presetFileCaches.get(ctx.data).has("implied-path"));
   ctx.treasuryCurveQuery=null;
+
+  // A revision of a component file must redraw even without a manifest change.
+  {
+    const oldDraw=ctx.draw;
+    let draws=0;
+    ctx.draw=()=>{draws++;};
+    ctx.activityState=()=>({tool:"imports"});
+    ctx.activityPacks=new Map([["imports",{pack:{computers:[10]}}]]);
+    ctx.prepareActivity=async key=>ctx.activityPacks.set(key,{pack:{computers:[12]}});
+    await ctx.poll(1,{version:"B"},[]);
+    assert.equal(draws,1);
+    await ctx.poll(1,{version:"B"},[]);
+    ctx.prepareActivity=async()=>{throw Error("temporary outage");};
+    await ctx.poll(1,{version:"B"},[]);
+    assert.equal(draws,1);
+    assert.equal(ctx.activityPacks.get("imports").pack.computers[0],12);
+    delete ctx.activityPacks;
+    ctx.draw=oldDraw;
+  }
 
   const pathEngine=await import("../../assets/core-pce-path.mjs");
   const months=["1995-01",...Array.from({length:13},(_,i)=>new Date(Date.UTC(2026,i)).toISOString().slice(0,7))];

@@ -27,6 +27,9 @@ jobs:
         with:
           ref: ${{ github.ref_name }}
           fetch-depth: 2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
@@ -34,10 +37,12 @@ jobs:
       - run: python tools/test_gdp_release.py
       - name: Check BEA for a new estimate and preserve its published tables
         run: python tools/gdp_release.py
-      - name: Save only new dated GDP packets
+      - name: Build the contribution history from the latest GDP estimate
+        run: node tools/gdp-contributions.mjs
+      - name: Save new GDP packets and the contribution history
         id: save
         run: |
-          git add -- tools/gdp-packets/
+          git add -- tools/gdp-packets/ assets/gdp-contributions.json
           if git diff --cached --quiet; then exit 0; fi
           git diff --cached --exit-code --diff-filter=a -- tools/gdp-packets/
           git config user.name 'github-actions[bot]'
@@ -45,6 +50,7 @@ jobs:
           git commit -m "Add BEA GDP release packet"
           git pull --rebase origin "$GITHUB_REF_NAME"
           python tools/test_gdp_release.py
+          node --test tools/test_gdp_contributions.mjs
           git push origin HEAD:"$GITHUB_REF_NAME"
           echo 'changed=true' >> "$GITHUB_OUTPUT"
 

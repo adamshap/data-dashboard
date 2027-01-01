@@ -206,7 +206,7 @@ SNAPSHOT = """async text => {
             })) return false;
             return lines.length===1 ? lines[0].label : lines.map(l=>l.label).join()==="CPI,PCE";
         })(),
-        selected, rendered: rendered.map(line => line.seriesId),
+        selected, rendered: rendered.map(line => line.seriesId || line.componentOf),
         // Check the renderer, not just the selected menu options. Run only in replay.
         renderProblem: (() => {
             if (reply.error || reply.completion || reply.choiceKey || calculatorView) return null;
@@ -1435,6 +1435,7 @@ def check_tool_transitions(page, spec, initial):
         page.wait_for_selector("body:not([data-chart-loading])",timeout=20000)
     return page.evaluate("""async ([spec,initial])=>{
         const controls={
+            gdp:"activity-tools",imports:"activity-tools",budget:"activity-tools",
             expectations:"expectations-month","fomc-tone":"fomc-release",
             inflation:"contribution-basket","inflation-timing":"contribution-basket","inflation-bands":"band-index",
             "custom-inflation":"basket-rate",waterfall:"waterfall-measure",trend:"trend-category",
@@ -1470,15 +1471,16 @@ def check_tool_transitions(page, spec, initial):
                 loadChartSeries=load;
             }
         }
-        // These shortcuts open editable series or a forecast histogram. They
-        // do not have a dedicated control panel like the other charts.
-        const shortcuts={
+        const activity={
             gdp:()=>selected.includes("real_gdp") && stackedChartDatasets().length===4,
             imports:()=>selected.join()==="ai_sensitive_imports",
             budget:()=>selected.length===2 && selected.every(id=>data.series.find(s=>s.id===id)?.projection_vintage),
+        };
+        const shortcuts={
             histogram:()=>briefingView?.model.kind==="unemploymentHistogram"
         };
-        const matches=key=>shortcuts[key] ? shortcuts[key]() : key==="forecast" ?
+        const matches=key=>activity[key] ? visible($("activity-tools")) && $("activity-tools").dataset.tool===key && activity[key]() :
+            shortcuts[key] ? shortcuts[key]() : key==="forecast" ?
             briefingView?.model.kind==="spfOutlook" : visible($(controls[key]));
         const tools=spec.next.filter(key=>!shortcuts[key]);
         const refresh=spec.refreshDuring ? tools.length : -1;
@@ -6504,8 +6506,8 @@ def check_command_box(page, case):
             expand_chart_topic(page, button)
             button.click()
             page.wait_for_function("!$('chart-command').readOnly", timeout=PRESET_COMMAND_TIMEOUT_MS)
-            # These shortcuts open editable time series or a histogram in Ask
-            # Genie. The other presets have their own interactive chart controls.
+            # The forecast histogram still uses Ask Genie. The three real
+            # activity presets have their own controls and return action.
             ask_options = case["askOptions"].get(key)
             if issue := layout("ask" if ask_options else "charts", histogram=key=="histogram"):
                 return f"{key}: {issue}"
@@ -6551,7 +6553,7 @@ def check_command_box(page, case):
                     settings.extend(case["toneOptionOrder"])
                 elif key not in case["historyOnly"]:
                     settings.append("recessions")
-                    if key in ("inflation","custom-inflation","inflation-bands","inflation-timing","cyclical-pce","job-flows","labor-outcomes"):
+                    if key in ("inflation","custom-inflation","inflation-bands","inflation-timing","cyclical-pce","job-flows","labor-outcomes","gdp","budget"):
                         settings.append("latest-values")
                     if key in ("inflation","custom-inflation"):
                         settings.append("inflation-target")
@@ -12442,6 +12444,76 @@ def run_chart_case(page, case, url, *, live=False):
                 (m.speech?"speech:"+m.speaker:m.documentType)===key && !$("fomc-document").parentElement.hidden;
         }""",keys[-1]):
             return "miss","Removing a series must restore the remaining FOMC chart",keys
+    if tool := case.get("checkActivityTool"):
+        panel=page.locator("#activity-tools")
+        expect(panel).to_be_visible()
+        expect(panel).to_have_attribute("data-tool",tool)
+        def check_activity_mode(mode):
+            panel.locator(f'button[data-control="{mode}"]').click()
+            page.wait_for_function("m=>chart?.activity?.model.mode===m",arg=mode)
+            return page.evaluate("""async()=>{
+                const {engine,model:m}=chart.activity, csv=m.csv;
+                const png=engine.configuration(m,true);
+                return m.rows.length>0 && document.documentElement.scrollWidth<=innerWidth+1 &&
+                    JSON.stringify(png.data.labels)===JSON.stringify(chart.data.labels) &&
+                    JSON.stringify(png.data.datasets.map(d=>d.data))===JSON.stringify(chart.data.datasets.map(d=>d.data)) &&
+                    csv.length>=m.rows.length+1 && (await createChartPNG()).size>5000;
+            }""")
+        if tool=="imports":
+            if not check_activity_mode("levels") or not page.evaluate("""()=>{
+                const s=data.series.find(s=>s.id==="ai_sensitive_imports");
+                const [line,...bars]=chart.data.datasets;
+                return line.seriesId===s.id && bars.map(b=>b.componentId).join()==="computers,accessories,chips,telecom,metals" &&
+                    chart.activity.model.rows.every((r,i)=>Math.abs(r.value-s.rates.reported[data.dates.indexOf(r.date)])<.00001 &&
+                        Math.abs(bars.reduce((sum,b)=>sum+b.data[i],0)-line.data[i])<.00001);
+            }"""):
+                return "miss","Import categories do not match the aggregate",tool
+            panel.locator('[data-control="metals"]').click()
+            for mode in ("growth","share"):
+                if not check_activity_mode(mode) or not page.evaluate("""()=>{
+                    const m=chart.activity.model,p=activityPacks.get('imports').pack;
+                    const sum=i=>p.computers[i]+p.accessories[i]+p.chips[i]+p.telecom[i];
+                    return m.parts.length===4 && !m.csv[0].join().includes("Metals") && m.rows.every((r,j)=>{
+                        const i=p.dates.indexOf(r.date),v=m.mode==="share"?100*sum(i)/p.goods[i]:100*(sum(i)/sum(i-12)-1);
+                        return Math.abs(v-m.csv[j+1][1])<1e-6 && Math.abs(v-chart.data.datasets[0].data[j])<1e-6;
+                    });
+                }"""):
+                    return "miss","Selected import basket, comparison or download",mode
+            panel.locator('[data-control="metals"]').click()
+            panel.locator('[data-control="levels"]').click()
+        elif tool=="gdp":
+            if not check_activity_mode("detail") or not page.evaluate("""()=>{
+                const m=chart.activity.model;
+                return m.parts.length===6 && m.rows.every(r=>Math.abs(r.value-r.values.reduce((a,b)=>a+b,0))<.09);
+            }"""):
+                return "miss","GDP contributions did not reconcile",tool
+            if not check_activity_mode("change"):
+                return "miss","Missing GDP comparison or export",tool
+            panel.locator('[data-control="from"]').select_option(index=5)
+            panel.locator('[data-control="to"]').select_option(index=2)
+            if not page.evaluate("""()=>{
+                const m=chart.activity.model,p=activityPacks.get('gdp').pack;
+                return m.from===p.dates.at(-6) && m.to===p.dates.at(-3) && $('date-slider').hidden &&
+                    m.rows.every((r,i)=>Math.abs(p[r.id].at(-3)-p[r.id].at(-6)-m.csv[i+1][3])<1e-6);
+            }"""):
+                return "miss","Wrong quarter or contribution change",tool
+            panel.locator('[data-control="broad"]').click()
+            if not page.evaluate("!$('date-slider').hidden && stackedChartDatasets().length===4"):
+                return "miss","GDP history controls did not return",tool
+        else:
+            if not check_activity_mode("gap"):
+                return "miss","GDP growth gap or export",tool
+            panel.locator('[data-control="second"]').select_option("cbo-2025-01")
+            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[1].startsWith('projection_cbo_2025_01_')")
+            if not check_activity_mode("index") or not page.evaluate("""()=>{
+                const m=chart.activity.model;
+                return m.csv[1][1]===100 && m.csv[1][2]===100 &&
+                    m.columns.every(v=>v.startsWith("CBO")) && m.rows.at(-1).values.every(Number.isFinite);
+            }"""):
+                return "miss","Budget releases or indexed growth",tool
+            panel.locator('[data-control="second"]').select_option("omb-2027")
+            page.wait_for_function("!$('activity-tools').hasAttribute('aria-busy') && selected[1].startsWith('projection_omb_2027_')")
+            panel.locator('[data-control="growth"]').click()
     if spec := case.get("checkToolTransitions"):
         if problem := check_tool_transitions(page,spec,prior_series):
             return "miss", problem, case["request"]
