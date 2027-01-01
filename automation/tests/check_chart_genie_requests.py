@@ -13087,6 +13087,24 @@ def run_chart_case(page, case, url, *, live=False):
         page.wait_for_function("!$('trend-category').disabled && briefingView.model.groups.length===2")
         expect(menu).to_have_value(family)
         expect(menu.locator("option")).to_have_count(4)
+    if case.get("checkBarLabelScope"):
+        toggle = page.locator("#series-label-toggle")
+        expect(toggle).to_be_disabled()
+        expect(toggle).to_be_hidden()
+        original = page.evaluate("briefingView.model.showLabels")
+        series_mode = page.evaluate("chartText.seriesLabels")
+        for shown in (not original, original):
+            menu = open_chart_menu(page, "#chart-options")
+            expect(menu.locator("#series-label-toggle")).to_be_enabled()
+            toggle.click()
+            expect(toggle).to_have_attribute("aria-pressed", str(shown).lower())
+            page.wait_for_function("""shown => briefingView.model.showLabels === shown &&
+                chart.options.scales.x.ticks.display === shown""", arg=shown, timeout=4000)
+            assert page.evaluate("chartText.seriesLabels") == series_mode
+            if menu.evaluate("el=>el.open"):
+                page.keyboard.press("Escape")
+            expect(toggle).to_be_hidden()
+            expect(toggle).to_be_disabled()
     if case.get("checkTrendMenu"):
         menu = page.locator("#trend-category")
         expect(menu).to_have_value("pce")

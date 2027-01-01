@@ -6389,7 +6389,8 @@ function draw() {
     closeSeriesEditor();
     rememberViewPreferences();
     if (labelToggle) {
-      labelToggle.hidden=labelToggle.disabled=!model || oil;
+      labelToggle.hidden=!model || oil;
+      labelToggle.disabled=labelToggle.hidden || (bars && !$("chart-options").open);
       labelToggle.title=model ? "" : "Series labels are available on time-series line and bar charts.";
       labelToggle.setAttribute("aria-pressed",String(!!model && (bars ? model.showLabels : !oil && chartText.seriesLabels==="direct")));
     }
@@ -24187,6 +24188,13 @@ function initChartExportLayout(mobile) {
 function initChartHistoryLayout(mobile,edit) {
   const group=$("chart-undo").parentElement, options=$("chart-options"), fallback=$("chart-history-options");
   const toolbar=options.parentElement;
+  // Snapshot bars borrow the series button for category labels only inside Options.
+  // Keep the time-series action inactive when the menu closes.
+  new MutationObserver(()=>{
+    const labels=$("series-label-toggle");
+    if (!labels.hidden && snapshotBars(briefingView?.model || chart?.activity?.model))
+      labels.disabled=!options.open;
+  }).observe(options,{attributes:true,attributeFilter:["open"]});
   fallback.querySelector("summary").prepend(options.querySelector("summary svg").cloneNode(true));
   // Undo and Redo return focus to the menu trigger on phones. Ignore the
   // rest of a held Enter key there, just as on the history buttons.
