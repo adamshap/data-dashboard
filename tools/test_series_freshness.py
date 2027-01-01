@@ -411,5 +411,48 @@ class Freshness(unittest.TestCase):
         self.assertFalse(compare_spending(spending, detail))
 
 
+    def test_atlanta_survey_year_when_december_is_reposted_in_january(self):
+        bie = dict(IconAlias="BIE", UpdatedDate="2027-01-04T10:00:00",
+                   Name="Business Inflation Expectations (December data)")
+        rows = [bie, dict(IconAlias="CPI", UpdatedDate="2026-12-10T10:42:00",
+                          Name="CPI (November 2026)")]
+        before = datetime.fromisoformat("2027-01-04T14:59:59Z")
+        after = datetime.fromisoformat("2027-01-04T15:00:00Z")
+        self.assertEqual(atlanta_periods(rows, before), {"CPI": "2026-11", "BIE": ""})
+        for label, expected in (("December data", "2026-12"), ("January data", "2027-01"),
+                                ("December 2025", "2025-12")):
+            with self.subTest(label=label):
+                bie["Name"] = f"Business Inflation Expectations ({label})"
+                got = atlanta_periods(rows, after)
+                self.assertEqual(got, {"CPI": "2026-11", "BIE": expected})
+                series = {"exp_bie": {"through": expected}}
+                self.assertFalse(check_period(series, series, got["BIE"]))
+                series["exp_bie"]["through"] = "2025-11"
+                self.assertTrue(check_period(series, series, got["BIE"]))
+
+    def test_holiday_claims_keep_the_confirmed_wednesday_stamp(self):
+        rows = {key: dict(through="2025-12") for key in ("icsa", "ccsa")}
+        for prior, release, thursday in (("2025-12-18", "2025-12-24", "2025-12-25"),
+                                         ("2025-12-24", "2025-12-31", "2026-01-01")):
+            with self.subTest(release=release):
+                records = {key: dict(period="2025-12", date=prior) for key in rows}
+                def check(day, time):
+                    return freshness.claims_issues(datetime.fromisoformat(day + "T" + time + "Z"),
+                                                   rows, records)
+                self.assertFalse(check(release, "13:29:59"))
+                self.assertEqual(len(check(release, "13:30:00")), 2)
+                records["icsa"]["date"] = release
+                self.assertEqual(check(thursday, "14:00:00"),
+                                 ["ccsa: missing weekly claims for " + release])
+                records["ccsa"]["date"] = release
+                self.assertFalse(check(release, "13:30:00"))
+                self.assertFalse(check(thursday, "14:00:00"))
+                records["ccsa"]["period"] = "2025-11"
+                self.assertEqual(len(check(thursday, "14:00:00")), 1)
+                records["ccsa"]["period"] = "2025-12"
+                records["ccsa"]["date"] = thursday
+                self.assertEqual(len(check(release, "15:00:00")), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

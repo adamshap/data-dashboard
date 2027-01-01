@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / ".github"))
 from release_clock import pmms_day
 from release_inputs import DATASETS, COMPRESSED, check_dataset
 from release_calendar import decide, download_calendar, parse_calendar
-from source_releases import period_in
+from source_releases import atlanta_period
 from bls_price_calendar import expected_prices
 from bls_labor_calendar import HEADLINES, labor_schedule
 from check_pce_pair import check
@@ -93,9 +93,7 @@ def atlanta_periods(records, cutoff):
         if released.tzinfo is None:
             released = released.replace(tzinfo=ZoneInfo("America/New_York"))
         name = row["Name"]
-        if alias == "BIE":
-            name = re.sub(r"\bdata\b", str(released.year), name)
-        periods[alias] = period_in(name) if released <= cutoff else ""
+        periods[alias] = atlanta_period(alias, name, released.date()) if released <= cutoff else ""
     if set(periods) != {"CPI", "BIE"}:
         raise ValueError("Atlanta Fed indicator records changed")
     return periods
