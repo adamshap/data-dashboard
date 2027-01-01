@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {expectationConfig,expectationIds,expectationModel} from "../../assets/inflation-expectations.mjs";
+import {expectationConfig,expectationIds,expectationModel,expectationRows} from "../../assets/inflation-expectations.mjs";
 
 function checkHistory(count,width,exporting,minLabels) {
   const months=Array.from({length:count},(_,i)=>
@@ -46,6 +46,25 @@ const snapshot={
   series:expectationIds.map(id=>({id,rates:{reported:id.startsWith("exp_spf_")?[null,2.5,2.49]:[3.6,3.4,3.3]}})),
   spf_inflation:{survey:"2026 Q4",cpi:forecasts(2.44),pce:forecasts(2.36)}
 };
+{
+  const history={expectView:"history",expectSources:[0,4,1,3,2,5,4,42]};
+  const m=expectationModel(history,snapshot);
+  assert.deepEqual(m.lines.map(l=>l.index),[0,4,1,3,2,5]);
+  assert.equal(expectationRows(m)[0].length,8);
+  for (const exporting of [false,true]) {
+    const config=expectationConfig(m,exporting,[]);
+    assert.equal(config.options.plugins.legend.display,exporting);
+    assert.equal(new Set(config.data.datasets.map(d=>d.borderColor)).size,6);
+    assert.ok(config.data.datasets.every(d=>!d.spanGaps));
+  }
+  for (const [horizon,absent] of [[1,0],[2,1]]) {
+    const changed=expectationModel({...history,expectHorizon:horizon},snapshot);
+    assert.deepEqual(changed.lines.map(l=>l.index),m.lines.map(l=>l.index).filter(i=>i!==absent));
+    assert.match(changed.note,/unavailable/);
+  }
+  assert.equal(expectationModel({...history,expectSources:[5]},snapshot).lines.length,1);
+  assert.throws(()=>expectationModel({...history,expectSources:[0],expectHorizon:1},snapshot),/unavailable/);
+}
 // A missing detail alone still puts a dash in the selected survey month.
 const detail=requests.find(c=>c.missingSurveyDetail).missingSurveyDetail;
 for (const blank of [null,""]) {

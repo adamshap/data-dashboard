@@ -185,6 +185,47 @@ for (const toneMethod of ["apel","auto"]) {
   assert.throws(()=>fomcModel({...speechRequest,toneMethod},[history[0],history[0]]));
   assert.throws(()=>fomcModel({...speechRequest,toneMethod},[{...history[0],bank:"Unknown"}]));
 }
+// Release dates differ from meeting dates. Neither coerce missing scores to
+// zero nor collapse a press conference and a statement on the same day.
+{
+  const files={minutes:raw,statement:statements,press};
+  const cmd={toneCompare:["minutes","statement","press"],years:5};
+  const m=fomcModel(cmd,files), csv=fomcRows(m);
+  assert.equal(m.series.length,3);
+  assert.equal(new Set(m.rows.map(r=>r.comparisonKey)).size,m.rows.length);
+  assert.ok(m.rows.some((r,i)=>m.rows[i-1]?.release===r.release));
+  assert.ok(m.series[0].rows.every(r=>r.meeting<r.release));
+  for (const exporting of [false,true]) {
+    const c=fomcConfig(m,exporting);
+    assert.equal(c.type,"line");
+    assert.equal(c.options.plugins.legend.display,exporting);
+    assert.equal(new Set(c.data.datasets.map(d=>d.borderColor)).size,3);
+    for (const [i,ds] of c.data.datasets.entries()) {
+      assert.equal(ds.label,m.series[i].label);
+      for (const [j,p] of ds.data.entries()) {
+        const r=m.series[i].rows[j];
+        assert.equal(p.x,Date.parse(r.release));
+        assert.equal(p.y,r.value);
+        assert.equal(m.rows[p.rowIndex],r);
+        assert.equal(csv[p.rowIndex+1][2],p.y??"");
+        assert.equal(csv[p.rowIndex+1].at(-1),r.source);
+      }
+    }
+  }
+  const key=m.series[1].rows[0].comparisonKey;
+  const restored=fomcModel({...cmd,release:key},files);
+  assert.equal(restored.rows[restored.index].comparisonKey,key);
+  assert.throws(()=>fomcModel({...cmd,toneCompare:["press","press"]},files),/different/);
+  assert.throws(()=>fomcModel({...cmd,toneCompare:["minutes","other"]},files),/different/);
+  for (const [method,speech] of [["apel",speechDocs],["auto",speechAI]]) {
+    const speakers=["Mary Daly","Beth Hammack"];
+    const pair=fomcModel({toneCompare:speakers.map(n=>"speech:"+n),years:-1,toneMethod:method},{speech});
+    assert.deepEqual(pair.series.map(s=>s.label),speakers);
+    assert.ok(pair.series.every(s=>s.rows.length<=30 && s.rows.every(r=>r.speaker===s.label)));
+    assert.equal(fomcConfig(pair).data.datasets[0].data[0].x,Date.parse(pair.series[0].rows[0].meeting));
+    assert.equal(pair.method,method);
+  }
+}
 const event={bank:"Chicago",day:"2027-01-13",start:"2027-01-13T16:00:00Z",speaker:"Austan Goolsbee",
   source:"https://www.chicagofed.org/publications/speeches/2027/jan-13-wba-midwest-economic",title:"Forum"};
 assert.equal(nextSpeaker([event],Date.parse(event.start)-1),event);

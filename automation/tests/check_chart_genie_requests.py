@@ -11923,7 +11923,37 @@ def run_chart_case(page, case, url, *, live=False):
                                     layout["png"]["gap"]<spacing["minPngGapPx"] or
                                     layout["png"]["count"]<spacing["minPngLabels"]):
                                 return "miss","History dates must fit and preserve both endpoints",(window,layout)
-                    page.select_option("#expectations-right","5")
+                    if additions:=case.get("compareHistorySources"):
+                        for n,source in enumerate(additions,3):
+                            page.select_option("#history-series-add",str(source))
+                            page.wait_for_function("n=>briefingView.model.lines.length===n",arg=n)
+                        if not page.evaluate("""async sources=>{
+                            const {model:m,engine}=briefingView, ds=chart.data.datasets, csv=engine.csvRows(m);
+                            const png=engine.configuration(m,true);
+                            return m.lines.map(l=>l.index).join()===[0,4,...sources].join() &&
+                                ds.length===6 && new Set(ds.map(d=>d.borderColor)).size===6 &&
+                                $('history-series-add').hidden && $('history-series').querySelectorAll('button').length===6 &&
+                                document.documentElement.scrollWidth<=innerWidth+1 &&
+                                png.data.datasets.length===6 && png.options.plugins.legend.display &&
+                                ds.every((d,j)=>d.label===m.lines[j].label && d.data.every((v,i)=>
+                                    v===png.data.datasets[j].data[i] && (v??'')===csv[i+1][j+2])) &&
+                                (await createChartPNG()).size>5000;
+                        }""",additions):
+                            return "miss","Six-source history or export",mode
+                        page.select_option("#expectations-horizon","1")
+                        page.wait_for_function("briefingView.model.horizon===1 && chart.data.datasets.length===5")
+                        page.locator('#history-series button[data-key="3"]').click()
+                        page.wait_for_function("chart.data.datasets.length===4")
+                        page.select_option("#history-series-add","3")
+                        page.wait_for_function("chart.data.datasets.length===5")
+                        page.select_option("#expectations-horizon","0")
+                        page.wait_for_function("briefingView.model.horizon===0 && chart.data.datasets.length===6")
+                        for source in [4,*additions[:-1]]:
+                            page.locator(f'#history-series button[data-key="{source}"]').click()
+                            page.wait_for_function("i=>!briefingView.model.lines.some(l=>l.index===i)",arg=source)
+                    else:
+                        page.locator('#history-series button[data-key="4"]').click()
+                        page.select_option("#history-series-add","5")
                     page.wait_for_function("briefingView.model.lines[1].index===5")
                     page.select_option("#expectations-horizon","2")
                     page.wait_for_function("briefingView.model.horizon===2")
@@ -12277,6 +12307,61 @@ def run_chart_case(page, case, url, *, live=False):
         page.keyboard.press("Escape")
         if not page.evaluate("briefingView.model.showChairChanges && chart.config.plugins.some(p=>p.id==='fomcChairs')"):
             return "miss","Chair changes did not return after switching sources",case["request"]
+    if tone_selection:=case.get("compareToneSeries") or case.get("compareToneSpeakers"):
+        if case.get("compareToneSpeakers"):
+            page.select_option("#fomc-document","speech")
+            page.wait_for_function("briefingView.model.speech")
+            page.select_option("#fomc-speaker",tone_selection[0])
+            page.wait_for_function("s=>briefingView.model.speaker===s",arg=tone_selection[0])
+            keys=["speech:"+s for s in tone_selection]
+        else:
+            keys=["minutes",*tone_selection]
+        for count,key in enumerate(keys[1:],2):
+            page.select_option("#tone-series-add",key)
+            page.wait_for_function("n=>briefingView.model.series?.length===n",arg=count)
+        for method in ("apel","auto"):
+            page.select_option("#fomc-measure",method)
+            page.wait_for_function("method=>briefingView.model.method===method",arg=method)
+            if not page.evaluate("""async keys=>{
+                const {model:m,engine}=briefingView,ds=chart.data.datasets;
+                const png=engine.configuration(m,true),csv=engine.csvRows(m);
+                return chart.config.type==="line" && ds.length===keys.length &&
+                    m.series.map(s=>s.key).join()===keys.join() && png.options.plugins.legend.display &&
+                    png.data.datasets.length===keys.length && csv.length===m.rows.length+1 &&
+                    ds.every((d,i)=>d.data.length===m.series[i].rows.length && d.data.every((p,j)=>{
+                        const r=m.rows[p.rowIndex],row=csv[p.rowIndex+1];
+                        return r.seriesIndex===i && Date.parse(r.release)===p.x && r.value===p.y &&
+                            row[0]===r.release && row[1]===d.label && row[2]===(r.value??"") &&
+                            png.data.datasets[i].data[j].y===p.y;
+                    })) && (await createChartPNG()).size>5000 && document.documentElement.scrollWidth<=innerWidth+1;
+            }""",keys):
+                return "miss","FOMC comparison, calendar alignment or export",keys
+            if not page.evaluate("""()=>{
+                const m=briefingView.model, ds=chart.data.datasets[1];
+                const index=ds.data.findIndex(p=>Number.isFinite(p.y));
+                if (index<0) return false;
+                const raw=ds.data[index];
+                chart.options.onClick(null,[{datasetIndex:1,index}]);
+                const r=m.rows[raw.rowIndex],cb=chart.options.plugins.tooltip.callbacks;
+                return m.index===raw.rowIndex && $("fomc-source").href===(r.pdf||r.source) &&
+                    cb.title([{raw}]) && cb.label({raw,dataset:ds}).includes($("fomc-value").textContent);
+            }"""):
+                return "miss","A point on the second line must open its own score and source",keys
+            page.select_option("#fomc-release",index=1)
+            if not page.evaluate("""()=>{
+                const m=briefingView.model,r=m.rows[m.index];
+                return m.index===m.rows.length-2 && $("fomc-source").href===(r.pdf||r.source);
+            }"""):
+                return "miss","FOMC observation selected the wrong document",keys
+        for key in keys[:-1]:
+            page.locator(f'#tone-series button[data-key="{key}"]').click()
+            page.wait_for_function("s=>!briefingView.model.series?.some(l=>l.key===s)",arg=key)
+        if not page.evaluate("""key=>{
+            const m=briefingView.model;
+            return !m.series && m.ai && chart.data.datasets.length===1 &&
+                (m.speech?"speech:"+m.speaker:m.documentType)===key && !$("fomc-document").parentElement.hidden;
+        }""",keys[-1]):
+            return "miss","Removing a series must restore the remaining FOMC chart",keys
     if spec := case.get("checkToolTransitions"):
         if problem := check_tool_transitions(page,spec,prior_series):
             return "miss", problem, case["request"]

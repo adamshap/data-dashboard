@@ -656,6 +656,11 @@
               </div>
             </div>
             <div id="fomc-reading" aria-live="polite"><strong id="fomc-value"></strong><span id="fomc-counts"></span></div>
+            <div id="tone-series" class="compare-series" role="group" aria-label="FOMC series">
+              <div class="compare-lines" aria-live="polite"></div>
+              <select id="tone-series-add" aria-label="Compare another FOMC series"></select>
+            </div>
+            <div id="tone-error" role="alert" hidden></div>
             <div id="fomc-next-speaker" aria-live="polite" hidden></div>
           </div>
           <div id="expectations-tools" hidden>
@@ -676,9 +681,9 @@
                 <option value="5">Past 5 years</option><option value="10">Past 10 years</option><option value="all">Since 2007</option>
               </select></label>
             </div>
-            <div class="expectations-pair" hidden>
-              <label><select aria-label="First source" id="expectations-left"></select></label>
-              <label><select aria-label="Second source" id="expectations-right"></select></label>
+            <div id="history-series" class="compare-series" role="group" aria-label="Expectation sources" hidden>
+              <div class="compare-lines" aria-live="polite"></div>
+              <select id="history-series-add" aria-label="Compare another source"></select>
             </div>
           </div>
         </section>

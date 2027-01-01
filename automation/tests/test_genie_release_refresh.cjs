@@ -29,6 +29,7 @@ vm.runInContext([
   section("function chartInputIds(","function timingHistoryIds("),
   section("function expectationCaption(","function showExpectationControls("),
   section("function briefingAsset(","const seriesLabelInteractions="),
+  section("function fomcDataFile(","function fomcToneShortcut("),
   section("function setRangeInputs(","function setRange("),
   "async function poll(request,m,refreshed){"+section("  if (version===m.version && refreshed.length","  const needed=chartInputIds(pendingSelection")+"}",
   section("async function refreshTreasuryChart(","function save(blob"),
@@ -114,6 +115,29 @@ async function check() {
   assert.equal(ctx.briefingView.model.date,"2027-02");
   assert.equal(ctx.briefingView.model.from,"2026-02");
   assert.equal($("chart-feedback").textContent,"");
+
+  // Every compared source follows the same refresh. A failure in one file
+  // must preserve the entire last verified chart, including its selection.
+  {
+    const files={"assets/fomc-tone.json":JSON.parse(read("assets/fomc-tone.json")),
+      "assets/fomc-press.json":JSON.parse(read("assets/fomc-press.json"))};
+    const prior=ctx.DashboardData.download;
+    const calls=[];
+    ctx.DashboardData.download=async path=>{calls.push(path);return files[path];};
+    const command={kind:"fomcTone",toneCompare:["minutes","press"],years:5};
+    const view={command,engine};
+    const first=await ctx.updatedBriefing(view,snapshot(5),[]);
+    assert.equal(first.model.series.length,2);
+    assert.deepEqual(calls,Object.keys(files));
+    command.release=first.model.rows[0].comparisonKey;
+    const refreshed=await ctx.updatedBriefing(view,snapshot(6),[]);
+    assert.equal(refreshed.model.index,0);
+    delete files["assets/fomc-press.json"];
+    const missing=await ctx.updatedBriefing(view,snapshot(6),[]);
+    assert.match(missing.warning,/previous chart/i);
+    assert.equal(missing.model,undefined);
+    ctx.DashboardData.download=prior;
+  }
 
   start(snapshot(5));
   const cmd={kind:"oilCurve",benchmark:"wti"};

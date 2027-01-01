@@ -4563,13 +4563,17 @@ function showExpectationControls(view) {
   field("horizon",change || history,model.horizon,h=>({expectHorizon:Number(h)}));
   field("index",model.view==="range",model.index,i=>({expectIndex:i}));
   field("history",history,model.window,y=>({expectYears:y}));
-  tools.querySelector(".expectations-pair").hidden=!history;
+  $("history-series").hidden=!history;
   if (history) {
-    const pair=model.lines.map(l=>l.index);
-    ["left","right"].forEach((side,i)=>{
-      const options=model.options.filter(o=>o.index!==pair[1-i]).map(o=>new Option(o.label,o.index));
-      field(side,true,pair[i],v=>({expectPair:pair.map((n,j)=>i===j?Number(v):n)}),options);
-      $("expectations-"+side).parentElement.style.setProperty("--line",SFFedFormat.palette[pair[i]]);
+    const lines=model.lines.map(({index,label,values,color,dash})=>({key:String(index),label,color,dash,
+      reading:Number.isFinite(values.at(-1))?values.at(-1).toFixed(2)+"%":"—"}));
+    engine.comparisonControls($("history-series"),lines,[["",model.options.map(o=>[String(o.index),o.label])]],keys=>{
+      // A horizon change can temporarily omit one household survey. Retain
+      // that choice when another line is added or removed at this horizon.
+      const selected=keys.map(Number);
+      const saved=Array.isArray(view.command.expectSources)?view.command.expectSources:[];
+      const retain=saved.filter(i=>selected.includes(i) || !model.options.some(o=>o.index===i));
+      return update({expectSources:[...new Set([...retain,...selected])],expectPair:undefined});
     });
   }
   $("expectations-note").textContent=model.note;
@@ -4703,7 +4707,7 @@ function drawBriefing() {
       if (command.showChairChanges!==view.command.showChairChanges || command.toneStyle!==view.command.toneStyle) {
         view.command=command;
         model.showChairChanges=command.showChairChanges!==false;
-        model.style=command.toneStyle==="line"?"line":"bar";
+        model.style=(model.series || command.toneStyle==="line")?"line":"bar";
         drawBriefing();
         rememberChartEdit(before);
         rememberViewPreferences();
@@ -4715,6 +4719,9 @@ function drawBriefing() {
         $("fomc-range").value=String(model.years);
         $("fomc-document").value=model.documentType;
         $("fomc-measure").value=model.method;
+        $("fomc-speaker").value=model.speaker || "";
+        $("tone-error").hidden=false;
+        $("tone-error").textContent=outcome.error;
         document.querySelector(".chart-commands .command-result").textContent=outcome.error;
       } else {
         rememberChartEdit(before);
@@ -4733,7 +4740,11 @@ function drawBriefing() {
   chart=engine.mount(canvas,model,drawBriefing,(target,config)=>{
     configureBriefingReadings(config,model);
     if (tone) {
-      config.options.onClick=(_,items)=>{if(items.length) pickTone(items[0].index);};
+      config.options.onClick=(_,items)=>{
+        if (!items.length) return;
+        const {datasetIndex,index}=items[0];
+        pickTone(model.series?model.series[datasetIndex].rows[index].rowIndex:index);
+      };
       return new Chart(target,config);
     }
     if (model.kind==="expectations") return new Chart(target,config);
@@ -4749,12 +4760,22 @@ function drawBriefing() {
   return true;
 }
 function briefingAsset(command,engine) {
+  if (command.kind==="fomcTone" && command.toneCompare) {
+    const types=new Set(engine.toneKeys(command).map(key=>key.split(":")[0]));
+    return Object.fromEntries([...types].map(toneSource=>[toneSource,fomcDataFile({...command,toneSource})]));
+  }
   if (command.kind==="fomcTone") return fomcDataFile(command);
   if (command.source==="sep") return "taylor-data";
   if (command.kind==="oilCurve") return command.oilHistory ? engine.oilHistoryFile(command.oilHistory) :
     command.benchmark==="brent" ? "brent-futures" : "wti-futures";
   if (command.family==="cpi" && ["components","waterfall"].includes(command.kind)) return "briefing-cpi-weights";
   return command.kind==="labor" ? "briefing-labor" : "";
+}
+function loadBriefingAsset(source,load) {
+  if (!source) return null;
+  if (typeof source==="string") return load(source);
+  // A comparison of speakers needs just one copy of the speech history.
+  return Promise.all(Object.entries(source).map(async ([type,name])=>[type,await load(name)])).then(Object.fromEntries);
 }
 async function executeBriefing(command,engine,{newChart=false,origin,unlock}={}) {
   if (command.kind==="exit") {
@@ -4781,7 +4802,7 @@ async function executeBriefing(command,engine,{newChart=false,origin,unlock}={})
       command={...command,from:briefingView.model.from};
     const [,extra]=await Promise.all([
       DashboardData.ensure(snapshot,[...engine.seriesIds(command),...references]),
-      needsCpiWeights ? inflationPathInputs()?.cpiWeights ?? presetFile(source) : source ? presetFile(source) : null
+      needsCpiWeights ? inflationPathInputs()?.cpiWeights ?? presetFile(source) : source ? loadBriefingAsset(source,presetFile) : null
     ]);
     if (superseded()) return {cancelled:true,keepChart:true};
     if (snapshot!==data) return {error:"The data just updated. Try the chart again.",keepChart:true};
@@ -7892,7 +7913,7 @@ async function updatedBriefing({engine,command},snapshot,catalogs) {
   try {
     const source=briefingAsset(command,engine);
     const packed=source==="briefing-cpi-weights" && inflationPathInputs(snapshot,catalogs);
-    const extra=source ? packed?.cpiWeights ?? await DashboardData.download("assets/"+source+".json","no-store") : null;
+    const extra=packed?.cpiWeights ?? await loadBriefingAsset(source,name=>DashboardData.download("assets/"+name+".json","no-store"));
     const model=engine.makeModel(command,snapshot,extra,date=>Boolean(snapshot.recessions?.periods.some(
       p=>p.start<=date && date<p.end)));
     if (model.displayOnly) await engine.prepareBrent(model);
@@ -9120,8 +9141,9 @@ async function createBriefingPNG({engine,model},title) {
   configurePresetBars(config,false);
   labeledAxes(config.options.scales,38);
   applyAxisTickSizes(config.options.scales,"briefing",28/12);
-  // Expectations views supply their own colors and draw their own marks.
-  if (chartText.sfFed && model.kind!=="expectations") SFFedFormat.apply(config,{briefing:model,exporting:true});
+  // These charts supply their own colors and draw their own keys.
+  if (chartText.sfFed && model.kind!=="expectations" && !(model.kind==="fomcTone" && model.series))
+    SFFedFormat.apply(config,{briefing:model,exporting:true});
   drawExportPlot(ctx,plot,config,90,subtitleY+24);
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("PNG export failed")),"image/png"));
 }
