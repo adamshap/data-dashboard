@@ -51,7 +51,7 @@ try {
     const file=url.pathname.split("/").pop();
     calls.push(file);
     if (file==="index.json") return Response.json(index);
-    if (file==="spf-gdp.json") return new Response(fixtures.get(file) ?? readFileSync(url));
+    if (file==="spf-gdp.json" || file==="dsge-gdp.json") return new Response(fixtures.get(file) ?? readFileSync(url));
     assert.equal(url.searchParams.get("v"),index[file.split(".")[0]].version);
     return new Response(fixtures.get(file) ?? readFileSync(url));
   };
@@ -144,6 +144,25 @@ try {
   await assert.rejects(gdpComparison(cbo,omb,"cbo-2024-02"),/valid GDP/);
   assert.deepEqual((await gdpComparison(cbo,omb)).items,items);
   await assert.rejects(gdpComparison("spf","sep"),/annual averages/);
+  await assert.rejects(gdpComparison("spf","dsge"),/annual averages/);
+  const dsgeFile="dsge-gdp.json";
+  const published=JSON.parse(readFileSync(new URL("../../assets/dsge-gdp.json",import.meta.url)));
+  const current=(await gdpComparison("dsge",cbo)).items[0];
+  assert.deepEqual(current.dates.map(p=>p[1]),published.growth);
+  const model={year:2026,month:12,growth:[2.6,1.6,1.6,1.6],
+    path:"/2026/12/the-new-york-fed-dsge-model-forecast-december-2026/"};
+  fixtures.set(dsgeFile,JSON.stringify(model));
+  const dsge=(await gdpComparison(cbo,omb,"dsge")).items;
+  assert.deepEqual(dsge.slice(0,2),forecasts.slice(0,2));
+  assert.equal(dsge[2].releaseLabel,"NY Fed DSGE Dec 2026");
+  assert.deepEqual(gdpComparisonRows(dsge).values[2],model.growth);
+  assert.deepEqual(await restore(snapshot(dsge).snapshot.series.map(s=>s.id)),dsge);
+  assert.deepEqual(gdpComparisonRows((await gdpComparison("sep","dsge")).items).values,[sep.growth,model.growth]);
+  for (const bad of [{month:0},{growth:[2.6,1,null,3]},{growth:[2.6,1,2]},{path:"/wrong-release/"}]) {
+    fixtures.set(dsgeFile,JSON.stringify({...model,...bad}));
+    await assert.rejects(gdpComparison(cbo,"dsge"),/unavailable/);
+  }
+  fixtures.delete(dsgeFile);
   const survey=JSON.parse(readFileSync(new URL("../../assets/spf-gdp.json",import.meta.url)));
   assert.equal(survey.growth.length,4);
   fixtures.set("spf-gdp.json",JSON.stringify({year:2026,quarter:4,growth:[2.4,2.3,2.1,2.2]}));

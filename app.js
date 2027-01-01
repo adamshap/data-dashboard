@@ -2217,7 +2217,7 @@ async function removeChartItem(target,label) {
     removeChartAnalysis(target);
     draw();renderSources();
   } else if (activityState()?.tool==="budget" && selected.length===3 && selected.includes(target)) {
-    // Dropping the SEP also restores the original annual-average series.
+    // Recompute the growth basis when the comparison changes.
     const items=projectionPair(activityPacks.get("budget").pack);
     return changeActivity({},items.filter((_,i)=>selected[i]!==target).map(i=>i.vintage));
   } else if (!await changeSelection((pendingSelection || selected).filter(id=>id!==target))) return;
@@ -3362,7 +3362,7 @@ function compactHoverReading(text) {
 }
 function mobileHoverRows(entries,points,mobile=true) {
   const limit=mobile ? 24 : 46;
-  const gdp=entries.every(e=>/^(?:Real GDP, percentage change \(annual rate\)|Real GDP growth, (?:year\/year|Q4\/Q4)|Growth of real GDP) · (CBO |OMB |Fed SEP |SPF )/i.test(e.name));
+  const gdp=entries.every(e=>/^(?:Real GDP, percentage change \(annual rate\)|Real GDP growth, (?:year\/year|Q4\/Q4)|Growth of real GDP) · (CBO |OMB |Fed SEP |SPF |NY Fed DSGE )/i.test(e.name));
   // Put a shared measure in the heading. The distinguishing group, age
   // range and state must remain visible even when there is only one line.
   const debt=entries.every(e=>/^Projected debt held by the public \(end of year\) · (?:CBO |OMB )/.test(e.name));
@@ -6071,9 +6071,10 @@ function matchesActivity(tool,ids=selected) {
   if (tool==="gdp") return ids.length===5 && ids.includes("real_gdp") &&
     ["consumption","investment","net_exports","government"].every(k=>ids.includes("gdp_contrib_"+k));
   if (tool!=="budget" || !ids.every(id=>id.startsWith("projection_"))) return false;
-  const sep=ids.includes("projection_sep_gdp"),spf=ids.includes("projection_spf_gdp");
-  return (ids.length===2 || ((sep || spf) && ids.length===3)) &&
-    ids.every(id=>id==="projection_sep_gdp" || id.endsWith("_q4")===sep);
+  const fed=id=>id==="projection_sep_gdp" || id==="projection_dsge_gdp";
+  const q4=ids.some(fed);
+  return (ids.length===2 || ((q4 || ids.includes("projection_spf_gdp")) && ids.length===3)) &&
+    ids.every(id=>fed(id) || id.endsWith("_q4")===q4);
 }
 async function prepareActivity(tool) {
   const [engine,source]=await Promise.all([activityModule(),tool==="budget"?budgetProjections():
@@ -6136,27 +6137,31 @@ function drawActivity() {
     model.note="Breakdown available through "+chartDateLabel(pack.dates.at(-1))+". "+model.note;
   host.hidden=false;
   engine.controls(host,state,pack,items,model,changeActivity);
-  const benchmark=items.find(i=>i.vintage==="sep" || i.vintage==="spf");
+  const benchmarks=items.filter(i=>i.releaseLabel);
   function addForecastNote() {
     note.hidden=false;
-    const link=document.createElement("a");
-    link.textContent=benchmark.source;
-    link.href=benchmark.url;link.target="_blank";link.rel="noopener";
-    if (benchmark.vintage==="sep") {
-      note.append("The Fed line shows the median projection. ");
-      if (items.some(i=>i.vintage.startsWith("cbo-"))) note.append("CBO growth uses fourth-quarter GDP levels. ");
-    } else note.append("SPF shows median forecasts of annual-average growth. ");
-    note.append(link);
+    const has=id=>items.some(i=>i.vintage===id);
+    if (has("sep")) note.append("The Fed SEP line shows the median projection. ");
+    if (has("dsge")) note.append("NY Fed DSGE shows the mean of an unofficial research forecast. ");
+    if (has("spf")) note.append("SPF shows median forecasts of annual-average growth. ");
+    if (items.some(i=>i.q4 && i.vintage.startsWith("cbo-"))) note.append("CBO growth uses fourth-quarter GDP levels. ");
+    const link=(url,label)=>{
+      const a=document.createElement("a");
+      a.href=url;a.textContent=label;a.target="_blank";a.rel="noopener";
+      note.append(a);
+    };
+    benchmarks.forEach((item,i)=>{
+      if (i) note.append(" · ");
+      link(item.url,item.source);
+    });
     if (model) for (const agency of ["cbo","omb"]) {
       const item=items.find(i=>i.vintage.startsWith(agency+"-"));
       if (!item?.url) continue;
-      const source=document.createElement("a");
-      source.textContent=agency.toUpperCase();
-      source.href=item.url;source.target="_blank";source.rel="noopener";
-      note.append(" · ",source);
+      note.append(" · ");
+      link(item.url,agency.toUpperCase());
     }
   }
-  if (benchmark && !model) {note.replaceChildren();addForecastNote();}
+  if (benchmarks.length && !model) {note.replaceChildren();addForecastNote();}
   if (!model) return false; // The editable GDP stack and growth lines keep their existing tools.
   const timeseries=model.type==="stack";
   document.querySelector(".presets").hidden=!timeseries;
@@ -6178,7 +6183,7 @@ function drawActivity() {
     const link=document.createElement("a");
     link.href=model.sourceUrl;link.target="_blank";link.rel="noopener";link.textContent=model.source;
     note.append(link);
-  } else if (benchmark) addForecastNote();
+  } else if (benchmarks.length) addForecastNote();
   else note.append(model.source);
   const config=engine.configuration(model);
   configurePresetBars(config,true);
