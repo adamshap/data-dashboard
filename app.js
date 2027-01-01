@@ -2216,10 +2216,12 @@ async function removeChartItem(target,label) {
   if (typeof target==="number") {
     removeChartAnalysis(target);
     draw();renderSources();
-  } else if (activityState()?.tool==="budget" && selected.length===3 && selected.includes(target)) {
+  } else if (activityState()?.tool==="budget" && selected.includes(target)) {
     // Recompute the growth basis when the comparison changes.
-    const items=projectionPair(activityPacks.get("budget").pack);
-    return changeActivity({},items.filter((_,i)=>selected[i]!==target).map(i=>i.vintage));
+    if (selected.length===1) return;
+    const {engine,pack}=activityPacks.get("budget");
+    const sources=forecastItems(pack).filter((_,i)=>selected[i]!==target).map(engine.forecastSource);
+    return changeActivity({},sources);
   } else if (!await changeSelection((pendingSelection || selected).filter(id=>id!==target))) return;
   if (!before || !rememberChartEdit(before)) return;
   const feedback=$("chart-history-feedback");
@@ -6073,14 +6075,15 @@ function matchesActivity(tool,ids=selected) {
   if (tool!=="budget" || !ids.every(id=>id.startsWith("projection_"))) return false;
   const fed=id=>id==="projection_sep_gdp" || id==="projection_dsge_gdp";
   const q4=ids.some(fed);
-  return (ids.length===2 || ((q4 || ids.includes("projection_spf_gdp")) && ids.length===3)) &&
+  return ids.length>=1 && ids.length<=4 &&
+    (!q4 || !ids.includes("projection_spf_gdp")) &&
     ids.every(id=>fed(id) || id.endsWith("_q4")===q4);
 }
 async function prepareActivity(tool) {
   const [engine,source]=await Promise.all([activityModule(),tool==="budget"?budgetProjections():
     tool==="spending" && !data ? DashboardData.download("assets/ai-spending.json","no-store") :
     presetFile(tool==="gdp"?"gdp-contributions":"ai-"+tool)]);
-  const pack=tool==="budget"?{engine:source,vintages:await source.gdpVintages(),sep:source.sepProjection()}:source;
+  const pack=tool==="budget"?{engine:source,sep:source.sepProjection()}:source;
   if (tool!=="budget" && !(pack.dates?.length>=({gdp:2,spending:5,imports:13})[tool])) throw Error("Incomplete chart history");
   const old=activityPacks.get(tool);
   if (tool==="spending" && old && JSON.stringify(old.pack)===JSON.stringify(pack)) return engine;
@@ -6093,11 +6096,11 @@ function activityState() {
   if (!state || !activityPacks.has(state.tool) || !matchesActivity(state.tool) || briefingView || scatterView || treasuryCurveQuery || recessionQuery) return;
   return state;
 }
-function projectionPair(pack) {
+function forecastItems(pack) {
   const series=pack.engine.snapshot(projectionItems).snapshot.series;
   return selected.map(id=>projectionItems[series.findIndex(s=>s.id===id)]);
 }
-async function changeActivity(fields,pair) {
+async function changeActivity(fields,sources) {
   const settings=activityState();
   if (!settings) return;
   const {engine,pack}=activityPacks.get(settings.tool);
@@ -6138,11 +6141,11 @@ async function changeActivity(fields,pair) {
     return;
   }
   const next=engine.settings(settings.tool,{...settings,...fields});
-  if (pair) {
+  if (sources) {
     host.setAttribute("aria-busy","true");
     const edit=startChartEditLoad();
     try {
-      const result=await pack.engine.gdpComparison(...pair);
+      const result=await pack.engine.latestGdpComparison(sources);
       if (edit.stale || activityState()!==settings) return;
       const outcome=await plotBudgetProjection("",{gdpPreset:true,comparison:result});
       if (edit.stale || outcome.cancelled) return;
@@ -6168,7 +6171,7 @@ function drawActivity() {
   if (!state) return false;
   const {engine,pack}=activityPacks.get(state.tool);
   const host=$("activity-tools"),note=$("activity-note");
-  const items=state.tool==="budget"?projectionPair(pack):[];
+  const items=state.tool==="budget"?forecastItems(pack):[];
   const model=engine.model(state,pack,items,$("start").value,$("end").value);
   if (model && pack.dates && pack.dates.at(-1)<latest())
     model.note="Breakdown available through "+chartDateLabel(pack.dates.at(-1))+". "+model.note;
@@ -6180,7 +6183,7 @@ function drawActivity() {
     const has=id=>items.some(i=>i.vintage===id);
     if (has("sep")) note.append("The Fed SEP line shows the median projection. ");
     if (has("dsge")) note.append("NY Fed DSGE shows the mean of an unofficial research forecast. ");
-    if (has("spf")) note.append("SPF shows median forecasts of annual-average growth. ");
+    if (has("spf")) note.append("SPF shows median annual-average growth. It replaces Fed SEP and NY Fed DSGE because they use Q4/Q4 growth. ");
     if (items.some(i=>i.q4 && i.vintage.startsWith("cbo-"))) note.append("CBO growth uses fourth-quarter GDP levels. ");
     const link=(url,label)=>{
       const a=document.createElement("a");
@@ -6424,6 +6427,7 @@ function draw() {
     if (cycle) name.textContent=s.id===cycleSeries[cycle][0]?"Cyclical":"Acyclical";
     if (s.projection_vintage && chartText.activity?.tool==="budget") {
       name.setAttribute("aria-label",name.textContent);
+      if (selected.length===1) remove.hidden=remove.disabled=true;
       name.textContent=s.projection_vintage;
       d.directLabel=s.projection_vintage;
     }
@@ -18238,6 +18242,17 @@ async function restoreOpenChartGenieView(saved) {
     if (activity && matchesActivity(activity.tool)) {
       try {
         const engine=await prepareActivity(activity.tool);
+        if (activity.tool==="budget") {
+          // Saved interactive charts follow releases. Dated command charts retain their original vintages.
+          const pack=activityPacks.get("budget").pack;
+          const savedItems=forecastItems(pack);
+          const sources=[...new Set(savedItems.map(engine.forecastSource))];
+          const comparison=await pack.engine.latestGdpComparison(sources);
+          if (sources.length!==selected.length || comparison.items.some((item,i)=>item.vintage!==savedItems[i].vintage)) {
+            const outcome=await plotBudgetProjection("",{gdpPreset:true,comparison});
+            if (outcome.error || outcome.cancelled) throw Error("GDP forecasts unavailable");
+          }
+        }
         chartText.activity=engine.settings(activity.tool,activity);
         draw();
       } catch { $("chart-feedback").textContent="Could not reload the interactive options. Reopen the chart to retry."; }

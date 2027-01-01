@@ -178,6 +178,20 @@ try {
   fixtures.set("spf-gdp.json",JSON.stringify({year:2026,quarter:4,growth:[2.4,null,2.1,2.2]}));
   await assert.rejects(gdpComparison(cbo,"spf"),/unavailable/);
   fixtures.delete("spf-gdp.json");
+  for (const source of ["cbo","omb","sep","dsge","spf"]) {
+    const solo=await latestGdpComparison([source]);
+    assert.equal(solo.items.length,1);
+    assert.equal(solo.items[0].vintage,({cbo,omb})[source] ?? source);
+    assert.ok(gdpComparisonRows(solo.items).values[0].every(Number.isFinite));
+    assert.deepEqual(await restore(snapshot(solo.items).snapshot.series.map(s=>s.id)),solo.items);
+  }
+  const four=await latestGdpComparison(["cbo","omb","sep","dsge"]);
+  assert.deepEqual(four.items,[...forecasts,dsge[2]]);
+  assert.equal(gdpComparisonRows(four.items).indices.length,4);
+  await assert.rejects(latestGdpComparison(["spf","sep"]),/annual averages/);
+  await assert.rejects(latestGdpComparison(["dsge","spf"]),/annual averages/);
+  await assert.rejects(latestGdpComparison(["cbo","cbo"]),/distinct/);
+  await assert.rejects(latestGdpComparison([]),/distinct/);
   delete globalThis.document;
 
   // New archives and replacements are discovered without scanning unchanged releases.
@@ -200,6 +214,8 @@ try {
   globalThis.document={getElementById:()=>({textContent:JSON.stringify(sep)})};
   assert.deepEqual(await latestGdpComparison(),{items:forecasts,add:false});
   delete globalThis.document;
+  assert.equal((await latestGdpComparison(["cbo","spf"])).items[0].vintage,"cbo-2026-03");
+  assert.equal((await latestGdpComparison(["cbo","dsge"])).items[0].vintage,cbo);
   console.log("GDP projection checks passed for "+vintages.length+" vintages.");
 } finally {
   globalThis.fetch=originalFetch;
