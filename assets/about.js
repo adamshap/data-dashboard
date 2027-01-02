@@ -118,12 +118,5 @@
         });
       };
     }
-    const start = source.getBoundingClientRect(), end = target.getBoundingClientRect();
-    tabs.style.setProperty("--tab-shift", (start.left - end.left) + "px");
-    tabs.style.setProperty("--tab-start-width", start.width + "px");
-    tabs.classList.add("switching");
-    const finish = () => tabs.classList.remove("switching");
-    tabs.addEventListener("animationend", finish, {once: true});
-    setTimeout(finish, 400);
   } catch { /* Direct loads and storage restrictions use the static selection. */ }
 })();

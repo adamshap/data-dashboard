@@ -68,14 +68,6 @@
     from { transform: translateX(var(--tab-shift)); width: var(--tab-start-width); }
     to { transform: translateX(0); width: 100%; }
   }
-  /* Keep the header, tap targets and scroll position steady across documents. */
-  main > .dashboard-navigation:has(.dashboard-tabs.switching) ~ :is(section,.heading) {
-    animation: dashboard-arrival 150ms cubic-bezier(.4,0,.25,1);
-  }
-  @keyframes dashboard-arrival {
-    from { opacity: .24; }
-    to { opacity: 1; }
-  }
 }
 @media (max-width: 850px) {
   .dashboard-navigation { display: block; margin-bottom: 12px; }
@@ -92,6 +84,15 @@ body.dashboard-companion .stats-container { background: #f5f8fb; border-radius: 
 body.dashboard-companion .stat-box + .stat-box { border-left-color: var(--dash-line); }
 body.dashboard-companion h1 { color: var(--dash-ink); letter-spacing: -.025em; }
 body.dashboard-companion .controls-section select { border-radius: 10px; }
+/* Both dates arrive independently. Keep the second in place as the first loads. */
+body.dashboard-companion :is(.data-status, .data-update) { min-height: 1lh; }
+body.dashboard-companion #dataUpdate[hidden] { display: flex; visibility: hidden; }
+body.dashboard-companion #lastUpdated { min-width: 14.75em; min-height: 1lh; }
+body.dashboard-companion #lastUpdated[hidden] { display: block; visibility: hidden; }
+@media (max-width: 430px) {
+  body.dashboard-companion :is(.data-status, .data-update) { min-height: calc(2lh + 2px); }
+  body.dashboard-companion #lastUpdated { flex-basis: 100%; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .dashboard-navigation a { transition: background-color .15s ease, color .15s ease; }
 }

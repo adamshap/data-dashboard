@@ -7642,6 +7642,7 @@ function heatmapMonths() {
   return dates.slice(start,Math.min(start+12,last+1));
 }
 
+let pendingHistoryCells;
 function renderHeatmap(dateSide) {
   if (!data || !$("heatmap-table")) return;
   if (typeof IntersectionObserver!=="undefined" && !heatmapVisible) return;
@@ -7669,8 +7670,11 @@ function renderHeatmap(dateSide) {
   }
   // WebKit resets the horizontal offset while the table body is empty.
   const historyLeft=heatmapScroller.scrollLeft;
-  $("heatmap-head").replaceChildren(head);
-  $("heatmap-body").replaceChildren();
+  const body=document.createDocumentFragment();
+  const historyIndices=months.map(date=>data.dates.indexOf(date));
+  const compact=window.matchMedia("(max-width: 640px)").matches && heatmapMobileView==="current";
+  const deferred=[];
+  pendingHistoryCells=null;
   $("heatmap-period").textContent = month(months[0]) + " – " + month(months.at(-1));
   $("heat-pages").querySelector("span").textContent=$("heatmap-period").textContent;
   $("heatmap-detail").textContent = "";
@@ -7747,7 +7751,7 @@ function renderHeatmap(dateSide) {
         const familyRow=document.createElement("tr"),familyCell=document.createElement("th"),familyName=document.createElement("span");
         familyRow.className="heatmap-family";familyCell.colSpan=3+months.length;familyCell.scope="rowgroup";
         familyName.textContent=headings.family;familyName.setAttribute("role","heading");familyName.setAttribute("aria-level","4");
-        familyCell.append(familyName);familyRow.append(familyCell);$("heatmap-body").append(familyRow);
+        familyCell.append(familyName);familyRow.append(familyCell);body.append(familyRow);
         previousFamily=headings.family;
       }
       const groupRow = document.createElement("tr"), groupLabel = document.createElement("th");
@@ -7763,7 +7767,7 @@ function renderHeatmap(dateSide) {
       }
       groupLabel.append(groupName);
       groupRow.append(groupLabel);
-      $("heatmap-body").append(groupRow);
+      body.append(groupRow);
     }
     for (const {series,depth,parent,stats,rate,currentPeriod,observationMonth} of rows) {
       const oil=series.unit==="commodity_price" && series.frequency==="Daily";
@@ -7796,15 +7800,16 @@ function renderHeatmap(dateSide) {
         label.append(link);
       }
       row.append(label);
-      const indices = [stats.latestIndex, -2, ...months.map(date => data.dates.indexOf(date))];
-      indices.forEach((index, column) => {
+      const rowNumber=rowIndex++;
+      const meanText=Number.isFinite(stats.mean) ? displayValue(s,stats.mean,rate) : "unavailable";
+      const reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${meanText} (${stats.n} observations)`;
+      function appendCell(index, column) {
         const average = column === 1, current = column === 0,
           value = average ? stats.mean : current ? heatmapCurrent(stats) : stats.values[index],
           date = data.dates[index],
           period = current ? currentPeriod : heatmapPeriod(series,date,false,value),
           cell = document.createElement("td"), button = document.createElement("button"),
           score = heatmapScore(value, stats.mean, stats.sd), shown = displayValue(s,value,rate),
-          reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${displayValue(s,stats.mean,rate)} (${stats.n} observations)`,
           direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above pre-pandemic average" : value < stats.mean ? "; below pre-pandemic average" : "; at pre-pandemic average",
           sd = (ranked || spendingView) && Number.isFinite(score) ? (score>=.05 ? "+" : "")+format(score) : "",
           deviation = sd ? "; "+sd+" standard deviations" : "",
@@ -7820,15 +7825,15 @@ function renderHeatmap(dateSide) {
               caveat;
         button.type = "button";
         button.className = "heatmap-cell";
-        button.style.backgroundColor = heatmapColor(score);
-        button.style.color = heatmapTextColor(heatmapColor(score));
+        const background=heatmapColor(score);
+        button.style.backgroundColor = background;
+        button.style.color = heatmapTextColor(background);
         button.textContent = heatmapNumber(s,value,rate);
-        button.dataset.row = rowIndex;
+        button.dataset.row = rowNumber;
         button.dataset.column = column;
         button.dataset.description = description;
         if (!average && Number.isFinite(value)) button.chartMonth=date;
         if (!average && !current && Number.isFinite(value)) lastReported=Math.max(lastReported,column);
-        const meanText=Number.isFinite(stats.mean) ? displayValue(s,stats.mean,rate) : "unavailable";
         button.reading=()=>{
           const baseline="2016–19 average · "+meanText;
           if (average) return [baseline, "", rateLabel];
@@ -7841,7 +7846,7 @@ function renderHeatmap(dateSide) {
             : "";
           return [period+" · "+(Number.isFinite(value)?shown:"Data unavailable"), distance, baseline+caveat];
         };
-        button.tabIndex = rowIndex === 0 && column === 0 ? 0 : -1;
+        button.tabIndex = rowNumber === 0 && column === 0 ? 0 : -1;
         // The row already names the series. Leave the full description for
         // screen readers and keep the time, rate and benchmark together on hover.
         const baseline="2016–19 avg. "+meanText;
@@ -7857,12 +7862,37 @@ function renderHeatmap(dateSide) {
         cell.append(button);
         if (!average && !current) cell.className = "heatmap-history-column";
         row.append(cell);
-      });
-      $("heatmap-body").append(row);
-      rowIndex++;
+      }
+      appendCell(stats.latestIndex,0);
+      appendCell(-2,1);
+      const history=()=>historyIndices.forEach((index,i)=>appendCell(index,i+2));
+      if (compact) deferred.push(history);
+      else history();
+      body.append(row);
     }
   }
+  $("heatmap-head").replaceChildren(head);
+  $("heatmap-body").replaceChildren(body);
   $("heatmap-table").dataset.lastReported=String(lastReported);
+  if (deferred.length) {
+    // Current needs just two values per row on phones. Fill hidden months in
+    // short idle slices, or finish synchronously when history becomes visible.
+    const schedule=fn=>window.requestIdleCallback ? window.requestIdleCallback(fn) : setTimeout(fn,32);
+    let next=0;
+    function fill(all=false) {
+      if (pendingHistoryCells!==fill) return; // filters or a new snapshot replaced these rows
+      const stop=performance.now()+5;
+      do { deferred[next++](); }
+      while (next<deferred.length && (all || performance.now()<stop));
+      if (next<deferred.length) schedule(()=>fill());
+      else {
+        $("heatmap-table").dataset.lastReported=String(lastReported);
+        pendingHistoryCells=null;
+      }
+    }
+    pendingHistoryCells=fill;
+    schedule(()=>fill());
+  }
   if (historyLeft) heatmapScroller.scrollLeft=historyLeft;
   syncHeatmapView(dateSide);
 }
@@ -7940,6 +7970,7 @@ function syncHeatmapView(dateSide) {
   const compact = window.matchMedia("(max-width: 640px)").matches,
     fullDesktop = window.matchMedia("(min-width: 1024px)").matches,
     currentOnly = compact && heatmapMobileView === "current";
+  if (!currentOnly) pendingHistoryCells?.(true);
   $("heatmap-table").classList.toggle("heatmap-current-view", currentOnly);
   const scroller = $("heatmap-table").closest(".heatmap-scroll");
   scroller.classList.toggle("heatmap-current-scroll", currentOnly);

@@ -9790,6 +9790,12 @@ def run_chart_case(page, case, url, *, live=False):
                 destination = json.dumps(link.evaluate("a => a.href"))
                 page.add_init_script("if (location.href === " + destination + """) {
                     window.heatmapFlights = 0;
+                    window.arrivalDimmed = false;
+                    document.addEventListener('animationstart', event => {
+                        if (event.target.matches('main > .chart-section') &&
+                            event.target.getAnimations().some(a => a.effect.getKeyframes()
+                                .some(k => Number(k.opacity) < 1))) window.arrivalDimmed = true;
+                    });
                     const observer = new MutationObserver(records => {
                         for (const r of records) for (const n of r.addedNodes)
                             if (n.classList?.contains('heat-chart-point')) ++window.heatmapFlights;
@@ -9806,6 +9812,8 @@ def run_chart_case(page, case, url, *, live=False):
                                    timeout=5000)
             if page.evaluate("window.heatmapFlights") > 12:
                 return "miss", "too many animated heatmap tiles", series
+            if case.get("checkStableArrival") and page.evaluate("window.arrivalDimmed"):
+                return "miss", "chart dimmed during the heatmap transition", series
         result = page.evaluate(SNAPSHOT, None)
         if problem := check_result(result, case["result"]):
             return "miss", problem, result["plottedRates"]
