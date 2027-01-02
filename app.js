@@ -1164,6 +1164,13 @@ function dismissDefinitions(event) {
     if(event.key === 'Escape') closeDefinitions(!!event.target.closest?.('.definition-row'));
   } else if(!event.target.closest?.('.measure-name, .definition-row')) closeDefinitions();
 }
+function heatmapChartURL(s,rate) {
+  // Daily EIA previews share IDs with different monthly World Bank series.
+  if (data.heatmap_oil?.includes(s)) return;
+  const growth=selectedSeriesRate(s,rate);
+  if (s.available_rates?.includes(growth) || s.rates[growth]?.some(Number.isFinite))
+    return "chart-genie.html?"+new URLSearchParams({series:s.id,rate:growth});
+}
 function definitionButton(s, text, row, columns, context, rate) {
   const button=document.createElement("button");button.className="measure-name";button.type="button";button.textContent=text;
   button.setAttribute("aria-label",(context === "heatmap" ? "Heat map definition: " : "Definition: ")+seriesLabel(s));
@@ -1195,15 +1202,12 @@ function definitionButton(s, text, row, columns, context, rate) {
       if (!href) continue;
       const a=document.createElement("a");a.textContent=label+" ↗";a.href=href;a.target="_blank";a.rel="noopener noreferrer";meta.append(a);
     }
-    // Daily EIA heatmap previews share IDs with different monthly World Bank series.
-    if (context==="heatmap" && !data.heatmap_oil?.includes(s)) {
-      const growth=selectedSeriesRate(s,rate);
-      if (s.available_rates?.includes(growth) || s.rates[growth]?.some(Number.isFinite)) {
-        const link=document.createElement("a");
-        link.textContent="Open in Chart Genie";
-        link.href="chart-genie.html?"+new URLSearchParams({series:s.id,rate:growth});
-        meta.append(link);
-      }
+    const href=context==="heatmap" && heatmapChartURL(s,rate);
+    if (href) {
+      const link=document.createElement("a");
+      link.textContent="Open in Chart Genie";
+      link.href=href;
+      meta.append(link);
     }
     cell.append(meta);detail.append(cell);row.after(detail);button.setAttribute("aria-expanded","true");
     if (context==="heatmap") requestAnimationFrame(()=>{
@@ -7779,6 +7783,18 @@ function renderHeatmap(dateSide) {
         (monthlyBreadth ? " (m/m ann.)" : heatmapUnits(s,monthly));
       label.append(definitionButton(series,nameText,row,()=>window.matchMedia("(max-width:640px)").matches && heatmapMobileView === "current" ? 3 : 3+months.length,"heatmap",rate));
       if (label.title) label.firstElementChild.title=label.title+"\n"+label.firstElementChild.title;
+      const href=heatmapChartURL(series,rate);
+      if (href) {
+        const link=document.createElement("a");
+        link.className="heat-chart-link";
+        link.href=href;
+        link.title="Open "+nameText+" in Chart Genie";
+        link.setAttribute("aria-label",link.title);
+        // The same link in the keyboard-accessible definition avoids a second tab stop per row.
+        link.tabIndex=-1;
+        link.innerHTML='<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2v11h12M4 10l3-3 3 2 4-5" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        label.append(link);
+      }
       row.append(label);
       const indices = [stats.latestIndex, -2, ...months.map(date => data.dates.indexOf(date))];
       indices.forEach((index, column) => {
@@ -7810,6 +7826,7 @@ function renderHeatmap(dateSide) {
         button.dataset.row = rowIndex;
         button.dataset.column = column;
         button.dataset.description = description;
+        if (!average && Number.isFinite(value)) button.chartMonth=date;
         if (!average && !current && Number.isFinite(value)) lastReported=Math.max(lastReported,column);
         const meanText=Number.isFinite(stats.mean) ? displayValue(s,stats.mean,rate) : "unavailable";
         button.reading=()=>{
@@ -8439,6 +8456,7 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   // Reveal the restored chart as soon as it draws, before optional catalogs finish.
   if (chartGenie) {
     document.body.removeAttribute("data-chart-loading");
+    if (initial && savedView?.fromDefinition && chart) window.animateHeatmapChart?.(chart);
     if (initial && window.location?.search) {
       const topic=new URLSearchParams(window.location.search).get("topic");
       if (["inflation","labor","activity"].includes(topic)) {
