@@ -4553,6 +4553,22 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 .heatmap-method summary { color:var(--dash-accent); padding:4px 0; }
 .heatmap-method .note { margin:5px 0; }
 #heatmap-table .measure-name { color:var(--dash-ink); }
+#heatmap-table .heatmap-row th:first-child:has(.heat-chart-link) { padding-right:29px; }
+.heat-chart-link {
+  position:absolute; inset:0 1px 0 auto; width:27px;
+  display:grid; place-items:center; color:#647e96; border-radius:5px;
+}
+.heat-chart-link:hover, .heat-chart-link:focus-visible, .heat-chart-link:active {
+  color:var(--dash-accent); background:var(--dash-fill);
+}
+@media (max-width:640px), (pointer:coarse) {
+  #heatmap-table .heatmap-row th:first-child:has(.heat-chart-link) { padding-right:37px; }
+  .heat-chart-link { width:35px; }
+}
+.heat-chart-point {
+  position:fixed; z-index:5; width:8px; height:8px; border-radius:50%;
+  pointer-events:none; background:var(--dash-accent);
+}
 #heatmap-table .measure-name:is(:hover,:focus-visible,:active,[aria-expanded=true]) { color:var(--dash-accent); }
 #chart-options[hidden] { display:none; }
 .range-options > :first-child { margin-left:auto; }

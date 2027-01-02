@@ -62,11 +62,19 @@
     content: "";
     position: absolute; inset: 0; z-index: -1;
     border-radius: inherit; background: white; box-shadow: var(--tab-shadow);
-    animation: slide-tab 235ms cubic-bezier(.25,.86,.32,1);
+    animation: slide-tab 205ms cubic-bezier(.2,.65,.27,1);
   }
   @keyframes slide-tab {
     from { transform: translateX(var(--tab-shift)); width: var(--tab-start-width); }
     to { transform: translateX(0); width: 100%; }
+  }
+  /* Keep the header, tap targets and scroll position steady across documents. */
+  main > .dashboard-navigation:has(.dashboard-tabs.switching) ~ :is(section,.heading) {
+    animation: dashboard-arrival 150ms cubic-bezier(.4,0,.25,1);
+  }
+  @keyframes dashboard-arrival {
+    from { opacity: .24; }
+    to { opacity: 1; }
   }
 }
 @media (max-width: 850px) {
@@ -123,7 +131,7 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
   box-shadow: var(--dash-selection);
 }
 
-/* Keep navigation stationary. Only the needles animate across pages. */
+/* Reserve the scrollbar gutter so the navigation doesn't shift. */
 @media (hover: hover) and (pointer: fine) {
   html { scrollbar-gutter: stable; }
 }

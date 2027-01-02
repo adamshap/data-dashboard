@@ -9760,7 +9760,7 @@ def run_chart_case(page, case, url, *, live=False):
         page.locator('[data-years="10"]').click()
         set_stack_average(page)
     if dashboard := case.get("dashboardDefinition"):
-        # Navigate with a saved chart in this tab. Follow the actual definition link.
+        # Navigate with a saved chart in this tab. Both entry points must agree.
         genie = page.url.split("?")[0]
         page.goto(genie.rsplit("/", 1)[0] + "/" + dashboard, wait_until="domcontentloaded")
         page.wait_for_selector("#heatmap-body .heatmap-row:not([inert])")
@@ -9774,15 +9774,38 @@ def run_chart_case(page, case, url, *, live=False):
             meta = page.locator(f"#{panel} .definition-meta")
             meta.wait_for()
             link = meta.get_by_role("link", name="Open in Chart Genie", exact=True)
+            shortcut = page.locator(f'.heatmap-row:has([aria-controls="{panel}"]) .heat-chart-link')
             if key != series:
-                if link.count():
+                if link.count() or shortcut.count():
                     return "miss", "unrelated benchmark offered for dashboard-only measure", key
                 continue
             if not link.is_visible() or not meta.locator("a[target=_blank]").is_visible():
                 return "miss", "missing Chart Genie or Source link", key
+            if not shortcut.is_visible() or shortcut.get_attribute("href") != link.get_attribute("href"):
+                return "miss", "heatmap shortcut disagrees with definition", key
+            if case.get("checkHeatmapMotion"):
+                page.locator(f'[aria-controls="{panel}"]').click()
+                link = shortcut
+                # The replay reuses this page, so limit observation to the link under test.
+                destination = json.dumps(link.evaluate("a => a.href"))
+                page.add_init_script("if (location.href === " + destination + """) {
+                    window.heatmapFlights = 0;
+                    const observer = new MutationObserver(records => {
+                        for (const r of records) for (const n of r.addedNodes)
+                            if (n.classList?.contains('heat-chart-point')) ++window.heatmapFlights;
+                        if (window.heatmapFlights) observer.disconnect();
+                    });
+                    observer.observe(document, {childList:true, subtree:true});
+                }""")
             link.click()
         page.wait_for_url("**/chart-genie.html?**", wait_until="domcontentloaded")
         page.evaluate("() => initialReleaseCheck")
+        if case.get("checkHeatmapMotion") and page.evaluate(
+                "() => !document.hidden && matchMedia('(prefers-reduced-motion: no-preference)').matches"):
+            page.wait_for_function("window.heatmapFlights > 0 && !document.querySelector('.heat-chart-point')",
+                                   timeout=5000)
+            if page.evaluate("window.heatmapFlights") > 12:
+                return "miss", "too many animated heatmap tiles", series
         result = page.evaluate(SNAPSHOT, None)
         if problem := check_result(result, case["result"]):
             return "miss", problem, result["plottedRates"]
