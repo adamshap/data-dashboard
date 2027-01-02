@@ -60,9 +60,15 @@ const appVersion=/(src="app\.js\?v=[a-f0-9]{12})(?:[a-f0-9]{12})?"/;
 assert.match(html,appVersion);
 const baseApp=html.match(appVersion)[1];
 const sharedApp=baseApp+toolsVersion+'"';
+// Set up navigation before the first frame, without a blocking request.
+const entry=fs.readFileSync(new URL("../assets/dashboard-entry.js",import.meta.url),"utf8");
 function versionApp(source) {
   assert.equal(source.match(appVersion)?.[1],baseApp,"Expected identical dashboard app versions");
-  return source.replace(appVersion,sharedApp);
+  const versioned=source.replace(appVersion,sharedApp)
+    .replace(/<script id="dashboard-entry">[\s\S]*?<\/script>/,"");
+  // An inline script placed after a stylesheet blocks parsing until the CSS arrives.
+  return versioned.replace('<link rel="stylesheet"', () =>
+    '<script id="dashboard-entry">'+entry+'</script><link rel="stylesheet"');
 }
 fs.writeFileSync(file(page),versionApp(html).replace(/<script type="application\/json" id="genie-(?:path-inputs|volatility)">[^<]*<\/script>/g,"")
   .replace("</head>",()=>tag+"</head>"));
@@ -120,6 +126,11 @@ for (const [prefix,overview] of [["","index.html"],["labor-","labor.html"],["spe
       rows[series.id]=oilHistory(dates,oil[series.id].monthly,series);
   }
   fs.writeFileSync(file("assets/"+prefix+"heatmap-history.json"),JSON.stringify({version,dates,series:rows}));
-  const source=versionApp(read(overview));
+  const snapshot=manifests[prefix].browser_data;
+  assert.match(snapshot,/^assets\/data\/[a-f0-9]{24}\.json$/);
+  let source=versionApp(read(overview));
+  // Fetch only this page's initial data while the deferred scripts download.
+  if (!source.includes('href="'+snapshot+'"'))
+    source=source.replace('</head>', '<link rel="preload" as="fetch" crossorigin href="'+snapshot+'"></head>');
   fs.writeFileSync(file(overview),source.includes("data-history-pack") ? source : source.replace("<body ","<body data-history-pack "));
 }

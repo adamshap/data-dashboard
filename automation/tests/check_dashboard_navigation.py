@@ -62,6 +62,55 @@ def first_rows(page):
           .map(cell => [cell.textContent,cell.style.backgroundColor,cell.style.color])])""")
 
 
+def check_delayed_paint(browser, root, width):
+    """A slow script must never rewind an already visible dial or fade the table."""
+    context = browser.new_context(viewport={'width': width, 'height': 850}, reduced_motion='no-preference')
+    protect_visits(context)
+    route_site(context, root)
+    context.add_init_script("""
+        window.dimming = false;
+        document.addEventListener('animationstart', e => {
+          if (e.target.matches('main > .heatmap-section')) window.dimming = true;
+        });
+        window.idleTasks = [];
+        window.requestIdleCallback = fn => window.idleTasks.push(fn);
+    """)
+    page = context.new_page()
+    page.goto(SITE + 'index.html', wait_until='domcontentloaded')
+    page.wait_for_selector('.heatmap-row:not([inert])')
+    if width < 640:
+        # No idle callbacks yet. A rate change invalidates the previous batch.
+        page.locator('#heat-filters summary').click()
+        page.select_option('#heatmap-rate', 'monthly')
+        page.locator('#heat-filters .filter-done').click()
+        assert page.locator('#heatmap-body .heatmap-history-column').count() == 0
+        page.locator('[data-heatmap-view="history"]').click()
+        page.evaluate("() => idleTasks.splice(0).forEach(fn=>fn({timeRemaining:()=>10}))")
+        assert page.evaluate("""() => [...document.querySelectorAll('.heatmap-row')].every(
+            row => row.cells.length === document.querySelector('#heatmap-head tr').cells.length)""")
+        page.locator('[data-heatmap-view="current"]').click()
+
+    def endpoints():
+        return page.locator('.barometer-grid .barometer-needle').evaluate_all(
+            'nodes => nodes.map(n => [n.x2.baseVal.value, n.y2.baseVal.value])')
+
+    origin = endpoints()
+    assert len(origin) == 3
+    held = []
+    page.route(SITE+'assets/barometer.js*', lambda route: held.append(route))
+    with page.expect_navigation(wait_until='commit'):
+        page.locator('.dashboard-tabs a[href="labor.html"]').click(no_wait_after=True)
+    page.wait_for_selector('#heatmap-body .heatmap-row[inert]')
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    assert endpoints() == origin, (width, 'destination needles flashed before the sweep')
+    assert len(held) == 1
+    held.pop().fulfill(path=root/'assets/barometer.js', content_type='application/javascript')
+    page.wait_for_selector('.heatmap-row:not([inert])')
+    assert not page.evaluate('window.dimming'), (width, 'overview dimmed on arrival')
+    context.close()
+    print(width, 'delayed dashboard arrival passed.', flush=True)
+
+
 def check_needle_motion(browser, root):
     """Use a paused browser clock to check real navigation without timing races."""
     context = browser.new_context(viewport={'width': 1080, 'height': 820}, reduced_motion='no-preference')
@@ -1170,6 +1219,7 @@ def main():
             check_release_touch(browser, args.site.resolve())
             check_needle_motion(browser, args.site.resolve())
             for width in (1280, 390):
+                check_delayed_paint(browser, args.site.resolve(), width)
                 check_first_chart(browser, args.site.resolve(), width)
             check_measure_motion(browser, args.site.resolve())
         browser.close()

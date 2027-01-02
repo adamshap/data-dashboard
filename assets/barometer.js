@@ -764,6 +764,7 @@
   }
 
   function setupDashboardSwitch() {
+    const timedOut = window.releaseDashboardNeedles?.() === false;
     const needles = Array.from(document.querySelectorAll(".barometer-grid .barometer-needle"));
     if (needles.length < 3) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -788,11 +789,12 @@
       // Read the displayed angles, including a possible mid-sweep interruption.
       const from = needles.map(displayedPosition);
       try {
-        sessionStorage.setItem(key, JSON.stringify({path:link.pathname, time:Date.now(), from}));
+        const points = needles.map((n, i) => from[i] == null ? null : [n.x2.baseVal.value, n.y2.baseVal.value]);
+        sessionStorage.setItem(key, JSON.stringify({path:link.pathname, time:Date.now(), from, points}));
       } catch { /* Navigation also works without tab storage. */ }
     });
 
-    if (entry?.path !== location.pathname || !Number.isFinite(entry.time) || Date.now() - entry.time > 10000 ||
+    if (timedOut || entry?.path !== location.pathname || !Number.isFinite(entry.time) || Date.now() - entry.time > 10000 ||
         !Array.isArray(entry.from) || entry.from.length < 3 ||
         reduced.matches || document.hidden) return;
 
