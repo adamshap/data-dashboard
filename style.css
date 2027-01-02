@@ -1266,6 +1266,17 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   font-weight: 400;
 }
 #heatmap-table thead th:first-child { z-index: 4; }
+@media (max-width:640px), (any-pointer:coarse) and (max-width:1023px) {
+  /* In Monthly history, move the dates as a single row during page scroll.
+     Only the corner heading also needs to stay pinned when swiping sideways. */
+  #heatmap-table:not(.heatmap-current-view) thead {
+    position: sticky;
+    top: var(--heatmap-header-top, 0px);
+    z-index: 4;
+  }
+  #heatmap-table:not(.heatmap-current-view) thead th { position: static; }
+  #heatmap-table:not(.heatmap-current-view) thead th:first-child { position: sticky; top: auto; }
+}
 #heatmap-table thead th:nth-child(3) { width: 76px; white-space: normal; line-height: 1.2; }
 #heatmap-table thead th:nth-child(2) { width: 88px; }
 #heatmap-table thead th:nth-child(3),
@@ -1380,6 +1391,14 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   .heatmap-current-scroll .measure-name { overflow-wrap: anywhere; }
   #heatmap-table.heatmap-current-view .heatmap-history-column { display: none; }
   #heatmap-table.heatmap-current-view th:first-child { width: 55%; font-size: 12px; }
+  /* Current fits the screen. Paint the names with the values as the page
+     scrolls. Keep a positioning anchor for each Chart Genie shortcut. */
+  #heatmap-table.heatmap-current-view tbody th:first-child {
+    position: relative; left: auto; z-index: auto;
+  }
+  #heatmap-table.heatmap-current-view :is(.heatmap-family, .heatmap-group) span {
+    position: static;
+  }
   #heatmap-table.heatmap-current-view thead th:nth-child(2) { width: 24%; }
   #heatmap-table.heatmap-current-view thead th:nth-child(3) { width: 21%; }
   #heatmap-table.heatmap-current-view thead th:nth-child(3),
