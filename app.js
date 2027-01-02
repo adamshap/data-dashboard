@@ -7643,6 +7643,7 @@ function heatmapMonths() {
 }
 
 let pendingHistoryCells;
+let lastHeatmapScroll = -Infinity;
 function renderHeatmap(dateSide) {
   if (!data || !$("heatmap-table")) return;
   if (typeof IntersectionObserver!=="undefined" && !heatmapVisible) return;
@@ -7881,6 +7882,12 @@ function renderHeatmap(dateSide) {
     let next=0;
     function fill(all=false) {
       if (pendingHistoryCells!==fill) return; // filters or a new snapshot replaced these rows
+      // Mobile browsers can report idle time during a swipe. Let the visible
+      // rows finish scrolling before adding more cells to the table.
+      if (!all && performance.now()-lastHeatmapScroll<120) {
+        setTimeout(()=>schedule(()=>fill()),120);
+        return;
+      }
       const stop=performance.now()+5;
       do { deferred[next++](); }
       while (next<deferred.length && (all || performance.now()<stop));
@@ -8168,6 +8175,7 @@ function syncHeatmapHeader() {
 }
 if (heatmapScroller) {
   window.addEventListener("scroll", () => {
+    if (pendingHistoryCells) lastHeatmapScroll=performance.now();
     if (mobileTimeline.matches && !heatmapScroller.classList.contains("heatmap-current-scroll")) syncHeatmapHeader();
   }, {passive:true});
   window.addEventListener("resize",()=>{

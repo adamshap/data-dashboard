@@ -84,6 +84,14 @@ def check_delayed_paint(browser, root, width):
         page.select_option('#heatmap-rate', 'monthly')
         page.locator('#heat-filters .filter-done').click()
         assert page.locator('#heatmap-body .heatmap-history-column').count() == 0
+        # Even if the browser offers idle time mid-swipe, don't mutate the
+        # scrolling table. Explicitly switching to history must still work.
+        assert page.evaluate("""() => {
+            const tasks=idleTasks.splice(0);
+            window.dispatchEvent(new Event('scroll'));
+            for (const task of tasks) task({timeRemaining:()=>10});
+            return tasks.length>0 && !document.querySelector('#heatmap-body .heatmap-history-column');
+        }""")
         page.locator('[data-heatmap-view="history"]').click()
         page.evaluate("() => idleTasks.splice(0).forEach(fn=>fn({timeRemaining:()=>10}))")
         assert page.evaluate("""() => [...document.querySelectorAll('.heatmap-row')].every(

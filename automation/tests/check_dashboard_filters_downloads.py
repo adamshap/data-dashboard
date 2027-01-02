@@ -51,6 +51,18 @@ def check_page_scroll(page, session, table, history=False):
     page.wait_for_function("before=>scrollY>before+50", arg=before, timeout=3000)
     expect(table.locator("thead th").first).to_be_in_viewport(ratio=1)
     assert table.evaluate("s=>Math.abs(s.querySelector('thead th').getBoundingClientRect().top)<2")
+    if table.locator(".heatmap-current-view").count():
+        # Pinning every name can leave the first column lagging behind a fast
+        # vertical swipe. Only the header needs to stick in the Current view.
+        assert table.evaluate("""s=>{
+            const labels=s.querySelectorAll('tbody th, .heatmap-group span, .heatmap-family span');
+            return labels.length>0 && [...labels].every(n=>getComputedStyle(n).position!=='sticky')
+              && [...s.querySelectorAll('.heatmap-row')].every(row=>{
+                const name=row.querySelector('.measure-name').getBoundingClientRect();
+                const value=row.cells[1].getBoundingClientRect();
+                return name.width>0 && name.height>0 && name.top<value.bottom && name.bottom>value.top;
+              });
+        }"""), "Current-view names must scroll with the values"
     if history:
         top = page.evaluate("scrollY")
         left = table.evaluate("s=>s.scrollLeft")
