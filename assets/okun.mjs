@@ -1,4 +1,4 @@
-import {setup,forecastRows,gdpUnitError,unemploymentChange} from './okun-entry.mjs?v=10';
+import {setup,forecastRows,gdpUnitError,unemploymentChange} from './okun-entry.mjs?v=11';
 // A scenario lives only in the open calculator. Published rates come from
 // the dashboard, and no scenario inputs leave the browser.
 // Two monotone cubic segments join the starting, halfway and terminal values.
@@ -1334,7 +1334,7 @@ function mountScenario(container,snapshot,onClose,preferences) {
     renderRows();
   };
   get("horizon").onchange=()=>{saveDrafts();renderRows();};
-  get("load-sep").onclick=()=>{
+  root.resetToSep=()=>{
     useSep=true;
     targets.fill(undefined);
     changed=false;
