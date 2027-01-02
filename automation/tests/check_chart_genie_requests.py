@@ -1477,17 +1477,13 @@ def check_tool_transitions(page, spec, initial):
             budget:()=>selected.length===3 && selected.includes("projection_sep_gdp") &&
                 selected.every(id=>data.series.find(s=>s.id===id)?.projection_vintage),
         };
-        const shortcuts={
-            histogram:()=>briefingView?.model.kind==="unemploymentHistogram"
-        };
         const matches=key=>activity[key] ? visible($("activity-tools")) && $("activity-tools").dataset.tool===key && activity[key]() :
-            shortcuts[key] ? shortcuts[key]() : key==="forecast" ?
+            key==="histogram" ? briefingView?.model.kind==="unemploymentHistogram" : key==="forecast" ?
             briefingView?.model.kind==="spfOutlook" && visible(document.querySelector(
                 '#expectations-tools [data-expect-view="forecast"][aria-pressed="true"]')) : visible($(controls[key]));
-        const tools=spec.next.filter(key=>!shortcuts[key]);
-        const refresh=spec.refreshDuring ? tools.length : -1;
-        if (spec.refreshDuring) tools.push(spec.refreshDuring);
-        const routes=tools.concat(spec.next.filter(key=>shortcuts[key]));
+        const routes=[...spec.next];
+        const refresh=spec.refreshDuring ? routes.length : -1;
+        if (spec.refreshDuring) routes.push(spec.refreshDuring);
         for(const [i,key] of routes.entries()) {
             const route=spec.first+" then "+key+(i===refresh?" during refresh":"");
             if (i && (await open(spec.first))?.error) return "Could not reopen "+spec.first;
@@ -1502,11 +1498,8 @@ def check_tool_transitions(page, spec, initial):
             const target=key==="path"?"treasury-curve-canvas":key==="job-flows"?"fd-chart":"chart";
             if (!await settle(()=>visible($(target))) || document.documentElement.scrollWidth>innerWidth+1)
                 return route+" has a missing plot or horizontal overflow";
-            if (shortcuts[key]) {
-                if (!visible($("chart-command")) || !visible(run) || !visible($("menu-interactive")))
-                    return route+" did not allow editing or choosing another chart";
-                continue;
-            }
+            if (visible($("chart-command")) || visible(run) || !visible($("menu-interactive")))
+                return route+" must hide the command row and still allow another chart";
             const exits=["return-to-series","briefing-exit","treasury-curve-close"].map($)
                 .filter(el=>visible(el) && el.textContent==="Back to time series");
             if (phone) {
@@ -1521,15 +1514,10 @@ def check_tool_transitions(page, spec, initial):
             if ($("return-to-series").disabled && !(phone ? panel.getAttribute("aria-busy")==="true" : exit.disabled))
                 return route+" allows a second return while restoring the first";
             if (!await settle(()=>!$("return-to-series").disabled && !historyBusy && !pendingChartLoad() && visible($("chart")) &&
-                (!phone || (!panel.hasAttribute("aria-busy") && panel.dataset.mobileSection==="ask" && !visible($("mobile-chart-title")) &&
-                    visible($("chart-command")) && visible(run)))))
+                visible($("chart-command")) && visible(run) &&
+                (!phone || (!panel.hasAttribute("aria-busy") && panel.dataset.mobileSection==="ask" && !visible($("mobile-chart-title"))))))
                 return route+" did not finish returning";
             const restored=[selected,$("start").value,$("end").value,chartText.title,chart.data.datasets[0].borderColor];
-            if (shortcuts[spec.first]) {
-                if (spec.first!=="histogram" && !matches(spec.first)) return route+" lost the starting series";
-                if (Object.values(controls).some(id=>visible($(id)))) return route+" left controls behind";
-                continue;
-            }
             if (JSON.stringify(restored)!==JSON.stringify(initial) || Object.values(controls).some(id=>visible($(id))))
                 return route+" returned to "+JSON.stringify(restored)+" instead of "+JSON.stringify(initial);
         }
@@ -6211,8 +6199,8 @@ def reveal_command_box(page):
     if field.is_visible():
         return
     panel = page.locator(".chart-commands")
-    if panel.get_attribute("data-mobile-section") == "charts":
-        menu = open_chart_menu(page, ".control-menu:has(.chart-history)")
+    if panel.get_attribute("data-interactive-view") is not None:
+        menu = open_chart_menu(page, ".control-menu:has(#edit-in-genie)")
         expect_hidden_command_box(page)
         edit = menu.locator("#edit-in-genie")
         expect(edit).to_have_accessible_name("Edit in Ask Genie")
@@ -6223,7 +6211,8 @@ def reveal_command_box(page):
         # Calculators have no chart Options or editable command context.
         page.locator("#genie-ask").click()
         wait_for_genie_section(page)
-    expect(panel).to_have_attribute("data-mobile-section", "ask")
+    if panel.get_attribute("data-mobile-section"):
+        expect(panel).to_have_attribute("data-mobile-section", "ask")
     expect(field).to_be_visible()
     expect(field).to_be_editable()
     expect(page.locator(".chart-commands form button[type=submit]")).to_be_visible()
@@ -6247,7 +6236,7 @@ def check_command_box(page, case):
     def phone():
         return page.evaluate("matchMedia('(max-width:640px), (max-width:960px) and (max-height:500px) and (pointer:coarse)').matches")
 
-    def layout(section, ask_heading="Time series", *, histogram=False):
+    def layout(section, ask_heading="Time series"):
         wait_for_genie_section(page)
         mobile = phone()
         expect(page.locator("#command-toggle")).to_have_count(0)
@@ -6261,10 +6250,7 @@ def check_command_box(page, case):
             expect(ask).to_have_accessible_name("Ask Genie")
             expect(page.locator("#return-to-series")).to_be_hidden()
             back = page.get_by_role("button", name=re.compile(r"^Back to (chart|time series)$", re.I))
-            expect(back).to_have_count(1 if histogram else 0)
-            if histogram:
-                expect(back).to_have_id("briefing-exit")
-                expect(back).to_have_accessible_name("Back to time series")
+            expect(back).to_have_count(0)
             if not panel.evaluate("""el => {
                 const row = ["#genie-ask","#menu-interactive > summary","#menu-calculators > summary"]
                     .map(s => el.querySelector(s).getBoundingClientRect());
@@ -6276,14 +6262,16 @@ def check_command_box(page, case):
             expect(page.locator(".chart-commands[data-mobile-section], .command-heading [aria-current]")).to_have_count(0)
             expect(ask).to_be_hidden()
             expect(page.locator("#edit-in-genie")).to_be_hidden()
-        if mobile and section != "ask":
+        if section == "charts" or (mobile and section == "calculators"):
             expect_hidden_command_box(page)
-            expect(guide).to_be_hidden()
         else:
             expect(field).to_be_visible()
             expect(field).to_be_editable()
             expect(run).to_be_visible()
             expect(run).to_be_enabled()
+        if mobile and section != "ask":
+            expect(guide).to_be_hidden()
+        else:
             expect(guide.locator(":scope > summary")).to_be_visible()
         if mobile and section == "ask":
             expect(ask_title).to_be_visible()
@@ -6537,18 +6525,19 @@ def check_command_box(page, case):
             page.wait_for_function("!$('chart-command').readOnly", timeout=PRESET_COMMAND_TIMEOUT_MS)
             if key=="forecast":
                 open_forecast_tab(page)
-            # The forecast histogram still uses Ask Genie. The three real
-            # activity presets have their own controls and return action.
-            ask_options = case["askOptions"].get(key)
-            if issue := layout("ask" if ask_options else "charts", histogram=key=="histogram"):
+            if issue := layout("charts"):
                 return f"{key}: {issue}"
             expect(field).to_have_value(draft)
+            if key=="histogram":
+                expect(page.get_by_role("heading", name="Unemployment rate forecast probabilities", exact=True)).to_have_count(1)
+                expect(page.get_by_role("link", name="Chicago Fed release", exact=True).first).to_be_visible()
             if key=="job-flows":
                 # Net flows has its own live summary. Test time-series controls on the chart tab.
                 expect(page.locator("#fd-metrics")).to_be_visible()
                 expect(page.locator("#flow-history")).to_be_hidden()
                 if case.get("allChartOptions"):
                     menu=open_chart_menu(page,"#chart-history-options" if mobile else "#preset-options")
+                    expect(menu.locator("#edit-in-genie")).to_be_visible()
                     expect(menu.locator("#fd-labels")).to_be_visible()
                     expect(menu.locator("#preset-values")).to_be_visible()
                     expect(menu.locator("#rate-recessions")).to_be_hidden()
@@ -6560,6 +6549,7 @@ def check_command_box(page, case):
                 expect(page.locator("#chart-options:visible,#chart-history-options:visible,#preset-options:visible")).to_have_count(1)
                 menu=open_chart_menu(page,"#preset-options" if key=="path" else "#chart-options")
                 expect(menu.locator("summary")).to_have_accessible_name("Options")
+                expect(menu.locator("#edit-in-genie")).to_be_visible()
                 expect(menu.locator("#preset-values" if key=="path" else "#latest-values")).to_be_visible()
                 labels={"path":"#curve-labels","oil":"#oil-labels"}.get(key,"#series-label-toggle")
                 expect(menu.locator(labels)).to_be_visible()
@@ -6569,28 +6559,24 @@ def check_command_box(page, case):
                 expect(page.locator("#chart-options:visible,#chart-history-options:visible")).to_have_count(1)
                 menu = open_chart_menu(page, history)
                 expect(menu.locator("summary")).to_have_accessible_name("Options")
-                if ask_options:
-                    expected_menu = "chart-options"
-                    expect(menu).to_have_id(expected_menu)
-                    expect(menu.locator("#edit-in-genie")).to_be_hidden()
-                rows=menu.evaluate("""(menu,inChart)=>{
+                rows=menu.evaluate("""menu=>{
                     const box=el=>el.getBoundingClientRect(), title=box($("mobile-chart-title"));
                     const trigger=box(menu.querySelector("summary")), panel=box(menu.querySelector(".control-panel"));
-                    if (inChart && (Math.abs(title.top+title.height/2-trigger.top-trigger.height/2)>3 ||
-                        trigger.left<title.right-1)) return [];
+                    if (Math.abs(title.top+title.height/2-trigger.top-trigger.height/2)>3 ||
+                        trigger.left<title.right-1) return [];
                     if (trigger.height<44 || trigger.left<0 || trigger.right>innerWidth || panel.right>innerWidth || panel.left<0 ||
                         Math.abs(panel.right-trigger.right)>2 || panel.top<trigger.bottom) return [];
                     const items=[...menu.querySelectorAll("input,button,#fomc-style")].filter(el=>el.checkVisibility());
                     const visual=items.slice().sort((a,b)=>box(a).top-box(b).top || box(a).left-box(b).left);
                     if (items.some((el,i)=>el!==visual[i])) return "Tab order differs from the visible order";
                     return items.map(el=>el.id);
-                }""",ask_options is None)
+                }""")
                 shared=case["sharedOptionOrder"]
                 settings=[]
                 if key in ("inflation","inflation-bands"):
                     settings.append("stack-show")
-                if ask_options:
-                    settings,shared=ask_options,[]
+                if key=="histogram":
+                    settings=case["histogramOptions"]
                 elif key=="forecast":
                     settings=case["forecastOptions"]
                 elif key in ("path","oil"):
@@ -9499,6 +9485,10 @@ def check_genie_navigation(page, case):
     field.press("Enter")
     expect(result).to_be_visible(timeout=PRESET_COMMAND_TIMEOUT_MS)
     expect(field).to_have_js_property("readOnly", False)
+    if not mobile and section=="charts":
+        expect_hidden_command_box(page)
+        expect(page.locator("#menu-interactive > summary")).to_be_focused()
+        return
     expect(destination if mobile else field).to_be_focused()
     if not mobile:
         return
@@ -10636,8 +10626,11 @@ def run_chart_case(page, case, url, *, live=False):
                     page.set_viewport_size({"width":1280,"height":850})
                 expect(page.locator(".chart-commands form > .chart-history button")).to_have_text(["↶","↷"])
                 expect(page.locator("#chart-undo")).to_be_visible()
-                expect(page.locator("#chart-command")).to_be_visible()
-                expect(page.locator(".chart-commands form button[type=submit]")).to_be_visible()
+                if case.get("mobileSection")=="ask":
+                    expect(page.locator("#chart-command")).to_be_visible()
+                    expect(page.locator(".chart-commands form button[type=submit]")).to_be_visible()
+                else:
+                    expect_hidden_command_box(page)
             finally:
                 page.set_viewport_size(portrait)
             expect(page.locator(f"#{history_menu} .chart-history button")).to_have_text(["Undo","Redo"])
