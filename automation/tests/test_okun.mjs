@@ -48,7 +48,7 @@ const edited=draft("3");
 assert.equal(edited.pending,true);
 assert.equal(draft("3.00",edited.values).pending,false);
 assert.equal(draft("2.5",edited.values).pending,true);
-assert.equal(draft("2.5",null).pending,true,"Explicit SEP reset must still apply");
+assert.equal(draft("2.5",null).pending,true,"Older drafts without an applied forecast require review");
 
 const preview={frequency:"Quarterly",units:"annualized",horizon:12,pending:false,modified:false};
 const pending={...preview,pending:edited.pending};

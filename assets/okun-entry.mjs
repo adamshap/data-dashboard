@@ -114,7 +114,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }, {saved,
     `<div id=modes><button id=yearly>Annual</button><button id=quarterly>Quarterly</button></div>
 <section id=annual hidden>
 <div class=flex><h2>Your forecast</h2><button id=restore>Reset to SEP</button></div>
-<p class=source role=status><strong id=annual-pending hidden>Pending · </strong><span id=source>SEP</span></p>
+<p class=source role=status><span id=source>SEP</span></p>
 <p>Tap a value to enter your own forecast. We’ll fill in the quarters for you.</p>
 <div class="yearrow labels"><span>Year</span><span>Real GDP<small>Q4 / Q4 (%)</small></span><span>Unemployment<small>Q4 average (%)</small></span></div>
 <div id=years></div>
@@ -214,15 +214,15 @@ export function setup(root, base, sep, { number, quarter, readQuarter }, {saved,
     }
   }
   resetAnnual();
-  $("#restore").onclick = () => {
-    resetAnnual();
-    appliedAnnual = null; // An explicit reset also replaces quarterly edits on Apply.
-  };
-  $("#ok-load-sep").addEventListener("click", resetAnnual);
   let modified = false;
+  function resetToSep() {
+    model.resetToSep();
+    resetAnnual();
+    modified = false;
+  }
+  $("#restore").onclick = $("#ok-load-sep").onclick = resetToSep;
   $("#ok-rows").addEventListener("input", () => (modified = true));
   $("#ok-rows").addEventListener("paste", () => (modified = true));
-  $("#ok-load-sep").addEventListener("click", () => (modified = false));
   $("#ok-clear").addEventListener("click", () => (modified = false));
   $("#quarterly").onclick = $("#apply").onclick = (event) => {
     if ($("#annual").hidden) return;
@@ -256,7 +256,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }, {saved,
     }
     if (modified && !confirm("Replace your quarterly entries with this annual forecast?")) return;
     if (!$("#years .edited")) {
-      $("#ok-load-sep").click();
+      resetToSep();
       model.yearEnd();
     } else {
       const error = model.applyAnnual(data);
@@ -603,7 +603,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }, {saved,
         warnings.add(
           "Annual entries are a separate draft. Applying them later will replace quarterly edits after confirmation.",
         );
-      if (!annual && reviewed.pending) fail("Review your pending annual edits before importing quarters.");
+      if (!annual && reviewed.pending) fail("Review your annual edits before importing quarters.");
       by("summary").textContent =
         result.length +
         " " +
@@ -817,7 +817,6 @@ export function setup(root, base, sep, { number, quarter, readQuarter }, {saved,
     toastTimer = setTimeout(() => (by("toast").hidden = true), 3200);
   }
   function refresh() {
-    by("annual-pending").hidden = !annualState().pending;
     refreshImport();
     const list = [...rowsEl.rows],
       pick = by("quarterPick");

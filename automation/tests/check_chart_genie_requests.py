@@ -5266,12 +5266,12 @@ def check_calculator_review(page, review):
             return "Reset did not clear the category warning"
     elif review == "okunQuarterlyTab":
         field("#yearly").click()
-        growth, pending = field("#g1"), field("#annual-pending")
+        growth = field("#g1")
         year = int(growth.get_attribute("aria-label").split()[0])
         row = field(f'#ok-rows tr[data-period="{4 * year}"] input').first
         growth.fill("-100")
         field("#quarterly").click()
-        if not pending.is_visible() or not field("#err").is_visible() or not growth.is_visible():
+        if growth.input_value() != "-100" or not field("#err").is_visible() or not growth.is_visible():
             return "Quarterly must validate the annual forecast and keep invalid changes pending"
         growth.fill("3.1")
         field("#quarterly").click()
@@ -5281,8 +5281,10 @@ def check_calculator_review(page, review):
             field("#quarterPick").select_option(str(4 * year))
         row.fill("3.4")
         field("#yearly").click()
-        if pending.is_visible():
-            return "Applied annual changes should no longer be pending"
+        field("#quarterly").click()
+        if field("#annual").is_visible() or float(row.input_value()) != 3.4 or growth.input_value() != "3.1":
+            return "Revisiting an applied annual forecast must preserve manual quarterly edits"
+        field("#yearly").click()
         growth.fill("3.2")
         prompts = []
         def confirm(dialog):
@@ -5294,7 +5296,8 @@ def check_calculator_review(page, review):
         page.on("dialog", confirm)
         try:
             field("#quarterly").click()
-            if prompts != ["confirm"] or not pending.is_visible() or float(row.input_value()) != 3.4:
+            if (prompts != ["confirm"] or not growth.is_visible() or growth.input_value() != "3.2"
+                    or float(row.input_value()) != 3.4):
                 return "Cancelling must retain both the annual draft and the manual quarter"
             field("#quarterly").click()
             if prompts != ["confirm", "confirm"] or field("#annual").is_visible() or float(row.input_value()) != 3.2:
@@ -14683,6 +14686,44 @@ def run_chart_case(page, case, url, *, live=False):
         error=reopen_okun()
         if error or fields.evaluate_all(read)!=original or not fit.is_enabled() or reset.is_visible():
             return "miss", "The original SEP should remain after reopening", error
+    if not problem and case.get("checkOkunAnnualReset"):
+        box=page.locator("#okun-calibrator")
+        def forecasts():
+            return box.evaluate("""root => ["#years", "#ok-rows"].map(id =>
+                Array.from(root.querySelectorAll(id + " input"), el => el.value))""")
+        original=forecasts()
+        gdp=box.locator("#ok-rows .ok-gdp input:not([readonly])").first
+        picker=box.locator("#quarterPick")
+        if picker.is_visible():
+            picker.select_option(gdp.evaluate("el => el.closest('tr').dataset.period"))
+        gdp.fill("5.67")
+        box.locator("#yearly").click()
+        box.locator("#g1").fill("3.7")
+        box.locator("#u1").fill("5.8")
+        edited=forecasts()
+        if any(a==b for a,b in zip(original,edited)):
+            return "miss", "Expected distinct annual and quarterly edits before SEP reset", None
+        box.locator("#restore").click()
+        if (forecasts()!=original or not box.locator("#annual").is_visible()
+                or not box.locator("#source").inner_text().endswith(" SEP")
+                or "Edited" in box.locator("#annual .source").inner_text()
+                or "Pending" in box.locator("#annual .source").inner_text()):
+            return "miss", "Annual Reset to SEP must immediately restore both forecasts and the SEP label", None
+        box.locator("#back").click()
+        if forecasts()!=edited:
+            return "miss", "One Undo should recover both sets of edits after Reset to SEP", None
+        box.locator("#forward").click()
+        if forecasts()!=original:
+            return "miss", "Redo should restore both SEP forecasts", None
+        box.locator("#quarterly").click()
+        if box.locator("#annual").is_visible() or forecasts()!=original:
+            return "miss", "Opening Quarterly after reset should not reapply or change either forecast", None
+        box.locator("#yearly").click()
+        box.locator("#g1").fill("3.7")
+        box.locator("#quarterly").click()
+        box.locator("#ok-load-sep").click()
+        if forecasts()[0]!=original[0] or box.locator("#years .edited").count():
+            return "miss", "Quarterly Reset to SEP should also restore the annual forecast", None
     if not problem and case.get("checkOkunPrimaryFit"):
         box = page.locator("#okun-calibrator")
         fit = box.get_by_role("button", name="Fit by adjusting u* and g*")
