@@ -24163,7 +24163,7 @@ function reportChartSubmission(text,outcome,reason,failedStep) {
 function interactiveChartOpen({underCalculator=false}={}) {
   if ((calculatorView && !underCalculator) || recessionQuery || scatterView) return false;
   if (treasuryCurveQuery) return ["nominal","impliedPath"].includes(treasuryCurveQuery.mode);
-  if (briefingView) return ["headline","components","spfOutlook","waterfall","oilCurve","expectations","fomcTone"].includes(briefingView.command.kind);
+  if (briefingView) return ["headline","components","spfOutlook","waterfall","oilCurve","expectations","fomcTone","unemploymentHistogram"].includes(briefingView.command.kind);
   return Boolean(chartText.activity && matchesActivity(chartText.activity.tool)) ||
     ["inflation-builder","inflation-bands","cyclical-pce","basket-control","job-flows","labor-outcomes"]
     .some(id=>$(id)?.hidden===false);
@@ -24243,6 +24243,10 @@ function initChartHistoryLayout(mobile,edit) {
     }
     special.hidden=!active || mobile.matches;
     if (special.hidden) special.open=false;
+    if (!mobile.matches) {
+      const actions=(active ? special : options).querySelector(".control-panel");
+      if (edit.parentElement!==actions) actions.append(edit);
+    }
     const market=curve?.history==="daily" ? "impliedPath" : curve?.mode;
     for (const [id,anchor,mode] of [["curve-labels","treasury-curve-close","nominal"],["path-labels","path-compare","impliedPath"]]) {
       const labels=$(id)?.parentElement;
@@ -24306,7 +24310,8 @@ function initChartHistoryLayout(mobile,edit) {
 }
 function chartCommandFocusTarget() {
   const title=$("mobile-chart-title");
-  return title && !title.hidden ? title : $("chart-command");
+  if (title && !title.hidden) return title;
+  return document.querySelector(".chart-commands[data-interactive-view] #menu-interactive > summary") || $("chart-command");
 }
 function mobileChartTitle() {
   if (treasuryCurveQuery) return treasuryCurveQuery.mode==="impliedPath"?"Implied rate path":"Treasury yield curve";
@@ -24493,7 +24498,7 @@ function initGenieSections(phone,panel,input,guide) {
     }
   });
   return (active,reset)=>{
-    if (!phone.matches || !active || reset) editing=false;
+    if (!active || reset || phone.matches!==panel.hasAttribute("data-mobile-section")) editing=false;
     const section=calculatorView ? "calculators" : active && !editing ? "charts" : "ask";
     const mobile=phone.matches, focused=document.activeElement;
     if (mobile) panel.dataset.mobileSection=section;
@@ -24507,16 +24512,21 @@ function initGenieSections(phone,panel,input,guide) {
     guide.hidden=mobile && section!=="ask";
     if (guide.hidden) guide.open=false;
     form.hidden=mobile && section==="calculators";
+    // The command field, Run and suggestions belong to Ask Genie. Keep
+    // the same input and draft for a deliberate edit through Options.
+    panel.toggleAttribute("data-interactive-view",section==="charts");
     title.hidden=!mobile || section!=="charts";
+    $("briefing-title").hidden=!title.hidden && briefingView?.model.kind==="unemploymentHistogram";
     placeOptions(!title.hidden);
-    edit.hidden=title.hidden;
+    edit.hidden=section!=="charts";
     if (!title.hidden) title.textContent=mobileChartTitle();
     // A typed request can hide its own field. Leave focus alone if the
     // user has already moved elsewhere while the request was loading.
     if (guide.hidden && guide.contains(focused)) {
       tabs[section].focus({preventScroll:true});
-    } else if (mobile && focused===input && section!=="ask") {
-      (section==="charts" ? title : tabs.calculators).focus({preventScroll:true});
+    } else if ((focused===input || focused===form.querySelector('button[type="submit"]')) &&
+        (section==="charts" || (mobile && section==="calculators"))) {
+      (section==="calculators" ? tabs.calculators : mobile ? title : tabs.charts).focus({preventScroll:true});
     } else if (!mobile && (focused===ask || focused===title)) {
       (focused===ask ? input : tabs.charts).focus({preventScroll:true});
     }
@@ -24897,6 +24907,7 @@ function initChartCommands() {
   completeButton.addEventListener("click",acceptPrediction);
   function complete(value, prior="") {
     guide.open=false;
+    if (panel.hasAttribute("data-interactive-view")) $("edit-in-genie").click();
     input.value=prior+value;
     input.focus();
     const blank=/\b(?:SERIES|START|END|DATE|LABEL|YEAR|N)\b/.exec(value);
@@ -25558,7 +25569,11 @@ function initChartCommands() {
         }
         if (index===parts.length-1 && parsed?.action!=="chartHelp" && chart?.data.datasets.length) completedChart=true;
       }
-      result.textContent=messages.join(" ");
+      // The histogram already displays the release and date under its title.
+      const histogram=briefingView?.model;
+      const repeatsRelease=histogram?.kind==="unemploymentHistogram" && links.length && messages.length===1 &&
+        messages[0]===histogram.title+" · "+histogram.subtitle+".";
+      result.textContent=repeatsRelease ? "" : messages.join(" ");
       if (recommendation && !showHelp && !styleOutcome && !referencePrompt && !completion &&
           !(recommendation.key==="labor-outcomes" && !$("labor-outcomes").hidden) &&
           !(recommendation.key==="custom-inflation" && !$("inflation-builder").hidden) &&

@@ -2174,6 +2174,19 @@ body[data-dashboard="genie"] .chart-commands {
 .recession-plot { position: relative; height: clamp(230px, 36vh, 340px); }
 #recession-caption { margin: 4px 0 0; }
 .chart-commands form { display:flex; gap:8px; }
+.chart-commands[data-interactive-view] > form > :is(.command-field, button[type="submit"]),
+.chart-commands[data-interactive-view] .command-label,
+.chart-commands[data-interactive-view] > :is(.command-assist,.command-examples) { display:none; }
+.chart-commands[data-interactive-view]:not([data-mobile-section]) {
+  display:flex; align-items:center; flex-wrap:wrap; gap:0 14px; padding-bottom:0;
+}
+.chart-commands[data-interactive-view]:not([data-mobile-section]) .command-heading {flex:1 1 650px; margin-bottom:0;}
+.chart-commands[data-interactive-view] > form {margin-left:auto;align-items:center;}
+.chart-commands[data-interactive-view] .command-result {flex-basis:100%;}
+.chart-section .control-menu #edit-in-genie:not([hidden]) {
+  display:flex;align-items:center;justify-content:flex-start;width:100%;min-height:38px;padding:0;
+  background:transparent;border:0;color:var(--dash-accent);font:inherit;font-size:14px;cursor:pointer;
+}
 .command-field { position:relative; flex:1; min-width:0; }
 .command-field input {
   width:100%;
@@ -3214,8 +3227,7 @@ body[data-dashboard="genie"] .chart-section:has(
   .chart-commands { padding: 6px 10px 10px; margin-bottom: 9px; }
   .chart-commands:has(#mobile-chart-title:not([hidden]), form[hidden]) { padding-bottom: 2px; }
   .chart-commands form[hidden] { display: none; }
-  #mobile-chart-title:not([hidden]) ~ :is(.command-field, button[type="submit"]),
-  .chart-commands:has(#mobile-chart-title:not([hidden]), form[hidden]) > :is(.command-assist, .command-examples) {
+  .chart-commands:has(form[hidden]) > :is(.command-assist, .command-examples) {
     display: none;
   }
 }
@@ -4603,10 +4615,7 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   #chart-history-options .control-panel > label:not([hidden]) { display:flex; color:var(--dash-ink); cursor:pointer; }
   #chart-history-options input { width:17px; height:17px; margin:0; accent-color:var(--dash-accent); }
   #chart-options #stack-average .stack-check, #chart-options #stack-dates button { min-height:44px; }
-  .chart-section .control-menu #edit-in-genie:not([hidden]) {
-    display:flex; align-items:center; justify-content:flex-start; width:100%; min-height:44px; padding:0;
-    background:transparent; border:0; color:var(--dash-accent); font:inherit; font-size:14px; cursor:pointer;
-  }
+  .chart-section .control-menu #edit-in-genie:not([hidden]) { min-height:44px; }
   .chart-commands form > .chart-history { display:none; }
   .control-menu .chart-history { order:1; gap:6px; }
   :is(#chart-options,#chart-history-options) .chart-history:has(> button) { border-top:1px solid var(--dash-line); margin-top:4px; padding-top:4px; }
