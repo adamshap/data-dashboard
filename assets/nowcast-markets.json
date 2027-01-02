@@ -1,5 +1,5 @@
 {
-  "asOf": "2026-12-31T17:00:00-05:00",
+  "asOf": "2027-01-01T17:00:00-05:00",
   "rows": {
     "activity-barometer": {
       "kalshi": {
@@ -52,12 +52,12 @@
       },
       "kalshi": {
         "url": "https://kalshi.com/markets/kxcpi/cpi/kxcpi-26dec",
-        "value": "-0.1–0.0%"
+        "value": "-0.1%"
       },
       "period": "2026-12",
       "polymarket": {
         "url": "https://polymarket.com/event/december-inflation-us-monthly-20270113",
-        "value": "0.0%"
+        "value": "-0.1%"
       }
     },
     "employment-barometer": {
@@ -77,15 +77,7 @@
         "url": "https://www.clevelandfed.org/indicators-and-data/inflation-nowcasting",
         "value": "0.14%"
       },
-      "kalshi": {
-        "url": "https://kalshi.com/markets/kxpcehead/us-headline-pce-inflation/kxpcehead-27jan28",
-        "value": "0.1%"
-      },
-      "period": "2026-12",
-      "polymarket": {
-        "url": "https://polymarket.com/event/pce-mom-december-2026",
-        "value": "0.1%"
-      }
+      "period": "2026-12"
     },
     "unemployment-barometer": {
       "kalshi": {
